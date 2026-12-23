@@ -20,6 +20,13 @@ fn a_text_shows_its_pictures_and_its_boxes_are_checked_in_the_file() {
     let files = &window.rt.state.files;
     assert!(files.opened_text().unwrap().contains("- [x] Rotate by size\n- [ ] Say when"));
     assert!(files.is_edited());
+    // The box is small, so its whole line does it as well.
+    let line = |it: &ElementInfo| it.role == "listitem" && it.path.ends_with("/i2");
+    let [x, y, wide, high] = window.rect("the last line", line);
+    window.press_at(x + wide - 4.0, y + high / 2.0);
+    window.settle();
+    let text = window.rt.state.files.opened_text().unwrap();
+    assert!(text.contains("- [x] Rotate by size\n- [x] Say when"), "{text}");
 }
 
 #[test]

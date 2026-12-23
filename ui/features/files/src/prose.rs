@@ -136,7 +136,7 @@ pub(crate) fn rendered<S: 'static>(state: &S, path: &str, page: &Text, look: &Lo
     let (origin, offered) = (path.to_owned(), path.to_owned());
     let said = look
         .markdown(written)
-        .key("markdown")
+        .key("md-file")
         .images(move |source| images.get(source).map(|it| it.1.clone()))
         .image_frame(move |drawn, frame| {
             let Some((path, _)) = pictures.get(frame.src) else { return drawn };

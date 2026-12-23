@@ -6368,6 +6368,8 @@ fn what_is_pressed_is_large_enough_to_hit() {
             let in_code = it.path.contains("/rows/") || it.path.contains("/line/gutter/");
             // A link among words is as high as their line.
             let in_words = it.role == "link" && it.path.contains("/md-");
+            // So is the box of a task, and its whole line ticks it.
+            let in_words = in_words || it.path.contains("/md-") && it.path.ends_with("/control");
             // The kit draws the button that closes a dialog, alone in its corner.
             let of_kit = it.path.ends_with("-dialog/header/close");
             // In a small window the marks have only what is beside the conversation.
@@ -6595,6 +6597,11 @@ fn everything_to_press_is_big_enough_to_hit() {
             it.rule == SmallTarget && !field
         }) {
             let key = it.key.as_deref().unwrap_or("-");
+            // The whole line of a task ticks its box, and is as high as its words.
+            let number = key.strip_prefix('i').is_some_and(|it| it.parse::<usize>().is_ok());
+            if it.role == "check-box" && key == "control" || it.role == "list-item" && number {
+                continue;
+            }
             // The grip of a block has only the edge of its card, and the keyboard moves the block as well.
             if !spared.contains(&key) && !key.starts_with("origin-") && !key.starts_with("move-") {
                 found.push(format!("{name}: {} {key} {}", it.role, it.detail));

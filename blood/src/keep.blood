@@ -14,6 +14,18 @@ pub fn is_known(folder: str, name: str) -> bool needs { crucibled.git.Git } fail
     crucibled.git.holds(folder, ["show-ref", "--verify", "--quiet", name.clone()])?
 }
 
+/// Forgets all that was kept for a thread.
+pub fn forget(folder: str, thread: str) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let places: Vec<str> = [folder.clone()]
+    for part in crucibled.parts.all(folder)? { places.push(part.folder.clone()) }
+    for place in places {
+        let orders = std.bytes.Bytes.new()
+        for name in crucibled.git.lines(crucibled.git.said(place, ["for-each-ref", "--format=%(refname)", "$PREFIX$thread/"])?) { orders.push_str("delete $name\n") }
+        if orders.len() == 0 { continue }
+        crucibled.git.one(crucibled.git.Ask { folder: place.clone(), arguments: ["update-ref", "--stdin"], input: orders })?.done()?
+    }
+}
+
 /// Keeps how `folder` looks now under the reference `name`, which must not be a branch: a commit of all files that are
 /// not ignored. Its parents are what is checked out and, where that can be told, a commit of the index. Neither the
 /// files nor the index nor any branch change. Submodules each keep one with the same name.

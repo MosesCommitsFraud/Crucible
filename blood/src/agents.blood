@@ -310,6 +310,8 @@ pub fn Agents.carry_out(mut a: Agents, effect: crucibled.state.Effect, mut port:
             a.deliver(thread, text, mut port, mut engine)
         },
         .Close { thread } => a.close(thread),
+        // That is for the workers.
+        .Forget { .. } => (),
         .Kill { thread } => {
             a.close(thread)
             engine.hear(thread, .Exited { error: .None })

@@ -75,6 +75,8 @@ priv const NO_HANDLE: u64 = 0xFFFF_FFFF_FFFF_FFFF
 priv const PENDING: u32 = 997
 priv const ALREADY_CONNECTED: u32 = 535
 priv const TIMED_OUT: u32 = 258
+/// Somebody did not want to wait any longer.
+pub const STOPPED: u32 = 1223
 priv const FOREVER: u32 = 0xFFFF_FFFF
 
 priv fn refused(what: str) -> Refused needs { Sys } {
@@ -533,6 +535,12 @@ priv struct Running { process: Process, ran: Ran, sent: u64, ended: bool }
 /// Runs these programs at the same time, each to its end, and gives back what they say in the same order. Only this
 /// thread waits for them. One that takes too long or cannot be started ends all of them.
 pub fn run(orders: Vec<Order>, limits: Limits) -> Vec<Ran> needs { Sys, std.sys.Clock } fails { Refused } {
+    listen(orders, limits, 60_000) { _ => true }?
+}
+
+/// The same for somebody who wants to know what they say while they do. `heard` gets it at least every `pace`
+/// milliseconds, also if it is nothing, and can end them all.
+pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bool) -> Vec<Ran> needs { Sys, std.sys.Clock } fails { Refused } {
     let port = Port.new()?
     defer port.close()
     let all: Vec<Running> = []
@@ -547,10 +555,15 @@ pub fn run(orders: Vec<Order>, limits: Limits) -> Vec<Ran> needs { Sys, std.sys.
         while (all.find_index { it => !it.is_over() }) is .Some(_) {
             let now = std.sys.Clock.now()
             if now >= due { fail Refused { what: "the time it may take", code: TIMED_OUT } }
-            for i in 0..port.wait(.Some((due - now) / 1_000_000 + 1))? {
+            let before = all.map { it => (it.ran.out.len(), it.ran.errors.len()) }
+            for i in 0..port.wait(.Some(std.num.min((due - now) / 1_000_000 + 1, pace)))? {
                 let arrival = port.arrival(i)
                 let .Some(at) = all.find_index { it => it.process.has(arrival) } else { continue }
                 all[at].arrived(arrival, orders[at].input, limits.bytes)
+            }
+            for at in 0..all.len() {
+                let goes_on = heard(all[at].ran.out.view_range(before[at].0, all[at].ran.out.len()))
+                if !heard(all[at].ran.errors.view_range(before[at].1, all[at].ran.errors.len())) || !goes_on { fail Refused { what: "somebody who had enough", code: STOPPED } }
             }
         }
         .None

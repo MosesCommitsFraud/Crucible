@@ -1,0 +1,182 @@
+/// What would be lost with a worktree, and removing one.
+namespace crucibled.unsaved
+
+/// The user may have told Git not to name new files, or what changed in the repositories inside.
+priv fn look() -> Vec<str> { ["status", "--porcelain=v1", "--ignored", "--no-renames", "--untracked-files=normal", "--ignore-submodules=none"] }
+
+/// Files that are not committed, also ignored ones such as `.env`, commits that no branch has, and repositories in it
+/// with work of their own. Empty if nothing would be lost.
+pub fn unsaved(folder: str) -> Vec<str> needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let status = look()
+    status.push("-z")
+    let ran = crucibled.git.all(folder, [status, ["rev-list", "HEAD", "--not", "--branches", "--remotes", "--tags"]])?
+    let files: Vec<str> = []
+    for it in crucibled.git.names(ran[0].whole_text()?) { if it.len() > 3 { files.push(it[3..].clone()) } }
+    let commits = crucibled.git.lines(ran[1].text()?).map { it => "commit $it" }
+    let places: Vec<str> = []
+    within(folder, mut places, mut files, mut commits)?
+    let all = others(folder, places)?.map { it => "repository $it" }
+    all.append_move(files)
+    all.append_move(commits)
+    all
+}
+
+/// Git only sums up the files of the repositories that belong to this one. Their commits that no server has go with the
+/// worktree too, as it has copies of its own.
+priv fn within(folder: str, mut places: Vec<str>, mut files: Vec<str>, mut commits: Vec<str>) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    if !crucibled.trees.exists(std.path.join(folder, ".gitmodules")) { return }
+    let asked = "echo \">$$displaypath\"; git ${std.text.join(look(), " ")}; git rev-list --branches HEAD --not --remotes --tags"
+    let place = ""
+    for line in crucibled.git.lines(crucibled.git.run(folder, ["submodule", "foreach", "--quiet", "--recursive", asked])?.whole_text()?) {
+        if std.text.starts_with(line, ">") {
+            place = line[1..].clone()
+            places.push(place.clone())
+        } else if crucibled.git.is_id(line) { commits.push("commit $line in $place") } else if line.len() > 3 {
+            let path = std.text.replace(line[3..].clone(), "\"", "")
+            files.push("$place/$path")
+        }
+    }
+}
+
+/// Repositories somewhere in the worktree that Git knows nothing of, such as a clone in an ignored folder, unless all of
+/// what is in them is elsewhere too. Also folders that nobody may look into, since there could be one in there.
+priv fn others(folder: str, places: Vec<str>) -> Vec<str> needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let found: Vec<str> = []
+    // The paths of these from the worktree on.
+    let left: Vec<str> = [""]
+    while left.len() > 0 {
+        let at = left.pop() catch { std.NotFound { .. } => break }
+        let here = if at == "" { folder.clone() } else { std.path.join(folder, at) }
+        let inside = std.sys.Fs.list(here) catch {
+            // It went away meanwhile.
+            std.sys.IoError { kind: .NotFound, .. } => continue,
+            std.sys.IoError { .. } => { found.push(at); continue },
+        }
+        let has = 0u64
+        let git = false
+        for it in inside {
+            if it.name == ".git" { git = true } else if it.kind == .Dir { left.push(if at == "" { it.name.clone() } else { "$at/${it.name}" }) }
+            if it.name == "HEAD" || it.name == "objects" || it.name == "refs" { has += 1 }
+        }
+        if at == "" || places.contains(at) { continue }
+        if git {
+            // What it was a worktree of may be gone.
+            let empty = crucibled.trees.own_folder(here) is .Some(own) && !crucibled.trees.exists(own)
+            if !empty && !is_elsewhere(folder, here)? { found.push(at) }
+        } else if has == 3 {
+            // Tests may have a repository among their files.
+            if crucibled.git.run(folder, ["--literal-pathspecs", "ls-files", "-z", "--", "$at/HEAD"])?.whole_text()? == "" { found.push(at) }
+        }
+    }
+    found.sort()
+    found
+}
+
+/// Whether everything of the repository in `folder` is somewhere else than in the worktree `around`, apart from what it
+/// ignores. If Git cannot say, it is not.
+priv fn is_elsewhere(around: str, folder: str) -> bool needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let ran = crucibled.git.all(folder, [["rev-parse", "--path-format=absolute", "--git-common-dir"], ["status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none"]])?
+    if !ran[0].went() || !ran[1].went() || ran[1].out.len() > 0 { return false }
+    let common = std.text.lower(crucibled.win.plain(ran[0].text()?))
+    let beyond: Vec<str> = ["rev-list", "--max-count=1"]
+    if std.text.starts_with(common, "${std.text.lower(crucibled.win.plain(around))}/") {
+        // The last one is what the user put aside, which is there or not.
+        beyond.append_move(["--branches", "HEAD", "--glob=refs/stas[h]", "--not", "--remotes"])
+    } else {
+        // The branches of another repository stay when only a worktree of it goes.
+        beyond.append_move(["HEAD", "--not", "--branches", "--remotes", "--tags"])
+    }
+    let said = crucibled.git.run(folder, beyond)?
+    said.went() && said.out.len() == 0
+}
+
+/// Removes a worktree and keeps its branch. Says what is not saved, and then removes nothing unless `discard` says that
+/// it may be lost.
+///
+/// Git would follow junctions and empty the folders they lead to, and it forgets a worktree of which it could delete
+/// only a part. So it only gets to do its own part, once the folder is gone.
+pub fn remove(repository: str, folder: str, discard: bool) -> Vec<str> needs { crucibled.git.Git, std.sys.Fs, std.sys.Clock, crucibled.win.Sys } fails { crucibled.Refusal } {
+    let known = registered(repository, folder)?
+    if !discard {
+        let unsaved = unsaved(folder)?
+        if unsaved.len() > 0 { return unsaved }
+    }
+    let aside = set_aside(folder)?
+    // Windows keeps what a program still reads.
+    if !crucibled.git.run(repository, ["worktree", "remove", "--force", "--", folder.clone()])?.went() { delete(known)? }
+    delete(aside)?
+    []
+}
+
+priv fn delete(folder: str) needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if !(Act.Delete { folder: folder.clone() }.patiently()) { fail crucibled.git.trouble("could not delete all of $folder") }
+}
+
+/// Where the repository keeps what belongs to its worktree in `folder`. Fails if it is none of its own, or if the user
+/// locked it.
+priv fn registered(repository: str, folder: str) -> str needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let none = "$folder is no worktree of this repository"
+    let .Some(known) = crucibled.trees.own_folder(folder) else { fail crucibled.git.trouble(none) }
+    let common = crucibled.git.said(repository, ["rev-parse", "--path-format=absolute", "--git-common-dir"])?
+    let above = std.path.parent(known) catch { std.NotFound { .. } => fail crucibled.git.trouble(none) }
+    let back = crucibled.trees.said(std.path.join(known, "gitdir")) ?? ""
+    let ours = is_same(above, std.path.join(common, "worktrees")) && is_same(crucibled.trees.from(known, back), std.path.join(folder, ".git"))
+    if !ours { fail crucibled.git.trouble(none) }
+    if crucibled.trees.said(std.path.join(known, "locked")) is .Some(why) { fail crucibled.git.trouble("the worktree $folder is locked: $why") }
+    known
+}
+
+priv fn is_same(one: str, other: str) -> bool needs { std.sys.Fs } {
+    try { std.text.lower(crucibled.win.plain(std.sys.Fs.resolve(one)?)) == std.text.lower(crucibled.win.plain(std.sys.Fs.resolve(other)?)) } catch { std.sys.IoError { .. } => false }
+}
+
+/// Moves all that is in `folder` into a new one beside it, which is returned, and removes the empty folder. If a program
+/// holds on to something in there, everything stays as it was. Links are moved, not what they lead to.
+priv fn set_aside(folder: str) -> str needs { std.sys.Fs, std.sys.Clock, crucibled.win.Sys } fails { crucibled.Refusal } {
+    let aside = "$folder.removing-${crucibled.win.unique()}"
+    try { std.sys.Fs.make_dir_all(aside)? } catch { std.sys.IoError { .. } => fail crucibled.git.trouble("could not make a folder beside the worktree") }
+    if move_all(folder, aside) && (Act.DeleteEmpty { folder: folder.clone() }.patiently()) { return aside }
+    if !move_all(aside, folder) { fail crucibled.git.trouble("could not delete $folder, and part of it is now in $aside") }
+    try { std.sys.Fs.remove_tree(aside)? } catch { std.sys.IoError { .. } => () }
+    fail crucibled.git.trouble("could not delete $folder: a program still uses something in it")
+}
+
+priv fn move_all(from: str, to: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let inside = std.sys.Fs.list(from) catch { std.sys.IoError { .. } => return false }
+    // Until the end, it is a worktree, should this be interrupted.
+    for last in [false, true] {
+        for it in inside {
+            if (it.name == ".git") != last { continue }
+            let there = std.path.join(from, it.name)
+            let then = std.path.join(to, it.name)
+            if !(Act.Move { from: there, to: then }.patiently()) { return false }
+        }
+    }
+    true
+}
+
+priv enum Act { Move { from: str, to: str }, Delete { folder: str }, DeleteEmpty { folder: str } }
+
+/// Whether it worked, or there was nothing to do.
+priv fn Act.once(a: Act) -> bool needs { std.sys.Fs } {
+    try {
+        match a {
+            .Move { from, to } => std.sys.Fs.rename(from, to)?,
+            .Delete { folder } => if std.sys.Fs.exists(folder)? { std.sys.Fs.remove_tree(folder)? },
+            .DeleteEmpty { folder } => {
+                if std.sys.Fs.list(folder)?.len() > 0 { return false }
+                std.sys.Fs.remove_tree(folder)?
+            },
+        }
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+/// Windows refuses for as long as a program has something open, and many look into a file only for a moment.
+priv fn Act.patiently(a: Act) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    for pause in [50i64, 200, 1000] {
+        if a.once() { return true }
+        std.time.sleep(std.time.millis(pause))
+    }
+    a.once()
+}

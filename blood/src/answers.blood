@@ -159,6 +159,20 @@ pub fn answer(call: str, payload: [u8], id: u64, place: crucibled.desk.Place, mu
         l.w.field_u64("taken", taken)
         l.w.field("outgoing", crucibled.repository.outgoing(folder, place.base)?)
         l.respond(mut out)
+    } else if call == "remove_worktree" {
+        let .Some(tree) = place.tree else { fail crucibled.Refusal.because(.NoWorktree) }
+        let unsaved: Vec<str> = if is_there(folder) { crucibled.setups.remove(tree, asked.opt_bool("discard")? ?? false)? } else { [] }
+        one(mut out, id, "removed_worktree", "unsaved", unsaved)
+    } else if call == "save_worktree_setup" {
+        crucibled.setups.write(folder, asked.field("setup")?.decode<crucibled.model.Setup>()?)?
+        crucibled.messages.Letter.reply(mut out, id, "done").respond(mut out)
+    } else if call == "worktree_setup" {
+        let setup = crucibled.setups.read(folder)?
+        let l = crucibled.messages.Letter.reply(mut out, id, "worktree_setup")
+        let found: Option<crucibled.setups.Found> = if setup is .None { crucibled.setups.find(folder) } else { .None }
+        l.w.field("found", found)
+        l.w.field("setup", setup)
+        l.respond(mut out)
     } else { return files(call, mut asked, payload, id, folder, mut out)? }
     .Nothing
 }

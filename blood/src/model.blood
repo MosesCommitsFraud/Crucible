@@ -35,7 +35,7 @@ pub fn Action.are_usable(all: [Action]) -> bool {
 }
 
 /// How a new worktree of a project is made ready.
-@derive(std.Json, std.Eq)
+@derive(std.Json, std.Eq, std.Show)
 pub struct Setup {
     @std.Json(omit_empty: true) pub setup: str = "",
     @std.Json(omit_empty: true, default: true) pub copy: Vec<str>,
@@ -112,6 +112,10 @@ pub struct Queued {
     pub fresh: bool = false,
 }
 
+/// The files of a thread from before one of its turns.
+@derive(std.Json, std.Eq)
+pub struct Origin { pub thread: str, pub turn: str }
+
 @derive(std.Json, std.Eq)
 pub struct Thread {
     pub id: str,
@@ -127,6 +131,10 @@ pub struct Thread {
     /// The branch of its own worktree, and where that one starts.
     pub branch: Option<str>,
     pub base: Option<str>,
+    /// Whose files it started with, instead of those of a branch.
+    @std.Json(omit_empty: true) pub origin: Option<Origin>,
+    /// Whether it starts at what the server has, if that was said for this thread.
+    @std.Json(omit_empty: true) pub remote: Option<bool>,
     pub state: ThreadState = ThreadState.Active,
     pub pinned: bool = false,
     pub snoozed_until: Option<u64>,

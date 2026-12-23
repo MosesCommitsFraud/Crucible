@@ -75,7 +75,7 @@ pub enum Command {
         workdir: str,
         branch: Option<str>,
         base: Option<str>,
-        origin: Option<std.json.Value>,
+        origin: Option<crucibled.model.Origin>,
         beside: Option<str>,
         remote: Option<bool>,
         model: Option<str>,
@@ -204,12 +204,19 @@ pub fn State.decide(s: State, now: u64, mut ids: crucibled.model.Ids, move comma
             if s.threads.contains(id) { fail crucibled.conflict("this thread already exists") }
             if account == "" || workdir == "" { fail crucibled.invalid("a thread needs an account and a folder") }
             if branch is .None && base is .Some { fail crucibled.invalid("only a branch of its own can start somewhere") }
-            if branch is .Some || base is .Some || origin is .Some || beside is .Some || remote is .Some {
-                fail crucibled.invalid("the daemon in Blood does not know worktrees yet")
-            }
             if project is .Some(it) { project = .Some(s.project(it)?.id) }
+            if beside is .Some(it) {
+                let theirs = s.thread(it)?
+                if theirs.project is .None || theirs.project != project || origin is .Some(_) { fail crucibled.invalid("only a worktree of the same project can be shared") }
+            }
+            if origin is .Some(it) {
+                let theirs = s.thread(it.thread)?
+                if branch is .None || base is .Some(_) || theirs.project is .None || theirs.project != project {
+                    fail crucibled.invalid("only a branch in the same project can start at another thread")
+                }
+            }
             thread(crucibled.model.Thread {
-                id, project, title: "", account, model, effort, extras: std.Map.new(), mode, workdir, branch, base,
+                id, project, title: "", account, model, effort, extras: std.Map.new(), mode, workdir, branch, base, origin, remote,
                 snoozed_until: .None, revived: .None, settled: .None, kept: [], queue: [], native: .None, background: [], dropped: [], ran_on: .None,
                 created: now, updated: now,
             })
@@ -256,10 +263,18 @@ pub fn State.decide(s: State, now: u64, mut ids: crucibled.model.Ids, move comma
         .MarkUnread { thread: id } => thread(crucibled.model.Thread { unread: true, ..s.thread(id)? }),
         .SettleAlone { thread: id, on } => thread(crucibled.model.Thread { stays: !on, ..s.thread(id)? }),
         .DeleteThread { thread: id } => {
-            let id = s.thread(id)?.id
+            let was = s.thread(id)?
+            let id = was.id.clone()
             if s.works(id) { fail crucibled.Refusal.because(.Running) }
             let d = only(crucibled.model.Event.ThreadRemoved { id: id.clone() })
-            d.effects.push(Effect.Close { thread: id })
+            d.effects.push(Effect.Close { thread: id.clone() })
+            // Another one may still have to start with these files.
+            let needed = false
+            s.threads.for_each { _, kept => if kept.it.origin is .Some(from) && from.thread == was.id { needed = true } }
+            if !needed {
+                let root: Option<str> = if was.project is .Some(project) && s.projects.get_view(project) is .Some(kept) { .Some(kept.it.root.clone()) } else { .None }
+                d.effects.push(Effect.Forget { thread: id, folder: root ?? was.workdir.clone() })
+            }
             d
         },
     }

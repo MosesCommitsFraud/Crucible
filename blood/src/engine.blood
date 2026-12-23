@@ -5,7 +5,7 @@ pub linear struct Engine {
     pub state: crucibled.state.State,
     priv store: crucibled.store.Store,
     pub usual: crucibled.overview.Usual,
-    priv folder: str,
+    folder: str,
     pub log: str,
     /// What happened and was not told to the clients yet.
     pub news: Vec<crucibled.store.Numbered>,
@@ -86,7 +86,18 @@ priv fn Engine.placed(e: Engine, move command: crucibled.state.Command) -> cruci
     match move command {
         .CreateThread { id, project, account, workdir, branch, base, origin, beside, remote, model, effort, mode } => {
             if account != ACCOUNT { fail crucibled.Refusal.because(.NoAccount) }
-            if project is .None && workdir == "" && branch is .None {
+            if beside is .Some(it) {
+                let theirs = e.state.threads.get_view(crucibled.model.id(it)?)
+                if theirs is .Some(kept) && kept.it.branch is .Some(_) {
+                    workdir = kept.it.workdir.clone()
+                    branch = kept.it.branch.clone()
+                    base = kept.it.base.clone()
+                } else { fail crucibled.Refusal.because(.NoWorktree) }
+            } else if branch is .Some(_) {
+                let root: Option<str> = if project is .Some(it) && e.state.projects.get_view(crucibled.model.id(it)?) is .Some(kept) { .Some(kept.it.root.clone()) } else { .None }
+                let .Some(root) = root else { fail crucibled.invalid("a worktree needs a project") }
+                workdir = e.place_of_tree(crucibled.model.id(id)?, root)
+            } else if project is .None && workdir == "" {
                 workdir = "${e.folder}\\folders\\${crucibled.model.id(id)?}"
                 try { std.sys.Fs.make_dir_all(workdir)? } catch {
                     std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "could not make a folder: $kind" },

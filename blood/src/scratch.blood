@@ -36,7 +36,7 @@ pub fn lasting() -> Vec<str> { ["-c", "core.fsync=objects,reference", "-c", "cor
 /// as they are seen from the repository around this one.
 pub fn Scratch.new(folder: str, traceless: bool, prefix: str) -> Scratch needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
     let found = crucibled.git.lines(crucibled.git.run(folder, ["rev-parse", "--show-prefix", "--git-path", "index", "--git-path", "objects"])?.whole_text()?)
-    let original = crucibled.win.plain(std.path.join(folder, found[1]))
+    let original = crucibled.trees.from(folder, found[1])
     let dir = temporary()?
     errdefer remove(dir)
     let index = "$dir\\index"
@@ -47,7 +47,7 @@ pub fn Scratch.new(folder: str, traceless: bool, prefix: str) -> Scratch needs {
     }
     let environment: Vec<str> = ["GIT_INDEX_FILE=$index"]
     if traceless {
-        let known = crucibled.win.plain(std.path.join(folder, found[2]))
+        let known = crucibled.trees.from(folder, found[2])
         try { std.sys.Fs.make_dir_all("$dir\\objects")? } catch { std.sys.IoError { .. } => fail crucibled.git.trouble("could not make a temporary folder") }
         // A path with the list's own separator in it cannot be handed over. Git then cleans up later.
         if !std.text.contains(known, ";") { environment.append_move(["GIT_OBJECT_DIRECTORY=$dir\\objects", "GIT_ALTERNATE_OBJECT_DIRECTORIES=$known"]) }

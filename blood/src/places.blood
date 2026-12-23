@@ -63,3 +63,49 @@ pub fn Engine.note_in(mut e: Engine, thread: str, text: str) needs { std.sys.Fs,
     let id = e.ids.next()
     e.hear(thread, .Item { id, kind: .Notice { text: text.clone() } })
 }
+
+/// A worktree of a thread is made in here.
+priv fn Engine.trees(e: Engine) -> str { "${e.folder}\\worktrees" }
+
+/// Where the worktree of a new thread goes. The end of an id is random, its start is the time.
+pub fn Engine.place_of_tree(e: Engine, thread: str, root: str) -> str {
+    let name = std.path.file_name(crucibled.win.plain(root)) catch { std.NotFound { .. } => "project" }
+    "${e.trees()}\\$name-${thread[thread.len() - 8..]}"
+}
+
+/// The thread's own worktree, there or not.
+pub fn Engine.tree(e: Engine, thread: str) -> Option<crucibled.trees.Tree> {
+    let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
+    let it = kept.it
+    let .Some(branch) = it.branch.clone() else { return .None }
+    let .Some(project) = it.project.clone() else { return .None }
+    let .Some(of) = e.state.projects.get_view(project) else { return .None }
+    let origin: Option<str> = if it.origin is .Some(from) { .Some(crucibled.keep.of_turn(from.thread, from.turn, "start")) } else { .None }
+    let first: Vec<str> = []
+    for action in of.it.actions { if action.on_worktree && action.first { first.push(action.command.clone()) } }
+    .Some(crucibled.trees.Tree {
+        repository: of.it.root.clone(), folder: it.workdir.clone(), branch, base: it.base.clone(), origin, remote: it.remote ?? e.usual.trees.remote,
+        setup: of.it.setup.clone(), first,
+    })
+}
+
+/// Lets go of the worktree of a thread at rest, so that nobody changes anything in it.
+pub fn Engine.release(mut e: Engine, mut place: crucibled.desk.Place) fails { crucibled.Refusal } {
+    let tree = e.tree(place.thread)
+    if !std.text.starts_with(std.text.lower(crucibled.win.plain(place.folder)), "${std.text.lower(crucibled.win.plain(e.trees()))}/") { tree = .None }
+    if tree is .None { fail crucibled.Refusal.because(.NoWorktree) }
+    if place.busy { fail crucibled.Refusal.because(.Running) }
+    place.tree = tree
+    let users: Vec<str> = []
+    e.state.threads.for_each { id, kept => if kept.it.workdir == place.folder { users.push(id.clone()) } }
+    for thread in move users { e.todo.push(crucibled.state.Effect.Close { thread }) }
+}
+
+/// The user agrees to what a file in the project is about to say.
+pub fn Engine.agree_to(mut e: Engine, project: str, setup: crucibled.model.Setup)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    e.ids.renew()
+    let command = std.bytes.Bytes.new()
+    command.push_str("{\"command\":\"agree_to_setup\",\"project\":\"$project\",\"setup\":${std.json.encode(setup)}}")
+    let _ = e.run(e.ids.next(), command.view_range(0, command.len()))?
+}

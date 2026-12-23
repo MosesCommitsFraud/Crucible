@@ -1,0 +1,164 @@
+/// Makes worktrees for threads.
+namespace crucibled.trees
+
+/// The worktree a thread has for itself.
+pub struct Tree {
+    pub repository: str,
+    pub folder: str,
+    pub branch: str,
+    /// The branch or commit it starts at.
+    pub base: Option<str>,
+    /// The checkpoint it starts with instead.
+    pub origin: Option<str>,
+    /// A new one starts at what the server has.
+    pub remote: bool,
+    /// What the user agreed to.
+    pub setup: Option<crucibled.model.Setup>,
+    /// What runs before the agent begins.
+    pub first: Vec<str>,
+}
+
+pub fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false } }
+
+/// What a small file says, without the ends of it. None if there is none.
+fn said(path: str) -> Option<str> needs { std.sys.Fs } {
+    try { .Some(std.text.trim(std.text.from_utf8_lossy(std.sys.Fs.read(path)?.view_of()))) } catch { std.sys.IoError { .. } => .None }
+}
+
+/// Where the repository keeps what belongs to the worktree in `folder` alone. None if it is no worktree.
+pub fn own_folder(folder: str) -> Option<str> needs { std.sys.Fs } {
+    let git = std.path.join(folder, ".git")
+    let about = std.sys.Fs.stat(git) catch { std.sys.IoError { .. } => return .None }
+    if about.kind != .File { return .None }
+    let .Some((_, place)) = crucibled.git.cut(said(git)?, "gitdir:") else { return .None }
+    .Some(from(folder, std.text.trim(place)))
+}
+
+/// Where a path leads that Git wrote down in a folder. It may be a whole one.
+pub fn from(folder: str, place: str) -> str {
+    let whole = std.path.OsPath.from_str(place.clone()).is_absolute() || std.text.starts_with(place, "/") || (place.len() > 1 && place[1..2] == ":")
+    if whole { crucibled.win.plain(place) } else { crucibled.win.plain("${crucibled.win.plain(folder)}/$place") }
+}
+
+/// What Git itself locks a worktree with while it makes one.
+priv const UNFINISHED: str = "initializing"
+
+/// Whether Git was interrupted while it made the worktree in `folder`. Until it is done, it says so in the repository.
+priv fn half_made(folder: str) -> bool needs { std.sys.Fs } {
+    let inside = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => return false }
+    if inside.len() == 0 { return true }
+    own_folder(folder) is .Some(own) && said(std.path.join(own, "locked")) is .Some(why) && why == UNFINISHED
+}
+
+/// In Git's own folder for the worktree, until it is ready.
+priv const PENDING: str = "crucible-setup"
+
+/// Whether it still has to be made, or made ready.
+pub fn Tree.is_missing(t: Tree) -> bool needs { std.sys.Fs } { !t.is_made() || t.is_pending() }
+
+priv fn Tree.is_made(t: Tree) -> bool needs { std.sys.Fs } { exists(t.folder) && !half_made(t.folder) }
+
+pub fn Tree.is_pending(t: Tree) -> bool needs { std.sys.Fs } { own_folder(t.folder) is .Some(own) && exists(std.path.join(own, PENDING)) }
+
+pub fn Tree.finish(t: Tree) needs { std.sys.Fs } {
+    let .Some(own) = own_folder(t.folder) else { return }
+    try { std.sys.Fs.remove(std.path.join(own, PENDING))? } catch { std.sys.IoError { .. } => () }
+}
+
+/// Makes it, unless it is there. It is not ready until [[Tree.finish]].
+pub fn Tree.make(t: Tree) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    if t.is_made() { return }
+    let known = crucibled.git.holds(t.repository, ["show-ref", "--verify", "--quiet", "refs/heads/${t.branch}"])?
+    // Someone may have deleted the branch here, but not the work on it.
+    let pushed: Option<str> = if known { .None } else { pushed(t.repository, t.branch)? }
+    if pushed is .None && t.origin is .Some(kept) { add(t, known, .None, .Some(kept.clone()))? } else {
+        let tip: Option<str> = if known || pushed is .Some(_) || !t.remote { pushed } else { server_tip(t.repository, t.base) catch { crucibled.Refusal { .. } => .None } }
+        add(t, known, if tip is .Some(_) { tip } else { t.base.clone() }, .None)?
+    }
+    let .Some(own) = own_folder(t.folder) else { fail crucibled.git.trouble("it is no worktree") }
+    try { std.sys.Fs.write(std.path.join(own, PENDING), [])? } catch { std.sys.IoError { .. } => fail crucibled.git.trouble("could not write into the repository") }
+}
+
+/// Where a branch was last seen on a server. New ones get a name that none there has, so it is this one.
+priv fn pushed(repository: str, branch: str) -> Option<str> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let of: Option<str> = crucibled.remote.Settings.read(crucibled.git.run(repository, crucibled.remote.asked())?)?.of(branch)
+    let .Some(remote) = move of else { return .None }
+    crucibled.git.found(repository, ["rev-parse", "--verify", "--quiet", "refs/remotes/$remote/$branch^{commit}"])?
+}
+
+/// What the server has now of a branch, or of the one the folder is on: of the one it follows there, or else of the
+/// one with its name. None if there is none, or the server cannot be asked and never was.
+priv fn server_tip(folder: str, branch: Option<str>) -> Option<str> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let on: Option<str> = if branch is .Some(_) { branch.clone() } else { crucibled.git.found(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"])? }
+    let .Some(branch) = move on else { return .None }
+    let format = "--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)%00"
+    let said = crucibled.git.names(crucibled.git.run(folder, ["for-each-ref", format, "refs/heads/$branch"])?.whole_text()?)
+    if said.len() < 3 { return .None }
+    // It follows another branch here.
+    if said[0] == "." { return .None }
+    let (remote, theirs, ours) = if said[0] == "" { ("origin", "refs/heads/$branch", "refs/remotes/origin/$branch") } else { (said[0].clone(), said[1].clone(), said[2].clone()) }
+    if !crucibled.git.holds(folder, ["remote", "get-url", remote.clone()])? { return .None }
+    // Without an answer, what is known from the last time has to do.
+    let _ = crucibled.git.run(folder, ["fetch", "--quiet", remote.clone(), "+$theirs:$ours"])?
+    crucibled.git.found(folder, ["rev-parse", "--verify", "--quiet", "$ours^{commit}"])?
+}
+
+/// Checks the branch out in a new folder, or in one where that was interrupted. A branch that does not exist yet starts
+/// at the branch or the whole commit `base`, or without one at what the repository is on. With `kept` it starts where
+/// that checkpoint was made, and the worktree has the files from then, also those that were not committed.
+priv fn add(t: Tree, known: bool, base: Option<str>, kept: Option<str>) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let repository = t.repository.clone()
+    let branch = t.branch.clone()
+    if !crucibled.git.holds(repository, ["check-ref-format", "refs/heads/$branch"])? { fail crucibled.git.trouble("\"$branch\" cannot be the name of a branch") }
+    let above = std.path.parent(crucibled.win.plain(t.folder)) catch { std.NotFound { .. } => fail crucibled.git.trouble("could not create ${t.folder}") }
+    try { std.sys.Fs.make_dir_all(above)? } catch { std.sys.IoError { .. } => fail crucibled.git.trouble("could not create $above") }
+    if half_made(t.folder) && exists(std.path.join(t.folder, ".git")) {
+        // Nobody has worked in there yet. Asked twice, Git also removes what is locked.
+        crucibled.git.run(repository, ["worktree", "remove", "--force", "--force", t.folder.clone()])?.done()?
+    }
+    // A folder that was deleted by hand is still registered. `--force` replaces that entry, but never takes a folder
+    // that exists or a branch that is in use elsewhere, which is checked first.
+    if known && checked_out(repository, "refs/heads/$branch")? is .Some(other) && exists(other) {
+        fail crucibled.git.trouble("the branch \"$branch\" is already used in $other")
+    }
+    let start = "HEAD"
+    // What is kept there, empty if that does not count.
+    let then_kept = ""
+    if kept is .Some(name) {
+        then_kept = name.clone()
+        let then = crucibled.git.found(repository, ["rev-parse", "--verify", "--quiet", "$name^1"])?
+        // There was no commit yet that the branch could start at.
+        if then is .Some(it) && crucibled.keep.stands_in(repository, it)? { then = crucibled.git.found(repository, ["rev-parse", "--verify", "--quiet", "HEAD"])? }
+        if known {
+            // Once there are commits on the branch, they are what counts.
+            if then is .None || then != crucibled.past.tip(repository, branch)? { then_kept = "" }
+        } else { start = then ?? fail crucibled.git.trouble("the files from back then are no longer kept") }
+    } else if base is .Some(base) && !known {
+        start = crucibled.past.tip(repository, base)? ?? whole_commit(repository, base)? ?? fail crucibled.git.trouble("there is no branch \"$base\"")
+    }
+    let arguments: Vec<str> = ["worktree", "add", "--quiet", "--force"]
+    // Until the files are there too, it is only half made.
+    if then_kept != "" { arguments.append_move(["--lock", "--reason", UNFINISHED]) }
+    if known { arguments.append_move([t.folder.clone(), branch]) } else { arguments.append_move(["--no-track", "-b", branch, t.folder.clone(), start]) }
+    crucibled.git.run(repository, arguments)?.done()?
+    if then_kept == "" { return }
+    crucibled.keep.replace(t.folder, "HEAD", then_kept)?
+    if crucibled.keep.staged(t.folder, then_kept)? is .Some(index) { crucibled.keep.stage(t.folder, index)? }
+    crucibled.git.run(repository, ["worktree", "unlock", t.folder.clone()])?.done()?
+}
+
+/// The name itself, if it is the whole name of a commit that is there.
+priv fn whole_commit(repository: str, name: str) -> Option<str> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    if !crucibled.git.is_id(name) { return .None }
+    crucibled.git.found(repository, ["rev-parse", "--verify", "--quiet", "$name^{commit}"])?
+}
+
+/// The folder a branch is checked out in.
+priv fn checked_out(repository: str, name: str) -> Option<str> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let place: Option<str> = .None
+    for it in crucibled.git.names(crucibled.git.run(repository, ["worktree", "list", "--porcelain", "-z"])?.whole_text()?) {
+        if crucibled.repository.below(it, "worktree ") is .Some(folder) { place = .Some(folder) }
+        if it == "branch $name" { return place }
+    }
+    .None
+}

@@ -2,16 +2,18 @@
 namespace crucibled.hands
 
 /// A turn whose agent does not know of it yet, because its folder is being made ready.
-priv struct Preparing { thread: str, turn: str, text: str, number: u64, due: u64 }
+priv struct Preparing { thread: str, turn: str, text: str, number: u64, making: Option<u64>, due: Option<u64> }
 
 pub struct Hands {
     priv desk: crucibled.desk.Desk,
     priv preparing: Vec<Preparing>,
     /// Turns that ended before their agent began. There is nothing to compare in them.
     priv unbegun: Vec<str>,
+    /// What the workers need not go on with.
+    priv stopped: Vec<u64>,
 }
 
-pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [] } }
+pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [] } }
 
 /// Keeping the files takes at most so long. After that, the agent begins without it.
 priv const PATIENCE: u64 = 10_000
@@ -30,8 +32,14 @@ pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, pay
             way = .Recall
             place.running = engine.state.active_turn(place.thread) is .Some(works) && works.id == crucibled.model.id(turn)?
         }
+        if asked.call == "remove_worktree" { engine.release(mut place)? }
         place
     } else { engine.project_place(crucibled.model.id(asked.message.field("project")?.as_str()?)?)? }
+    if asked.call == "save_worktree_setup" {
+        let project = crucibled.model.id(asked.message.field("project")?.as_str()?)?
+        // Says no if the project is not trusted.
+        engine.agree_to(project, asked.message.field("setup")?.decode<crucibled.model.Setup>()?)?
+    }
     let kept = std.bytes.Bytes.new()
     kept.push_bytes(payload)
     let _ = h.desk.add(place, way, .Answer { client, id: asked.id, call: asked.call.clone(), payload: kept })
@@ -69,11 +77,17 @@ priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, mut engine: cr
             let text = engine.first_message(thread, turn) ?? ""
             h.prepare(thread, turn, text, engine)
         },
+        .Forget { thread, folder } => {
+            let _ = h.desk.add(crucibled.desk.Place { folder: folder.clone(), thread: thread.clone() }, .Change, .Forget)
+            true
+        },
         .Interrupt { thread, .. } => {
             let .Some(at) = h.preparing.find_index { it => it.thread == thread } else { return false }
             let was = h.preparing.swap_remove(at) catch { std.NotFound { .. } => return false }
-            let _ = h.desk.drop(was.number)
-            h.unbegun.push(was.turn)
+            if was.making is .Some(number) { let _ = h.desk.drop(number) }
+            if !h.desk.drop(was.number) { h.stopped.push(was.number) }
+            // A new worktree may have something in it by then.
+            if was.due is .Some(_) { h.unbegun.push(was.turn) }
             engine.hear(thread, .TurnEnded { how: .Stopped, usage: .None })
             true
         },
@@ -84,9 +98,17 @@ priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, mut engine: cr
 /// Makes the folder ready first, if there is something to do in it.
 priv fn Hands.prepare(mut h: Hands, thread: str, turn: str, text: str, engine: crucibled.engine.Engine) -> bool needs { std.sys.Fs, std.sys.Clock } {
     let .Some(place) = engine.known_place(thread) else { return false }
-    if !crucibled.git.in_repository(place.folder) { return false }
-    let number = h.desk.add(place, .Keep, .Prepare { turn: turn.clone() })
-    h.preparing.push(Preparing { thread: thread.clone(), turn: turn.clone(), text: text.clone(), number, due: crucibled.engine.now() + PATIENCE })
+    let making: Option<u64> = .None
+    place.tree = engine.tree(thread)
+    if place.tree is .Some(tree) && (tree.is_missing() || h.desk.places()) {
+        // Nobody can say what will be there while one is being made or removed.
+        let again = engine.known_place(thread) ?? place.clone()
+        again.tree = .Some(tree.clone())
+        making = .Some(h.desk.add(again, .Change, .Make))
+    } else if !crucibled.git.in_repository(place.folder) { return false }
+    let number = h.desk.add(place, if making is .Some(_) { .Change } else { .Keep }, .Prepare { turn: turn.clone() })
+    let due: Option<u64> = if making is .None { .Some(crucibled.engine.now() + PATIENCE) } else { .None }
+    h.preparing.push(Preparing { thread: thread.clone(), turn: turn.clone(), text: text.clone(), number, making, due })
     true
 }
 
@@ -95,11 +117,11 @@ pub fn Hands.wake(mut h: Hands, mut agents: crucibled.agents.Agents, mut port: c
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let now = crucibled.engine.now()
     let next: Option<u64> = .None
-    while (h.preparing.find_index { it => now >= it.due }) is .Some(at) {
+    while (h.preparing.find_index { it => it.due is .Some(due) && now >= due }) is .Some(at) {
         let it = h.preparing.swap_remove(at) catch { std.NotFound { .. } => return next }
         begin(it, false, mut agents, mut port, mut engine)
     }
-    for it in h.preparing { next = .Some(std.num.min(next ?? PATIENCE, it.due - now)) }
+    for it in h.preparing { if it.due is .Some(due) { next = .Some(std.num.min(next ?? PATIENCE, due - now)) } }
     next
 }
 
@@ -112,13 +134,22 @@ priv fn begin(it: Preparing, kept: bool, mut agents: crucibled.agents.Agents, mu
 /// Takes in what a worker did, apart from the answer in it.
 pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
-    h.desk.done(it.number)
+    if !it.goes_on { h.desk.done(it.number) }
+    if (h.stopped.find_index { number => number == it.number }) is .Some(at) && !it.goes_on { let _ = h.stopped.swap_remove(at) catch { std.NotFound { .. } => return } }
     if it.said != "" { crucibled.log.note(engine.log, it.said) }
     match it.then {
         .Nothing => (),
         .Restored { folder } => engine.restored(folder),
         .Branched { thread, was, branch } => engine.branched(thread, was, branch),
         .RanOn { thread, branch } => engine.ran_on(thread, branch),
+        .Nearly => if (h.preparing.find_index { p => p.number == it.number }) is .Some(at) { h.preparing[at].due = .Some(crucibled.engine.now() + PATIENCE) },
+        .Heard(heard) => if (h.preparing.find_index { p => p.number == it.number }) is .Some(at) { engine.hear(h.preparing[at].thread.clone(), heard.clone()) },
+        .Unready { why, failed } => {
+            let .Some(at) = h.preparing.find_index { p => p.number == it.number || p.making == Option.Some(it.number) } else { return }
+            let was = h.preparing.swap_remove(at) catch { std.NotFound { .. } => return }
+            let _ = h.desk.drop(was.number)
+            engine.hear(was.thread, if failed { .TurnEnded { how: .Failed { error: why.clone() }, usage: .None } } else { .Exited { error: .Some(why.clone()) } })
+        },
         .Ready { kept } => {
             // The user may have stopped the turn meanwhile.
             let .Some(at) = h.preparing.find_index { p => p.number == it.number } else { return }
@@ -128,8 +159,9 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
     }
 }
 
-/// Lets the workers begin with what can be done now.
-pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>) {
+/// Lets the workers begin with what can be done now, and end what nobody waits for.
+pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, stops: std.sync.Mutex<Vec<u64>>) {
+    stops.with { mut all => if all.len() != h.stopped.len() { all = h.stopped.clone() } }
     for job in move h.desk.next() { let _ = jobs.send(move job) }
 }
 

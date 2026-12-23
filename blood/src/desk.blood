@@ -15,6 +15,8 @@ pub struct Place {
     pub busy: bool = false,
     /// The turn that is asked about still runs.
     pub running: bool = false,
+    /// The worktree that is made for the thread.
+    pub tree: Option<crucibled.trees.Tree> = Option.None,
 }
 
 /// How something gets along with what else happens in a folder.
@@ -48,6 +50,10 @@ pub enum Work {
     Keep { turn: str, moment: str },
     /// Makes sure that a turn can begin: that its folder is there, and that it is kept how the files are.
     Prepare { turn: str },
+    /// Makes the thread's own worktree, or makes sure that there is one.
+    Make,
+    /// Nobody needs what was kept for a thread that is gone.
+    Forget,
 }
 
 pub struct Job { pub number: u64, pub place: Place, pub work: Work, uses: Vec<Use> }
@@ -63,10 +69,18 @@ pub enum Then {
     RanOn { thread: str, branch: Option<str> },
     /// The turn can begin.
     Ready { kept: bool },
+    /// It cannot, because its worktree could not be made ready.
+    Unready { why: str, failed: bool },
+    /// Only the files still have to be kept.
+    Nearly,
+    /// Something to be seen in the turn that waits.
+    Heard(crucibled.state.Heard),
 }
 
 pub struct Done {
     pub number: u64,
+    /// More of it comes later.
+    pub goes_on: bool = false,
     /// Who hears `frame`.
     pub client: u64 = 0,
     pub frame: std.bytes.Bytes = std.bytes.Bytes.new(),
@@ -80,10 +94,12 @@ pub struct Desk { priv waiting: Vec<Job>, priv running: Vec<(u64, Vec<Use>)>, pr
 
 pub fn Desk.new() -> Desk { Desk { waiting: [], running: [], last: 0 } }
 
-/// Takes something in, and says its number.
+/// Takes something in, and says its number. Worktrees are made and removed one after the other.
 pub fn Desk.add(mut d: Desk, move place: Place, way: Way, move work: Work) -> u64 {
     d.last += 1
     let uses: Vec<Use> = [Use { folder: std.text.lower(crucibled.win.plain(place.folder)), way }]
+    let places = work is .Make || work is .Answer { call, .. } && call == "remove_worktree"
+    if places { uses.push(Use { folder: "worktrees", way: .Change }) }
     d.waiting.push(Job { number: d.last, place, work, uses })
     d.last
 }
@@ -108,6 +124,12 @@ priv fn clash(one: Vec<Use>, other: Vec<Use>) -> bool {
     false
 }
 
+/// Whether a worktree is being made or removed, or will be.
+pub fn Desk.places(d: Desk) -> bool {
+    let one = Use { folder: "worktrees", way: .Change }
+    d.running.find_index { it => clash(it.1, [Use { folder: one.folder.clone(), way: one.way }]) } is .Some(_) || d.waiting.find_index { it => clash(it.uses, [Use { folder: one.folder.clone(), way: one.way }]) } is .Some(_)
+}
+
 pub fn Desk.is_busy(d: Desk) -> bool { d.running.len() > 0 }
 
 pub fn Desk.done(mut d: Desk, number: u64) {
@@ -125,10 +147,10 @@ pub fn Desk.drop(mut d: Desk, number: u64) -> bool {
 pub fn way_of(call: str) -> Option<Way> {
     match call {
         "repository" | "tracking" | "outgoing" | "uncommitted" | "names" | "files_at" | "file_at" | "history" | "steps" | "blame" | "commit_diff" => .Some(.Look),
-        "files" | "project_files" | "ignored_files" | "take_file" | "place_file" | "search" | "file" | "file_part" | "create_file" | "move_file" | "save_file" => .Some(.Look),
+        "worktree_setup" | "save_worktree_setup" | "files" | "project_files" | "ignored_files" | "take_file" | "place_file" | "search" | "file" | "file_part" | "create_file" | "move_file" | "save_file" => .Some(.Look),
         "changes" | "compared" => .Some(.Look),
         "changes_since" => .Some(.Recall),
-        "restore" | "discard" | "commit" | "commit_part" | "push" | "catch_up" | "switch" | "init_repository" | "sync" | "go_back" => .Some(.Change),
+        "restore" | "discard" | "commit" | "commit_part" | "push" | "catch_up" | "switch" | "init_repository" | "sync" | "go_back" | "remove_worktree" => .Some(.Change),
         _ => .None,
     }
 }
@@ -137,22 +159,35 @@ pub fn way_of(call: str) -> Option<Way> {
 pub fn is_of_thread(call: str) -> bool {
     match call {
         "outgoing" | "uncommitted" | "files" | "search" | "file" | "file_part" | "create_file" | "move_file" | "save_file" => true,
-        "changes" | "compared" | "changes_since" | "restore" | "discard" | "commit" | "commit_part" | "push" | "catch_up" => true,
+        "changes" | "compared" | "changes_since" | "restore" | "discard" | "commit" | "commit_part" | "push" | "catch_up" | "remove_worktree" => true,
         _ => false,
     }
 }
 
+/// Tells the loop what happens meanwhile.
+pub fn tell(results: std.sync.Channel<Done>, bell: crucibled.win.Bell, number: u64, move heard: crucibled.state.Heard) needs { crucibled.win.Sys } {
+    results.send(Done { number, goes_on: true, then: .Heard(heard) })
+    bell.ring()
+}
+
+/// Whether nobody waits any more for what is being done under this number.
+pub fn is_stopped(stops: std.sync.Mutex<Vec<u64>>, number: u64) -> bool { stops.with { mut all => all.contains(number) } }
+
 /// One of them. Ends when there is nothing more to be done and nothing will come.
-pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell: crucibled.win.Bell)
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell: crucibled.win.Bell, stops: std.sync.Mutex<Vec<u64>>)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     loop {
         let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => return }
-        done.send(move job.carry_out())
+        done.send(move job.carry_out(done, bell, stops))
         bell.ring()
     }
 }
 
-priv fn Job.carry_out(move job: Job) -> Done needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+/// The error of a turn that never began, because the command that makes its worktree ready failed.
+priv const SETUP_FAILED: str = "the setup of the worktree failed"
+
+priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: crucibled.win.Bell, stops: std.sync.Mutex<Vec<u64>>) -> Done
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let Job { number, place, work, .. } = move job
     match move work {
         .Answer { client, id, call, payload } => {
@@ -181,7 +216,28 @@ priv fn Job.carry_out(move job: Job) -> Done needs { crucibled.git.Git, crucible
             if place.repository is .Some(_) { return Done { number, said } }
             Done { number, said, then: .RanOn { thread: place.thread, branch } }
         },
+        .Make => {
+            let .Some(tree) = place.tree else { return Done { number } }
+            try { tree.make()? } catch { crucibled.Refusal { message, .. } => return Done { number, then: .Unready { why: message.clone(), failed: false }, said: message } }
+            Done { number }
+        },
+        .Forget => {
+            let said = try {
+                if crucibled.git.in_repository(place.folder) { crucibled.keep.forget(place.folder, place.thread)? }
+                ""
+            } catch { crucibled.Refusal { message, .. } => "what was kept for a deleted thread stays: $message" }
+            Done { number, said }
+        },
         .Prepare { turn } => {
+            if place.tree is .Some(tree) && tree.is_pending() {
+                let good = crucibled.setups.begin(tree, number, results, bell, stops) catch {
+                    crucibled.Refusal { message, .. } => return Done { number, then: .Unready { why: message.clone(), failed: false }, said: message },
+                }
+                if !good { return Done { number, then: .Unready { why: SETUP_FAILED, failed: true } } }
+                tree.finish()
+            }
+            results.send(Done { number, goes_on: true, then: .Nearly })
+            bell.ring()
             let said = kept(place, crucibled.keep.of_turn(place.thread, turn, "start"))
             Done { number, then: .Ready { kept: said == "" }, said }
         },

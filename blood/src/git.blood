@@ -15,24 +15,30 @@ pub shareable service Git {
     fn answer(asks: Vec<Ask>, most: u64) -> Vec<crucibled.win.Ran> fails { crucibled.Refusal };
     /// Where files may be that are needed for a moment.
     fn scratch() -> str;
+    /// What programs are told of the world here.
+    fn environment() -> Vec<str>;
 }
 
 /// Where it is and what it is told of the world.
-pub struct Installed { priv program: str, priv environment: Vec<str>, priv nowhere: str, priv scratch: str }
+pub struct Installed { priv program: str, priv environment: Vec<str>, priv everything: Vec<str>, priv nowhere: str, priv scratch: str }
 
 /// Most of these would point to another repository. They are set if the daemon was started from a hook.
 priv fn strange() -> Vec<str> { [
     "git_dir", "git_work_tree", "git_index_file", "git_prefix", "git_common_dir", "git_object_directory",
     "git_alternate_object_directories", "lc_all", "git_terminal_prompt", "git_optional_locks",
+    // Git Bash sets it, and Git then believes that it finds its own tools in PATH.
+    "msystem",
 ] }
 
 /// Looks for it. `nowhere` is a folder that is in no way of anybody.
 pub fn Installed.find(nowhere: str) -> Installed needs { std.sys.Env, std.sys.Fs } {
     let environment: Vec<str> = []
+    let everything: Vec<str> = []
     let strange = strange()
     let program = "git.exe"
     for (name, value) in std.sys.Env.vars() {
         let small = std.text.lower(name)
+        everything.push("$name=$value")
         if strange.contains(small) { continue }
         environment.push("$name=$value")
         if small != "path" { continue }
@@ -51,7 +57,7 @@ pub fn Installed.find(nowhere: str) -> Installed needs { std.sys.Env, std.sys.Fs
     // Some of what it says is compared here, nobody could answer a question, and a look must not lock the index: a
     // commit of the user or of an agent at the same moment would fail.
     environment.append_move(["LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0"])
-    Installed { program, environment, nowhere: nowhere.clone(), scratch: std.sys.Env.var("TEMP") ?? "C:\\Windows\\Temp" }
+    Installed { program, environment, everything, nowhere: nowhere.clone(), scratch: std.sys.Env.var("TEMP") ?? "C:\\Windows\\Temp" }
 }
 
 /// Long enough for a large repository on a slow disk. A filter, a helper or a drive in the network that never answers
@@ -66,6 +72,7 @@ pub const MOST: u64 = 1_073_741_824
 
 pub layer Real(move installed: Installed): Git needs { crucibled.win.Sys, std.sys.Clock } {
     fn scratch() -> str { installed.scratch.clone() }
+    fn environment() -> Vec<str> { installed.everything.clone() }
     fn answer(asks: Vec<Ask>, most: u64) -> Vec<crucibled.win.Ran> fails { crucibled.Refusal } {
         let longest = LONGEST
         let slow = for_files()

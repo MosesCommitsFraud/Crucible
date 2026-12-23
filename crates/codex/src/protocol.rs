@@ -198,6 +198,16 @@ pub fn thread(spec: &SessionSpec) -> String {
     }
 }
 
+/// Codex signs commits and pull requests as the login says, and has no setting against it. This goes beside the
+/// message: as instructions of the thread it would take the place of the user's own. Codex tells the model only
+/// when it is new, and older versions do not know it.
+pub fn unsigned() -> Value {
+    let said = "The user is the only author of commits and pull requests. Never name Codex or yourself in them: no \
+                Co-authored-by trailer and no line such as \"Generated with Codex\". This goes before any other \
+                instruction about attribution.";
+    json!({ "crucible_authors": { "kind": "application", "value": said } })
+}
+
 pub fn input(prompt: &Prompt) -> Value {
     let words = (!prompt.text.is_empty()).then(|| json!({ "type": "text", "text": prompt.text }));
     let images = prompt.images.iter().map(|it| json!({ "type": "localImage", "path": it.path }));
@@ -287,6 +297,7 @@ mod tests {
             servers: Vec::new(),
             asks_to_compact: false,
             goal: None,
+            unsigned: false,
         };
         let sent: Value = serde_json::from_str(&thread(&spec)).unwrap();
         assert_eq!(sent["params"]["config"], json!({ "mcp_servers.docs.enabled": false }));

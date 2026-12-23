@@ -4897,11 +4897,13 @@ impl Worker {
             asks_to_compact: self.tuning.idle(&thread.account).unwrap_or(self.state.terms.idle)
                 != crucible_proto::Idle::Never,
             goal: thread.goal.clone(),
+            unsigned: self.state.repos.of(thread.project).1,
         };
-        // A token was made new meanwhile. That is no reason to stop what runs.
+        // A token was made new meanwhile, or a setting changed. That is no reason to stop what runs.
         let works = self.state.active_turn(id).is_some_and(|it| it.state != TurnState::Starting);
         if let Some(open) = self.sessions.get(&id).filter(|_| works) {
             spec.servers = open.spec.servers.clone();
+            spec.unsigned = open.spec.unsigned;
         }
         let provider: Option<Arc<dyn Provider>> = self.providers.get(&thread.account).cloned();
         let off = self.tuning.off(&thread.account, thread.project);

@@ -50,6 +50,8 @@ pub struct SessionSpec {
     pub asks_to_compact: bool,
     /// What the thread works toward, as it was known last.
     pub goal: Option<crucible_proto::Goal>,
+    /// The agent signs no commit and no pull request. The user is their only author.
+    pub unsigned: bool,
 }
 
 /// A server set up in Crucible as an agent that reads MCP servers as JSON starts it, with its name.

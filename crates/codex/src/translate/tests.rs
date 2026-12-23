@@ -20,6 +20,7 @@ fn spec() -> SessionSpec {
         servers: Vec::new(),
         asks_to_compact: false,
         goal: None,
+        unsigned: false,
     }
 }
 
@@ -88,6 +89,20 @@ fn a_message_waits_for_the_thread() {
     assert_eq!(method, "turn/start");
     assert_eq!(params["input"][0]["text"], "hello");
     assert_eq!((&params["effort"], &params["serviceTier"]), (&json!("high"), &json!("priority")));
+    assert!(params.get("additionalContext").is_none());
+}
+
+#[test]
+fn it_signs_nothing_if_the_user_wants_that() {
+    let mut codex = Translator::new(SessionSpec { unsigned: true, ..spec() });
+    let start = codex.start();
+    // The user may have instructions of their own for Codex, which these would replace.
+    assert!(asked(start.last().unwrap()).1.get("developerInstructions").is_none());
+    codex.send("hello".into());
+    let (_, params) = asked(&thread(&mut codex).replies[0]);
+    let told = &params["additionalContext"]["crucible_authors"];
+    assert_eq!(told["kind"], "application");
+    assert!(told["value"].as_str().unwrap().contains("Co-authored-by"));
 }
 
 #[test]

@@ -6,6 +6,7 @@ use std::time::Instant;
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Crucible, Prompt, SessionSpec};
 use crucible_proto::{Answer, Extra, Mode};
+use serde_json::json;
 use tokio::process::Command;
 use uuid::Uuid;
 
@@ -94,6 +95,12 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
     }
     if !thinks {
         settings.insert("alwaysThinkingEnabled".into(), false.into());
+    }
+    if spec.unsigned {
+        // Neither the trailer of a commit nor the line and the link below a pull request. Older versions only know
+        // the second name.
+        settings.insert("attribution".into(), json!({ "commit": "", "pr": "", "sessionUrl": false }));
+        settings.insert("includeCoAuthoredBy".into(), false.into());
     }
     if !settings.is_empty() {
         add_more(&mut arguments, "--settings", &serde_json::Value::Object(settings).to_string());
@@ -197,6 +204,7 @@ mod tests {
             servers: Vec::new(),
             asks_to_compact: false,
             goal: None,
+            unsigned: false,
         };
         let has =
             |arguments: &[String], wanted: &[&str]| arguments.windows(wanted.len()).any(|it| it == wanted);
@@ -251,6 +259,12 @@ mod tests {
         let told = arguments(&SessionSpec { extras, model: Some("claude-opus-4-6".into()), ..spec(None) });
         assert!(has(&told, &["--settings", r#"{"alwaysThinkingEnabled":false,"fastMode":true}"#]));
         assert!(has(&told, &["--model", "claude-opus-4-6[1m]"]) && !has(&told, &["--thinking-display"]));
+        let unsigned = arguments(&SessionSpec { unsigned: true, ..spec(None) });
+        let at = unsigned.iter().position(|it| it == "--settings").expect("settings of its own");
+        let settings: serde_json::Value = serde_json::from_str(&unsigned[at + 1]).unwrap();
+        assert_eq!(settings["attribution"], json!({ "commit": "", "pr": "", "sessionUrl": false }));
+        assert_eq!(settings["includeCoAuthoredBy"], false);
+        assert!(!has(&arguments(&spec(None)), &["--settings"]));
         let branches = arguments(&spec(None));
         assert!(has(&branches, &["--resume", "before", "--resume-session-at", "m7"]));
         assert!(has(&branches, &["--fork-session"]));

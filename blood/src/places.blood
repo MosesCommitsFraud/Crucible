@@ -55,6 +55,48 @@ pub fn Engine.project_place(e: Engine, project: str) -> crucibled.desk.Place fai
     crucibled.desk.Place { folder: kept.it.root.clone(), trusted: kept.it.trusted }
 }
 
+/// Means another repository of the thread's project instead. No state of the others is kept with a turn, and a worktree
+/// has only the files of its own repository.
+pub fn Engine.go_within(e: Engine, mut place: crucibled.desk.Place, repository: str) fails { crucibled.Refusal } {
+    if place.repository is .Some(_) { fail crucibled.Refusal.because(.NotOffered) }
+    let project: Option<str> = if e.state.threads.get_view(place.thread) is .Some(kept) { kept.it.project.clone() } else { .None }
+    place.belongs = .Some(crucibled.servers.Belongs { root: place.folder.clone(), tracked: e.tracked_by(project) })
+    place.folder = repository.clone()
+    place.base = .None
+}
+
+priv fn Engine.tracked_by(e: Engine, project: Option<str>) -> Vec<crucibled.model.Folder> {
+    if project is .Some(id) && e.state.projects.get_view(id) is .Some(of) { of.it.tracked.clone() } else { [] }
+}
+
+/// What those have to know who ask a server.
+pub fn Engine.wanted(mut e: Engine, asked: crucibled.messages.Asked, of: crucibled.servers.Of, within: Option<str>) -> crucibled.servers.Wanted
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    let project: Option<str> = .None
+    let place = match of {
+        .Project => {
+            let id = crucibled.model.id(asked.message.field("project")?.as_str()?)?
+            project = .Some(id.clone())
+            e.project_place(id)?
+        },
+        .Thread => {
+            let id = crucibled.model.id(asked.message.field("thread")?.as_str()?)?
+            let place = e.place_of(id)?
+            if e.state.threads.get_view(id) is .Some(kept) { project = kept.it.project.clone() }
+            if within is .Some(other) { e.go_within(mut place, other)? }
+            place
+        },
+        // `gh` asks the server of the user's account, wherever it runs.
+        .Nobody => crucibled.desk.Place { folder: e.home.clone() },
+    }
+    let projects: Vec<(str, str)> = []
+    if asked.call == "inbox" { e.state.projects.for_each { id, kept => projects.push((id.clone(), kept.it.root.clone())) } }
+    let strip = e.state.repos.of(project).1
+    crucibled.servers.Wanted {
+        about: crucibled.forge.About { folder: place.folder, hosts: e.state.repos.hosts.clone(), strip }, base: place.base, trusted: place.trusted, belongs: place.belongs, tracked: e.tracked_by(project), projects,
+    }
+}
+
 /// Everyone who works in the same folder has to know that its files went back.
 pub fn Engine.restored(mut e: Engine, folder: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } { e.keep(e.state.restored(folder)) }
 

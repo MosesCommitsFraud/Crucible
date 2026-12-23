@@ -1,0 +1,64 @@
+/// Puts a repository on a server that it is on none of yet.
+namespace crucibled.publish
+
+/// The servers a repository can be put on, and who is signed in there.
+pub fn hosts(common: crucibled.common.Common, about: crucibled.forge.About) -> Vec<crucibled.forge.Host> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let account = crucibled.github.account(common, crucibled.forge.Repo.nowhere(common, about))
+    [crucibled.forge.Host { kind: "github", name: "github.com", account }]
+}
+
+pub fn is_named(asked: crucibled.forge.Publish) fails { crucibled.Refusal } {
+    if crucibled.git.cut(std.text.trim(asked.repository), "/") is .Some((owner, name)) && owner != "" && name != "" { return }
+    fail crucibled.invalid("a repository is called like owner/name")
+}
+
+pub fn put(common: crucibled.common.Common, about: crucibled.forge.About, asked: crucibled.forge.Publish) -> crucibled.forge.Published
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    is_named(asked)?
+    let folder = about.folder.clone()
+    let .Some(branch) = crucibled.past.branch(folder)? else { fail crucibled.Refusal.because(.NoBranch) }
+    let begun = crucibled.past.has_commit(folder)?
+    // Said before anything is made that a push would then not go to.
+    if begun && crucibled.repository.outgoing(folder, .None)? is .Some(now) {
+        for it in now.commits { if it.credits_agent { fail crucibled.git.trouble("the commit \"${it.title}\" names an agent as an author") } }
+    }
+    let made = make(common, about, asked)?
+    let remote = add_remote(folder, asked.remote, if asked.ssh { made.ssh.clone() } else { made.https.clone() })?
+    let problem = ""
+    // The repository is there now, so a push that fails is no reason to make another one.
+    if begun { push(folder, remote, branch) catch { crucibled.Refusal { kind, message, reason } => { problem = written(crucibled.Refusal { kind, message, reason }) } } }
+    crucibled.forge.Published { name: made.name, page: made.page, remote, branch, problem }
+}
+
+priv fn push(folder: str, remote: str, branch: str) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    crucibled.repository.went(crucibled.git.run(folder, ["push", "--quiet", "--set-upstream", remote.clone(), "refs/heads/$branch:refs/heads/$branch"])?)?
+}
+
+priv fn written(it: crucibled.Refusal) -> str {
+    let reason = if it.reason is .Some(reason) { ",\"reason\":${std.json.encode(reason)}" } else { "" }
+    "{\"kind\":${std.json.encode(it.kind)},\"message\":${std.json.encode(it.message)}$reason}"
+}
+
+priv fn make(common: crucibled.common.Common, about: crucibled.forge.About, asked: crucibled.forge.Publish) -> crucibled.forge.Made
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let name = std.text.trim(asked.repository)
+    match asked.host.kind {
+        "github" => crucibled.github.make(common, crucibled.forge.Repo.nowhere(common, about), name, asked.private)?,
+        _ => fail crucibled.Refusal.because(.NotOffered),
+    }
+}
+
+/// Lets the folder know a server, under this name or the next one that is free. Says what it is called here.
+fn add_remote(folder: str, name: str, address: str) -> str needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    // Git would read them as options.
+    if std.text.starts_with(name, "-") || std.text.starts_with(address, "-") || address == "" { fail crucibled.git.trouble("no address") }
+    let known = crucibled.git.lines(crucibled.git.said(folder, ["remote"])?)
+    for it in known { if crucibled.git.found(folder, ["config", "--get", "remote.$it.url"])? == Option.Some(address.clone()) { return it.clone() } }
+    let (free, more) = (name.clone(), 0u64)
+    while known.contains(free) {
+        more += 1
+        free = "$name-$more"
+    }
+    crucibled.git.run(folder, ["remote", "add", "--", free.clone(), address.clone()])?.done()?
+    free
+}

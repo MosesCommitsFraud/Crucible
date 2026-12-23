@@ -180,7 +180,11 @@ pub fn PullDetail.sort(mut d: PullDetail) {
 }
 
 @derive(std.Json, std.Eq)
-pub enum ArtifactBody { Markdown(str), Html(str) }
+/// Only one of them is there.
+pub struct ArtifactBody {
+    @std.Json(rename: "Markdown", omit_empty: true) pub markdown: Option<str> = Option.None,
+    @std.Json(rename: "Html", omit_empty: true) pub html: Option<str> = Option.None,
+}
 
 @derive(std.Json, std.Eq)
 pub struct PullArtifact {
@@ -274,7 +278,7 @@ pub fn is_me(login: str) -> bool {
     std.text.lower(login[from..login.len()]) == "me"
 }
 
-@derive(std.Json, std.Eq, Copy)
+@derive(std.Json, std.Eq, std.Show, Copy)
 pub struct Guard { pub pulls_only: bool }
 
 @derive(std.Json, std.Eq)
@@ -416,3 +420,17 @@ pub struct RunDetail { pub jobs: Vec<Job> }
 
 @derive(std.Json, std.Eq, Copy)
 pub enum RunAct { RerunFailed, Rerun, Cancel }
+
+/// A server that a repository can be put on.
+@derive(std.Json, std.Eq)
+pub struct Host { pub kind: str, pub name: str, pub account: Option<str> = Option.None }
+
+/// What is to be made there, and what the folder calls the server.
+@derive(std.Json, std.Eq)
+pub struct Publish { pub host: Host, pub repository: str, pub private: bool, pub remote: str, pub ssh: bool = false }
+
+/// A repository that was just made.
+pub struct Made { pub name: str, pub page: str, pub https: str, pub ssh: str }
+
+@derive(std.Json)
+pub struct Published { pub name: str, pub page: str, pub remote: str, pub branch: str, @std.Json(omit_empty: true, raw: true) pub problem: str = "" }

@@ -29,38 +29,38 @@ pub fn touched(folder: str) -> Vec<Touched> needs { crucibled.git.Git, crucibled
 
 /// Commits everything in the folder that is not ignored, and what was staged before, or only these files the way they
 /// are now, and then what was staged stays staged. The user's hooks run, and Git names the user as the author.
-pub fn commit(folder: str, message: str, paths: Option<Vec<str>>) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+pub fn commit(folder: str, message: str, paths: Option<Vec<str>>, thread: str) needs { crucibled.git.Git } fails { crucibled.Refusal } {
     let message = std.text.trim(message)
     if message == "" { fail crucibled.git.trouble("a commit needs a message") }
     if crucibled.credits.credits_agent(message) { fail crucibled.Refusal.because(.CreditsAgent) }
     let .Some(paths) = paths else {
         crucibled.git.run(folder, ["add", "--all", "--", "."])?.done()?
-        crucibled.git.run(folder, ["commit", "--quiet", "-m", message])?.done()?
+        crucibled.git.Git.follow(crucibled.git.Ask { folder: folder.clone(), arguments: ["commit", "--quiet", "-m", message] }, thread)?.done()?
         return
     }
     if paths.len() == 0 { fail crucibled.git.trouble("a commit needs a file") }
     let new = crucibled.git.names(crucibled.git.run(folder, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z"])?.whole_text()?)
     // Git only commits what it has heard of.
     let unknown = new.filter { it => paths.contains(it) }
-    if unknown.len() > 0 { with(folder, ["add", "--intent-to-add"], unknown)? }
-    with(folder, ["commit", "--quiet", "--only", "-m", message], paths)?
+    if unknown.len() > 0 { crucibled.git.one(with(folder, ["add", "--intent-to-add"], unknown))?.done()? }
+    crucibled.git.Git.follow(with(folder, ["commit", "--quiet", "--only", "-m", message], paths), thread)?.done()?
 }
 
-/// Runs Git for these paths. There may be more than fit into a command line.
-priv fn with(folder: str, move arguments: Vec<str>, paths: Vec<str>) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+/// Asks Git something about these paths. There may be more than fit into a command line.
+priv fn with(folder: str, move arguments: Vec<str>, paths: Vec<str>) -> crucibled.git.Ask {
     let input = std.bytes.Bytes.new()
     for it in paths { input.push_str("${crucibled.git.at(it)}\0") }
     arguments.append_move(["--pathspec-from-file=-", "--pathspec-file-nul"])
-    crucibled.git.one(crucibled.git.Ask { folder: folder.clone(), arguments, input })?.done()?
+    crucibled.git.Ask { folder: folder.clone(), arguments, input }
 }
 
 /// The same on a new branch that is named after the message. Says where the folder was, and is.
-pub fn commit_apart(folder: str, message: str, paths: Option<Vec<str>>) -> (Option<str>, str) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+pub fn commit_apart(folder: str, message: str, paths: Option<Vec<str>>, thread: str) -> (Option<str>, str) needs { crucibled.git.Git } fails { crucibled.Refusal } {
     let was = crucibled.past.branch(folder)?
     let lines = crucibled.git.lines(std.text.trim(message))
     let branch = crucibled.names.free(folder, crucibled.names.feature(if lines.len() > 0 { lines[0].clone() } else { "" }))?
     switch(folder, branch, true)?
-    try { commit(folder, message, paths)? } catch {
+    try { commit(folder, message, paths, thread)? } catch {
         crucibled.Refusal { kind, message, reason } => {
             // Without its commit, the branch is of no use.
             if was is .Some(was) {
@@ -98,6 +98,21 @@ pub fn switch(folder: str, branch: str, create: bool) needs { crucibled.git.Git 
     crucibled.git.run(folder, ["switch", "--quiet", "--no-guess", go])?.done()?
 }
 
+/// Fetches `from` of the server as the branch `own`.
+pub fn take_branch(folder: str, from: str, own: str) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    if !std.text.starts_with(from, "refs/") || own == "" || std.text.starts_with(own, "-") { fail crucibled.git.trouble("there is no branch $own") }
+    let .Some(server) = crucibled.remote.Settings.read(crucibled.git.run(folder, crucibled.remote.asked())?)?.of("") else { fail crucibled.git.trouble("no server to ask") }
+    let (here, there) = ("refs/heads/$own", "refs/remotes/$server/$own")
+    crucibled.git.run(folder, ["fetch", "--quiet", "--no-tags", "--", server.clone(), "+$from:$there"])?.done()?
+    if crucibled.git.holds(folder, ["show-ref", "--verify", "--quiet", here.clone()])? {
+        // Git refuses where the branch has commits of its own or is checked out.
+        let _ = crucibled.git.run(folder, ["fetch", "--quiet", "--no-write-fetch-head", ".", "$there:$here"])?
+        return
+    }
+    // Only a branch of the same name can be pushed to and followed.
+    crucibled.git.run(folder, ["branch", "--quiet", if from == here { "--track" } else { "--no-track" }, "--", own.clone(), there.clone()])?.done()?
+}
+
 /// Makes a repository of a folder that is in none.
 pub fn init(folder: str) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
     // One in there would hide the one that is around it.
@@ -113,14 +128,14 @@ pub fn go_back(folder: str, to: str) needs { crucibled.git.Git } fails { crucibl
 }
 
 /// Pushes the branch that is checked out, and never by force. A new one is followed from then on.
-pub fn push(folder: str) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+pub fn push(folder: str, thread: str) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
     let .Some(now) = crucibled.repository.outgoing(folder, .None)? else { fail crucibled.Refusal.because(.NoBranch) }
     let .Some(branch) = now.branch else { fail crucibled.Refusal.because(.NoBranch) }
     for it in now.commits { if it.credits_agent { fail crucibled.git.trouble("the commit \"${it.title}\" names an agent as an author") } }
     let .Some(server) = now.remote else { fail crucibled.Refusal.because(.NoServer) }
     let arguments: Vec<str> = ["push", "--quiet"]
     if now.upstream is .None { arguments.append_move(["--set-upstream", server.clone(), "refs/heads/$branch:refs/heads/$branch"]) }
-    crucibled.repository.went(crucibled.git.run(folder, arguments)?)?
+    crucibled.repository.went(crucibled.git.Git.follow(crucibled.git.Ask { folder: folder.clone(), arguments }, thread)?)?
 }
 
 /// Fetches and takes what the server has, if nothing here is in its way. Says how many commits came.
@@ -141,5 +156,5 @@ pub fn catch_up(folder: str) -> u64 needs { crucibled.git.Git } fails { crucible
 pub fn sync(folder: str) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
     let _ = catch_up(folder)?
     let .Some(now) = crucibled.repository.tracking(folder)? else { fail crucibled.Refusal.because(.NoBranch) }
-    if now.upstream is .None || now.ahead > 0 { push(folder)? }
+    if now.upstream is .None || now.ahead > 0 { push(folder, "")? }
 }

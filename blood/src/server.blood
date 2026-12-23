@@ -136,10 +136,10 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
     let stops = std.sync.Mutex.new<Vec<u64>>([])
     defer { let _ = std.sync.Mutex.into_inner(move stops) }
     scope {
-        let a = fork { crucibled.desk.work(jobs, results, bell, stops) }
-        let b = fork { crucibled.desk.work(jobs, results, bell, stops) }
-        let c = fork { crucibled.desk.work(jobs, results, bell, stops) }
-        let d = fork { crucibled.desk.work(jobs, results, bell, stops) }
+        let a = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
+        let b = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
+        let c = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
+        let d = fork { crucibled.desk.work(jobs, results, bell, stops, common) }
         let runners: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
         for _ in 0..crucibled.errands.MOST { runners.push(fork { crucibled.errands.work(errands, results, bell, common) }) }
         let failed = try {

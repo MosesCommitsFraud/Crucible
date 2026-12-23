@@ -31,7 +31,17 @@ priv const UNKEPT: str = "The files as they were before this turn were not kept.
 /// Takes in what a client asked, if it is something for the workers.
 pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, payload: [u8], mut engine: crucibled.engine.Engine) -> bool
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
-    if crucibled.errands.ask(client, asked, payload) is .Some(errand) {
+    if asked.call != "within" { return h.take(client, asked, payload, .None, mut engine)? }
+    let ask = asked.message.field("ask")?
+    let call = ask.field("call")?.as_str()?
+    if !crucibled.desk.is_within(call) { fail crucibled.Refusal.because(.NotOffered) }
+    h.take(client, crucibled.messages.Asked { id: asked.id, call, message: ask }, ask.raw()?, .Some(asked.message.field("repository")?.as_str()?), mut engine)?
+}
+
+/// With `within`, another repository of the thread's project is meant.
+priv fn Hands.take(mut h: Hands, client: u64, asked: crucibled.messages.Asked, payload: [u8], within: Option<str>, mut engine: crucibled.engine.Engine) -> bool
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    if crucibled.errands.ask(client, asked, payload, within, mut engine)? is .Some(errand) {
         h.errands.push(errand)
         return true
     }
@@ -40,10 +50,13 @@ pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, pay
         let place = engine.place_of(crucibled.model.id(asked.message.field("thread")?.as_str()?)?)?
         if asked.call == "changes" && asked.message.opt_field("span")? is .Some(span) && span.opt_str("turn")? is .Some(turn) {
             // What is being kept of that turn belongs to the answer.
+            if within is .Some(_) { fail crucibled.Refusal.because(.NotOffered) }
             way = .Recall
             place.running = engine.state.active_turn(place.thread) is .Some(works) && works.id == crucibled.model.id(turn)?
         }
         if asked.call == "remove_worktree" { engine.release(mut place)? }
+        if crucibled.desk.asks_server(asked.call) { place.hosts = engine.state.repos.hosts.clone() }
+        if within is .Some(other) { engine.go_within(mut place, other)? }
         place
     } else { engine.project_place(crucibled.model.id(asked.message.field("project")?.as_str()?)?)? }
     if asked.call == "save_worktree_setup" {
@@ -166,6 +179,7 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
     match it.then {
         .Nothing => (),
         .Secrets { gone } => h.news.push(gone.clone()),
+        .Next(errand) => h.errands.push(crucibled.errands.Errand { client: it.client, ..errand.clone() }),
         .Restored { folder } => engine.restored(folder),
         .Branched { thread, was, branch } => engine.branched(thread, was, branch),
         .RanOn { thread, branch } => engine.ran_on(thread, branch),

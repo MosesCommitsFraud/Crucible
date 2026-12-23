@@ -97,6 +97,14 @@ pub fn said(mut out: std.bytes.Bytes, id: u64, name: str, fields: Vec<(str, str)
     l.respond(mut out)
 }
 
+/// The same with all fields of this object.
+pub fn whole(mut out: std.bytes.Bytes, id: u64, name: str, object: str) {
+    let text = "{\"message\":\"response\",\"id\":$id,\"ok\":{\"reply\":\"$name\",${object[1..object.len()]}}"
+    out.push_u32_le(text.len().to_u32())
+    out.push_u32_le(crucibled.frame.CONTROL)
+    out.push_str(text)
+}
+
 /// Something that happened, to a client that subscribed.
 pub fn tell(mut out: std.bytes.Bytes, it: crucibled.store.Numbered) {
     // It was written by us, so nothing in it has to be looked at again.

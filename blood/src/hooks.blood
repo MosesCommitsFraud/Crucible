@@ -1,0 +1,106 @@
+/// What the user's hooks do and say while a commit or a push waits for them.
+namespace crucibled.hooks
+
+/// What a commit or a push of a thread is at. All of it is empty while Git itself works.
+@derive(std.Eq)
+pub struct Underway {
+    /// The hook that runs, such as `pre-commit`, and since when.
+    pub hook: Option<(str, u64)> = Option.None,
+    /// The line said last.
+    pub said: Option<str> = Option.None,
+}
+
+pub fn Underway.json(u: Underway) -> str {
+    let fields: Vec<str> = []
+    if u.hook is .Some((name, at)) { fields.push("\"hook\":[${std.json.encode(name)},$at]") }
+    if u.said is .Some(line) { fields.push("\"said\":${std.json.encode(line)}") }
+    "{${std.text.join(fields, ",")}}"
+}
+
+/// How often it is looked whether another hook runs. Git writes that to a file.
+pub const LOOK: u64 = 100
+
+/// Listens to one call of Git.
+pub struct Listener {
+    pub now: Underway,
+    /// How much of what Git writes down was read, in whole lines.
+    priv read: u64,
+    /// The hook that runs, as Git numbers it.
+    priv runs: Option<(str, u64)>,
+    /// The starts of lines that are not whole yet, of what it says and of what it complains about.
+    priv rests: (std.bytes.Bytes, std.bytes.Bytes),
+}
+
+pub fn Listener.new() -> Listener { Listener { now: Underway {}, read: 0, runs: .None, rests: (std.bytes.Bytes.new(), std.bytes.Bytes.new()) } }
+
+/// Takes what it said since the last time, and all that Git wrote down about the programs it starts.
+pub fn Listener.hear(mut l: Listener, said: [u8], complains: bool, trace: [u8], now: u64) {
+    // A hook may speak before the next look. Its name comes first.
+    l.look(trace, now)
+    let rest = std.bytes.Bytes.new()
+    if complains { std.mem.swap(mut rest, mut l.rests.1) } else { std.mem.swap(mut rest, mut l.rests.0) }
+    rest.push_bytes(said)
+    let from: u64 = 0
+    while from < rest.len() {
+        let end = std.bytes.find_byte(rest.view_of(), from, rest.len(), '\n')
+        if end == rest.len() { break }
+        let line = std.text.from_utf8_lossy(rest.view_range(from, end))
+        from = end + 1
+        // A line that is written over again and again counts as it is last.
+        let parts = std.text.split(std.text.trim_end(line), "\r")
+        let line = plain(parts[parts.len() - 1])
+        if line != "" { l.now.said = .Some(line) }
+    }
+    let left = std.bytes.Bytes.new()
+    left.push_bytes(rest.view_range(from, rest.len()))
+    if complains { l.rests.1 = left } else { l.rests.0 = left }
+}
+
+fn Listener.look(mut l: Listener, trace: [u8], now: u64) {
+    while l.read < trace.len() {
+        let end = std.bytes.find_byte(trace, l.read, trace.len(), '\n')
+        if end == trace.len() { break }
+        let line = std.text.from_utf8_lossy(trace[l.read..end])
+        l.read = end + 1
+        let event = std.json.Value.parse(line) catch { std.json.Bad { .. } => continue }
+        l.event(event, now)
+    }
+}
+
+priv fn Listener.event(mut l: Listener, event: std.json.Value, now: u64) {
+    // A program of Git in the hook writes here too, and numbers its own from the start.
+    let .Some(by) = crucibled.read.some(event, "sid") else { return }
+    let .Some(child) = crucibled.read.number(event, "child_id") else { return }
+    match crucibled.read.text(event, "event") {
+        "child_start" => if crucibled.read.text(event, "child_class") == "hook" && crucibled.read.some(event, "hook_name") is .Some(name) {
+            l.runs = .Some((by, child))
+            l.now = Underway { hook: .Some((name, now)) }
+        },
+        "child_exit" => if l.runs == Option.Some((by, child)) {
+            l.runs = .None
+            l.now = Underway {}
+        },
+        _ => (),
+    }
+}
+
+/// Without what only colors it in a terminal.
+fn plain(line: str) -> str {
+    let all = std.bytes.Bytes.new()
+    let said = crucibled.read.plain(line)
+    for i in 0..said.len() { if said.byte(i) == '\t' { all.push_byte(' ') } else if said.byte(i) >= ' ' && said.byte(i) != 0x7f { all.push_byte(said.byte(i)) } }
+    std.text.trim(all.into_str_lossy())
+}
+
+test "a hook is heard from its start to its end" {
+    let l = Listener.new()
+    let start = "{\"event\":\"child_start\",\"sid\":\"a\",\"child_id\":0,\"child_class\":\"hook\",\"hook_name\":\"pre-commit\"}\n"
+    let other = "{\"event\":\"child_exit\",\"sid\":\"a/b\",\"child_id\":0}\n"
+    let end = "{\"event\":\"child_exit\",\"sid\":\"a\",\"child_id\":0}\n"
+    l.hear(crucibled.bytes_of("one\rbeg").view_of(), true, crucibled.bytes_of(start).view_of(), 5)
+    assert l.now == Underway { hook: .Some(("pre-commit", 5)) }
+    l.hear(crucibled.bytes_of("ins\n\u{1b}[1;32m\u{2713}\u{1b}[0m all\tgood\u{7}\nmore").view_of(), true, crucibled.bytes_of("$start$other").view_of(), 6)
+    assert l.now == Underway { hook: .Some(("pre-commit", 5)), said: .Some("\u{2713} all good") }
+    l.hear(crucibled.bytes_of("out\n").view_of(), false, crucibled.bytes_of("$start$other$end").view_of(), 7)
+    assert l.now == Underway { said: .Some("out") }
+}

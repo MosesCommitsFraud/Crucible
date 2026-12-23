@@ -104,6 +104,7 @@ priv const LONGEST: u64 = 65_536
 /// What people and programs put beside a pull request.
 pub fn artifacts(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, page: u64) -> crucibled.forge.PullArtifacts
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if head != "" && !crucibled.git.is_id(head) { fail crucibled.read.strange() }
     let path = "repos/{owner}/{repo}/pulls/$number/artifacts?per_page=5&page=${std.num.max(page, 1)}"
     if head != "" { path.push("&commit_oid=$head") }
     let ran = gh(common, repo, [of(["api", "--include", path])])
@@ -127,8 +128,8 @@ priv fn artifact(said: std.json.Value) -> Option<crucibled.forge.PullArtifact> {
     let body: Option<crucibled.forge.ArtifactBody> = .None
     if crucibled.read.some(said, "body") is .Some(text) && text.len() <= LONGEST {
         match crucibled.read.text(said, "type") {
-            "generic" => { body = .Some(.Markdown(text)) },
-            "embedded_html" => { body = .Some(.Html(text)) },
+            "generic" => { body = .Some(crucibled.forge.ArtifactBody { markdown: .Some(text) }) },
+            "embedded_html" => { body = .Some(crucibled.forge.ArtifactBody { html: .Some(text) }) },
             _ => (),
         }
     }
@@ -242,7 +243,7 @@ priv fn artifact_of(number: u64, kind: str, body: str) -> str { "{\"number\":$nu
 test "an artifact that is too long or of another kind is read on the server" {
     let all = "[${artifact_of(1, "generic", "# Fine")},${artifact_of(2, "embedded_html", "<b>Fine</b>")},${artifact_of(3, "generic", std.text.repeat("a", LONGEST + 1))},${artifact_of(4, "archive", "no")}]"
     let .Some(page) = read_artifacts("HTTP/2.0 200 OK\r\nLink: <https://api.github.com/next>; rel=\"next\"\r\n\r\n$all") else { assert false; return }
-    assert page.all.len() == 4 && page.more && page.all[0].body == Option.Some(crucibled.forge.ArtifactBody.Markdown("# Fine")) && page.all[1].body == Option.Some(crucibled.forge.ArtifactBody.Html("<b>Fine</b>"))
+    assert page.all.len() == 4 && page.more && page.all[0].body == Option.Some(crucibled.forge.ArtifactBody { markdown: .Some("# Fine") }) && page.all[1].body == Option.Some(crucibled.forge.ArtifactBody { html: .Some("<b>Fine</b>") })
     assert page.all[2].body is .None && page.all[3].body is .None && page.all[0].author == "mia" && page.all[0].commit == "c0ffee"
     assert read_artifacts("HTTP/2.0 200 OK\nContent-Type: application/json\n\n[]") is .Some(last) && last.all.len() == 0 && !last.more
     assert read_artifacts("HTTP/2.0 200 OK\n\n{}") is .None

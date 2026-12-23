@@ -81,7 +81,7 @@ fn asked(number: u64, it: crucibled.forge.PullAct) -> Option<Asked> {
 }
 
 /// Deletes a branch of the repository, unless pull requests that are open go into it.
-priv fn delete_branch(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn delete_branch(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let onto = ask(common, repo, ["pr", "list", "--base", branch.clone(), "--state", "open", "--json", "number"])?
     if !onto.is_array() || onto.len() > 0 { fail crucibled.invalid("other pull requests go into $branch") }
     act(common, repo, ["api", "-X", "DELETE", "repos/{owner}/{repo}/git/refs/heads/${crucibled.read.in_path(branch)}"], "")?
@@ -311,4 +311,15 @@ fn readable(said: str) -> str {
         lines.push(crucibled.read.plain(rest))
     }
     crucibled.read.last_lines(lines)
+}
+
+/// The branch of a pull request, and whether it is in another repository.
+pub fn branch_of(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> (str, bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = ask(common, repo, ["pr", "view", "$number", "--json", "headRefName,isCrossRepository"])?
+    (crucibled.read.text(said, "headRefName"), crucibled.read.is_true(said, "isCrossRepository"))
+}
+
+/// The tag stays, since other things may point to it.
+pub fn delete_release(common: crucibled.common.Common, repo: crucibled.forge.Repo, tag: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    act(common, repo, ["release", "delete", tag.clone(), "--yes"], "")?
 }

@@ -58,17 +58,28 @@ pub fn Repo.open(common: crucibled.common.Common, about: About) -> Repo needs { 
     let place: Option<crucibled.remote.Place> = if address is .Some(it) { crucibled.remote.Place.read(it) } else { .None }
     let kind = if place is .Some(it) { kind_of(common, it) } else { Kind.GitHub }
     let refused: Option<crucibled.Refusal> = .None
-    let environment: Vec<(str, str)> = []
-    if kind == .GitHub {
-        let (host, path) = if place is .Some(it) { (it.name(), it.path.clone()) } else { ("github.com", "") }
-        environment = crucibled.hosts.known(common, about.hosts, host, path) catch {
-            crucibled.Refusal { kind, message, reason } => {
-                refused = .Some(crucibled.Refusal { kind, message, reason })
-                Vec<(str, str)>.new()
-            },
-        }
-    }
+    let environment = if kind == .GitHub { asked_as(common, about, place, mut refused) } else { [] }
     Repo { about: about.clone(), git_dir, place, address: address ?? "", kind, environment, refused }
+}
+
+/// GitHub without any repository.
+pub fn Repo.nowhere(common: crucibled.common.Common, about: About) -> Repo needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let here = About { folder: crucibled.forge.nowhere(common), ..about.clone() }
+    let refused: Option<crucibled.Refusal> = .None
+    let environment = asked_as(common, here, .None, mut refused)
+    Repo { about: here, git_dir: .None, place: .None, address: "", kind: .GitHub, environment, refused }
+}
+
+/// As whom `gh` asks the server of a place, or why it does not.
+priv fn asked_as(common: crucibled.common.Common, about: About, place: Option<crucibled.remote.Place>, mut refused: Option<crucibled.Refusal>) -> Vec<(str, str)>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let (host, path) = if place is .Some(it) { (it.name(), it.path.clone()) } else { ("github.com", "") }
+    crucibled.hosts.known(common, about.hosts, host, path) catch {
+        crucibled.Refusal { kind, message, reason } => {
+            refused = .Some(crucibled.Refusal { kind, message, reason })
+            []
+        },
+    }
 }
 
 /// Git's own folder and the address of the server.

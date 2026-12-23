@@ -269,6 +269,10 @@ pub trait Session: Send {
     fn busy(&self) -> bool {
         false
     }
+    /// The number of its own process, if it has one.
+    fn pid(&self) -> Option<u32> {
+        None
+    }
     /// Ends the session's own process and everything it started.
     fn kill(&mut self);
 }
@@ -307,4 +311,49 @@ pub fn now() -> Time {
 pub fn inside(path: &str, workdir: &Path) -> String {
     let below = Path::new(path).strip_prefix(workdir).ok().filter(|it| !it.as_os_str().is_empty());
     below.map_or_else(|| path.to_owned(), |it| it.display().to_string())
+}
+
+/// Whether an agent that cannot continue a session says that there is none, and not that something else went wrong,
+/// which may work the next time.
+pub fn is_gone(said: &str) -> bool {
+    let said = said.to_lowercase();
+    let any = |words: &[&str]| words.iter().any(|it| said.contains(it));
+    any(&["session", "thread", "rollout", "conversation", "message", "resource", "entry"])
+        && any(&[
+            "not found",
+            "no such",
+            "not exist",
+            "n't exist",
+            "no longer",
+            "unknown",
+            "missing",
+            "no rollout",
+            "no session",
+        ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_missing_session_is_gone() {
+        for said in [
+            "no rollout found for thread id 1",
+            "Session not found: ses_1",
+            "No session found matching 'a'",
+            "Unknown session",
+            "The thread does not exist",
+        ] {
+            assert!(is_gone(said), "{said}");
+        }
+        for said in [
+            "thread 1 already has an active writer",
+            "Could not reach the server",
+            "Not signed in",
+            "file not found",
+        ] {
+            assert!(!is_gone(said), "{said}");
+        }
+    }
 }

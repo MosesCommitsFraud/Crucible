@@ -4,10 +4,10 @@ use std::collections::BTreeMap;
 
 use crucible_proto::{
     Answer, Attachment, COMPACT, COMPACTS_FIRST, COMPACTS_IDLE, Came, Command, Conversation, Delivery, Event,
-    Extra, FRESH, Failure, FailureKind, GoalWish, Gone, HandoverId, Item, ItemId, ItemKind, Linked, Merged,
-    Origin, Point, Project, ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread,
-    ThreadId, ThreadState, Time, TrackedFolder, Trees, Turn, TurnId, TurnState, Usage, Using, Watching,
-    with_key_names, without_quotes,
+    Extra, FRESH, Failure, FailureKind, GoalWish, Gone, HandoverId, Item, ItemId, ItemKind, LOST, Linked,
+    Merged, Origin, Point, Project, ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Rewound,
+    Thread, ThreadId, ThreadState, Time, TrackedFolder, Trees, Turn, TurnId, TurnState, Usage, Using,
+    Watching, with_key_names, without_quotes,
 };
 
 use serde::{Deserialize, Serialize};
@@ -64,6 +64,11 @@ pub enum Input {
     },
     /// The daemon started and finds what the last one left behind.
     Recover,
+    /// A turn that ended with the daemon before its agent began gets its message once more.
+    Again {
+        thread: ThreadId,
+        turn: TurnId,
+    },
     /// The folder of a project is this one now.
     Folder {
         project: ProjectId,
@@ -146,6 +151,11 @@ pub enum Effect {
         text: String,
         #[serde(default)]
         attachments: Vec<Attachment>,
+    },
+    /// Give it the message this turn began with once more, because nothing came of it.
+    Again {
+        thread: ThreadId,
+        turn: TurnId,
     },
     /// Add a message to the running turn.
     Steer {
@@ -283,13 +293,33 @@ impl State {
                 let mut decision = Decision::default();
                 for id in self.active_threads() {
                     let Some(thread) = self.threads.get(&id) else { continue };
-                    let next = without_session(thread);
-                    self.end_turn(&mut decision, context, next, TurnState::Interrupted, None, None);
+                    // Nobody can answer the agent any more, but it can be told the answers.
+                    let asks = |it: &Request| matches!(it.kind, RequestKind::Question { .. });
+                    let stays = |it: &&Request| asks(it) && thread.side.is_none();
+                    let stay: Vec<_> = self.requests_of(id).filter(stays).map(|it| it.id).collect();
+                    let (mut ended, next) = (Decision::default(), cut_off(thread));
+                    self.end_turn(&mut ended, context, next, TurnState::Interrupted, None, None);
+                    ended.events.retain(
+                        |it| !matches!(it, Event::RequestClosed { request, .. } if stay.contains(request)),
+                    );
+                    decision.events.extend(ended.events);
+                    decision.effects.extend(ended.effects);
                 }
                 let idle = self.threads.values().filter(|it| self.active_turn(it.id).is_none());
                 let left = idle.filter(|it| !it.background.is_empty());
-                decision.events.extend(left.map(|it| Event::Thread(without_session(it))));
+                decision.events.extend(left.map(|it| Event::Thread(cut_off(it))));
                 Ok(decision)
+            }
+            Input::Again { thread, turn } => {
+                let last = self.turns.get(&thread).filter(|it| it.id == turn);
+                let last = last.filter(|it| it.state == TurnState::Interrupted);
+                let last = last.ok_or_else(|| Failure::from(Reason::NothingRuns))?;
+                free(self.thread(thread)?)?;
+                let begins = Turn { state: TurnState::Starting, ended: None, error: None, ..last.clone() };
+                Ok(Decision {
+                    events: vec![Event::Turn(begins)],
+                    effects: vec![Effect::Again { thread, turn }],
+                })
             }
             Input::Folder { project, folder } => {
                 let project = self.project(project)?;
@@ -624,6 +654,8 @@ impl State {
                     links: Vec::new(),
                     work_on: None,
                     was_away: false,
+                    lost: false,
+                    dropped: Vec::new(),
                     kept: Vec::new(),
                     background: Vec::new(),
                     goal: None,
@@ -686,7 +718,18 @@ impl State {
                     .get(&request)
                     .filter(|it| it.thread == thread)
                     .ok_or_else(|| Failure::from(Reason::Closed))?;
-                self.answer(request, answer)
+                match answer {
+                    answer if self.active_turn(thread).is_some() => self.answer(request, answer),
+                    Answer::Deny { .. } => {
+                        Ok(Decision::event(Event::RequestClosed { thread, request: request.id }))
+                    }
+                    // The session that asked is gone.
+                    Answer::Choices { choices } => {
+                        let text = answered(request, &choices)?;
+                        self.send(context, thread, (text, Vec::new()), Delivery::Queue)
+                    }
+                    _ => Err(Failure::from(Reason::SessionEnded)),
+                }
             }
             Command::Stop { thread } => {
                 self.thread(thread)?;
@@ -862,6 +905,8 @@ impl State {
             let mut decision = Decision::default();
             let thread = cut(&mut decision, thread.clone());
             let fresh = delivery == Delivery::Fresh;
+            // A question may have outlived the session that asked it.
+            self.close_requests(&mut decision, id);
             start_turn(&mut decision, context.now, thread, TurnId::new(), message, fresh);
             return Ok(decision);
         };
@@ -1103,6 +1148,8 @@ impl State {
             ahead: thread.ahead && !knows,
             merged: if knows { Vec::new() } else { thread.merged.clone() },
             came: thread.came.clone().map(|it| Came { story: it.story.filter(|_| !knows), ..it }),
+            lost: thread.lost && !knows,
+            dropped: if knows { Vec::new() } else { thread.dropped.clone() },
             ..thread.clone()
         };
         if told != *thread {
@@ -1234,8 +1281,18 @@ impl State {
                     decision.events.push(Event::Thread(Thread { goal, ..thread.clone() }));
                 }
             }
-            ProviderEvent::Exited { error } => {
-                let next = without_session(thread);
+            ProviderEvent::Lost { .. }
+                if !thread.lost && turn.is_some_and(|it| it.state == TurnState::Starting && !it.compacts) =>
+            {
+                let Some(turn) = turn.map(|it| it.id) else { return decision };
+                decision.events.push(Event::Thread(Thread { lost: true, ..cut_off(thread) }));
+                let kind = ItemKind::Notice { text: LOST.into() };
+                let notice = Item { id: ItemId::new(), thread: id, turn, started: None, ended: None, kind };
+                decision.events.push(Event::Item(notice));
+                decision.effects.push(Effect::Again { thread: id, turn });
+            }
+            ProviderEvent::Lost { error } | ProviderEvent::Exited { error } => {
+                let next = cut_off(thread);
                 match turn.map(|turn| turn.state) {
                     Some(TurnState::Stopping) => {
                         self.end_turn(&mut decision, context, next, TurnState::Stopped, None, None);
@@ -1265,7 +1322,14 @@ impl State {
         self.close_requests(decision, thread.id);
         let open = self.open_items.values().filter(|item| item.thread == thread.id);
         let open = open.filter(|it| !matches!(it.kind, ItemKind::Flow(_)));
-        decision.events.extend(open.map(|item| Event::Item(closed(item.clone(), state, now))));
+        let (unread, open): (Vec<_>, Vec<_>) = open.partition(|it| it.unread());
+        decision.events.extend(open.into_iter().map(|item| Event::Item(closed(item.clone(), state, now))));
+        // What the agent never read is still to be said.
+        for item in unread.into_iter().rev() {
+            let ItemKind::User { text, attachments } = item.kind.clone() else { continue };
+            decision.events.push(Event::Unsaid { thread: thread.id, item: item.id });
+            thread.queue.insert(0, Queued { turn: TurnId::new(), text, attachments, fresh: false });
+        }
         let usage = match (usage, turn.usage.clone()) {
             (Some(usage), Some(old)) if usage.setup.is_empty() => Some(Usage { setup: old.setup, ..usage }),
             (usage, old) => usage.or(old),
@@ -1300,6 +1364,25 @@ fn free(thread: &Thread) -> Result<(), Failure> {
 /// A thread whose session is gone, with all it had started.
 fn without_session(thread: &Thread) -> Thread {
     Thread { generation: thread.generation + 1, background: Vec::new(), ..thread.clone() }
+}
+
+/// The same where the session ended by itself. The next one hears of what ended with it.
+fn cut_off(thread: &Thread) -> Thread {
+    let dropped = thread.dropped.iter().chain(&thread.background).cloned().collect();
+    Thread { dropped, ..without_session(thread) }
+}
+
+/// The answers to questions of a session that is gone, as a message for the next one.
+fn answered(request: &Request, choices: &[Vec<String>]) -> Result<String, Failure> {
+    let RequestKind::Question { questions } = &request.kind else {
+        return Err(Failure::from(Reason::SessionEnded));
+    };
+    if questions.len() != choices.len() {
+        return Err(invalid("this answer does not fit the request"));
+    }
+    let lines = questions.iter().zip(choices);
+    let lines = lines.map(|(asked, said)| format!("**{}**\n{}", asked.text.trim(), said.join(", ")));
+    Ok(lines.collect::<Vec<_>>().join("\n\n"))
 }
 
 /// Leaves what the user went back from. The session that knew it ends, and the next one branches off before it.
@@ -1367,7 +1450,14 @@ fn start_turn(
     if fresh {
         decision.effects.push(Effect::Close { thread: id });
         // It finds the files as they are, so there is nothing to tell about them.
-        let known = Thread { ahead: false, restored: false, moved: false, ..without_session(&thread) };
+        let known = Thread {
+            ahead: false,
+            restored: false,
+            moved: false,
+            lost: false,
+            dropped: Vec::new(),
+            ..without_session(&thread)
+        };
         thread = Thread { native: None, from: None, goal: None, ..known };
     }
     if thread.title.is_empty() {

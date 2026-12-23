@@ -30,6 +30,7 @@ impl Translator {
 
     /// Takes an answer that belongs to the beginning.
     pub(super) fn opened(&mut self, want: &Want, result: &Value, error: Option<String>, step: &mut Step) {
+        let continues = self.spec.native.is_some() || self.spec.from.is_some();
         match want {
             Want::Skills => {
                 let skills = skills(result);
@@ -37,12 +38,17 @@ impl Translator {
                 step.events.push(ProviderEvent::Skills(skills));
                 return;
             }
-            _ if error.is_some() => return step.fatal = error,
+            _ if error.is_some() => {
+                let gone = error.as_deref().is_some_and(crucible_agent::is_gone);
+                step.lost = matches!(want, Want::Open) && continues && gone;
+                return step.fatal = error;
+            }
             Want::Hello => self.greeted(result, step),
             Want::Open => {
                 if result["session"]["sessionId"] != *self.native {
                     step.fatal = Some("Muse Code opened another session".into());
                 } else if result["history"]["noneReason"] == "projectionUnavailable" {
+                    step.lost = continues;
                     step.fatal = Some("Muse Code cannot say any more what happens in this session".into());
                 } else {
                     let model = self.spec.model.clone().filter(|it| result["session"]["modelId"] != **it);

@@ -589,6 +589,10 @@ impl Translator {
             return;
         }
         let failed = line["is_error"] == true;
+        if failed && is_lost(&failure(line)) {
+            (step.lost, step.fatal) = (true, Some(failure(line)));
+            return;
+        }
         if !self.steers.is_empty() && !failed {
             return;
         }
@@ -824,6 +828,13 @@ fn questions(input: &Value) -> Vec<Question> {
             options: it["options"].as_array().into_iter().flatten().map(choice).collect(),
         })
         .collect()
+}
+
+/// Whether Claude Code says that it does not have the session it was to continue, or the place in it.
+pub fn is_lost(said: &str) -> bool {
+    ["No conversation found with session ID", "No message found with message.uuid"]
+        .iter()
+        .any(|it| said.contains(it))
 }
 
 fn failure(line: &Value) -> String {

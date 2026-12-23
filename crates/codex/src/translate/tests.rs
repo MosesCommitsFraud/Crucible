@@ -392,6 +392,14 @@ fn a_thread_that_does_not_open_ends_the_session() {
     let mut codex = Translator::new(spec());
     let step = read(&mut codex, json!({ "id": THREAD, "error": { "message": "no rollout found" } }));
     assert_eq!(step.fatal.as_deref(), Some("no rollout found"));
+    assert!(!step.lost, "there was none to continue");
+
+    let lost = |said: &str| {
+        let mut codex = Translator::new(SessionSpec { native: Some("t1".into()), ..spec() });
+        read(&mut codex, json!({ "id": THREAD, "error": { "message": said } })).lost
+    };
+    assert!(lost("no rollout found for thread id t1"));
+    assert!(!lost("thread t1 already has an active writer") && !lost("not signed in"));
 }
 
 #[test]

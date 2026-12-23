@@ -231,6 +231,8 @@ fn story(account: &Account, past: Past, project: ProjectId, root: &Path, now: Ti
         brought: Some(now),
         work_on: None,
         was_away: false,
+        lost: false,
+        dropped: Vec::new(),
         generation: 0,
         created: first,
         updated: last,

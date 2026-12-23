@@ -33,6 +33,10 @@ pub fn fold(conversation: &mut Conversation, events: &[(u64, Event)], thread: Th
                     append(&mut conversation.items[*index].kind, text);
                 }
             }
+            Event::Unsaid { thread: of, item } if *of == thread => {
+                conversation.items.retain(|it| it.id != *item);
+                items = places(conversation);
+            }
             Event::Cut { thread: of, turn } if *of == thread => {
                 cut(conversation, *turn);
                 items = places(conversation);

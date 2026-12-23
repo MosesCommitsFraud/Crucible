@@ -29,7 +29,11 @@ impl Translator {
                     self.models = Some(Vec::new());
                     self.settle(step);
                 }
-                _ => step.fatal = Some(error),
+                _ => {
+                    step.lost =
+                        matches!(want, Want::Places | Want::Branch) && crucible_agent::is_gone(&error);
+                    step.fatal = Some(error);
+                }
             }
             return;
         }
@@ -44,11 +48,13 @@ impl Translator {
                         step.replies.push(line);
                     }
                     Err(()) => {
+                        step.lost = true;
                         step.fatal = Some("Pi does not know this place of the session any more".into())
                     }
                 }
             }
             Want::Branch if data["cancelled"] == true => {
+                step.lost = true;
                 step.fatal = Some("An extension of Pi refused to branch off".into());
             }
             Want::Branch => step.replies.extend(self.greet()),

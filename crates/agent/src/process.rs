@@ -136,7 +136,21 @@ pub struct Step<Reply = String> {
     pub models: Option<Vec<Model>>,
     /// Why the session cannot go on.
     pub fatal: Option<String>,
+    /// With `fatal`: only this session cannot be continued, so a new one may well work.
+    pub lost: bool,
 }
+
+/// Why there is no session: the provider has nothing left of the one to continue.
+#[derive(Debug)]
+pub struct Lost;
+
+impl std::fmt::Display for Lost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the agent no longer has this session")
+    }
+}
+
+impl std::error::Error for Lost {}
 
 /// Translates between a provider's lines and [`ProviderEvent`]s. Does no input or output, so recorded
 /// sessions can be replayed. The lines it returns are written in order and include their line end.
@@ -163,6 +177,10 @@ pub trait Dialect: Send + 'static {
     }
     fn wake(&mut self) -> Step {
         Step::default()
+    }
+    /// Whether the last words of a program that ended mean that it does not have the session to continue.
+    fn lost(&self, _said: &str) -> bool {
+        false
     }
 }
 
@@ -288,14 +306,15 @@ pub struct Handle {
     name: &'static str,
     calls: mpsc::UnboundedSender<Call>,
     busy: Arc<AtomicBool>,
+    pid: Option<u32>,
 }
 
 impl Handle {
     /// Also where its calls arrive, and where the task says whether something goes on in the background.
-    pub fn new(name: &'static str) -> (Self, mpsc::UnboundedReceiver<Call>, Arc<AtomicBool>) {
+    pub fn new(name: &'static str, child: &Child) -> (Self, mpsc::UnboundedReceiver<Call>, Arc<AtomicBool>) {
         let (calls, inbox) = mpsc::unbounded_channel();
         let busy = Arc::new(AtomicBool::new(false));
-        (Self { name, calls, busy: busy.clone() }, inbox, busy)
+        (Self { name, calls, busy: busy.clone(), pid: child.id() }, inbox, busy)
     }
 
     fn call(&self, call: Call) -> Result<()> {
@@ -304,6 +323,10 @@ impl Handle {
 }
 
 impl Session for Handle {
+    fn pid(&self) -> Option<u32> {
+        self.pid
+    }
+
     fn send(&mut self, prompt: Prompt) -> Result<()> {
         self.call(Call::Send(prompt))
     }
@@ -342,7 +365,7 @@ pub fn start(
     account: SharedAccount,
 ) -> Result<Box<dyn Session>> {
     let child = spawn(command, name)?;
-    let (handle, inbox, busy) = Handle::new(name);
+    let (handle, inbox, busy) = Handle::new(name, &child);
     tokio::spawn(run(child, name, dialect, inbox, events, account, busy));
     Ok(Box::new(handle))
 }
@@ -418,7 +441,7 @@ async fn run(
     let write = |lines: Vec<String>| lines.into_iter().for_each(|line| drop(writes.send(line)));
     write(dialect.start());
     let mut killed = false;
-    let mut reason = None;
+    let (mut reason, mut gone) = (None, false);
     loop {
         let due = dialect.due();
         let mut step = Step::default();
@@ -444,7 +467,7 @@ async fn run(
                 step = dialect.wake();
             }
         }
-        let Step { events: news, replies, models, fatal } = step;
+        let Step { events: news, replies, models, fatal, lost } = step;
         busy.store(dialect.busy(), Ordering::Relaxed);
         if let Some(models) = models {
             let mut account = account.lock();
@@ -458,7 +481,7 @@ async fn run(
             }
         }
         if fatal.is_some() && !killed {
-            reason = fatal;
+            (reason, gone) = (fatal, lost);
             break;
         }
     }
@@ -474,9 +497,11 @@ async fn run(
         // What it left running belongs to a session that is gone.
         end(&mut child, pid);
         let said = errors.await.unwrap_or_default();
+        gone = dialect.lost(&said);
         Some(ended(name, &said, status))
     };
-    let _ = events.send(ProviderEvent::Exited { error }).await;
+    let end = if gone { ProviderEvent::Lost { error } } else { ProviderEvent::Exited { error } };
+    let _ = events.send(end).await;
 }
 
 /// Some sessions only know the efforts of the model they use. What an earlier one said of the others stays.
@@ -565,9 +590,17 @@ async fn pass_on(mut output: impl AsyncRead + Unpin, said: mpsc::Sender<String>)
 
 /// Ends the process and everything it started.
 pub fn end(child: &mut Child, pid: Option<u32>) {
+    // On Unix the group keeps its number while any of its processes lives, so this cannot hit another one.
+    if let Some(pid) = pid.filter(|_| cfg!(unix) || child.id().is_some()) {
+        end_group(pid);
+    }
+    let _ = child.start_kill();
+}
+
+/// Ends the process with this number, which must be one from [`spawn`], and everything it started.
+pub fn end_group(pid: u32) {
     #[cfg(unix)]
-    if let Some(pid) = pid {
-        // The group keeps its number while any of its processes lives, so this cannot hit another one.
+    {
         let _ = std::process::Command::new("kill")
             .args(["-KILL", "--", &format!("-{pid}")])
             .stdout(Stdio::null())
@@ -575,7 +608,7 @@ pub fn end(child: &mut Child, pid: Option<u32>) {
             .status();
     }
     #[cfg(windows)]
-    if let Some(pid) = pid.filter(|_| child.id().is_some()) {
+    {
         use std::os::windows::process::CommandExt;
         let _ = std::process::Command::new("taskkill")
             .args(["/PID", &pid.to_string(), "/T", "/F"])
@@ -584,7 +617,6 @@ pub fn end(child: &mut Child, pid: Option<u32>) {
             .stderr(Stdio::null())
             .status();
     }
-    let _ = child.start_kill();
 }
 
 /// Passes on what it prints, line by line.

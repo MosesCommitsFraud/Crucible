@@ -4,7 +4,7 @@
 //! `think <text>`, `say <text>`, `tool <command>`, `ask <command>`, `wait` (until stopped), `ignore stops`,
 //! `slowly <text>` (100 words a second), `limit <milliseconds>` (until it starts over), `fail <error>`, `crash`, `server <name>` (one that
 //! wants a sign-in), `background <title>`, `writes <file>` (what that writes to), `crucible` (says the token of Crucible's own
-//! tools). Any other line is repeated as the answer.
+//! tools), `forget` (this session cannot be continued later). Any other line is repeated as the answer.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,10 +16,14 @@ use crucible_proto::{
 };
 use tokio::sync::mpsc;
 
+use crate::process::Lost;
 use crate::{Ended, Events, Login, Prompt, Provider, ProviderEvent, Session, SessionSpec, SignIn, now};
 
 /// What its accounts say they belong to.
 pub const NAME: &str = "scripted";
+
+/// The name of a session that is not kept.
+const FORGOTTEN: &str = "forgotten";
 
 pub struct Scripted;
 
@@ -95,6 +99,9 @@ impl Provider for Scripted {
 
     fn open(&self, spec: &SessionSpec, events: Events) -> Result<Box<dyn Session>> {
         let (calls, inbox) = mpsc::unbounded_channel();
+        if spec.native.as_deref() == Some(FORGOTTEN) {
+            return Err(Lost.into());
+        }
         let native = spec.native.clone().unwrap_or_else(|| ItemId::new().to_string());
         let from = spec.native.is_none().then(|| spec.from.clone()).flatten().map(|it| it.at);
         let token = spec.crucible.as_ref().map(|it| it.token.clone());
@@ -233,6 +240,7 @@ impl Actor {
         for line in text.lines() {
             let (step, rest) = line.split_once(' ').unwrap_or((line, ""));
             match step {
+                "forget" => self.emit(ProviderEvent::Session { native: FORGOTTEN.into() }).await,
                 "from" => {
                     let from = self.from.clone().unwrap_or_else(|| "the start".into());
                     self.say(&from, Duration::ZERO).await;

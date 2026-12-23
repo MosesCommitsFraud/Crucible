@@ -841,6 +841,9 @@ const SIGN_IN: &str = " needs a sign-in";
 /// What the notice says where a turn began in a new session, see [`Delivery::Fresh`].
 pub const FRESH: &str = "New session";
 
+/// What the notice says where the provider could not go on with its session, so that a new one was told what was said.
+pub const LOST: &str = "The agent's session could not be continued. A new one was told what was said so far.";
+
 /// The error of a turn that never began, because the command that makes its worktree ready failed.
 pub const SETUP_FAILED: &str = "the setup of the worktree failed";
 
@@ -1137,6 +1140,12 @@ pub struct Thread {
     /// Its files may hold work from messages it does not know, and the agent was not told yet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ahead: bool,
+    /// The provider could not go on with its session. The next one begins without it and is told what was said.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lost: bool,
+    /// What went on in the background when its session ended by itself. The agent does not know yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dropped: Vec<Background>,
     /// It is handed over to another computer, or about to be. Nothing new happens in it here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gone: Option<Gone>,
@@ -2370,6 +2379,11 @@ pub enum Event {
         thread: ThreadId,
         item: ItemId,
         text: String,
+    },
+    /// The agent never read this message. It waits in the queue again.
+    Unsaid {
+        thread: ThreadId,
+        item: ItemId,
     },
     /// This turn and all after it no longer belong to the conversation.
     Cut {

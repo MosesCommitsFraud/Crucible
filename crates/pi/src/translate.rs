@@ -471,6 +471,10 @@ impl Dialect for Translator {
         }
     }
 
+    fn lost(&self, said: &str) -> bool {
+        (self.spec.native.is_some() || self.spec.from.is_some()) && crucible_agent::is_gone(said)
+    }
+
     fn send(&mut self, message: Prompt) -> Vec<String> {
         // If it began one of its own just now, the rest of that belongs to the user's.
         if self.own.take().is_some() {

@@ -77,6 +77,14 @@ impl Run {
             other => panic!("{other:?}"),
         }
     }
+
+    /// The same, if a new session can take its place.
+    async fn lost(&mut self) -> Option<String> {
+        match self.until(|event| matches!(event, ProviderEvent::Lost { .. })).await.1 {
+            ProviderEvent::Lost { error } => error,
+            other => panic!("{other:?}"),
+        }
+    }
 }
 
 /// What it says about itself once it was looked at.
@@ -120,7 +128,7 @@ async fn a_stop_that_nothing_followed_is_sent_after_a_while() {
 async fn a_session_that_is_gone_says_so() {
     let mut run = Run::open(&fake(&FX), &SessionSpec { native: Some("gone".into()), ..spec() });
     run.session.send("hello".into()).unwrap();
-    assert_eq!(run.exit().await.unwrap(), "no such session");
+    assert_eq!(run.lost().await.unwrap(), "no such session");
 }
 
 #[tokio::test]

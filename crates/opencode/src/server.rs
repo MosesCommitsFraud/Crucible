@@ -54,7 +54,7 @@ pub fn open(
 ) -> Result<Box<dyn Session>> {
     let (command, password) = command(way, &spec.workdir, environment);
     let child = spawn(command, NAME)?;
-    let (handle, inbox, busy) = Handle::new(NAME);
+    let (handle, inbox, busy) = Handle::new(NAME, &child);
     tokio::spawn(run(child, password, Talk::new(spec), inbox, events, account, busy));
     Ok(Box::new(handle))
 }
@@ -82,7 +82,7 @@ async fn run(
     let late = tokio::time::sleep(PATIENCE);
     tokio::pin!(late);
     let (mut listening, mut greeted, mut killed) = (false, false, false);
-    let mut reason = None;
+    let (mut reason, mut gone) = (None, false);
     loop {
         let step = tokio::select! {
             call = inbox.recv(), if !killed => {
@@ -150,7 +150,7 @@ async fn run(
             }
         }
         if step.fatal.is_some() && !killed {
-            reason = step.fatal;
+            (reason, gone) = (step.fatal, step.lost);
             break;
         }
     }
@@ -163,7 +163,8 @@ async fn run(
         end(&mut child, pid);
         Some(ended(NAME, &errors.await.unwrap_or_default(), status))
     };
-    let _ = events.send(ProviderEvent::Exited { error }).await;
+    let end = if gone { ProviderEvent::Lost { error } } else { ProviderEvent::Exited { error } };
+    let _ = events.send(end).await;
 }
 
 type Answers = mpsc::UnboundedSender<(u64, Result<serde_json::Value, String>)>;

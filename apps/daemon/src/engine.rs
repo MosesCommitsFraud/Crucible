@@ -12,18 +12,19 @@ use crucible_agent::{
     Crucible, Ended, Prompt, Provider, ProviderEvent, Session, SessionSpec, SignIn, catalog,
 };
 use crucible_client::Profile;
-use crucible_core::{Context, Effect, Goals, Input, State};
+use crucible_core::{Context, CutShort, Effect, Goals, Input, State};
 use crucible_git::Keeping;
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, AccountSetup, AcpSource, Answer, Attachment, Blob, COMPACT, Changes, Chores, Cleared, Command,
-    CommandId, Commit, Content, Cookies, Discussing, Elsewhere, Event, Failure, FailureKind, Files,
-    FolderState, HandoverId, HtmlPage, IssueAct, IssueQuery, IssueTemplate, ItemId, ItemKind, Keep, Kept,
-    LargeFile, LineRemark, LinkKey, LinkedItem, Listening, Logged, McpSetup, McpState, Measured, Merging,
-    NameKind, Named, NoticeAct, Outgoing, Prices, Project, ProjectAction, ProjectId, PullQuery, PullState,
-    Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind, SecretReference, SecretWish,
-    Section, Server, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState, Tidied, Time, ToolLeave,
-    TrackedFolder, Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup, told_quotes,
+    Account, AccountSetup, AcpSource, Answer, Attachment, Background, Blob, COMPACT, Changes, Chores,
+    Cleared, Command, CommandId, Commit, Content, Cookies, Discussing, Elsewhere, Event, Failure,
+    FailureKind, Files, FolderState, HandoverId, HtmlPage, IssueAct, IssueQuery, IssueTemplate, Item, ItemId,
+    ItemKind, Keep, Kept, LargeFile, LineRemark, LinkKey, LinkedItem, Listening, Logged, McpSetup, McpState,
+    Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices, Project, ProjectAction, ProjectId,
+    PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind,
+    SecretReference, SecretWish, Section, Server, Skill, Span, Submodules, TerminalPlace, ThreadId,
+    ThreadState, Tidied, Time, ToolLeave, TrackedFolder, Trees, Turn, TurnId, TurnState, Upkeep, Verdict,
+    WorktreeSetup, told_quotes,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -37,6 +38,7 @@ use crate::backups;
 use crate::carry::Carry;
 use crate::elsewhere;
 use crate::expiry::{PREFIX, Tidying};
+use crate::leftovers::Leftovers;
 use crate::logins::{Logins, New};
 use crate::said;
 use crate::setup;
@@ -65,6 +67,8 @@ const OWN_REQUEST: &str = "crucible:";
 const CONFIRMING: Duration = Duration::from_secs(10 * 60);
 /// How long a session may rest before its process is ended. The next message continues it.
 const REST: Duration = Duration::from_secs(30 * 60);
+/// So long after a provider should have been asked again, silence means that nothing comes any more.
+const STALLED: Duration = Duration::from_secs(15 * 60);
 /// How often resting sessions are looked for.
 const ROUND: Duration = Duration::from_secs(60);
 /// How often old checkpoints are looked for.
@@ -106,6 +110,30 @@ remember it. The branch and the files came along, also what was not committed. W
 confirmed it:",
     "Work only here from now on.)",
 ];
+
+/// Before and after what was said in a thread whose session could not be continued.
+const FORGOTTEN: [&str; 2] = [
+    "(Note from the app: your session of this conversation could not be continued, so you do not remember it. This is \
+what the user asked and what you answered before the message above:",
+    "The files are as you left them. Read a file before you rely on what is said here about it.)",
+];
+
+/// Most that is named of what ended with a session.
+const NAMED: usize = 10;
+
+/// What an agent hears of work in the background that ended without the user or itself wanting that.
+fn dropped(work: &[Background]) -> String {
+    let mut lines = vec![
+        "(Note from the app: your session ended by itself in between, not by the user. This work in the background \
+         ended with it and will not report back. Start again what you still need:"
+            .to_owned(),
+    ];
+    let title =
+        |it: &Background| it.title.lines().next().unwrap_or_default().chars().take(200).collect::<String>();
+    lines.extend(work.iter().take(NAMED).map(|it| format!("- {}", title(it))));
+    lines.extend(work.len().checked_sub(NAMED).filter(|it| *it > 0).map(|it| format!("- and {it} more")));
+    lines.join("\n") + ")"
+}
 
 /// Before and after what happened in a thread that branched off from this one.
 const MERGED: [&str; 2] = [
@@ -2752,6 +2780,7 @@ struct Worker {
     /// A turn ended after that was measured.
     worked: bool,
     carry: Carry,
+    leftovers: Leftovers,
     awake: Awake,
 }
 
@@ -2884,6 +2913,7 @@ pub fn start(
         measured: Measured::default(),
         worked: false,
         carry: Carry::open(profile),
+        leftovers: Leftovers::end(profile),
         awake: Awake::new(),
     };
     let unclear = worker.store.take_unclear()?;
@@ -3556,6 +3586,9 @@ impl Worker {
                 if let Err(error) = self.store.shrink() {
                     log::warn!("the database does not get smaller: {error}");
                 }
+                self.end_stalled();
+                let open = &self.sessions;
+                self.leftovers.keep(|id, pid| open.get(&id).is_some_and(|it| it.session.pid() == Some(pid)));
                 self.after_limits();
                 self.compact();
                 self.settle();
@@ -4088,7 +4121,7 @@ impl Worker {
             return;
         };
         open.used = Instant::now();
-        if matches!(event, ProviderEvent::Exited { .. }) {
+        if matches!(event, ProviderEvent::Exited { .. } | ProviderEvent::Lost { .. }) {
             self.sessions.remove(&thread);
         }
         if let ProviderEvent::RequestOpened { native, kind: RequestKind::Permission { always, .. }, .. } =
@@ -4159,6 +4192,19 @@ impl Worker {
                     let _ = inbox.send(Message::Placed { thread, turn, text, attachments, result }).await;
                 });
                 return;
+            }
+            Effect::Again { thread, turn } => {
+                let said = |it: Item| match it.kind {
+                    ItemKind::User { text, attachments } if it.turn == turn => Some((text, attachments)),
+                    _ => None,
+                };
+                let first = self.store.conversation(thread).map(|it| it.items.into_iter().find_map(said));
+                let (text, attachments) = match first {
+                    Ok(Some(message)) => message,
+                    Ok(None) => return self.check(thread, Err(anyhow::anyhow!("the message is gone"))),
+                    Err(error) => return self.check(thread, Err(error.into())),
+                };
+                return self.carry_out(Effect::Deliver { thread, turn, text, attachments });
             }
             Effect::Steer { thread, text, attachments } => {
                 let prompt = self.prompt(thread, &text, &attachments);
@@ -4276,6 +4322,10 @@ impl Worker {
         let came = known.and_then(|it| it.came.as_ref()).and_then(|it| it.story.clone());
         let merged = known.map_or_else(Vec::new, |it| it.merged.clone());
         let place = known.and_then(|it| self.machines.note(it.work_on.as_ref(), it.was_away));
+        let dropped = known.filter(|it| !it.dropped.is_empty()).map(|it| dropped(&it.dropped));
+        let lost = known.is_some_and(|it| it.lost).then(|| self.store.conversation(thread));
+        let lost = lost.and_then(|it| it.inspect_err(|error| log::warn!("thread {thread}: {error:#}")).ok());
+        let lost = lost.map(|it| handover::story_before(&it)).filter(|it| !it.is_empty());
         let compacts = text.trim() == COMPACT;
         // At the end, since a message may begin with a command of the provider.
         let prompt = self.prompt(thread, text, attachments).map(|mut it| {
@@ -4294,6 +4344,13 @@ impl Worker {
             }
             if let Some(place) = place {
                 it.text = format!("{}\n\n{place}", it.text);
+            }
+            if let Some(dropped) = dropped {
+                it.text = format!("{}\n\n{dropped}", it.text);
+            }
+            if let Some(story) = lost {
+                let [before, after] = FORGOTTEN;
+                it.text = format!("{}\n\n{before}\n\n{story}\n\n{after}", it.text);
             }
             for merged in merged {
                 let [before, after] = MERGED;
@@ -4346,7 +4403,14 @@ impl Worker {
         if let Some(mut open) = self.sessions.remove(&thread) {
             open.session.kill();
         }
-        self.report(thread, ProviderEvent::Exited { error: Some(format!("{error:#}")) });
+        let said = Some(format!("{error:#}"));
+        self.report(
+            thread,
+            match error.is::<crucible_agent::process::Lost>() {
+                true => ProviderEvent::Lost { error: said },
+                false => ProviderEvent::Exited { error: said },
+            },
+        );
     }
 
     fn worktree(&self, thread: ThreadId) -> Option<Worktree> {
@@ -4820,12 +4884,14 @@ impl Worker {
     }
 
     /// Goes on with the turns that ended with the last daemon.
-    fn go_on(&mut self, cut: &[(ThreadId, TurnId)]) {
-        for command in self.state.go_on(cut, now()) {
-            let Command::Send { thread, .. } = command else { continue };
+    fn go_on(&mut self, cut: &[CutShort]) {
+        for input in self.state.go_on(cut, now()) {
+            let (Input::Command(Command::Send { thread, .. }) | Input::Again { thread, .. }) = input else {
+                continue;
+            };
             log::info!("thread {thread}: goes on after the daemon was away");
             self.carry.went_on(thread, now());
-            if let Err(failure) = self.step(None, Input::Command(command)) {
+            if let Err(failure) = self.step(None, input) {
                 log::warn!("thread {thread}: {failure}");
             }
         }
@@ -5076,6 +5142,20 @@ impl Worker {
         crate::own::off_in(self.groups.off(), own.and_then(|it| it.browser))
     }
 
+    /// Ends sessions that wanted to ask their provider again and then said nothing any more.
+    fn end_stalled(&mut self) {
+        let silent = |it: &Item| {
+            let ItemKind::Retry(retry) = &it.kind else { return None };
+            let wait = Duration::from_millis(retry.wait.unwrap_or(0));
+            let open = self.sessions.get(&it.thread)?;
+            (open.used.elapsed() >= wait + STALLED).then(|| (it.thread, retry.why.clone()))
+        };
+        let stalled: Vec<_> = self.state.open_items.values().filter_map(silent).collect();
+        for (thread, why) in stalled {
+            self.check(thread, Err(anyhow::anyhow!("{why}")));
+        }
+    }
+
     /// The thread's session, opened or continued if necessary.
     fn session(&mut self, id: ThreadId) -> Result<&mut dyn Session> {
         let crucible = self.crucible(id);
@@ -5083,8 +5163,8 @@ impl Worker {
         let mut spec = SessionSpec {
             thread: id.to_string(),
             workdir: PathBuf::from(&thread.workdir),
-            native: thread.native.clone(),
-            from: thread.from.clone(),
+            native: thread.native.clone().filter(|_| !thread.lost),
+            from: thread.from.clone().filter(|_| !thread.lost),
             model: thread.model.clone(),
             effort: thread.effort.clone(),
             extras: thread.extras.clone(),
@@ -5121,6 +5201,9 @@ impl Worker {
             let instance = self.instances;
             let (events, reports) = mpsc::channel(256);
             let session = provider.open(&spec, events)?;
+            if let Some(pid) = session.pid() {
+                self.leftovers.add(id, pid);
+            }
             tokio::spawn(collect(id, instance, reports, self.inbox.clone(), self.attachments.clone()));
             self.sessions.insert(id, Open { instance, spec, session, used: Instant::now() });
         }

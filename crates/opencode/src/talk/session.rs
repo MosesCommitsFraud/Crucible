@@ -89,7 +89,11 @@ impl Talk {
         match (about, answer) {
             (About::Session, Ok(answer)) => self.opened(&answer["data"], &mut step),
             (About::Before(next), Ok(answer)) => self.branch(next, &answer, &mut step),
-            (About::Session | About::Before(_) | About::Setting, Err(error)) => step.fatal = Some(error),
+            (about @ (About::Session | About::Before(_) | About::Setting), Err(error)) => {
+                let continues = self.spec.native.is_some() || self.spec.from.is_some();
+                step.lost = continues && !matches!(about, About::Setting) && crucible_agent::is_gone(&error);
+                step.fatal = Some(error);
+            }
             (About::Commands, Ok(answer)) => {
                 self.commands = listed(&answer).filter_map(skill).collect();
                 self.offer(&mut step);
@@ -197,6 +201,7 @@ impl Talk {
         }
         let more = answer["cursor"]["next"].as_str().filter(|_| listed(answer).next().is_some());
         let Some(more) = more else {
+            step.lost = true;
             step.fatal = Some("OpenCode no longer has this place in the conversation".into());
             return;
         };

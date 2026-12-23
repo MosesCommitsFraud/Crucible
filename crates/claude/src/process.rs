@@ -10,7 +10,7 @@ use serde_json::json;
 use tokio::process::Command;
 use uuid::Uuid;
 
-use crate::translate::{INITIALIZE, Translator};
+use crate::translate::{INITIALIZE, Translator, is_lost};
 use crate::{models, protocol};
 
 /// What may look at things but change nothing.
@@ -144,6 +144,10 @@ fn id() -> String {
 impl Dialect for Translator {
     fn start(&mut self) -> Vec<String> {
         vec![protocol::begin(INITIALIZE, self.asks_to_compact)]
+    }
+
+    fn lost(&self, said: &str) -> bool {
+        is_lost(said)
     }
 
     fn send(&mut self, prompt: Prompt) -> Vec<String> {

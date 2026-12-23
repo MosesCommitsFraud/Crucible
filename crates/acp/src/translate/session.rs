@@ -42,7 +42,11 @@ impl Translator {
         step: &mut Step,
     ) -> bool {
         match id {
-            INITIALIZE | LOGIN | SESSION if error.is_some() => step.fatal = error.cloned(),
+            INITIALIZE | LOGIN | SESSION if error.is_some() => {
+                let gone = error.is_some_and(|it| crucible_agent::is_gone(it));
+                step.lost = id == SESSION && self.continues() && gone;
+                step.fatal = error.cloned();
+            }
             INITIALIZE => {
                 self.agent.hears(result);
                 self.blind =
@@ -91,6 +95,10 @@ impl Translator {
         true
     }
 
+    fn continues(&self) -> bool {
+        self.spec.native.is_some() || self.spec.from.is_some()
+    }
+
     /// Opens or continues the session, in the way this version offers.
     fn open(&mut self, step: &mut Step) {
         let abilities = &self.hello["agentCapabilities"];
@@ -132,6 +140,7 @@ impl Translator {
             }
             None => {
                 let name = self.agent.name();
+                step.lost = true;
                 step.fatal = Some(format!("This version of {name} cannot continue this session"));
             }
         }

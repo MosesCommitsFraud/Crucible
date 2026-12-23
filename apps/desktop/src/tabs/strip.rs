@@ -210,14 +210,14 @@ fn face(app: &App, look: &Look, tab: Tab) -> Face {
             let thread = app.state.threads.get(&id);
             let side = thread.is_none_or(|it| app.is_side_chat(it));
             Face {
-                sign: if side { &icons::MESSAGES_SQUARE } else { &icons::BOT },
+                sign: if side { &icons::MESSAGES_SQUARE } else { &icons::AGENT },
                 name: thread.map_or(texts.side_chat, |it| aside::title(app, it, look)).to_owned(),
                 busy: thread.and_then(|it| app.sign_of(it)),
                 ..of(&format!("thread-{id}"), Surface::Side)
             }
         }
         Tab::Helper(item) => Face {
-            sign: &icons::BOT,
+            sign: &icons::AGENT,
             name: app.chat.agent(item, app.now).map_or(texts.subagent, |it| it.task).to_owned(),
             ..of(&format!("helper-{item}"), Surface::Side)
         },

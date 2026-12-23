@@ -51,7 +51,7 @@ fn groups(app: &App, look: &Look) -> Vec<El> {
         .map(|(at, it)| {
             let memory = texts.gpu_memory.replacen("{}", &gb(it.used), 1).replacen("{}", &gb(it.total), 1);
             let busy = it.busy.map(|busy| texts.gpu_busy.replacen("{}", &busy.to_string(), 1));
-            let sign = icon(&icons::CPU, 18.0).key("sign").color(theme.muted).a11y_hidden();
+            let sign = icon(&icons::CHIP, 18.0).key("sign").color(theme.muted).a11y_hidden();
             led(sign, line(look, &it.name, Some(&memory)).children(busy.map(|it| small(it).key("busy"))))
                 .key(format!("gpu-{at}"))
         })

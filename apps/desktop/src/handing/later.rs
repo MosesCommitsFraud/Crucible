@@ -59,7 +59,7 @@ pub(super) fn bar(app: &App, look: &Look) -> Option<El> {
     let keep =
         word(look, texts.keep_here).key("keep-here").on_press(move |app: &mut App| app.keep_here(thread));
     let said = texts.goes_when_done.replacen("{}", &there, 1);
-    let sign = plain(look, &icons::MONITOR_UP);
+    let sign = plain(look, &icons::HAND_OVER);
     Some(told(look, sign, said, texts.sending_keeps_here.to_owned(), vec![keep]).key("handed-later"))
 }
 

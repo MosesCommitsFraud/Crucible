@@ -92,7 +92,7 @@ How videos of the browser show keys and presses of the mouse in `apps/daemon/src
 
 `crates/pi` and `crates/muse` follow how `packages/provider-pi` and `packages/provider-muse` at the same commit drive Pi and Muse Code. The code is new, also that of the extension for Pi. The recorded sessions in their `fixtures` are shortened from those in `apps/server/testkit/fixtures`.
 
-The roles of the colours in `ui/theme/src/tokens.rs`, the measures in `ui/theme/src/controls.rs` and the looks in `ui/kit/src/control.rs` and `ui/kit/src/mark.rs` follow `apps/web/src/index.css` and `apps/web/src/components/ui` at commit `21ade2d3701`. So do the filled signs of the states of a thread in `ui/theme/src/icons.rs` (`apps/web/src/components/Icons.tsx`), the colours of projects in `ui/theme/src/lib.rs` (`apps/web/src/projectIdentity.ts`) and the look of the sidebar in `apps/desktop/src/sidebar` (`apps/web/src/components/sidebar`, and that of DevBench at commit `1699841f`), the times a thread is snoozed for in `apps/desktop/src/snooze.rs` with their dialog (`CustomSnoozeDialog.tsx` there), the page of the settled threads in `apps/desktop/src/settled` (`components/settled` there), and the words of all of that in `ui/kit/src/texts.rs`.
+The roles of the colours in `ui/theme/src/tokens.rs`, the measures in `ui/theme/src/controls.rs` and the looks in `ui/kit/src/control.rs` and `ui/kit/src/mark.rs` follow `apps/web/src/index.css` and `apps/web/src/components/ui` at commit `21ade2d3701`. So do the filled signs for what a thread asks in `ui/theme/src/icons.rs` (`apps/web/src/components/Icons.tsx`), the colours of projects in `ui/theme/src/lib.rs` (`apps/web/src/projectIdentity.ts`) and the look of the sidebar in `apps/desktop/src/sidebar` (`apps/web/src/components/sidebar`, and that of DevBench at commit `1699841f`), the times a thread is snoozed for in `apps/desktop/src/snooze.rs` with their dialog (`CustomSnoozeDialog.tsx` there), the page of the settled threads in `apps/desktop/src/settled` (`components/settled` there), and the words of all of that in `ui/kit/src/texts.rs`.
 
 How `apps/daemon/src/signing.rs` signs in to MCP servers follows `apps/server/src/mcp/McpClientOAuth.ts` at the same commit. The code is new.
 
@@ -320,7 +320,7 @@ SOFTWARE.
 
 ## Pierre diffs
 
-The signs for what happened to a file and for lines left out in `ui/theme/src/pierre.rs` come from [`@pierre/diffs`](https://github.com/pierrecomputer/pierre) 1.7.0-beta.4, Copyright 2025 Pierre Computer Company, under the [Apache License 2.0](ui/theme/assets/licenses/Apache-2.0.txt). How the colours of changes are mixed in `ui/theme/src/shades.rs` and how their rows are laid out in `ui/features/diff` follow its stylesheet, with the changes T3 Code and DevBench made to it.
+The signs for lines left out in `ui/theme/src/pierre.rs` come from [`@pierre/diffs`](https://github.com/pierrecomputer/pierre) 1.7.0-beta.4, Copyright 2025 Pierre Computer Company, under the [Apache License 2.0](ui/theme/assets/licenses/Apache-2.0.txt). How the colours of changes are mixed in `ui/theme/src/shades.rs` and how their rows are laid out in `ui/features/diff` follow its stylesheet, with the changes T3 Code and DevBench made to it.
 
 ## Pierre trees
 

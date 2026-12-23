@@ -35,12 +35,12 @@ pub fn sign(app: &App, room: f32, look: &Look, layer: &mut Vec<El>) -> Option<El
     let updates = &app.updates;
     let t = &look.theme.t;
     if let Some(run) = &app.everything.run {
-        let shown = icon(&icons::CIRCLE_ARROW_UP, size::ICON).color(t.sidebar_foreground);
+        let shown = icon(&icons::UPDATE, size::ICON).color(t.sidebar_foreground);
         return Some(capsule(app, run, shown, room, look, layer));
     }
     let plan = app.plan(look.texts);
     if plan.is_shared() && !matches!(updates.stage, Stage::Loading(..)) {
-        let shown = icon(&icons::CIRCLE_ARROW_UP, size::ICON).a11y_hidden().color(t.sidebar_foreground);
+        let shown = icon(&icons::UPDATE, size::ICON).a11y_hidden().color(t.sidebar_foreground);
         let button = round(plan.summary(look.texts), look).child(shown).fill(t.sidebar_control);
         return Some(pressable(button, look).on_press(App::ask_for_everything));
     }

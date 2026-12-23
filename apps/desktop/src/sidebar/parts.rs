@@ -187,7 +187,7 @@ pub fn terminals(look: &Look) -> El {
 }
 
 fn helpers(facts: &Facts, look: &Look) -> Option<El> {
-    let sign = icon(&icons::BOT, 14.0).color(look.theme.t.muted_foreground).a11y_hidden();
+    let sign = icon(&icons::AGENT, 14.0).color(look.theme.t.muted_foreground).a11y_hidden();
     let helpers = row().key("helpers").gap(4.0).center_y().child(sign);
     (facts.helpers > 0).then(|| helpers.child(small(&facts.helpers.to_string(), look)))
 }

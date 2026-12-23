@@ -134,7 +134,7 @@ impl Page {
             Self::Chat => &icons::MESSAGE_SQUARE_TEXT,
             Self::Diffs => &icons::FILE_DIFF,
             Self::Shortcuts => &icons::KEYBOARD,
-            Self::Agents => &icons::ROBOT,
+            Self::Agents => &icons::AGENT,
             Self::Mcp => &icons::PLUG,
             Self::Threads => &icons::MESSAGES_SQUARE,
             Self::Browser => &icons::WORLD,
@@ -146,10 +146,10 @@ impl Page {
             Self::Environments => &icons::SERVER,
             Self::Access => &icons::SHIELD_CHECK,
             Self::Secrets => &icons::KEY_ROUND,
-            Self::Local => &icons::CPU,
+            Self::Local => &icons::CHIP,
             Self::About => &icons::INFO_CIRCLE,
             Self::Archive => &icons::ARCHIVE,
-            Self::Usage => &icons::CHART_BAR,
+            Self::Usage => &icons::USAGE,
         }
     }
 

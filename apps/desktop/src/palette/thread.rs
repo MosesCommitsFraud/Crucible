@@ -127,8 +127,7 @@ pub fn items(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
         items.push(does("move-to", &icons::FOLDER, texts.move_to_project, id, App::ask_to_relocate));
     }
     if app.can_hand_over(id) {
-        let there =
-            does("hand-over", &icons::MONITOR_UP, texts.continue_elsewhere, id, App::ask_to_hand_over);
+        let there = does("hand-over", &icons::HAND_OVER, texts.continue_elsewhere, id, App::ask_to_hand_over);
         items.push(there.also(&[texts.hand_over_thread]));
     }
     if let Some(project) = overview::project(app, thread) {

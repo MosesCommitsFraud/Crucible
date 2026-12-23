@@ -114,7 +114,7 @@ fn banner(app: &App, pull: &Pull, guide: &Guide, run: Option<&GuideRun>, look: &
     let texts = look.texts;
     let again = || alert_button(texts.rewrite).build(look, App::write_guide).key("rewrite");
     let banner = if app.is_guiding() {
-        alert(look, Tone::Info, &icons::LOADER_CIRCLE, "", texts.guide_rewriting, [])
+        alert(look, Tone::Info, &icons::SPINNER, "", texts.guide_rewriting, [])
     } else if let Some(said) = failure(run) {
         let failed = alert(look, Tone::Error, &icons::CIRCLE_ALERT, "", texts.guide_not_rewritten, [again()]);
         return Some(col().key("banner").w_full().gap(4.0).child(failed).child(details(app, said, look)));

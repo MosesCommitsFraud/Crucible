@@ -104,6 +104,6 @@ fn from(app: &App, look: &Look) -> Option<El> {
     let word = |it: &str, ink| text(it.to_owned()).font(font::CHAT).color(ink);
     let title = word(sidebar::title_of(of, look), t.muted_foreground.alpha(0.7)).truncate().shrink();
     let line = row().key("from").w_full().px(6.0).py(6.0).gap(10.0).center_y();
-    let line = line.child(icon(&icons::BOT, size::ICON).color(t.icon_muted).a11y_hidden());
+    let line = line.child(icon(&icons::AGENT, size::ICON).color(t.icon_muted).a11y_hidden());
     Some(line.child(word(look.texts.subagent_of, t.muted_foreground)).child(title))
 }

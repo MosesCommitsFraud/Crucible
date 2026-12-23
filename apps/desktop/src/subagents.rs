@@ -107,7 +107,7 @@ pub fn pane(app: &App, look: &Look) -> El {
     let threads = app.working_for(open);
     let own = app.chat.all_agents(app.now);
     if threads.is_empty() && own.is_empty() {
-        return page.child(empty(look, &icons::BOT, texts.no_subagents, texts.no_subagents_detail, None));
+        return page.child(empty(look, &icons::AGENT, texts.no_subagents, texts.no_subagents_detail, None));
     }
     let mut states = Vec::new();
     let mut lines = Vec::new();
@@ -187,7 +187,7 @@ fn face(provider: Option<&str>, at: At, look: &Look) -> El {
     let t = &look.theme.t;
     let sign = match provider {
         Some(it) => logo(it, look, 14.0),
-        None => icon(&icons::BOT, 14.0).color(t.muted_foreground),
+        None => icon(&icons::AGENT, 14.0).color(t.muted_foreground),
     };
     let ink = match at {
         At::Works | At::Asks(_) => t.info,

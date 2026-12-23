@@ -60,7 +60,7 @@ impl Surface {
             Self::Pull | Self::Pulls => &icons::GIT_PULL_REQUEST_ARROW,
             Self::Links => &icons::LINK_2,
             Self::Issues => &icons::CIRCLE_DOT,
-            Self::Subagents => &icons::BOT,
+            Self::Subagents => &icons::AGENT,
             Self::Side => &icons::MESSAGES_SQUARE,
         }
     }

@@ -54,8 +54,8 @@ fn sign(part: Part) -> &'static Icon {
         Part::Terminals => &icons::TERMINAL,
         Part::PullRequest => &icons::GIT_PULL_REQUEST,
         Part::Issues => &icons::CIRCLE_DOT,
-        Part::Agent => &icons::CPU,
-        Part::Subagents => &icons::BOT,
+        Part::Agent => &icons::CHIP,
+        Part::Subagents => &icons::AGENT,
         Part::Time => &icons::CLOCK,
     }
 }

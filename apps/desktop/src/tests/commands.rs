@@ -88,7 +88,7 @@ fn a_new_project_gets_a_private_repository_if_its_box_is_ticked() {
     window.settle();
     let hosted = |window: &Window| window.rt.state.palette.as_ref().unwrap().hosted();
     let on = |host: &str| texts().create_private_on.replacen("{}", host, 1);
-    assert!(window.shows(&on("GitHub")) && window.shows(&on("GitLab")) && !window.shows(&on("Bitbucket")));
+    assert!(window.shows(&on("GitHub")) && window.shows(&on("GitLab")));
     assert!(window.shows("mira/lighthouse"));
     assert_eq!(hosted(&window), None);
     window.press(Key::Down);

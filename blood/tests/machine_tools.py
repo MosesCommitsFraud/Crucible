@@ -132,7 +132,7 @@ def story(d):
     try:
         whole(d)
     finally:
-        d.told, d.said = [it for it in d.told if it[0] == "arguments"], d.heard + d.said
+        d.told, d.said = [it for it in d.told if it[0] == "conversation"], d.heard + d.said
 
 
 def whole(d):

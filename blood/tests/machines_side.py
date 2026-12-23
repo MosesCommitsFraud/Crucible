@@ -222,7 +222,7 @@ def work(line, read):
     if "CreateDirectory" in script or "mkdir -p" in script:
         say("", 0 if name else 1, "" if name else "it is full")
     script = read if windows else line
-    at = script.find("play ")
+    at = script.find("play {")
     if at >= 0:
         play = json.loads(script[at + 5:])
         time.sleep(play.get("sleeps", 0))

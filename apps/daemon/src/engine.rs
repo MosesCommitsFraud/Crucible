@@ -2184,7 +2184,7 @@ impl Engine {
                 .await
                 .map(|()| "llama-server stopped.".to_owned())
                 .map_err(|it| Failure::new(FailureKind::Conflict, it)),
-            crate::own::ISSUES
+            crate::own::issues::LIST
             | crate::own::ISSUE
             | crate::own::PULLS
             | crate::own::PULL
@@ -2194,12 +2194,12 @@ impl Engine {
             | crate::own::PULL_LINK
             | crate::own::PULL_UNLINK
             | crate::own::ISSUE_LINK
-            | crate::own::ISSUE_UNLINK
-            | crate::own::ISSUE_CREATE
-            | crate::own::COMMENT
-            | crate::own::ISSUE_CLOSE => self.forge_tool(thread, &name, &arguments).await,
+            | crate::own::ISSUE_UNLINK => self.forge_tool(thread, &name, &arguments).await,
             name if crate::machines::agents::ALL.contains(&name) => {
                 self.machine_tool(thread, name, &arguments).await
+            }
+            name if crate::own::issues::WRITES.contains(&name) || crate::own::pulls::ALL.contains(&name) => {
+                self.forging(thread, name, &arguments).await
             }
             name if crate::own::threads::ALL.contains(&name) => {
                 self.thread_tool(thread, name, &arguments).await
@@ -2357,18 +2357,22 @@ impl Engine {
                 .ok_or_else(|| Failure::new(FailureKind::Invalid, "give the number"))
         };
         match name {
-            crate::own::ISSUES => {
-                let search = arguments.get("search").and_then(serde_json::Value::as_str).unwrap_or_default();
-                let query = IssueQuery::plain(flag("closed"), search);
-                Ok(crate::own::issues(&crate::issues::list(&root, &query, None).await?.0))
+            crate::own::issues::LIST => {
+                let query = crate::own::issues::query(arguments)?;
+                let most = crate::own::issues::limit(arguments);
+                let (found, more) = crate::issues::list(&root, &query, Some(most)).await?;
+                Ok(crate::own::issues(&found) + &crate::own::issues::more(found.len(), more))
             }
             crate::own::ISSUE => {
                 let number = number()?;
                 Ok(crate::own::issue(number, &crate::issues::detail(&root, number).await?))
             }
             crate::own::PULLS => {
-                let which = if flag("ended") { PullQuery::ended() } else { PullQuery::open() };
-                Ok(crate::own::pulls(&crate::forge::pulls(&root, &which, None).await?.0))
+                let mut which = if flag("ended") { PullQuery::ended() } else { PullQuery::open() };
+                which.words = text("search").unwrap_or_default().to_owned();
+                let most = crate::own::issues::limit(arguments);
+                let (found, more) = crate::forge::pulls(&root, &which, Some(most)).await?;
+                Ok(crate::own::pulls(&found) + &crate::own::issues::more(found.len(), more))
             }
             crate::own::CHECK_LOG => {
                 let url = text("url").ok_or_else(|| Failure::new(FailureKind::Invalid, "give the url"))?;
@@ -2380,29 +2384,6 @@ impl Engine {
                 Ok(self.told_guide(&pull))
             }
             crate::own::GUIDES_WRITE => self.begin_guides(project, arguments).await,
-            crate::own::ISSUE_CREATE => {
-                let title =
-                    text("title").ok_or_else(|| Failure::new(FailureKind::Invalid, "give a title"))?;
-                let (title, body) = (title.to_owned(), text("body").unwrap_or_default().to_owned());
-                let issue = IssueTemplate { title, body, ..IssueTemplate::default() };
-                let number = crate::issues::create(&root, &issue).await?;
-                Ok(format!("Issue #{number} is open."))
-            }
-            crate::own::COMMENT => {
-                let (number, body) = (number()?, text("body").unwrap_or_default().to_owned());
-                if flag("pull_request") {
-                    crate::forge::comment(&root, number, &body).await?;
-                    return Ok(format!("The comment is on pull request #{number}."));
-                }
-                crate::issues::change(&root, number, &crucible_proto::IssueAct::Comment { body }).await?;
-                Ok(format!("The comment is on #{number}."))
-            }
-            crate::own::ISSUE_CLOSE => {
-                let number = number()?;
-                let act = IssueAct::Close { not_planned: flag("not_planned"), duplicate: false };
-                crate::issues::change(&root, number, &act).await?;
-                Ok(format!("Issue #{number} is closed."))
-            }
             crate::own::PULL_LINK => {
                 let number = number()?;
                 let pull = crate::forge::detail(&root, number).await?.pull.ok_or(Reason::Unknown)?;
@@ -5690,6 +5671,7 @@ fn tracked(it: crucible_git::Tracking) -> crucible_proto::Tracking {
 mod agents;
 mod commit;
 mod comparing;
+mod forging;
 mod publish;
 mod scripts;
 mod secrets;

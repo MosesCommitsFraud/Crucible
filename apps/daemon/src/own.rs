@@ -1,6 +1,8 @@
 //! Crucible's own tools, which every agent gets over MCP for its own thread. `crucible mcp` serves them; the
 //! daemon decides what a token may do.
 
+pub mod issues;
+pub mod pulls;
 pub mod reading;
 pub mod threads;
 
@@ -90,7 +92,6 @@ pub fn team_note(team: crucible_proto::Team) -> String {
 pub const MACHINE: &str = "machine_status";
 pub const MODELS: &str = "local_models";
 pub const VMS: &str = "list_vms";
-pub const ISSUES: &str = "list_issues";
 pub const ISSUE: &str = "read_issue";
 pub const PULLS: &str = "list_pull_requests";
 pub const PULL: &str = "read_pull_request";
@@ -101,9 +102,6 @@ pub const VM_CONTROL: &str = "vm_control";
 pub const STORAGE: &str = "storage_status";
 pub const FIND: &str = "find_tools";
 pub const CLEAN_BUILD: &str = "clean_build_folder";
-pub const ISSUE_CREATE: &str = "create_issue";
-pub const COMMENT: &str = "comment";
-pub const ISSUE_CLOSE: &str = "close_issue";
 
 pub const PULL_LINK: &str = "link_pull_request";
 pub const PULL_UNLINK: &str = "unlink_pull_request";
@@ -171,16 +169,21 @@ pub fn group(tool: &str) -> &'static str {
         MODEL_LOAD | MODEL_UNLOAD | LLAMA_START | LLAMA_STOP => "model-control",
         tool if crate::browser::TOOLS.contains(&tool) => "browser",
         tool if crate::machines::agents::ALL.contains(&tool) => "machines",
-        ISSUES | ISSUE | PULLS | PULL | CHECK_LOG | GUIDE | GUIDES_WRITE => "forge",
+        issues::LIST | ISSUE | PULLS | PULL | CHECK_LOG | GUIDE | GUIDES_WRITE => "forge",
         PULL_LINK | PULL_UNLINK | ISSUE_LINK | ISSUE_UNLINK => "forge",
-        ISSUE_CREATE | COMMENT | ISSUE_CLOSE => "forge-write",
+        tool if issues::WRITES.contains(&tool) || pulls::ALL.contains(&tool) => "forge-write",
         _ => "agents",
     }
 }
 
 /// The tools that wait for the user or for another thread.
-pub const WAITS: [&str; 8] =
+const WAITS: [&str; 8] =
     [SECRET, SEND, TASK_START, ADVISOR, reading::WAIT, threads::START, threads::CHANGE, threads::QUEUE];
+
+/// Whether the tool may wait for the user or for another thread.
+pub fn waits(tool: &str) -> bool {
+    WAITS.contains(&tool) || issues::WRITES.contains(&tool) || pulls::ALL.contains(&tool)
+}
 
 /// How often a message may be passed on from agent to agent before the user has to write again.
 pub const MOST_HOPS: u8 = 8;
@@ -318,17 +321,6 @@ pub fn tools() -> Vec<OwnTool> {
             schema: none.clone(),
         },
         OwnTool {
-            name: ISSUES.into(),
-            description: "List the issues of this thread's project, the newest first, on GitHub, GitLab or Azure DevOps. Reads only.".into(),
-            schema: json!({
-                "type": "object",
-                "properties": {
-                    "closed": { "type": "boolean", "description": "The closed ones instead of the open ones" },
-                    "search": { "type": "string", "description": "Words to look for, as the search on the server takes them" },
-                },
-            }),
-        },
-        OwnTool {
             name: ISSUE.into(),
             description: "Read an issue of this thread's project with its comments. Reads only."
                 .into(),
@@ -344,12 +336,16 @@ pub fn tools() -> Vec<OwnTool> {
                 .into(),
             schema: json!({
                 "type": "object",
-                "properties": { "ended": { "type": "boolean", "description": "The merged and closed ones instead of the open ones" } },
+                "properties": {
+                    "ended": { "type": "boolean", "description": "The merged and closed ones instead of the open ones" },
+                    "search": { "type": "string", "description": "Words to look for, as the search on the server takes them" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "30 if left out" },
+                },
             }),
         },
         OwnTool {
             name: PULL.into(),
-            description: "Read a pull request of this thread's project with its checks, comments and reviews. \
+            description: "Read a pull request of this thread's project with its checks, comments, reviews and unresolved discussions. \
                           Reads only."
                 .into(),
             schema: json!({
@@ -446,41 +442,6 @@ pub fn tools() -> Vec<OwnTool> {
                 "type": "object",
                 "properties": { "url": { "type": "string" } },
                 "required": ["url"],
-            }),
-        },
-        OwnTool {
-            name: ISSUE_CREATE.into(),
-            description: "Open an issue in this thread's project, in the user's name. Say in it that an agent \
-                          wrote it."
-                .into(),
-            schema: json!({
-                "type": "object",
-                "properties": { "title": { "type": "string" }, "body": { "type": "string" } },
-                "required": ["title", "body"],
-            }),
-        },
-        OwnTool {
-            name: COMMENT.into(),
-            description: "Comment on an issue or a pull request of this thread's project, in the user's name."
-                .into(),
-            schema: json!({
-                "type": "object",
-                "properties": {
-                    "number": { "type": "integer" },
-                    "body": { "type": "string" },
-                    "pull_request": { "type": "boolean", "description": "Whether it is the number of a pull request. An issue may have the same one" },
-                },
-                "required": ["number", "body"],
-            }),
-        },
-        OwnTool {
-            name: ISSUE_CLOSE.into(),
-            description: "Close an issue of this thread's project as done, or with not_planned as not to be done."
-                .into(),
-            schema: json!({
-                "type": "object",
-                "properties": { "number": { "type": "integer" }, "not_planned": { "type": "boolean" } },
-                "required": ["number"],
             }),
         },
         OwnTool {
@@ -600,6 +561,9 @@ pub fn tools() -> Vec<OwnTool> {
     .into_iter()
     .chain(reading::tools())
     .chain(threads::tools())
+    .chain([issues::list()])
+    .chain(issues::writing())
+    .chain(pulls::tools())
     .chain(crate::browser::agent_tools())
     .collect()
 }
@@ -1005,7 +969,11 @@ pub fn pulls(found: &[crucible_proto::Pull]) -> String {
 }
 
 pub fn pull(number: u64, found: &crucible_proto::PullDetail) -> String {
-    let mut said = vec![format!("Pull request #{number}"), String::new(), found.body.trim().to_owned()];
+    let mut said = vec![
+        format!("Pull request #{number}, {}", pulls::standing(found)),
+        String::new(),
+        found.body.trim().to_owned(),
+    ];
     if !found.checks.is_empty() {
         said.push("\nChecks:".into());
         for it in &found.checks {
@@ -1021,6 +989,7 @@ pub fn pull(number: u64, found: &crucible_proto::PullDetail) -> String {
         }
     }
     remarks(&mut said, &found.remarks);
+    said.extend(pulls::discussions(&found.discussions));
     said.join("\n")
 }
 

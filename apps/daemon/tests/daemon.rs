@@ -2406,7 +2406,6 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "request_secret",
             "machine_status",
             "local_models",
-            "list_issues",
             "read_issue",
             "list_pull_requests",
             "read_pull_request",
@@ -2425,7 +2424,8 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "task_report",
             "list_threads",
             "agent_read",
-            "agent_wait"
+            "agent_wait",
+            "list_issues"
         ]
     );
     let Err(ClientError::Refused(failure)) =
@@ -3722,6 +3722,57 @@ async fn an_agent_asks_before_it_touches_a_thread_that_is_not_its_own() {
         _ => None,
     })
     .await;
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_shows_others_nothing_that_the_user_declines() {
+    let (dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let (project, thread) = (ProjectId::new(), ThreadId::new());
+    let root = dir.path().to_string_lossy().into_owned();
+    let add = Command::AddProject { id: project, name: "p".into(), root: root.clone() };
+    soon(app.client.run(add)).await.unwrap();
+    soon(app.client.run(Command::TrustProject { project, trusted: true })).await.unwrap();
+    let mut create = create(thread);
+    if let Command::CreateThread { project: of, workdir, .. } = &mut create {
+        (*of, *workdir) = (Some(project), root);
+    }
+    soon(app.client.run(create)).await.unwrap();
+    app.thread = thread;
+    app.send("crucible").await;
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    let on = Call::SwitchToolGroup { group: "forge-write".into(), on: true };
+    soon(app.client.call(on)).await.unwrap();
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    for (name, arguments, asked) in [
+        (
+            "create_issue",
+            serde_json::json!({ "title": "Crash", "body": "It does" }),
+            "Open the issue \"Crash\"",
+        ),
+        ("merge_pull_request", serde_json::json!({ "number": 7, "head": "abc" }), "Merge pull request #7"),
+        ("open_pull_request", serde_json::json!({ "title": "New", "body": "" }), "Push this branch and open"),
+        (
+            "change_pull_request",
+            serde_json::json!({ "number": 7, "state": "closed" }),
+            "Close: pull request #7",
+        ),
+    ] {
+        let call = Call::UseTool { token: token.clone(), name: name.into(), arguments };
+        let client = app.client.clone();
+        let used = tokio::spawn(async move { client.call(call).await });
+        let request = app.asked().await;
+        let RequestKind::Permission { title, .. } = &request.kind else { panic!("{request:?}") };
+        assert!(title.starts_with(asked), "{title}");
+        let answer = Answer::Deny { reason: String::new() };
+        soon(app.client.run(Command::Answer { thread, request: request.id, answer })).await.unwrap();
+        let Reply::Used { text, failed: true } = soon(used).await.unwrap().unwrap() else { panic!() };
+        assert_eq!(text, "The user declined.");
+    }
     daemon.stop().await;
 }
 

@@ -16,6 +16,8 @@ pub linear struct Engine {
     pub todo: Vec<crucibled.state.Effect>,
     /// When the files of a thread are to be kept, now that a turn began or ended.
     pub moments: Vec<Moment>,
+    /// What the terminals of threads and projects have to follow.
+    pub fates: Vec<Fate>,
     ids: crucibled.model.Ids,
 }
 
@@ -26,7 +28,7 @@ pub fn Engine.open(folder: str, log: str) -> Engine needs { std.sys.Fs, std.sys.
     let store = crucibled.store.Store.open(folder, now())?
     errdefer crucibled.store.Store.close(move store)
     let state = store.load()?
-    Engine { state, store: move store, usual: crucibled.overview.Usual.new(), folder: folder.clone(), log: log.clone(), news: [], broken: false, todo: [], moments: [], ids: crucibled.model.Ids.new() }
+    Engine { state, store: move store, usual: crucibled.overview.Usual.new(), folder: folder.clone(), log: log.clone(), news: [], broken: false, todo: [], moments: [], fates: [], ids: crucibled.model.Ids.new() }
 }
 
 pub fn Engine.close(move e: Engine) needs { std.sys.Fs } {
@@ -145,6 +147,16 @@ fn Engine.step(mut e: Engine, given: Option<crucibled.store.Given>, move decisio
             let begins = turn.on_its_own && !turn.compacts && !(e.state.turns.get_view(turn.thread) is .Some(last) && last.it.id == turn.id)
             if begins { e.moments.push(Moment { thread: turn.thread.clone(), turn: turn.id.clone(), ends: false }) }
             if turn.ended is .Some(_) { e.moments.push(Moment { thread: turn.thread.clone(), turn: turn.id.clone(), ends: true }) }
+        }
+        match event {
+            .Thread(it) => {
+                let was = if e.state.threads.get_view(it.id) is .Some(kept) { kept.it.state } else { crucibled.model.ThreadState.Active }
+                if it.state == .Archived { e.fates.push(.Left { thread: it.id.clone() }) }
+                if it.state == .Settled && was != .Settled { e.fates.push(.Settled { thread: it.id.clone() }) }
+            },
+            .ThreadRemoved { id } => e.fates.push(.Left { thread: id.clone() }),
+            .ProjectRemoved { id } => e.fates.push(.Gone { project: id.clone() }),
+            _ => (),
         }
         e.state.apply(move event, written[at].record.clone())
         at += 1

@@ -43,6 +43,13 @@ Package {
             "CopyFileW",
             "QueryPerformanceCounter",
             "GetCurrentThreadId",
+            "CreatePseudoConsole",
+            "ResizePseudoConsole",
+            "ClosePseudoConsole",
+            "RegOpenKeyExW",
+            "RegEnumValueW",
+            "RegCloseKey",
+            "ExpandEnvironmentStringsW",
         ]
         windows: Link { libs: ["advapi32"] }
     }

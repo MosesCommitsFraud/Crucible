@@ -5,7 +5,7 @@ priv fn told(call: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random
     let engine = crucibled.engine.Engine.open("/data", "/data/log")?
     defer crucibled.engine.Engine.close(move engine)
     let out = std.bytes.Bytes.new()
-    let _ = answer(read("{\"id\":7,\"call\":\"$call\"}")?, About { version: "1", pid: 2, started: 3 }, mut engine, mut out)?
+    let _ = answer(read("{\"id\":7,\"call\":\"$call\"}")?, About { version: "1", pid: 2, started: 3 }, 0, mut engine, mut out)?
     let decoder = crucibled.frame.Decoder.new(crucibled.frame.MAX_PAYLOAD)
     decoder.push(out)
     let .Some(found) = decoder.next()? else { return "" }

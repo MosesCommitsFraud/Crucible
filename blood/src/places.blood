@@ -4,6 +4,17 @@ namespace crucibled.engine
 /// The files are to be kept now, because a turn began or ended.
 pub struct Moment { pub thread: str, pub turn: str, pub ends: bool }
 
+/// What happened to a thread or a project, for the terminals in them.
+pub enum Fate {
+    /// Nobody works in the thread any more, or it is gone.
+    Left { thread: str },
+    /// It is done.
+    Settled { thread: str },
+    /// Its worktree is ready.
+    Made { thread: str },
+    Gone { project: str },
+}
+
 /// The folder of a thread, once it is sure that it is still the one that is trusted.
 pub fn Engine.place_of(mut e: Engine, thread: str) -> crucibled.desk.Place needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
     let .Some(kept) = e.state.threads.get_view(thread) else { fail crucibled.Refusal.because(.NoThread) }
@@ -87,6 +98,35 @@ pub fn Engine.tree(e: Engine, thread: str) -> Option<crucibled.trees.Tree> {
         repository: of.it.root.clone(), folder: it.workdir.clone(), branch, base: it.base.clone(), origin, remote: it.remote ?? e.usual.trees.remote,
         setup: of.it.setup.clone(), first,
     })
+}
+
+/// What runs in terminals of the thread, once its worktree is ready.
+pub fn Engine.beside(e: Engine, thread: str) -> Vec<crucibled.model.Action> {
+    let .Some(kept) = e.state.threads.get_view(thread) else { return [] }
+    let .Some(of) = e.state.projects.get_view(kept.it.project ?? "") else { return [] }
+    of.it.actions.filter { it => it.on_worktree && !it.first }
+}
+
+/// What runs once the thread is done, with its repository and its worktree. None if whoever else works there would lose
+/// what is cleaned up.
+pub fn Engine.last(e: Engine, thread: str) -> Option<(str, str, Vec<crucibled.model.Action>)> needs { std.sys.Fs } {
+    let .Some(tree) = e.tree(thread) else { return .None }
+    if tree.is_missing() || tree.folder == tree.repository { return .None }
+    let shared = false
+    e.state.threads.for_each { id, kept => if id != thread && kept.it.workdir == tree.folder && kept.it.state == .Active { shared = true } }
+    let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
+    let .Some(of) = e.state.projects.get_view(kept.it.project ?? "") else { return .None }
+    if shared || !of.it.trusted { return .None }
+    .Some((tree.repository.clone(), tree.folder.clone(), of.it.actions.filter { it => it.on_settle }))
+}
+
+/// The action of this name in the project of a thread, or in a project.
+pub fn Engine.action(e: Engine, thread: Option<str>, project: Option<str>, name: str) -> crucibled.model.Action fails { crucibled.Refusal } {
+    let project: Option<str> = if thread is .Some(thread) && e.state.threads.get_view(thread) is .Some(kept) { kept.it.project.clone() } else { project.clone() }
+    if project is .Some(project) && e.state.projects.get_view(project) is .Some(of) {
+        for it in of.it.actions { if it.name == name { return it.clone() } }
+    }
+    fail crucibled.Refusal.because(.NoAction)
 }
 
 /// Lets go of the worktree of a thread at rest, so that nobody changes anything in it.

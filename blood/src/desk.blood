@@ -54,6 +54,10 @@ pub enum Work {
     Make,
     /// Nobody needs what was kept for a thread that is gone.
     Forget,
+    /// Writes a small file as a whole, or deletes it.
+    Write { file: str, text: Option<str> },
+    /// Closes a console, which waits until all it said was read.
+    Shut { console: u64 },
 }
 
 pub struct Job { pub number: u64, pub place: Place, pub work: Work, uses: Vec<Use> }
@@ -71,8 +75,8 @@ pub enum Then {
     Ready { kept: bool },
     /// It cannot, because its worktree could not be made ready.
     Unready { why: str, failed: bool },
-    /// Only the files still have to be kept.
-    Nearly,
+    /// Only the files still have to be kept. With `fresh`, the worktree was made ready just now.
+    Nearly { fresh: bool },
     /// Something to be seen in the turn that waits.
     Heard(crucibled.state.Heard),
 }
@@ -228,15 +232,28 @@ priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: cruc
             } catch { crucibled.Refusal { message, .. } => "what was kept for a deleted thread stays: $message" }
             Done { number, said }
         },
+        .Write { file, text } => {
+            let said = try {
+                crucibled.terminals.put(file, text)?
+                ""
+            } catch { std.sys.IoError { kind, .. } => "a terminal was not kept: $kind" }
+            Done { number, said }
+        },
+        .Shut { console } => {
+            crucibled.win.close_console(console)
+            Done { number }
+        },
         .Prepare { turn } => {
+            let fresh = false
             if place.tree is .Some(tree) && tree.is_pending() {
                 let good = crucibled.setups.begin(tree, number, results, bell, stops) catch {
                     crucibled.Refusal { message, .. } => return Done { number, then: .Unready { why: message.clone(), failed: false }, said: message },
                 }
                 if !good { return Done { number, then: .Unready { why: SETUP_FAILED, failed: true } } }
                 tree.finish()
+                fresh = true
             }
-            results.send(Done { number, goes_on: true, then: .Nearly })
+            results.send(Done { number, goes_on: true, then: .Nearly { fresh } })
             bell.ring()
             let said = kept(place, crucibled.keep.of_turn(place.thread, turn, "start"))
             Done { number, then: .Ready { kept: said == "" }, said }

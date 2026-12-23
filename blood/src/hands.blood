@@ -142,7 +142,10 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
         .Restored { folder } => engine.restored(folder),
         .Branched { thread, was, branch } => engine.branched(thread, was, branch),
         .RanOn { thread, branch } => engine.ran_on(thread, branch),
-        .Nearly => if (h.preparing.find_index { p => p.number == it.number }) is .Some(at) { h.preparing[at].due = .Some(crucibled.engine.now() + PATIENCE) },
+        .Nearly { fresh } => if (h.preparing.find_index { p => p.number == it.number }) is .Some(at) {
+            h.preparing[at].due = .Some(crucibled.engine.now() + PATIENCE)
+            if fresh { engine.fates.push(.Made { thread: h.preparing[at].thread.clone() }) }
+        },
         .Heard(heard) => if (h.preparing.find_index { p => p.number == it.number }) is .Some(at) { engine.hear(h.preparing[at].thread.clone(), heard.clone()) },
         .Unready { why, failed } => {
             let .Some(at) = h.preparing.find_index { p => p.number == it.number || p.making == Option.Some(it.number) } else { return }
@@ -157,6 +160,14 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
             begin(ready, kept, mut agents, mut port, mut engine)
         },
     }
+}
+
+/// Passes on what the terminals want to have done.
+pub fn Hands.serve(mut h: Hands, mut terminals: crucibled.terminals.Terminals) {
+    for (file, text) in move std.mem.take(mut terminals.keeping) {
+        let _ = h.desk.add(crucibled.desk.Place { folder: file.clone() }, .Change, .Write { file, text })
+    }
+    for console in move std.mem.take(mut terminals.closing) { let _ = h.desk.add(crucibled.desk.Place { folder: "a console" }, .Look, .Shut { console }) }
 }
 
 /// Lets the workers begin with what can be done now, and end what nobody waits for.

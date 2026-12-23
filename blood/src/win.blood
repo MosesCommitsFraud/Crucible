@@ -61,6 +61,13 @@ pub shareable extern service Sys {
     fn counter(mut count: i64) -> i32 = "QueryPerformanceCounter";
     fn own_thread() -> u32 = "GetCurrentThreadId";
     fn post(port: u64, bytes: u32, key: u64, overlapped: Option<Raw>) -> i32 = "PostQueuedCompletionStatus";
+    fn create_console(size: u32, input: u64, output: u64, flags: u32, mut console: u64) -> i32 = "CreatePseudoConsole";
+    fn resize_console(console: u64, size: u32) -> i32 = "ResizePseudoConsole";
+    fn close_console(console: u64) = "ClosePseudoConsole";
+    fn open_key(root: u64, @ptr path: [u16], options: u32, access: u32, mut key: u64) -> i32 = "RegOpenKeyExW";
+    fn value(key: u64, index: u32, @ptr mut name: [u16], mut name_length: u32, reserved: Option<Raw>, mut kind: u32, @ptr mut data: [u16], mut data_length: u32) -> i32 = "RegEnumValueW";
+    fn close_key(key: u64) -> i32 = "RegCloseKey";
+    fn expand(@ptr from: [u16], @ptr mut into: [u16], most: u32) -> u32 = "ExpandEnvironmentStringsW";
 }
 
 /// What Windows says of a process it started.
@@ -509,6 +516,149 @@ pub fn Process.forget(mut p: Process, it: Arrival) needs { Sys } {
     if it.key == p.input.key { let _ = p.input.done(it) }
     if it.key == p.output.key { let _ = p.output.done(it) }
     if it.key == p.errors.key { let _ = p.errors.done(it) }
+}
+
+/// A program in a console that nobody sees but the daemon.
+pub struct Console {
+    /// What its end carries when it arrives.
+    pub key: u64,
+    pub pid: u32,
+    pub input: Pipe,
+    pub output: Pipe,
+    priv handle: u64,
+    priv job: u64,
+    /// 0 once it was given to somebody who closes it.
+    priv console: u64,
+}
+
+/// So much of its output is read at once, and so much of its input written.
+priv const SHOWN: u64 = 16_384
+priv const TYPED: u64 = 4_096
+priv const CONSOLE: u64 = 0x2_0016
+
+priv fn size_of(columns: u64, rows: u64) -> u32 { (rows << 16 | columns).to_u32() }
+
+/// Starts `line` in a new console. What it starts in turn may live on without it, as from any other console.
+pub fn Console.start(mut port: Port, program: str, line: str, folder: str, environment: Vec<str>, columns: u64, rows: u64) -> Console needs { Sys } fails { Refused } {
+    let input = pair(mut port, .In, TYPED)?
+    defer { let _ = Sys.close_handle(input.theirs) }
+    errdefer input.pipe.close()
+    let output = pair(mut port, .Out, SHOWN)?
+    defer { let _ = Sys.close_handle(output.theirs) }
+    errdefer output.pipe.close()
+    let console: u64 = 0
+    // Goes on where the cursor is, does not draw everything again in another size, and hears of keys as they are.
+    let failed = Sys.create_console(size_of(columns, rows), input.theirs, output.theirs, 7, mut console)
+    if failed != 0 { fail refused("CreatePseudoConsole") }
+    errdefer Sys.close_console(console)
+    // Says when the program itself has ended.
+    let job = Sys.create_job(.None, .None)
+    if job == 0 { fail refused("CreateJobObjectW") }
+    errdefer { let _ = Sys.close_handle(job) }
+    let key = port.key()
+    let told = held_words([key, port.handle])?
+    defer let_go(told)
+    if Sys.set_job(job, 7, raw(told), 16) == 0 { fail refused("SetInformationJobObject") }
+    let program = held(std.sys.utf8_to_utf16_nul(program))?
+    defer let_go(program)
+    let line = held(std.sys.utf8_to_utf16_nul(line))?
+    defer let_go(line)
+    let folder = held(std.sys.utf8_to_utf16_nul(folder))?
+    defer let_go(folder)
+    let environment = held(std.sys.win_build_env_block(environment))?
+    defer let_go(environment)
+    let list = Attributes.new(CONSOLE, console, 8)?
+    defer list.free()
+    // Without handles of ours, or it would write to them and not to its console.
+    let startup = held_words([112, 0, 0, 0, 0, 0, 0, 0x100_0000_0000, 0, 0, NO_HANDLE, NO_HANDLE, NO_HANDLE, list.at])?
+    defer let_go(startup)
+    let started = Started { process: 0, thread: 0, pid: 0, thread_id: 0 }
+    // An environment in UTF-16, and not running before it is in the job.
+    if Sys.create_process(raw(program), raw(line), .None, .None, 0, 0x0008_0404, raw(environment), raw(folder), raw(startup), mut started) == 0 {
+        fail refused("CreateProcessW")
+    }
+    defer { let _ = Sys.close_handle(started.thread) }
+    errdefer {
+        let _ = Sys.end_process(raw(started.process), 1)
+        let _ = Sys.close_handle(started.process)
+    }
+    if Sys.assign(job, started.process) == 0 { fail refused("AssignProcessToJobObject") }
+    let _ = Sys.resume(started.thread)
+    Console { key, pid: started.pid, input: input.pipe, output: output.pipe, handle: started.process, job, console }
+}
+
+/// The code of the program, if this says that it has ended.
+pub fn Console.ended(c: Console, it: Arrival) -> Option<u32> needs { Sys } {
+    if it.key != c.key || it.note != c.pid.to_u64() || !(it.bytes == 7 || it.bytes == 8) { return .None }
+    let code: u32 = 0
+    let _ = Sys.exit_code(c.handle, mut code)
+    .Some(code)
+}
+
+pub fn Console.resize(c: Console, columns: u64, rows: u64) needs { Sys } { if c.console != 0 { let _ = Sys.resize_console(c.console, size_of(columns, rows)) } }
+
+/// What [[close_console]] has to get, once. Its output still has to be read until it ends.
+pub fn Console.leave(mut c: Console) -> Option<u64> needs { Sys } {
+    // It begins with a question and waits for the answer. Without its input, it gives up.
+    c.input.close()
+    if c.console == 0 { return .None }
+    let console = c.console
+    c.console = 0
+    .Some(console)
+}
+
+/// Ends everything in it. Waits until the last of its output was read, so somebody else has to do that meanwhile.
+pub fn close_console(console: u64) needs { Sys } { Sys.close_console(console) }
+
+/// Its output is over, so nobody needs the rest of it.
+pub fn Console.drop(mut c: Console) needs { Sys } {
+    let _ = Sys.end_process(raw(c.handle), 1)
+    c.input.close()
+    c.output.close()
+    let _ = Sys.close_handle(c.handle)
+    let _ = Sys.close_handle(c.job)
+}
+
+pub fn Console.is_gone(c: Console) -> bool { c.input.is_gone() && c.output.is_gone() }
+
+pub fn Console.has(c: Console, it: Arrival) -> bool { it.key == c.key || it.key == c.input.key || it.key == c.output.key }
+
+priv const MACHINE: u64 = 0xFFFF_FFFF_8000_0002
+priv const USER: u64 = 0xFFFF_FFFF_8000_0001
+
+/// The variables that Windows keeps for everybody, or those of this user. A program that was installed since the daemon
+/// began can only be found with them.
+pub fn variables(of_user: bool) -> Vec<(str, str)> needs { Sys } {
+    let all: Vec<(str, str)> = []
+    let path = if of_user { "Environment" } else { "System\\CurrentControlSet\\Control\\Session Manager\\Environment" }
+    let key: u64 = 0
+    if Sys.open_key(if of_user { USER } else { MACHINE }, std.sys.utf8_to_utf16_nul(path), 0, 0x2_0019, mut key) != 0 { return all }
+    defer { let _ = Sys.close_key(key) }
+    let name: Vec<u16> = Vec.filled(16_384, 0u16)
+    let data: Vec<u16> = Vec.filled(32_768, 0u16)
+    for index in 0..4096 {
+        let kind: u32 = 0
+        let name_length: u32 = 16_384
+        let length: u32 = 65_534
+        if Sys.value(key, index.to_u32(), mut name, mut name_length, .None, mut kind, mut data, mut length) != 0 { break }
+        // Texts, and those with other variables in them.
+        if kind != 1 && kind != 2 { continue }
+        let count = length.to_u64() / 2
+        data[count] = 0
+        let value = if kind == 2 {
+            let whole: Vec<u16> = Vec.filled(32_768, 0u16)
+            let _ = Sys.expand(data, mut whole, 32_768)
+            text_of(whole)
+        } else { text_of(data) }
+        all.push((text_of(name), value))
+    }
+    all
+}
+
+/// Up to the first 0.
+priv fn text_of(units: Vec<u16>) -> str {
+    let end = (units.find_index { it => it == 0 }) ?? units.len()
+    std.sys.utf16_slice_to_utf8(units[0..end]) catch { std.sys.Utf16Invalid { .. } => "" }
 }
 
 /// How a program ran that was only started to hear what it says.

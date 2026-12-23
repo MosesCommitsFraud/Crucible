@@ -590,7 +590,7 @@ impl Theme {
     /// The ground of the strongest button, instead of its one colour.
     pub fn strong(&self, it: El) -> El {
         match &self.scene {
-            Some(scene) => scene::sheen(it, scene.sheen),
+            Some(scene) => scene.strong(it),
             None => it.fill(self.t.primary),
         }
     }
@@ -680,6 +680,16 @@ mod tests {
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
+    /// The brightest colour of a PNG that has a palette.
+    fn brightest(png: &[u8]) -> Color {
+        let at = png.windows(4).position(|it| it == b"PLTE").expect("a palette");
+        let long = u32::from_be_bytes(png[at - 4..at].try_into().unwrap()) as usize;
+        let colours = png[at + 4..][..long]
+            .chunks(3)
+            .map(|it| Color::srgb(u32::from_be_bytes([0, it[0], it[1], it[2]])));
+        colours.max_by(|a, b| a.luminance().total_cmp(&b.luminance())).unwrap()
+    }
+
     /// A translucent colour as it is seen on `ground`.
     fn on(ground: Color, veil: Color) -> Color {
         Tone::of(veil).on(Rgb::of(ground)).color()
@@ -700,9 +710,9 @@ mod tests {
 
     #[test]
     fn everything_can_be_read_on_the_brightest_spot_of_the_picture() {
-        // The sky of Cloudbreaker's picture.
-        let sky = Color::srgb(0x979c9c);
-        for named in [Named::Cloudbreaker, Named::CloudbreakerBright] {
+        for named in Named::ALL {
+            let Some(picture) = named.picture() else { continue };
+            let sky = brightest(picture.bytes);
             let wishes = Wishes { scene: Scene::of(named), ..Wishes::default() };
             let theme = Theme::new(&named.tokens(true), true, wishes);
             let t = &theme.t;
@@ -725,6 +735,18 @@ mod tests {
                     assert!(reads >= LEGIBLE, "{named:?}, {part}, ink {at}: {reads}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn white_can_be_read_on_a_strong_button() {
+        for named in Named::ALL {
+            let Some(scene) = Scene::of(named) else { continue };
+            let theme = Theme::new(&named.tokens(true), true, Wishes::default());
+            let [from, middle, to] = scene.sheen.map(|it| ratio(theme.on_primary, it));
+            assert!(from >= LEGIBLE && middle >= LEGIBLE, "{named:?}: {from} {middle}");
+            // Only the corner is so bright, where nothing is written.
+            assert!(to >= 3.0, "{named:?}: {to}");
         }
     }
 

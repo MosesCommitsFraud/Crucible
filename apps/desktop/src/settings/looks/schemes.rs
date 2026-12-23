@@ -42,7 +42,7 @@ pub fn tiles(app: &App, look: &Look, room: f32) -> El {
             .focusable(true)
             .focus_ring(2.0, -7.0, look.focus)
             .cursor(Cursor::Pointer)
-            .child(window(look, wide - 2.0 * AROUND, &samples))
+            .child(window(app, look, (wide - 2.0 * AROUND, WINDOW), &samples))
             .child(row().w_full().h(16.0).center().child(word))
             .on_press(move |app: &mut App, tx: &mut Tx| {
                 app.settings.brightness = brightness;

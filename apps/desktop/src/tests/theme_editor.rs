@@ -180,7 +180,7 @@ fn two_themes_of_one_version_each_become_one() {
 #[test]
 fn colours_are_found_by_what_follows_from_them() {
     let mut window = page();
-    window.rt.update(|app, _| app.copy_theme(Choice::Named(Named::Ocean), true, texts()));
+    window.rt.update(|app, _| app.copy_theme(Choice::Named(Named::Carina), true, texts()));
     window.settle();
     let shown = |window: &Window| -> Vec<String> {
         let rows = window

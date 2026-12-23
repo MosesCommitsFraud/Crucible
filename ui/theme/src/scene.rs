@@ -1,22 +1,29 @@
-//! A picture behind the window, and what lies between it and everything that is read. Cloudbreaker's picture and
-//! measures, see THIRD_PARTY_NOTICES.md.
+//! A picture behind the window, and what lies between it and everything that is read. The measures are those of
+//! Cloudbreaker. For where the pictures come from see THIRD_PARTY_NOTICES.md; `tools/scenes.py` draws them.
 
 use rune::{BackdropBlur, Color, El, el};
 
 use crate::Named;
+use crate::builtin::Glass;
 use crate::controls::clearer;
 
 /// A picture that is drawn in few colours and coarse points. Each point covers whole points of the screen.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Picture {
     /// As a PNG.
     pub bytes: &'static [u8],
+    /// The same for a small window, smoothed.
+    pub small: &'static [u8],
     pub wide: u32,
     pub high: u32,
 }
 
-pub const CLOUDBREAKER: Picture =
-    Picture { bytes: include_bytes!("../assets/scenes/cloudbreaker.png"), wide: 768, high: 480 };
+/// Two are the same if they are the same file. Their points are not compared, as this is asked for every frame.
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.bytes, other.bytes)
+    }
+}
 
 /// So wide the picture is drawn at least, in points.
 const LEAST: f32 = 1536.0;
@@ -32,6 +39,14 @@ impl Picture {
         let (wide, high) = (wide * point, high * point);
         let from = |window: f32, own: f32| ((window - own) / 2.0 * scale).round() / scale;
         [from(window.0, wide), from(window.1, high), wide, high]
+    }
+
+    /// The same for a window in small, in which its points do not count.
+    pub fn fills(&self, window: (f32, f32)) -> [f32; 4] {
+        let (wide, high) = (self.wide as f32, self.high as f32);
+        let share = (window.0 / wide).max(window.1 / high);
+        let (wide, high) = (wide * share, high * share);
+        [(window.0 - wide) / 2.0, (window.1 - high) / 2.0, wide, high]
     }
 }
 
@@ -80,53 +95,56 @@ pub struct Scene {
     /// What is told apart from the main part by looking through frosted glass: a panel, the terminals.
     pub panel: Ground,
     pub composer: Color,
+    /// What frosted glass is made of.
+    glass: Color,
     /// The colours a strong button goes through, from its one corner to the other.
     pub sheen: [Color; 3],
 }
 
-/// How much frosted glass blurs, and the colour in it.
+/// How much frosted glass blurs.
 pub(crate) const BLUR: f32 = 24.0;
-const GLASS: u32 = 0x0c0e0f;
 
 impl Scene {
     pub fn of(it: Named) -> Option<Self> {
+        let Glass { tint, picture, .. } = it.glass()?;
         let black = |share: f32| Color::BLACK.alpha(share);
         let (side, main) = match it {
-            Named::CloudbreakerBright => (
-                Ground { into: Some((0.75, black(0.08))), ..Ground::plain(black(0.44)) },
-                Ground::plain(Color::TRANSPARENT),
-            ),
             Named::Cloudbreaker => (
                 Ground::plain(black(0.48)),
                 Ground { into: Some((0.0, black(0.25))), ..Ground::plain(black(0.48)) },
             ),
-            _ => return None,
+            _ => (
+                Ground { into: Some((0.75, black(0.08))), ..Ground::plain(black(0.44)) },
+                Ground::plain(Color::TRANSPARENT),
+            ),
         };
+        let glass = Color::srgb(tint.ground);
         Some(Self {
-            picture: &CLOUDBREAKER,
+            picture,
             over: black(0.55),
             rail: Ground::plain(black(0.62)),
             side,
             main,
-            panel: Ground { blur: BLUR, ..Ground::plain(Color::srgb(GLASS).alpha(0.5)) },
+            panel: Ground { blur: BLUR, ..Ground::plain(glass.alpha(0.5)) },
             composer: Color::srgb(0x0a0a0a).alpha(0.72),
-            sheen: [0x1a2a32, 0x4e707f, 0x7896a3].map(Color::srgb),
+            glass,
+            sheen: [tint.from, tint.accent, tint.to].map(Color::srgb),
         })
+    }
+
+    /// The ground of a strong button.
+    pub fn strong(&self, it: El) -> El {
+        let [from, middle, to] = self.sheen;
+        it.linear_gradient(std::f32::consts::PI * 0.75, [(0.0, from), (0.5, middle), (1.0, to)])
     }
 
     /// With glass that covers `percent` of what is behind it by the measure of the settings.
     pub(crate) fn covering(self, percent: u16) -> Self {
         let share = clearer(f32::from(percent.min(100)) / 100.0);
         let blur = if percent >= 100 { 0.0 } else { BLUR };
-        let panel = Ground { blur, ..Ground::plain(Color::srgb(GLASS).alpha(share)) };
+        let panel = Ground { blur, ..Ground::plain(self.glass.alpha(share)) };
         Self { panel, composer: self.composer.alpha((share + 0.22).min(1.0)), ..self }
     }
-}
-
-/// The ground of a strong button.
-pub(crate) fn sheen(it: El, through: [Color; 3]) -> El {
-    let [from, middle, to] = through;
-    it.linear_gradient(std::f32::consts::PI * 0.75, [(0.0, from), (0.5, middle), (1.0, to)])
 }
 
 /// The picture itself, below everything else in the window.
@@ -141,10 +159,11 @@ mod tests {
 
     #[test]
     fn a_picture_covers_every_window_and_its_points_stay_whole() {
+        let picture = Named::Cloudbreaker.picture().unwrap();
         for window in [(640.0, 420.0), (1280.0, 820.0), (1920.0, 1080.0), (2560.0, 1440.0), (900.0, 1600.0)] {
             for scale in [1.0, 1.25, 1.5, 2.0] {
-                let [x, y, wide, high] = CLOUDBREAKER.covers(window, scale);
-                let point = wide * scale / CLOUDBREAKER.wide as f32;
+                let [x, y, wide, high] = picture.covers(window, scale);
+                let point = wide * scale / picture.wide as f32;
                 assert!((point - point.round()).abs() < 0.001, "{window:?} at {scale}: {point}");
                 assert!((x * scale - (x * scale).round()).abs() < 0.01, "{window:?} at {scale}: {x}");
                 assert!(x <= 0.0 && y <= 0.0, "{window:?} at {scale}");
@@ -153,6 +172,6 @@ mod tests {
             }
         }
         // As in the original on a screen with two points to one.
-        assert_eq!(CLOUDBREAKER.covers((1280.0, 820.0), 2.0)[2], 1536.0);
+        assert_eq!(picture.covers((1280.0, 820.0), 2.0)[2], 1536.0);
     }
 }

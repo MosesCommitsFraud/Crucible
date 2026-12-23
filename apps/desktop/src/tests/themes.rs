@@ -7,8 +7,10 @@ use super::{Window, scene, texts};
 use crate::app::App;
 
 use crate::memory::Kept;
-use crate::settings::{Page, Settings};
+use crate::settings::{Brightness, Page, Settings};
 use crate::themes::{Adding, Choice, both};
+
+const CRUCIBLE: Choice = Choice::Named(Named::Crucible);
 
 #[test]
 fn a_theme_of_ones_own_is_made_shared_and_kept() {
@@ -31,7 +33,7 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
     let file = folder.path().join("moos.json");
     window.rt.state.export_theme(1, &file, texts());
     let written = std::fs::read_to_string(&file).unwrap();
-    assert!(written.contains("\"sidebar\": \"#21362b\"") && !written.contains("\"number\""), "{written}");
+    assert!(written.contains("\"sidebar\": \"#0c0f0d\"") && !written.contains("\"number\""), "{written}");
 
     // The same file can be added beside it.
     window.rt.update(move |app, _| {
@@ -61,31 +63,43 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
 
 #[test]
 fn light_and_dark_have_themes_of_their_own() {
-    let mut window = Window::sized((1200.0, 1200.0), |app| *app = scene("settings"));
-    window.click("/Ocean/balls/light");
-    window.click("/Iris/balls/dark");
-    let theme = window.rt.state.settings.theme;
-    assert_eq!((theme.light, theme.dark), (Choice::Named(Named::Ocean), Choice::Named(Named::Iris)));
-    // A sign on the ball says so.
+    let mut window = Window::sized((1200.0, 2600.0), |app| *app = scene("settings"));
+    window.click("/pictures/row-1/Iris/foot");
     window.settle();
-    let signs: Vec<_> = window
-        .rt
-        .elements()
-        .into_iter()
-        .filter(|it| it.path.contains("/balls/") && it.path.ends_with("/badge"))
-        .collect();
-    let on = |ball: &str| signs.iter().any(|it| it.path.ends_with(&format!("{ball}/badge")));
-    assert!(signs.len() == 2 && on("/Ocean/balls/light") && on("/Iris/balls/dark"));
-    // The card itself is for both.
-    window.click("/Ember/foot");
-    assert_eq!(window.rt.state.settings.theme, both(Named::Ember));
+    let theme = window.rt.state.settings.theme;
+    assert_eq!((theme.light, theme.dark), (CRUCIBLE, Choice::Named(Named::Iris)));
+    let chosen = |window: &Window| -> Vec<String> {
+        let all = window.rt.elements().into_iter();
+        let signs = all.filter(|it| it.path.contains("/cards/") && it.path.ends_with("/badge"));
+        signs.filter_map(|it| Some(it.path.rsplit('/').nth(3)?.to_owned())).collect()
+    };
+    // A window that follows the system has both in use, and a sign says which is for what.
+    assert_eq!(chosen(&window), ["Light", "Iris"]);
+    assert_eq!(window.rt.state.settings.brightness, Brightness::System);
+
+    // One that is always light turns dark for a theme that is only for the dark, and back.
+    window.click("/scheme/light");
+    window.settle();
+    assert_eq!(chosen(&window), ["Light"]);
+    window.click("/pictures/row-1/Rose/foot");
+    window.settle();
+    assert_eq!(window.rt.state.settings.brightness, Brightness::Dark);
+    assert_eq!(chosen(&window), ["Rose"]);
+    window.click("/base/row-0/Light/foot");
+    window.settle();
+    assert_eq!(window.rt.state.settings.brightness, Brightness::Light);
+    assert_eq!(*window.rt.state.settings.theme.of(true), Choice::Named(Named::Rose));
+    window.click("/base/row-0/Dark/foot");
+    window.settle();
+    assert_eq!(chosen(&window), ["Dark"]);
+    assert_eq!(window.rt.state.settings.theme, both(Named::Crucible));
 
     // A copy says whose it is, and can be changed before it is kept.
-    window.click("/Ember/foot/acts/copy");
+    window.click("/pictures/row-1/Ember/foot/acts/copy");
     window.settle();
     let copy = window.rt.state.themes.draft.as_ref().unwrap();
     assert_eq!(copy.name.text, texts().copy_of.replace("{}", "Ember"));
-    assert_eq!(copy.colors.light, *Named::Ember.colors(false));
+    assert_eq!(copy.colors.dark, *Named::Ember.colors(true));
 }
 
 #[test]
@@ -97,6 +111,9 @@ fn contrast_and_glass_change_the_window_at_once() {
         (theme.t.muted_foreground, theme.kit.metrics.popup_backdrop)
     };
     let before = colors(&window);
+    // They are further down on the page.
+    window.rt.update(|_, tx| tx.scroll_into_view("glass"));
+    window.settle();
     let slide = |window: &mut Window, line: &str| {
         let [x, y, wide, high] =
             window.rect(line, |it| it.path.ends_with(&format!("/{line}/control/slider")));
@@ -148,6 +165,8 @@ fn what_an_earlier_version_kept_is_still_read() {
     };
     for (theme, want) in [
         (r#""grove""#, both(Named::Grove)),
+        (r#""ocean""#, both(Named::Carina)),
+        (r#""orchid""#, both(Named::Rose)),
         (r#""monochrome""#, both(Named::Crucible)),
         (r#""some_later_one""#, both(Named::Crucible)),
     ] {

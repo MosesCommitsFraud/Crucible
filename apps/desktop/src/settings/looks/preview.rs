@@ -2,13 +2,14 @@
 //! T3 Code, see THIRD_PARTY_NOTICES.md.
 
 use crucible_kit::Look;
+use crucible_theme::scene::Scene;
 use crucible_theme::{Colors, Named, Rgb, Role};
 use rune::{Color, El, Shadow, el, row};
 
 use crate::app::App;
 use crate::themes::Choice;
 
-/// How high the small window is.
+/// How high the small window for light or dark is.
 pub const WINDOW: f32 = 140.0;
 /// How large the ball is with its edge.
 pub const BALL: f32 = 56.0;
@@ -23,6 +24,8 @@ pub struct Sample {
     accent: Color,
     message: Color,
     action: Color,
+    /// What lies behind it.
+    scene: Option<Scene>,
 }
 
 impl Sample {
@@ -36,6 +39,21 @@ impl Sample {
             accent: of(Role::Accent),
             message: of(Role::MessageSurface),
             action: of(Role::MessageAction),
+            scene: None,
+        }
+    }
+
+    /// So small its veils would hardly show, so that they are stronger here.
+    fn glass(scene: Scene, colors: &Colors) -> Self {
+        let veil = |share: f32| Color::WHITE.alpha(share);
+        Self {
+            sidebar: scene.side.fill,
+            surface: Color::BLACK.alpha(0.5),
+            accent_surface: veil(0.24),
+            message: veil(0.14),
+            action: scene.sheen[2],
+            scene: Some(scene),
+            ..Self::of(colors)
         }
     }
 
@@ -50,6 +68,7 @@ impl Sample {
             accent: of(0x1c1c1f, 0xf4f4f5),
             message: of(0x27272a, 0xe4e4e7),
             action: of(0x8b9cff, 0x4f46e5),
+            scene: None,
         }
     }
 }
@@ -58,6 +77,7 @@ impl Sample {
 pub fn sample(app: &App, choice: Choice, dark: bool) -> Option<Sample> {
     match choice {
         Choice::Named(Named::Crucible) => Some(Sample::standard(dark)),
+        Choice::Named(it) if it.has(dark) => Some(Sample::glass(Scene::of(it)?, it.colors(dark))),
         it => app.themes.half(it, dark).map(Sample::of),
     }
 }
@@ -82,10 +102,10 @@ pub fn shrunk(look: &Look, it: Sample, dark: bool, side: f32, share: f32) -> El 
     el().size(side, side).child(ball(look, it, dark).absolute(from, from).scale(share))
 }
 
-/// A small window `wide` points wide. With two samples each has one half of it.
-pub fn window(look: &Look, wide: f32, samples: &[Sample]) -> El {
+/// A small window of this size. With two samples each has one half of it.
+pub fn window(app: &App, look: &Look, size: (f32, f32), samples: &[Sample]) -> El {
     let t = &look.theme.t;
-    let (wide, high) = (wide - 2.0, WINDOW - 2.0);
+    let (wide, high) = (size.0 - 2.0, size.1 - 2.0);
     let middle = wide / 2.0;
     let panes = samples.iter().enumerate().map(|(at, it)| {
         let (from, to) = match (samples.len(), at) {
@@ -93,7 +113,7 @@ pub fn window(look: &Look, wide: f32, samples: &[Sample]) -> El {
             (_, 0) => (0.0, middle - 1.0),
             _ => (middle + 1.0, wide),
         };
-        let whole = el().absolute(-from, 0.0).size(wide, high).children(parts(it, wide, high));
+        let whole = el().absolute(-from, 0.0).size(wide, high).children(parts(app, it, wide, high));
         el().key(format!("pane-{at}"))
             .absolute(from + 1.0, 1.0)
             .size(to - from, high)
@@ -102,7 +122,7 @@ pub fn window(look: &Look, wide: f32, samples: &[Sample]) -> El {
     });
     row()
         .w_full()
-        .h(WINDOW)
+        .h(size.1)
         .radius(8.0)
         .clip_rounded(8.0)
         .border(1.0, t.border.alpha(t.border.a * 0.6))
@@ -111,11 +131,18 @@ pub fn window(look: &Look, wide: f32, samples: &[Sample]) -> El {
 }
 
 /// What is in the small window, by shares of its size.
-fn parts(it: &Sample, wide: f32, high: f32) -> Vec<El> {
+fn parts(app: &App, it: &Sample, wide: f32, high: f32) -> Vec<El> {
     let line = Color::srgb(0x7f7f7f).alpha(0.25);
     let place = |x: f32, y: f32, w: f32, h: f32| el().absolute(x * wide, y * high).size(w * wide, h * high);
-    let entry =
-        |y: f32, fill: Color, share: f32| place(0.03, y, 0.16, 0.07).radius(5.0).fill(fill.alpha(share));
+    let entry = |y: f32, fill: Color, share: f32| {
+        place(0.03, y, 0.16, 0.07).radius(5.0).fill(fill.alpha(fill.a * share))
+    };
+    let picture = it.scene.and_then(|scene| {
+        let pixels = app.scenes.small(scene.picture)?;
+        let [x, y, wide, high] = scene.picture.fills((wide, high));
+        Some(el().absolute(x, y).size(wide, high).pixels(&pixels))
+    });
+    let veil = it.scene.map(|scene| scene.main.under(place(0.22, 0.0, 0.78, 1.0)));
     let composer = {
         let (w, h) = (0.68 * wide, 0.15 * high);
         let words = el().w((w - 8.0) * 0.34).h(h * 0.26).radius(h * 0.13).fill(line.alpha(0.175));
@@ -126,10 +153,13 @@ fn parts(it: &Sample, wide: f32, high: f32) -> Vec<El> {
             .border(1.0, line)
             .child(words.absolute(4.0, h * 0.37))
             .child(
-                el().absolute(w - 4.0 - send, (h - send) / 2.0)
-                    .size(send, send)
-                    .radius(send / 2.0)
-                    .fill(it.action),
+                match it.scene {
+                    Some(scene) => scene.strong(el()),
+                    None => el().fill(it.action),
+                }
+                .absolute(w - 4.0 - send, (h - send) / 2.0)
+                .size(send, send)
+                .radius(send / 2.0),
             )
     };
     let (w, h) = (0.2 * wide, 0.46 * high);
@@ -142,7 +172,7 @@ fn parts(it: &Sample, wide: f32, high: f32) -> Vec<El> {
         [sign.fill(ink.alpha(0.55)), words.radius(bar / 2.0).fill(line)]
     });
     let shade = Shadow { y: 2.0, blur: 5.0, color: Color::BLACK.alpha(0.14), ..Shadow::default() };
-    vec![
+    let mut all = vec![
         place(0.0, 0.0, 1.0, 1.0).fill(it.canvas),
         place(0.0, 0.0, 0.22, 1.0).fill(it.sidebar).border_sides([0.0, 1.0, 0.0, 0.0], line),
         place(0.03, 0.08, 0.16, 0.08).radius(5.5).fill(it.surface).border(1.0, line),
@@ -159,7 +189,10 @@ fn parts(it: &Sample, wide: f32, high: f32) -> Vec<El> {
             .border(1.0, line)
             .box_shadow(shade)
             .children(details),
-    ]
+    ];
+    // Above the ground and below all else.
+    all.splice(1..1, picture.into_iter().chain(veil));
+    all
 }
 
 /// A light on the ball: from where on it, how far it reaches, and how strong it is on the way. The steps already

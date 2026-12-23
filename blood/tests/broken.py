@@ -126,7 +126,7 @@ def story(d):
 
 def upgrade(d):
     """Before an older one is changed, it is copied."""
-    d.order("UPDATE schema SET version = 3; ALTER TABLE turns DROP COLUMN cut; DROP TABLE said;")
+    d.order("UPDATE schema SET version = 3; ALTER TABLE turns DROP COLUMN cut; DROP TABLE said; DROP TABLE said_marks;")
     d.start()
     d.ask("subscribe")
     d.stop()

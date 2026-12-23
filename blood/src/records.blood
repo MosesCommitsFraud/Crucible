@@ -4,7 +4,7 @@
 namespace crucibled.records
 
 /// How fast a model answered. Faster costs more.
-@derive(std.Eq, Copy)
+@derive(std.Eq, Copy, std.Json)
 pub enum Speed { Standard, Fast, Ultrafast }
 
 /// By the name an agent gives it.

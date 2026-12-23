@@ -8,8 +8,12 @@ priv const EACH: u64 = 3
 priv const SHOWN: u64 = 160
 priv const FRONT: u64 = 24
 priv const BEFORE: u64 = 12
-/// So many messages or turns are read at once.
+/// So many turns are read at once.
 priv const PART: u64 = 500
+/// The marks of so many parts are read at once.
+priv const AHEAD: i64 = 64
+/// A search marks no more parts, so that the first one does not take much longer than the others.
+priv const MARKED: u64 = 64
 
 /// A letter without its accent.
 priv fn bare(it: std.text.Char) -> std.text.Char {
@@ -69,8 +73,8 @@ fn words_of(text: str) -> Vec<str> {
     all
 }
 
-priv fn has_all(text: str, words: Vec<str>) -> bool {
-    for it in words { if !std.text.contains(text, it) { return false } }
+priv fn has_all(text: [u8], words: Vec<str>) -> bool {
+    for it in words { if std.bytes.find(text, 0, text.len(), it) >= text.len() { return false } }
     true
 }
 
@@ -116,9 +120,8 @@ pub struct Line { pub thread: str, pub item: str, pub text: str, pub own: bool }
 
 priv struct Found { hits: Vec<Line>, cut: bool, of_thread: std.Map<str, u64>, among: Option<Vec<str>> }
 
-/// Takes it in if all words are in it. Says whether there is room for more.
-priv fn Found.take(mut f: Found, thread: str, item: str, own: bool, text: str, words: Vec<str>) -> bool {
-    if !has_all(text, words) { return true }
+/// Takes in something that has all words. Says whether there is room for more.
+priv fn Found.take(mut f: Found, thread: str, item: str, own: bool) -> bool {
     if f.among is .Some(among) && !among.contains(thread) { return true }
     let known = (f.of_thread.get_cloned(thread) ?? 0) + 1
     f.of_thread.insert(thread.clone(), known)
@@ -137,8 +140,8 @@ priv fn Found.take(mut f: Found, thread: str, item: str, own: bool, text: str, w
 /// What is being said right now, and is not sorted in yet.
 priv fn Found.fresh(mut f: Found, it: crucibled.model.Item, words: Vec<str>) -> bool {
     match it.kind {
-        .User { text, .. } => f.take(it.thread, it.id, true, plain(text), words),
-        .Text { text } => f.take(it.thread, it.id, false, plain(text), words),
+        .User { text, .. } => !has_all(plain(text), words) || f.take(it.thread, it.id, true),
+        .Text { text } => !has_all(plain(text), words) || f.take(it.thread, it.id, false),
         _ => true,
     }
 }
@@ -178,27 +181,68 @@ priv fn look(common: crucibled.common.Common, words: Vec<str>, fresh: Vec<(i64, 
         for it in fresh { if !found.fresh(it.1, words) { return } }
         next = fresh.len()
     }
-    let below = 9_223_372_036_854_775_807i64
-    loop {
-        let rows = common.rows("SELECT position, thread, item, own, text FROM said WHERE position < ?1 ORDER BY position DESC LIMIT ${PART}", [int(below)])?
-        for i in 0..rows.len() {
-            let .Some(row) = rows.get(i) else { break }
-            let (.Some(position), .Some(thread), .Some(item), .Some(own), .Some(text)) = (row.vals[0].as_i64(), row.vals[1].as_str(), row.vals[2].as_str(), row.vals[3].as_i64(), row.vals[4].as_str()) else { continue }
-            below = position
-            while next < fresh.len() && fresh[next].0 > position {
-                if !found.fresh(fresh[next].1, words) { return }
-                next += 1
-            }
-            // It may have been sorted in meanwhile.
-            if (fresh.find_index { it => it.0 == position }) is .Some(_) { continue }
-            if !found.take(thread, item, own == 1, text, words) { return }
+    let made = crucibled.marks.Made { sorted: common.mark(crucibled.marks.Made { sorted: 0, all: [] })?, all: [] }
+    if read(common, words, fresh, mut next, mut found, mut made)? {
+        while next < fresh.len() {
+            if !found.fresh(fresh[next].1, words) { break }
+            next += 1
         }
-        if rows.len() < PART { break }
     }
-    while next < fresh.len() {
-        if !found.fresh(fresh[next].1, words) { return }
-        next += 1
+    if made.all.len() > 0 { let _ = common.mark(move made)? }
+}
+
+/// Looks through all that is sorted in, the latest first, but not where a word cannot be. Says whether there is room for
+/// more. `made` gets the marks of what had none and will hardly change any more.
+priv fn read(common: crucibled.common.Common, words: Vec<str>, fresh: Vec<(i64, crucibled.model.Item)>, mut next: u64, mut found: Found, mut made: crucibled.marks.Made) -> bool needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let newest = common.rows("SELECT position FROM said ORDER BY position DESC LIMIT 1", [])?
+    let .Some(cell) = newest.cell(0, 0) else { return true }
+    let .Some(last) = cell.as_i64() else { return true }
+    let first = last / crucibled.marks.SPAN
+    let part = first
+    while part >= 0 {
+        // The newest part has none. Most searches end early, so the others are read step by step.
+        let low = if part == first { part } else { std.num.max(part - AHEAD + 1, 0) }
+        let marks = common.rows("SELECT part, marks FROM said_marks WHERE part >= ?1 AND part <= ?2", [int(low), int(part)])?
+        while part >= low {
+            let (marked, never) = known(marks, part, words)
+            if !never {
+                let rows = common.rows("SELECT position, thread, item, own, text FROM said WHERE position >= ?1 AND position < ?2 ORDER BY position DESC", [int(part * crucibled.marks.SPAN), int((part + 1) * crucibled.marks.SPAN)])?
+                if !found.read(rows, words, fresh, mut next) { return false }
+                if !marked && part < first && made.all.len() < MARKED { made.all.push((part, crucibled.marks.of(rows, 4))) }
+            }
+            part -= 1
+        }
     }
+    true
+}
+
+/// Whether a part has marks, and whether they say that a word is not there.
+priv fn known(marks: bsqlite.RowSet, part: i64, words: Vec<str>) -> (bool, bool) {
+    for i in 0..marks.len() {
+        let .Some(row) = marks.get(i) else { break }
+        if row.vals[0].as_i64() != Option.Some(part) { continue }
+        if row.vals[1] is .Blob(it) { return (true, words.any { word => !crucibled.marks.may_have(it, word) }) }
+    }
+    (false, false)
+}
+
+/// Takes in the messages of one part. Says whether there is room for more.
+priv fn Found.read(mut f: Found, rows: bsqlite.RowSet, words: Vec<str>, fresh: Vec<(i64, crucibled.model.Item)>, mut next: u64) -> bool {
+    for i in 0..rows.len() {
+        let .Some(row) = rows.get(i) else { break }
+        let .Some(position) = row.vals[0].as_i64() else { continue }
+        while next < fresh.len() && fresh[next].0 > position {
+            if !f.fresh(fresh[next].1, words) { return false }
+            next += 1
+        }
+        // Most of them have not all of the words, and are not looked at any further.
+        if !(row.vals[4] is .Text(text) && has_all(text, words)) { continue }
+        // It may have been sorted in meanwhile.
+        if (fresh.find_index { it => it.0 == position }) is .Some(_) { continue }
+        let (.Some(thread), .Some(item), .Some(own)) = (row.vals[1].as_str(), row.vals[2].as_str(), row.vals[3].as_i64()) else { continue }
+        if !f.take(thread, item, own == 1) { return false }
+    }
+    true
 }
 
 /// What the turns since then used, the oldest first, with those that were taken back or whose thread is gone.

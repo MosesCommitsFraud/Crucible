@@ -63,6 +63,8 @@ pub struct Common {
 pub enum Question {
     /// Something from the database. Only the loop has it open, for on Windows there cannot be a second connection.
     Rows { sql: str, given: Vec<bsqlite.OwnedVal> },
+    /// Keeps where words cannot have been said, and says how often something was sorted in.
+    Marks(crucibled.marks.Made),
     /// Whether the file of the database stays as it is. What is written meanwhile goes into another one.
     Still(bool),
     /// Where everybody works now.
@@ -210,6 +212,12 @@ priv const ENDS: crucibled.Refusal = crucibled.Refusal { kind: "internal", messa
 /// Has the loop read something from the database. What may be long is to be asked for in parts, so that it never waits.
 pub fn Common.rows(c: Common, sql: str, move given: Vec<bsqlite.OwnedVal>) -> bsqlite.RowSet needs { crucibled.win.Sys } fails { crucibled.Refusal } {
     let .Rows(it) = move c.ask(.Rows { sql: sql.clone(), given })? else { fail ENDS.clone() }
+    it
+}
+
+/// Has the loop keep these marks, unless something was sorted in since. Says how often that happened.
+pub fn Common.mark(c: Common, move made: crucibled.marks.Made) -> u64 needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let .Number(it) = c.ask(.Marks(made))? else { fail ENDS.clone() }
     it
 }
 

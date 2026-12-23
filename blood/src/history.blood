@@ -23,6 +23,8 @@ priv fn own_price(kind: crucibled.speech.Kind, answer: crucibled.records.Answer)
     match kind { .Claude => crucibled.claude.price(answer), .Codex => crucibled.codex.price(answer), .Grok => answer.cost, _ => .None }
 }
 
+/// Goes from one line of a file to the next, and is kept with it until the file grows.
+@derive(std.Json)
 pub enum Reader { Claude(crucibled.claude.Reader), Codex(crucibled.codex.Reader), Grok(crucibled.acp.GrokReader) }
 
 pub fn Reader.new(kind: crucibled.speech.Kind) -> Reader {

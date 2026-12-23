@@ -7,6 +7,7 @@ Windows only, takes a few seconds, and ends with 1 if something differs. The rec
 import json
 import os
 import shutil
+import sqlite3
 import sys
 import time
 
@@ -60,6 +61,23 @@ def records(home):
     write(os.path.join(home, ".codex", "sessions", "2026", "x.jsonl"), [
         line(at, "session_meta", id="c1", cwd="C:\\work\\two"), line(at, "turn_context", cwd="C:\\work\\two", model="gpt-6.2-sol", effort="high"),
         line(at + 1, "event_msg", type="user_message", message="hush"), count(at + 1000, 1000, 400, 50, 20), count(at + 2000, 2500, 900, 90, 30)])
+
+
+def much(d):
+    """Puts more messages into the database than are looked through at once, so that a search learns where words are not."""
+    db = sqlite3.connect(os.path.join(d.data, "state.db" if d.name == "rust" else "blood.db"))
+    at = db.execute("SELECT max(position) FROM items").fetchone()[0]
+    for i in range(1, 1201):
+        text = "message %d says %s" % (i, "seldom" if i in (3, 700) else "nothing new")
+        id = "%08x-0000-7000-8000-%012x" % (i, i)
+        data = json.dumps({"id": id, "thread": thread(1), "turn": id, "created": NOW, "kind": "text", "text": text}, separators=(",", ":"))
+        db.execute("INSERT INTO items(position, id, thread, data) VALUES(?, ?, ?, ?)", (at + i, id, thread(1), data))
+        if d.name == "rust":
+            db.execute("INSERT INTO said(rowid, text) VALUES(?, ?)", (at + i, text))
+        else:
+            db.execute("INSERT INTO said(position, thread, item, own, text) VALUES(?, ?, ?, 0, ?)", (at + i, thread(1), id, text))
+    db.commit()
+    db.close()
 
 
 def story(d):
@@ -149,6 +167,27 @@ def story(d):
     ask("count_elsewhere", account="claude", allowed=True, since=month)
     search()
     ask("spent", since=0)
+    d.end()
+
+    much(d)
+    d.begin()
+    for _ in range(2):
+        for words in ("seldom", "message 3", "nowhere", "seldom nowhere", "grusse", "se"):
+            ask("search_threads", words=words)
+    d.send(thread(3), "seldom again")
+    for words in ("seldom", "nowhere", "again"):
+        ask("search_threads", words=words)
+    if d.name == "blood":
+        d.end()
+        db = sqlite3.connect(os.path.join(d.data, "blood.db"))
+        assert db.execute("SELECT count(*) FROM said_marks").fetchone()[0] > 2
+        db.close()
+        d.begin()
+    turn = d.turns[thread(3)]["id"]
+    d.run(command="go_back", thread=thread(3), turn=turn)
+    ask("search_threads", words="seldom")
+    d.run(command="delete_thread", thread=thread(1))
+    ask("search_threads", words="seldom")
     d.end()
 
 

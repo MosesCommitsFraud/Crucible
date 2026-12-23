@@ -41,7 +41,12 @@ priv const FOURTH: str = """
     CREATE INDEX said_of_thread ON said (thread, position);
     UPDATE schema SET version = 4;
     """
-priv const VERSION: i64 = 4
+/// Where a word cannot have been said, see [[crucibled.marks]].
+priv const FIFTH: str = """
+    CREATE TABLE said_marks (part INTEGER PRIMARY KEY, marks BLOB NOT NULL) STRICT;
+    UPDATE schema SET version = 5;
+    """
+priv const VERSION: i64 = 5
 /// How many events a client that comes back can catch up on. A few more may be there.
 priv const EVENT_WINDOW: u64 = 20_000
 priv const SPARE_EVENTS: u64 = 1000
@@ -54,6 +59,10 @@ pub linear struct Store {
     pub seq: u64,
     /// Up to this one, events were removed.
     priv gone: u64,
+    /// How often what was said was changed since the start.
+    priv sorted: u64,
+    /// The place of the last thing that was sorted in, of the threads that were asked about since the start.
+    priv last: std.Map<str, i64>,
 }
 
 /// The database cannot be used, and why.
@@ -123,14 +132,14 @@ pub fn Store.open(folder: str, now: u64) -> Store needs { std.sys.Fs } fails { T
         if found < 2 { let _ = db.exec("BEGIN; $SECOND COMMIT;")? }
         if found < 3 { let _ = db.exec("BEGIN; $THIRD COMMIT;")? }
         if found < 4 {
-            let _ = db.exec("BEGIN; $FOURTH")?
+            let _ = db.exec("BEGIN; $FOURTH $FIFTH")?
             if !is_new { sort_all(mut db)? }
             let _ = db.exec("COMMIT;")?
-        }
+        } else if found < 5 { let _ = db.exec("BEGIN; $FIFTH COMMIT;")? }
         forget_receipts(mut db, now)?
-        let seq = number(mut db, "SELECT coalesce(max(seq), 0) FROM events")?.to_u64()
-        let first = number(mut db, "SELECT coalesce(min(seq), 1) FROM events")?.to_u64()
-        Store { db: move db, seq, gone: first - 1 }
+        let seq = number(mut db, "SELECT seq FROM events ORDER BY seq DESC LIMIT 1")?.to_u64()
+        let first = if seq == 0 { 1 } else { number(mut db, "SELECT seq FROM events ORDER BY seq LIMIT 1")?.to_u64() }
+        Store { db: move db, seq, gone: first - 1, sorted: 0, last: std.Map.new() }
     } catch {
         std.sys.IoError { kind, .. } => fail Trouble { why: "${kind}" },
         Trouble { why, cause } => fail Trouble { why, cause },
@@ -139,12 +148,16 @@ pub fn Store.open(folder: str, now: u64) -> Store needs { std.sys.Fs } fails { T
     }
 }
 
-/// What was said in a thread and is not sorted in yet, with its place.
-priv fn waiting(mut db: bsqlite.Database, thread: str) -> Vec<(i64, crucibled.model.Item)> needs { std.sys.Fs } fails { bsqlite.Error, std.json.Bad } {
-    let last = 0i64
-    let rows = db.query_params("SELECT max(position) FROM said WHERE thread = ?1", [text(thread)])?
-    if rows.cell(0, 0) is .Some(cell) { last = cell.as_i64() ?? 0 }
-    let rows = db.query_params("SELECT position, data FROM items WHERE thread = ?1 AND position > ?2 ORDER BY position", [text(thread), bsqlite.OwnedVal.Int(last)])?
+/// What was said in a thread and is not sorted in yet, with its place. `last` has up to where threads are.
+priv fn waiting(mut db: bsqlite.Database, mut last: std.Map<str, i64>, thread: str) -> Vec<(i64, crucibled.model.Item)> needs { std.sys.Fs } fails { bsqlite.Error, std.json.Bad } {
+    if !last.contains(thread) {
+        // With max() it would look at all of them.
+        let rows = db.query_params("SELECT position FROM said WHERE thread = ?1 ORDER BY position DESC LIMIT 1", [text(thread)])?
+        let found = 0i64
+        if rows.cell(0, 0) is .Some(cell) { found = cell.as_i64() ?? 0 }
+        last.insert(thread.clone(), found)
+    }
+    let rows = db.query_params("SELECT position, data FROM items WHERE thread = ?1 AND position > ?2 ORDER BY position", [text(thread), bsqlite.OwnedVal.Int(last.get_cloned(thread) ?? 0)])?
     let all: Vec<(i64, crucibled.model.Item)> = []
     for i in 0..rows.len() {
         let (.Some(position), .Some(data)) = (rows.cell(i, 0), rows.cell(i, 1)) else { continue }
@@ -166,16 +179,22 @@ priv fn waiting(mut db: bsqlite.Database, thread: str) -> Vec<(i64, crucibled.mo
 }
 
 /// Sorts in what was said in a thread whose turn is over.
-priv fn sort_in(mut db: bsqlite.Database, thread: str) needs { std.sys.Fs } fails { bsqlite.Error, std.json.Bad } {
-    for (position, item) in waiting(mut db, thread)? {
+priv fn sort_in(mut db: bsqlite.Database, mut last: std.Map<str, i64>, thread: str) needs { std.sys.Fs } fails { bsqlite.Error, std.json.Bad } {
+    let part = -1i64
+    for (position, item) in waiting(mut db, mut last, thread)? {
         let (own, said): (i64, str) = match item.kind { .User { text, .. } => (1, text.clone()), .Text { text } => (0, text.clone()), _ => continue }
         let _ = db.exec_params("INSERT INTO said (position, thread, item, own, text) VALUES (?1, ?2, ?3, ?4, ?5)", [bsqlite.OwnedVal.Int(position), text(thread), text(item.id), bsqlite.OwnedVal.Int(own), text(crucibled.said.plain(said))])?
+        last.insert(thread.clone(), position)
+        if position / crucibled.marks.SPAN == part { continue }
+        part = position / crucibled.marks.SPAN
+        let _ = db.exec_params("DELETE FROM said_marks WHERE part = ?1", [bsqlite.OwnedVal.Int(part)])?
     }
 }
 
 priv fn sort_all(mut db: bsqlite.Database) needs { std.sys.Fs } fails { bsqlite.Error, std.json.Bad } {
+    let last: std.Map<str, i64> = std.Map.new()
     let rows = db.query("SELECT id FROM threads")?
-    for i in 0..rows.len() { if rows.cell(i, 0) is .Some(id) && id.as_str() is .Some(id) { sort_in(mut db, id)? } }
+    for i in 0..rows.len() { if rows.cell(i, 0) is .Some(id) && id.as_str() is .Some(id) { sort_in(mut db, mut last, id)? } }
 }
 
 priv fn forget_receipts(mut db: bsqlite.Database, now: u64) needs { std.sys.Fs } fails { bsqlite.Error } {
@@ -199,7 +218,7 @@ priv fn share(path: str) needs { std.sys.Fs } fails { std.sys.IoError, bsqlite.E
 /// What was said in these threads and is not sorted in yet, the latest first.
 pub fn Store.unsorted(mut s: Store, threads: Vec<str>) -> Vec<(i64, crucibled.model.Item)> needs { std.sys.Fs } fails { Trouble } {
     let all: Vec<(i64, crucibled.model.Item)> = []
-    try { for it in threads { for one in move waiting(mut s.db, it)? { all.push(move one) } } } catch {
+    try { for it in threads { for one in move waiting(mut s.db, mut s.last, it)? { all.push(move one) } } } catch {
         std.json.Bad { expected, .. } => fail unreadable(expected),
         e => fail trouble(e),
     }
@@ -209,6 +228,19 @@ pub fn Store.unsorted(mut s: Store, threads: Vec<str>) -> Vec<(i64, crucibled.mo
 
 pub fn Store.rows(mut s: Store, sql: str, given: Vec<bsqlite.OwnedVal>) -> std.Result<bsqlite.RowSet, str> needs { std.sys.Fs } {
     try { .Ok(s.db.query_params(sql, given)?) } catch { e => .Err(bsqlite.error_text(e)) }
+}
+
+/// Keeps marks of what was said, unless something else is said there since they were made. Says how often that changed.
+pub fn Store.mark(mut s: Store, made: crucibled.marks.Made) -> u64 needs { std.sys.Fs } fails { Trouble } {
+    if made.sorted != s.sorted || made.all.len() == 0 { return s.sorted }
+    try {
+        s.db.transaction() { mut db => {
+            for (part, marks) in made.all {
+                let _ = db.exec_params("INSERT INTO said_marks (part, marks) VALUES (?1, ?2) ON CONFLICT (part) DO UPDATE SET marks = excluded.marks", [bsqlite.OwnedVal.Int(part), bsqlite.OwnedVal.blob(marks)])?
+            }
+        } }?
+    } catch { e => fail trouble(e) }
+    s.sorted
 }
 
 /// Brings everything into the file and leaves it as it is from then on, or no more. What is written meanwhile is in the log
@@ -375,7 +407,8 @@ pub fn Store.commit(mut s: Store, now: u64, given: Option<Given>, events: [cruci
         for it in events {
             if it is .Turn(turn) && !turn.state.is_active() && !over.contains(turn.thread) { over.push(turn.thread.clone()) }
         }
-        for it in over { sort_in(mut s.db, it)? }
+        s.sorted += over.len()
+        for it in over { sort_in(mut s.db, mut s.last, it)? }
         if seq > gone + EVENT_WINDOW + SPARE_EVENTS {
             gone = seq - EVENT_WINDOW
             let _ = s.db.exec_params("DELETE FROM events WHERE seq <= ?1", [int(gone)])?
@@ -406,6 +439,9 @@ priv fn Store.record(mut s: Store, event: crucibled.model.Event, data: str) need
         .ThreadRemoved { id } => {
             s.remove("threads", id)?
             // Nothing of a deleted thread stays, and that includes what was told about it.
+            s.sorted += 1
+            let _ = s.last.remove(id)
+            let _ = s.db.exec_params("DELETE FROM said_marks WHERE part IN (SELECT DISTINCT position / ${crucibled.marks.SPAN} FROM said WHERE thread = ?1)", [text(id)])?
             for table in ["events", "receipts", "said", "items", "requests", "pieces"] {
                 let _ = s.db.exec_params("DELETE FROM $table WHERE thread = ?1", [text(id)])?
             }
@@ -458,7 +494,15 @@ priv fn Store.cut(mut s: Store, thread: str, turn: str) needs { std.sys.Fs } fai
 }
 
 priv fn Store.unsay(mut s: Store, item: str) needs { std.sys.Fs } fails { bsqlite.Error } {
-    let _ = s.db.exec_params("DELETE FROM said WHERE position = (SELECT position FROM items WHERE id = ?1)", [text(item)])?
+    s.sorted += 1
+    let rows = s.db.query_params("SELECT position, thread FROM items WHERE id = ?1", [text(item)])?
+    if rows.cell(0, 0) is .Some(cell) && cell.as_i64() is .Some(position) {
+        // With the query in place of its result, it would look at all of them.
+        let _ = s.db.exec_params("DELETE FROM said WHERE position = ?1", [bsqlite.OwnedVal.Int(position)])?
+        let _ = s.db.exec_params("DELETE FROM said_marks WHERE part = ?1", [bsqlite.OwnedVal.Int(position / crucibled.marks.SPAN)])?
+        // Its place may be given again.
+        if rows.cell(0, 1) is .Some(thread) && thread.as_str() is .Some(thread) { let _ = s.last.remove(thread) }
+    }
     s.remove("items", item)?
 }
 

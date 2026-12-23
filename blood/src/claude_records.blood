@@ -78,6 +78,7 @@ priv fn tokens(n: std.json.DocNode) -> crucibled.records.Tokens {
 pub fn records(place: crucibled.speech.Place) -> Vec<str> { ["${home(place)}\\projects"] }
 
 /// Reads what was used, one line after the other.
+@derive(std.Json)
 pub struct Reader {
     /// Messages of the user that nothing answered yet.
     priv asked: u64,

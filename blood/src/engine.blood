@@ -83,6 +83,11 @@ pub fn now() -> u64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_u64() /
 /// Reads something for those who run errands.
 pub fn Engine.rows(mut e: Engine, sql: str, given: Vec<bsqlite.OwnedVal>) -> std.Result<bsqlite.RowSet, str> needs { std.sys.Fs } { e.store.rows(sql, given) }
 
+/// Keeps marks of what was said, see [[crucibled.store.Store.mark]].
+pub fn Engine.mark(mut e: Engine, made: crucibled.marks.Made) -> u64 needs { std.sys.Fs } fails { crucibled.Refusal } {
+    try { e.store.mark(made)? } catch { crucibled.store.Trouble { why, .. } => fail internal(why) }
+}
+
 /// Whether the file of the database stays as it is for now, so that it can be copied.
 pub fn Engine.hold_still(mut e: Engine, on: bool) needs { std.sys.Fs } fails { crucibled.Refusal } {
     try { e.store.hold_still(on)? } catch { crucibled.store.Trouble { why, .. } => fail internal(why) }

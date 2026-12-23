@@ -383,6 +383,7 @@ pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals
                 .Ok(it) => .Rows(it),
                 .Err(why) => .Refused(crucibled.Refusal { kind: "internal", message: "the database cannot be read: $why" }),
             },
+            .Marks(made) => .Number(engine.mark(made)?),
             .Still(on) => {
                 engine.hold_still(on)?
                 .Done

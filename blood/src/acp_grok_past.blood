@@ -12,6 +12,7 @@ pub fn grok_records(place: crucibled.speech.Place) -> str {
 }
 
 /// Reads one of its files, line by line.
+@derive(std.Json)
 pub struct GrokReader {
     session: Option<str>,
     /// Prompts that were counted as a message.

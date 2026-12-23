@@ -113,7 +113,7 @@ priv fn tidy_images(common: crucibled.common.Common) needs { crucibled.win.Sys, 
     for it in crucibled.win.entries(folder) { if it.kind == .File && now.saturating_sub(it.changed) > GRACE { old.push(it.name.clone()) } }
     if old.len() == 0 { return }
     let after = 0i64
-    let last = common.rows("SELECT coalesce(max(rowid), 0) FROM items", [])?
+    let last = common.rows("SELECT rowid FROM items ORDER BY rowid DESC LIMIT 1", [])?
     let last: i64 = if last.get(0) is .Some(row) { row.vals[0].as_i64() ?? 0 } else { 0 }
     while after < last && old.len() > 0 {
         let end = after + PART

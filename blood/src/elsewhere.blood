@@ -9,11 +9,19 @@ priv const FILE: str = "elsewhere.json"
 /// The answers that were read, one a line. A later line of the same answer is its newer state. Named apart from the one of
 /// Rust, which tells answers apart by other numbers.
 priv const KEPT: str = "elsewhere-blood.jsonl"
+/// Up to where which files were read, so that nothing is read again after a new start. It only counts together with what
+/// is in [[KEPT]].
+priv const PLACES: str = "elsewhere-places.json"
+/// Goes up when the readers find more than before, or something else.
+priv const READERS: u64 = 1
 priv const HOUR: u64 = 3_600_000
 /// More than a year back is not shown anywhere.
 priv const KEEP: u64 = 34_560_000_000
 /// So much is read at once.
 priv const PART: u64 = 1_048_576
+/// More than that is read by several, but no more than that, for most computers have only one drive.
+priv const MUCH: u64 = 8_388_608
+priv const AT_ONCE: u64 = 4
 /// How much before the place where reading goes on has to be unchanged.
 priv const GUARD: u64 = 64
 
@@ -73,6 +81,7 @@ priv struct Line {
 }
 
 /// A conversation, how its file looked when it was read, and what is needed to read on when it grows.
+@derive(std.Json)
 priv struct Known {
     account: str,
     size: u64,
@@ -81,6 +90,15 @@ priv struct Known {
     /// Behind the last whole line.
     end: u64,
     guard: Vec<u8>,
+}
+
+/// What is in [[PLACES]].
+@derive(std.Json)
+priv struct Places {
+    readers: u64,
+    /// How long [[KEPT]] was with all answers of these files in it.
+    kept: u64,
+    files: std.Map<str, Known>,
 }
 
 /// Which accounts the user decided about, and what was read so far.
@@ -93,10 +111,14 @@ pub struct Reading {
     places: std.Map<u64, u64>,
     /// What is on the drive was read.
     opened: bool,
+    /// Something could not be written to [[KEPT]], so that the files have to be read again after a new start.
+    torn: bool,
+    /// [[PLACES]] is not as it is here.
+    moved: bool,
 }
 
 pub fn Reading.new() -> Reading {
-    Reading { allowed: std.Map.new(), names: Names { all: [], ids: std.Map.new() }, known: std.Map.new(), kept: [], places: std.Map.new(), opened: false }
+    Reading { allowed: std.Map.new(), names: Names { all: [], ids: std.Map.new() }, known: std.Map.new(), kept: [], places: std.Map.new(), opened: false, torn: false, moved: false }
 }
 
 /// The records of an account's own program.
@@ -160,10 +182,13 @@ priv fn Reading.open(mut r: Reading, folder: str, now: u64) needs { std.sys.Fs }
     }
     r.opened = true
     let text = std.sys.Fs.read_text("$folder\\$KEPT") catch { std.sys.IoError { .. } | std.Malformed { .. } => return }
-    let lines = 0u64
+    let (lines, cut) = (0u64, false)
     for line in std.text.lines(text) {
         // One that was cut off when the computer stopped says nothing.
-        let it = std.json.decode<Line>(line) catch { std.json.Bad { .. } => continue }
+        let it = std.json.decode<Line>(line) catch { std.json.Bad { .. } => {
+            cut = true
+            continue
+        } }
         lines += 1
         if it.at + KEEP < now || r.allowed.get_cloned(it.account) != Option.Some(true) { continue }
         let speed: crucibled.records.Speed = match it.speed { 0 => .Standard, 1 => .Fast, _ => .Ultrafast }
@@ -173,18 +198,36 @@ priv fn Reading.open(mut r: Reading, folder: str, now: u64) needs { std.sys.Fs }
             asked: it.asked.to_u32(), key: it.key, at: it.at, tokens, speed, cost: it.cost,
         })
     }
+    let places = try { std.json.decode<Places>(std.sys.Fs.read_text("$folder\\$PLACES")?)? } catch { _ => Places { readers: 0, kept: 0, files: std.Map.new() } }
+    if !cut && places.readers == READERS && places.kept <= text.len() {
+        r.known = places.files
+        r.known.retain { _, it => r.allowed.get_cloned(it.account) == Option.Some(true) }
+    }
     // Without what is old, forbidden or repeated.
-    if lines > r.kept.len() { r.write(folder) }
+    if cut || lines > r.kept.len() { r.write(folder) }
+}
+
+/// Keeps up to where the files were read.
+priv fn Reading.note(mut r: Reading, folder: str) needs { std.sys.Fs } {
+    if !r.moved || r.torn { return }
+    try {
+        let kept = if std.sys.Fs.exists("$folder\\$KEPT")? { std.sys.Fs.stat("$folder\\$KEPT")?.len } else { 0 }
+        std.sys.Fs.write_atomic("$folder\\$PLACES", std.json.encode(Places { readers: READERS, kept, files: r.known.clone() }))?
+        r.moved = false
+    } catch { std.sys.IoError { .. } => () }
 }
 
 /// Writes all that is kept anew. It is only kept for longer, so a failure loses nothing that is shown now.
-priv fn Reading.write(r: Reading, folder: str) needs { std.sys.Fs } {
+priv fn Reading.write(mut r: Reading, folder: str) needs { std.sys.Fs } {
+    // It says how long the other one was.
+    std.sys.Fs.remove("$folder\\$PLACES") catch { std.sys.IoError { .. } => () }
+    r.moved = true
     let text = std.bytes.Bytes.new()
     for it in r.kept {
         text.push_str(r.line(it))
         text.push_byte('\n')
     }
-    std.sys.Fs.write_atomic("$folder\\$KEPT", text.view_of()) catch { std.sys.IoError { .. } => () }
+    std.sys.Fs.write_atomic("$folder\\$KEPT", text.view_of()) catch { std.sys.IoError { .. } => r.torn = true }
 }
 
 priv fn internal(message: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: message.clone(), reason: .None } }
@@ -197,6 +240,7 @@ priv fn Reading.allow(mut r: Reading, folder: str, account: str, allowed: bool) 
     r.allowed = next
     if allowed { return }
     r.known.retain { _, it => it.account != account }
+    r.moved = true
     let id = r.names.id(account)
     let before = r.kept.len()
     r.kept.retain { it => it.account != id }
@@ -206,7 +250,11 @@ priv fn Reading.allow(mut r: Reading, folder: str, account: str, allowed: bool) 
     r.write(folder)
 }
 
-priv struct Lies { path: str, account: str, kind: crucibled.speech.Kind, size: u64, changed: u64 }
+/// A file that is new or not as it was.
+priv struct Job { path: str, account: str, kind: crucibled.speech.Kind, size: u64, changed: u64, before: Option<Known> }
+
+/// What was found in it, or in what was added.
+priv struct Read { job: u64, known: Known, goes_on: bool, found: Vec<crucibled.records.Answer> }
 
 /// All files of lines below a folder, also packed ones. One that is not there has none. Links are not followed, so it
 /// comes to an end.
@@ -227,7 +275,7 @@ pub fn is_packed(name: str) -> bool { std.text.ends_with(name, ".jsonl.zst") }
 /// Everything since then, without the conversations that Crucible had itself. `own` has their names, and since when they
 /// are Crucible's.
 pub fn spent(common: crucibled.common.Common, sources: Vec<crucibled.history.Source>, own: std.Map<str, u64>, prices: crucibled.agents.Prices, since: u64, now: u64, allow: Option<(str, bool)>) -> (Vec<Records>, crucibled.prices.Counted<Use>)
-    needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    needs { std.tasks.Tasks, crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
     let listed = crucibled.listed.now(common)
     let (records, uses): (Vec<Records>, crucibled.prices.Counted<Use>) = ([], crucibled.prices.Counted { all: [], unpriced: [], listed: false })
     let refused: Option<crucibled.Refusal> = common.reading.with { mut r =>
@@ -249,59 +297,98 @@ pub fn spent(common: crucibled.common.Common, sources: Vec<crucibled.history.Sou
 }
 
 /// Looks for files that are new or have grown, and reads what was added.
-priv fn Reading.read(mut r: Reading, folder: str, sources: Vec<crucibled.history.Source>, since: u64) needs { crucibled.win.Sys, std.sys.Fs } {
-    let (jobs, there): (Vec<Lies>, std.Map<str, bool>) = ([], std.Map.new())
+priv fn Reading.read(mut r: Reading, folder: str, sources: Vec<crucibled.history.Source>, since: u64) needs { std.tasks.Tasks, crucibled.win.Sys, std.sys.Fs } {
+    let (jobs, there, size): (Vec<Job>, std.Map<str, bool>, u64) = ([], std.Map.new(), 0)
     for source in sources {
         for place in source.folders {
             conversations(place) { it, path =>
                 if it.changed >= since && !there.contains(path) {
                     there.insert(path.clone(), true)
-                    jobs.push(Lies { path: path.clone(), account: source.account.clone(), kind: source.kind, size: it.bytes, changed: it.changed })
+                    let known = r.known.get_view(path)
+                    if !(known is .Some(was) && was.size == it.bytes && was.changed == it.changed) {
+                        size += it.bytes - (if known is .Some(was) && was.end < it.bytes { was.end } else { 0 })
+                        let before: Option<Known> = if known is .Some(was) { .Some(was.to_owned()) } else { .None }
+                        jobs.push(Job { path: path.clone(), account: source.account.clone(), kind: source.kind, size: it.bytes, changed: it.changed, before })
+                    }
                 }
             }
         }
     }
+    let before = r.known.len()
     r.known.retain { path, _ => there.contains(path) }
+    if r.known.len() < before || jobs.len() > 0 { r.moved = true }
     let news = std.bytes.Bytes.new()
-    for it in jobs {
-        let before: Option<Known> = r.known.remove(it.path)
-        if before is .Some(was) && was.size == it.size && was.changed == it.changed {
-            r.known.insert(it.path.clone(), was.clone())
-            continue
-        }
-        r.read_one(it, before, mut news)
+    for it in all_read(jobs, size) {
+        let job = jobs[it.job]
+        r.take_in(job, it, mut news)
+        r.known.insert(job.path.clone(), it.known.clone())
     }
-    if news.len() == 0 { return }
+    if news.len() > 0 { r.append(folder, news) }
+    r.note(folder)
+}
+
+/// Reads all of them, several at once if it is much. They come in the order of the jobs, since an answer may be in two.
+priv fn all_read(jobs: Vec<Job>, size: u64) -> Vec<Read> needs { std.tasks.Tasks, std.sys.Fs } {
+    let all: Vec<Read> = []
+    let next = std.sync.Atomic.new(0u64)
+    if size < MUCH || jobs.len() < 2 { all = read_some(jobs, next) } else {
+        scope {
+            let readers: Vec<std.tasks.Task<Vec<Read>, std.tasks.NoError>> = []
+            for _ in 0..std.num.min(jobs.len(), AT_ONCE) { readers.push(fork { read_some(jobs, next) }) }
+            for it in move readers { all.append_move(std.tasks.Task.join_ok(move it)) }
+        }
+    }
+    let _ = std.sync.Atomic.into_inner(move next)
+    all.sort_by { one, other => std.Ord.cmp(one.job, other.job) }
+    all
+}
+
+/// Reads what nobody else has begun with.
+priv fn read_some(jobs: Vec<Job>, next: std.sync.Atomic<u64>) -> Vec<Read> needs { std.sys.Fs } {
+    let all: Vec<Read> = []
+    loop {
+        let job = next.fetch_add(1, .Relaxed)
+        if job >= jobs.len() { return all }
+        // Its program may have removed it meanwhile.
+        try { all.push(jobs[job].read(job)?) } catch { std.sys.IoError { .. } => () }
+    }
+}
+
+priv fn Reading.append(mut r: Reading, folder: str, news: std.bytes.Bytes) needs { std.sys.Fs } {
     try {
         let file = std.sys.Fs.open("$folder\\$KEPT", .Append)?
         defer std.sys.Fs.close_quiet(move file)
         std.sys.Fs.write_all(file, news.view_of())?
-    } catch { std.sys.IoError { .. } => () }
+    } catch { std.sys.IoError { .. } => {
+        r.torn = true
+        std.sys.Fs.remove("$folder\\$PLACES") catch { std.sys.IoError { .. } => () }
+    } }
 }
 
-priv fn Reading.read_one(mut r: Reading, it: Lies, move before: Option<Known>, mut news: std.bytes.Bytes) needs { std.sys.Fs } {
+priv fn Job.read(j: Job, number: u64) -> Read needs { std.sys.Fs } fails { std.sys.IoError } {
     let found = crucibled.records.Answers.new()
-    // Its program may have removed it meanwhile.
-    let known = Known { account: it.account.clone(), size: it.size, changed: it.changed, reader: crucibled.history.Reader.new(it.kind), end: 0, guard: [] }
+    let known = Known { account: j.account.clone(), size: j.size, changed: j.changed, reader: crucibled.history.Reader.new(j.kind), end: 0, guard: [] }
     let goes_on = false
-    try {
-        if is_packed(it.path) { known.unpack(it, mut found)? } else {
-            if move before is .Some(was) && was.fits(it.path)? {
-                known.reader = was.reader
-                known.end = was.end
-                known.guard = was.guard
-                goes_on = true
-            }
-            known.read_on(it, mut found)?
+    if is_packed(j.path) { known.unpack(j, mut found)? } else {
+        if j.before is .Some(was) && was.fits(j.path)? {
+            known.reader = was.reader.clone()
+            known.end = was.end
+            known.guard = was.guard.clone()
+            goes_on = true
         }
-    } catch { std.sys.IoError { .. } => return }
-    for one in found.all {
+        known.read_on(j, mut found)?
+    }
+    Read { job: number, known, goes_on, found: found.all }
+}
+
+priv fn Reading.take_in(mut r: Reading, it: Job, read: Read, mut news: std.bytes.Bytes) {
+    for one in read.found {
         let new = Kept {
             account: r.names.id(it.account), session: r.names.id(one.session), model: r.names.id(one.model), effort: r.names.maybe(one.effort), folder: r.names.maybe(one.folder),
             asked: one.asked.to_u32(), key: std.hash.wyhash(one.key, 0), at: one.at, tokens: one.tokens, speed: one.speed, cost: one.cost,
         }
         // An answer may be written down several times while it grows.
-        if goes_on && r.places.get_cloned(new.place()) is .Some(at) {
+        if read.goes_on && r.places.get_cloned(new.place()) is .Some(at) {
             let was = r.kept[at]
             new = Kept { tokens: was.tokens.most(new.tokens), asked: was.asked + new.asked, ..was }
         }
@@ -310,7 +397,6 @@ priv fn Reading.read_one(mut r: Reading, it: Lies, move before: Option<Known>, m
             news.push_byte('\n')
         }
     }
-    r.known.insert(it.path.clone(), known)
 }
 
 /// Whether the file is a longer version of what was read before.
@@ -322,7 +408,7 @@ priv fn Known.fits(k: Known, path: str) -> bool needs { std.sys.Fs } fails { std
     there.view_of() == k.guard[0..k.guard.len()]
 }
 
-priv fn Known.read_on(mut k: Known, it: Lies, mut found: crucibled.records.Answers) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn Known.read_on(mut k: Known, it: Job, mut found: crucibled.records.Answers) needs { std.sys.Fs } fails { std.sys.IoError } {
     let file = std.sys.Fs.open(it.path, .Read)?
     defer std.sys.Fs.close_quiet(move file)
     let part = std.bytes.Bytes.new()
@@ -364,7 +450,7 @@ priv fn Known.take(mut k: Known, part: [u8], seen: u64, kind: crucibled.speech.K
 }
 
 /// Something added to a packed file is a frame of its own. It does not grow, so one that has changed is another one.
-priv fn Known.unpack(mut k: Known, it: Lies, mut found: crucibled.records.Answers) needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn Known.unpack(mut k: Known, it: Job, mut found: crucibled.records.Answers) needs { std.sys.Fs } fails { std.sys.IoError } {
     let packed = std.sys.Fs.read(it.path)?
     let text = std.compress.zstd.decompress(packed, 4_294_967_296) catch { _ => return }
     let _ = k.take(text, 0, it.kind, mut found)

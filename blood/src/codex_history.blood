@@ -57,7 +57,7 @@ pub fn price(answer: crucibled.records.Answer) -> Option<f64> {
 /// Only lines with one of these say something to a [[Reader]].
 pub const MARKS: [str; 5] = ["\"token_count\"", "\"token_usage_record\"", "\"turn_context\"", "\"thread_settings_applied\"", "\"session_meta\""]
 
-@derive(std.Eq, Copy)
+@derive(std.Eq, Copy, std.Json)
 priv struct Count { input: u64, cached: u64, stored: u64, output: u64, thinking: u64 }
 
 priv fn count_of(n: std.json.DocNode, key: str) -> Option<Count> {
@@ -88,6 +88,7 @@ priv fn shown(count: Option<Count>) -> str {
 priv const COPIED: u64 = 1000
 
 /// Reads one file of records, line by line.
+@derive(std.Json)
 pub struct Reader {
     /// The conversation that started this one, if an agent did, else its own.
     priv session: Option<str>,

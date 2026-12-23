@@ -5,17 +5,25 @@ namespace crucibled.errands
 /// `known` is what the loop knows that is needed for it.
 pub struct Errand { pub client: u64, pub id: u64, pub call: str, pub payload: std.bytes.Bytes, pub known: Known }
 
-pub enum Known { Nothing, Secrets(Vec<crucibled.agents.SecretReference>) }
+pub enum Known {
+    Nothing,
+    Secrets(Vec<crucibled.agents.SecretReference>),
+    /// What is being said, the latest first, with its place.
+    Fresh(Vec<(i64, crucibled.model.Item)>),
+    Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
+}
 
 /// So many are done at the same time.
 pub const MOST: u64 = 8
 
 /// Takes in what a client asked, if it is something for them.
-pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8]) -> Option<Errand> {
+pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand> needs { std.sys.Fs } fails { crucibled.Refusal } {
     let kept = std.bytes.Bytes.new()
     kept.push_bytes(payload)
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" => .Nothing,
+        "search_threads" => .Fresh(engine.unsorted()?),
+        "spent" | "spent_elsewhere" | "count_elsewhere" => .Costs { sources: agents.sources(), prices: agents.accounts.prices() },
         _ => return .None,
     }
     .Some(Errand { client, id: asked.id, call: asked.call.clone(), payload: kept, known })
@@ -82,6 +90,40 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "keep_key" => {
             let key = if asked.opt_field("from")? is .Some(from) { crucibled.secrets.check(common, from.decode<crucibled.agents.SecretReference>()?)? } else { asked.opt_str("key")? ?? "" }
             crucibled.messages.said(mut out, e.id, "key_kept", [("file", std.json.encode(crucibled.keys.keep(common.folder, key)?))])?
+        },
+        "search_threads" => {
+            let among: Option<Vec<str>> = .None
+            if asked.opt_field("among")? is .Some(list) {
+                let all: Vec<str> = []
+                while list.next_elem()? is .Some(it) {
+                    let id = it.as_str()?
+                    all.push(crucibled.model.id(id) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") })
+                }
+                among = .Some(all)
+            }
+            let fresh: Vec<(i64, crucibled.model.Item)> = if e.known is .Fresh(all) { all.clone() } else { [] }
+            let (lines, cut) = crucibled.said.search(common, asked.field("words")?.as_str()?, among, fresh)?
+            crucibled.messages.said(mut out, e.id, "said", [("lines", std.json.encode(lines)), ("cut", std.json.encode(cut))])?
+        },
+        "spent" | "spent_elsewhere" | "count_elsewhere" => {
+            let .Costs { sources, prices } = e.known else { return .Nothing }
+            let since = asked.field("since")?.as_u64()?
+            if e.call == "spent" {
+                let (turns, workers) = (crucibled.said.turns(common, since)?, crucibled.said.workers(common)?)
+                let counted = crucibled.prices.spent(turns, workers, sources, prices, crucibled.listed.now(common))
+                if counted.listed { crucibled.listed.use(common) }
+                if crucibled.listed.ask(common, counted.unpriced, crucibled.engine.now()) { counted = crucibled.prices.spent(turns, workers, sources, prices, crucibled.listed.now(common)) }
+                crucibled.messages.said(mut out, e.id, "spent", [("turns", std.json.encode(counted.all))])?
+                return .Nothing
+            }
+            let allow: Option<(str, bool)> = if e.call == "count_elsewhere" { .Some((asked.field("account")?.as_str()?, asked.field("allowed")?.as_bool()?)) } else { .None }
+            let others = sources.filter { it => !it.inner }
+            let own = crucibled.said.natives(common)?
+            let now = crucibled.engine.now()
+            let (records, uses) = crucibled.elsewhere.spent(common, others, own, prices, since, now, allow)?
+            if uses.listed { crucibled.listed.use(common) }
+            if crucibled.listed.ask(common, uses.unpriced, now) { uses = crucibled.elsewhere.spent(common, others, own, prices, since, now, .None)?.1 }
+            crucibled.messages.said(mut out, e.id, "spent_elsewhere", [("records", std.json.encode(records)), ("uses", std.json.encode(uses.all))])?
         },
         "read_secrets" => {
             if e.known is .Secrets(all) { crucibled.secrets.read(common, all) }

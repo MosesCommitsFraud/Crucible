@@ -224,6 +224,13 @@ priv const FRESH: str = "New session"
 priv const LOST: str = "The agent's session could not be continued. A new one was told what was said so far."
 priv const TITLE_LENGTH: u64 = 60
 
+/// The threads in which an agent works.
+pub fn State.working(s: State) -> Vec<str> {
+    let all: Vec<str> = []
+    s.threads.for_each { id, _ => if s.works(id) { all.push(id.clone()) } }
+    all
+}
+
 pub fn State.active_turn(s: State, thread: str) -> Option<crucibled.model.Turn> {
     match s.turns.get_view(thread) {
         .Some(kept) => if kept.it.state.is_active() { .Some(kept.it.clone()) } else { .None },

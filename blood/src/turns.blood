@@ -305,6 +305,11 @@ pub fn Item.read(text: str) -> Item fails { std.json.Bad } {
     Item { id: head.id, thread: head.thread, turn: head.turn, started: head.started, ended: head.ended, kind }
 }
 
+/// With more text.
+pub fn Item.said(it: Item, more: str) -> Item {
+    Item { id: it.id.clone(), thread: it.thread.clone(), turn: it.turn.clone(), started: it.started, ended: it.ended, kind: it.kind.clone().with(more) }
+}
+
 /// Whether it is a message into a running turn that the agent has not read yet.
 pub fn Item.is_unread(it: Item) -> bool { it.kind is .User { .. } && it.started is .Some(_) && it.ended is .None }
 

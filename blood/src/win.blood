@@ -70,6 +70,9 @@ pub shareable extern service Sys {
     fn close_key(key: u64) -> i32 = "RegCloseKey";
     fn create_link(@ptr link: [u16], @ptr target: [u16], flags: u32) -> u8 = "CreateSymbolicLinkW";
     fn control(file: u64, what: u32, @ptr input: [u8], length: u32, output: Option<Raw>, room: u32, mut wrote: u32, overlapped: Option<Raw>) -> i32 = "DeviceIoControl";
+    fn find_first(@ptr name: [u16], class: u32, @ptr mut into: [u32], search: u32, filter: Option<Raw>, flags: u32) -> u64 = "FindFirstFileExW";
+    fn find_next(find: u64, @ptr mut into: [u32]) -> i32 = "FindNextFileW";
+    fn find_close(find: u64) -> i32 = "FindClose";
     fn expand(@ptr from: [u16], @ptr mut into: [u16], most: u32) -> u32 = "ExpandEnvironmentStringsW";
 }
 
@@ -126,6 +129,44 @@ pub fn plain(path: str) -> str {
 priv fn wide(path: str) -> Vec<u16> {
     let path = std.text.replace(plain(path), "/", "\\")
     std.sys.utf8_to_utf16_nul(if path.len() > 240 && !std.text.starts_with(path, "\\\\") { "\\\\?\\$path" } else { path })
+}
+
+/// What lies in a folder.
+@derive(std.Eq, Copy)
+pub enum Lies { File, Folder, Link }
+
+/// `changed` is in milliseconds since 1970.
+pub struct Entry { pub name: str, pub kind: Lies, pub bytes: u64, pub changed: u64 }
+
+/// Whether a tag says that something leads elsewhere, which is so for links and mounted drives. Files that a cloud keeps
+/// have tags as well.
+priv fn is_link(tag: u32) -> bool { tag == 0xA000_000C || tag == 0xA000_0003 }
+
+/// All of a folder with their sizes and times, which Windows tells along with the names. Empty if it cannot be read.
+pub fn entries(folder: str) -> Vec<Entry> needs { Sys } {
+    let all: Vec<Entry> = []
+    // As much as Windows says about one. Its name begins after 44 bytes.
+    let data: Vec<u32> = std.Vec.filled(148, 0u32)
+    let find = Sys.find_first(wide("$folder\\*"), 1, mut data, 0, .None, 2)
+    if find == NO_HANDLE { return all }
+    loop {
+        let letters: Vec<u16> = []
+        for i in 0..260u64 {
+            let pair = data[11 + i / 2]
+            let letter = if i % 2 == 0 { pair & 0xFFFF } else { pair >> 16 }
+            if letter == 0 { break }
+            letters.push(letter.to_u16())
+        }
+        let name = std.utf16.utf16_to_utf8_lossy(letters)
+        if name != "." && name != ".." {
+            let kind: Lies = if data[0] & 0x400 != 0 && is_link(data[9]) { .Link } else if data[0] & 0x10 != 0 { .Folder } else { .File }
+            let ticks = (data[6].to_u64() << 32) | data[5].to_u64()
+            all.push(Entry { name, kind, bytes: (data[7].to_u64() << 32) | data[8].to_u64(), changed: (ticks / 10_000).saturating_sub(11_644_473_600_000) })
+        }
+        if Sys.find_next(find, mut data) == 0 { break }
+    }
+    let _ = Sys.find_close(find)
+    all
 }
 
 /// Copies a file with the time it was changed. False if that does not work.

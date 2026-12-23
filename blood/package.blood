@@ -52,6 +52,9 @@ Package {
             "RegEnumValueW",
             "RegCloseKey",
             "ExpandEnvironmentStringsW",
+            "FindFirstFileExW",
+            "FindNextFileW",
+            "FindClose",
         ]
         windows: Link { libs: ["advapi32"] }
     }

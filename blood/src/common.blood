@@ -12,20 +12,64 @@ pub struct Common {
     /// Held as long as the password manager is asked: there must only be one thing to unlock at a time.
     pub asking: std.sync.Mutex<bool>,
     pub quotas: std.sync.Mutex<Vec<crucibled.quotas.Kept>>,
+    /// What models cost by the public list.
+    pub listed: std.sync.Mutex<crucibled.listed.Listed>,
+    /// What the agents used outside Crucible. Held as long as that is read.
+    pub reading: std.sync.Mutex<crucibled.elsewhere.Reading>,
+    /// What is to be read from the database, and what was found. Only the loop has it open, for on Windows there cannot be
+    /// a second connection.
+    pub questions: std.sync.Channel<Question>,
+    pub answers: std.sync.Channel<std.Result<bsqlite.RowSet, str>>,
+    /// Held from a question to its answer.
+    priv turn: std.sync.Mutex<bool>,
+    priv bell: crucibled.win.Bell,
 }
 
-pub fn Common.open(folder: str, log: str) -> Common needs { std.sys.Env, std.sys.Fs, crucibled.win.Sys } {
+/// So little that the loop does not notice.
+pub struct Question { pub sql: str, pub given: Vec<bsqlite.OwnedVal> }
+
+pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common needs { std.sys.Env, std.sys.Fs, crucibled.win.Sys } {
     Common {
         folder: folder.clone(), log: log.clone(), places: crucibled.agents.Places.new(),
         secrets: std.sync.Mutex.new(crucibled.secrets.Secrets.open(folder)),
         asking: std.sync.Mutex.new(false),
         quotas: std.sync.Mutex.new(crucibled.quotas.open(folder)),
+        listed: std.sync.Mutex.new(crucibled.listed.open(folder)),
+        reading: std.sync.Mutex.new(crucibled.elsewhere.Reading.new()),
+        questions: std.sync.Channel.new<Question>(0),
+        answers: std.sync.Channel.new<std.Result<bsqlite.RowSet, str>>(0),
+        turn: std.sync.Mutex.new(false),
+        bell,
     }
 }
 
 pub fn Common.close(move c: Common) {
-    let Common { secrets, asking, quotas, .. } = move c
+    let Common { secrets, asking, quotas, listed, reading, questions, answers, turn, .. } = move c
     let _ = std.sync.Mutex.into_inner(move secrets)
     let _ = std.sync.Mutex.into_inner(move asking)
     let _ = std.sync.Mutex.into_inner(move quotas)
+    let _ = std.sync.Mutex.into_inner(move listed)
+    let _ = std.sync.Mutex.into_inner(move reading)
+    let _ = std.sync.Mutex.into_inner(move turn)
+    std.sync.Channel.release(move questions)
+    std.sync.Channel.release(move answers)
+}
+
+/// Has the loop read something from the database. What may be long is to be asked for in parts, so that it never waits.
+pub fn Common.rows(c: Common, sql: str, move given: Vec<bsqlite.OwnedVal>) -> bsqlite.RowSet needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let found = c.turn.with { mut _ =>
+        let _ = c.questions.send(Question { sql: sql.clone(), given: given.clone() })
+        c.bell.ring()
+        c.answers.recv() catch { std.sync.ChannelClosed { .. } => .Err("Crucible ends") }
+    }
+    match move found {
+        .Ok(it) => it,
+        .Err(why) => fail crucibled.Refusal { kind: "internal", message: "the database cannot be read: $why", reason: .None },
+    }
+}
+
+/// Nobody answers any more.
+pub fn Common.ends(c: Common) {
+    c.questions.close()
+    c.answers.close()
 }

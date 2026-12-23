@@ -379,6 +379,9 @@ fn Account.shadow(a: Account, places: Places) -> Option<(str, str)> {
     .Some((if home != "" { places.expanded(home) } else { usual }, places.expanded(shadow)))
 }
 
+/// Whether another login has its conversations as well.
+fn Account.shares(a: Account, places: Places) -> bool { a.own && a.shadow(places) is .Some(_) }
+
 pub fn Accounts.get(a: Accounts, id: str) -> Option<Account> {
     for it in a.all { if it.id == id { return .Some(it.clone()) } }
     .None

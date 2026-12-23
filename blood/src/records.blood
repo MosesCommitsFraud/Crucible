@@ -26,7 +26,7 @@ pub struct Tokens {
 /// Everything that was sent.
 pub fn Tokens.prompt(t: Tokens) -> u64 { t.input + t.cache_read + t.cache_write }
 
-priv fn Tokens.most(one: Tokens, other: Tokens) -> Tokens {
+pub fn Tokens.most(one: Tokens, other: Tokens) -> Tokens {
     Tokens {
         input: std.num.max(one.input, other.input), output: std.num.max(one.output, other.output), thinking: std.num.max(one.thinking, other.thinking),
         cache_read: std.num.max(one.cache_read, other.cache_read), cache_write: std.num.max(one.cache_write, other.cache_write),

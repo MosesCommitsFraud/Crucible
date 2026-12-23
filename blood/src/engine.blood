@@ -65,6 +65,14 @@ pub fn Engine.close(move e: Engine) needs { std.sys.Fs } {
 /// Milliseconds since 1970.
 pub fn now() -> u64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_u64() / 1_000_000 }
 
+/// Reads something for those who run errands.
+pub fn Engine.rows(mut e: Engine, it: crucibled.common.Question) -> std.Result<bsqlite.RowSet, str> needs { std.sys.Fs } { e.store.rows(it.sql, it.given) }
+
+/// What is being said right now, for a search.
+pub fn Engine.unsorted(mut e: Engine) -> Vec<(i64, crucibled.model.Item)> needs { std.sys.Fs } fails { crucibled.Refusal } {
+    try { e.store.unsorted(e.state.working())? } catch { crucibled.store.Trouble { why } => fail internal(why) }
+}
+
 pub fn Engine.seq(e: Engine) -> u64 { e.store.seq }
 
 priv fn internal(why: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: "database: $why" } }

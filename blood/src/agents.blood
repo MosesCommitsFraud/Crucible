@@ -250,6 +250,21 @@ priv fn Agents.place(a: Agents, it: Account) -> crucibled.speech.Place {
     crucibled.speech.Place { folder: it.folder(a.accounts.folder, a.places), home: a.places.home.clone(), environment }
 }
 
+/// The accounts whose programs keep records of their conversations, in the order of their ids.
+pub fn Agents.sources(a: Agents) -> Vec<crucibled.history.Source> {
+    let all: Vec<crucibled.history.Source> = []
+    for it in a.accounts.all {
+        // The conversations are in the shared folder, which the agent's own login has read already.
+        if it.shares(a.places) { continue }
+        let .Some(folders) = crucibled.history.folders(it.kind, a.place(it)) else { continue }
+        let models: Vec<(str, str)> = []
+        for one in it.found.models { models.push((one.id.clone(), one.name.clone())) }
+        all.push(crucibled.history.Source { account: it.id.clone(), kind: it.kind, models, folders, inner: it.own || it.program is .None })
+    }
+    all.sort_by_key { it => it.account.clone() }
+    all
+}
+
 /// What the program of an account finds in its environment besides the usual.
 priv fn Agents.environment(a: Agents, it: Account) -> Vec<(str, str)> {
     let more = it.environment()

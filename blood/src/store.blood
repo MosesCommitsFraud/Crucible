@@ -79,14 +79,21 @@ pub fn outdated(folder: str) -> Option<i64> needs { std.sys.Fs } fails { Trouble
     let path = std.path.join(folder, "blood.db")
     let _ = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return .None }
     try {
+        let found = written_by(path)?
+        if found < 1 || found >= VERSION { return .None }
         let db = bsqlite.Database.open_rw(path)?
         defer bsqlite.Database.close(move db)
-        if number(mut db, "SELECT count(*) FROM sqlite_schema")? == 0 { return .None }
-        let found = number(mut db, "SELECT version FROM schema")?
-        if found < 1 || found >= VERSION { return .None }
         let _ = db.exec("PRAGMA wal_checkpoint(TRUNCATE);")?
         .Some(found)
     } catch { e => fail trouble(e) }
+}
+
+/// The schema in there, or 0. Does not walk through all pages to see whether it is damaged, for whoever goes on with it does
+/// that, and in a large one it takes a while.
+priv fn written_by(path: str) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_rw_trusted(path)?
+    defer bsqlite.Database.close(move db)
+    if number(mut db, "SELECT count(*) FROM sqlite_schema")? == 0 { 0 } else { number(mut db, "SELECT version FROM schema")? }
 }
 
 /// Whether a copy is whole, and this version can read it. Leaves it as it is.

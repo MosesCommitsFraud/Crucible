@@ -198,6 +198,12 @@ pub fn thread(spec: &SessionSpec) -> String {
     }
 }
 
+/// What Codex is told beside a message. As instructions of the thread it would take the place of the user's own.
+/// Codex tells the model only when it is new, and older versions do not know it.
+pub fn beside(note: &str) -> Value {
+    json!({ "crucible": { "kind": "application", "value": note } })
+}
+
 pub fn input(prompt: &Prompt) -> Value {
     let words = (!prompt.text.is_empty()).then(|| json!({ "type": "text", "text": prompt.text }));
     let images = prompt.images.iter().map(|it| json!({ "type": "localImage", "path": it.path }));
@@ -287,6 +293,8 @@ mod tests {
             servers: Vec::new(),
             asks_to_compact: false,
             goal: None,
+            unsigned: false,
+            note: String::new(),
         };
         let sent: Value = serde_json::from_str(&thread(&spec)).unwrap();
         assert_eq!(sent["params"]["config"], json!({ "mcp_servers.docs.enabled": false }));

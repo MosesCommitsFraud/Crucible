@@ -2321,7 +2321,6 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "find_tools",
             "rename_thread",
             "about_thread",
-            "list_threads",
             "request_secret",
             "machine_status",
             "local_models",
@@ -2340,7 +2339,9 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "task_status",
             "task_cancel",
             "task_report",
-            "agent_read"
+            "list_threads",
+            "agent_read",
+            "agent_wait"
         ]
     );
     let Err(ClientError::Refused(failure)) =
@@ -2454,6 +2455,9 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
         panic!()
     };
     assert!(text.contains(&format!("id {other}")), "{text}");
+    let nowhere = using("list_threads", serde_json::json!({ "search": "said by nobody" }));
+    let Reply::Used { text, failed: false } = soon(app.client.call(nowhere)).await.unwrap() else { panic!() };
+    assert_eq!(text, "No other threads.");
     let message = serde_json::json!({ "thread": other.to_string(), "text": "hello there" });
     let Reply::Used { text, failed: false } =
         soon(app.client.call(using("agent_send", message))).await.unwrap()
@@ -2469,6 +2473,12 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
         panic!()
     };
     assert!(text.contains("not from the user") && text.contains("hello there"), "{text}");
+    let waiting = using("agent_wait", serde_json::json!({ "threads": [other.to_string()] }));
+    let Reply::Used { text, failed: false } = soon(app.client.call(waiting)).await.unwrap() else { panic!() };
+    assert!(text.contains("done. Its last answer"), "{text}");
+    let said = using("list_threads", serde_json::json!({ "search": "HELLO there" }));
+    let Reply::Used { text, failed: false } = soon(app.client.call(said)).await.unwrap() else { panic!() };
+    assert!(text.contains(&format!("id {other}")), "{text}");
     let itself = serde_json::json!({ "thread": thread.to_string(), "text": "me" });
     assert!(matches!(
         soon(app.client.call(using("agent_send", itself))).await.unwrap(),
@@ -2713,6 +2723,10 @@ async fn an_agent_gives_a_task_to_a_subagent_that_reports_back() {
     assert!(matches!(refused, Reply::Used { failed: true, .. }), "{refused:?}");
     let unknown = serde_json::json!({ "title": "Odd", "task": "crucible", "kind": "huge" });
     let refused = soon(app.client.call(using(&token, "task_start", unknown))).await.unwrap();
+    assert!(matches!(refused, Reply::Used { failed: true, .. }), "{refused:?}");
+    // A task never may more than the thread that gives it.
+    let full = serde_json::json!({ "title": "Odd", "task": "crucible", "mode": "full" });
+    let refused = soon(app.client.call(using(&token, "task_start", full))).await.unwrap();
     assert!(matches!(refused, Reply::Used { failed: true, .. }), "{refused:?}");
     // A light task runs with the first cheap model.
     let cheap = Call::ModelClass {
@@ -3571,6 +3585,63 @@ async fn an_agent_turns_a_machine_off_only_if_the_user_agrees() {
     assert_eq!(text, "The user declined: not now");
     // The turn goes on as before.
     app.turn(TurnState::Running).await;
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_asks_before_it_touches_a_thread_that_is_not_its_own() {
+    let (_dir, profile) = profile();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let (thread, other) = (app.thread, app.another_thread().await);
+    app.send("crucible").await;
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    let client = app.client.clone();
+    let using = move |name: &str, arguments: serde_json::Value| {
+        let call = Call::UseTool { token: token.clone(), name: name.into(), arguments };
+        let client = client.clone();
+        tokio::spawn(async move { client.call(call).await })
+    };
+    let own = using("thread_change", serde_json::json!({ "act": "pin" }));
+    let Reply::Used { text, failed: false } = soon(own).await.unwrap().unwrap() else { panic!() };
+    assert_eq!(text, "Done.");
+    let archive =
+        || using("thread_change", serde_json::json!({ "act": "archive", "thread": other.to_string() }));
+    for (answer, archived) in [(Answer::Deny { reason: String::new() }, false), (Answer::Allow, true)] {
+        let used = archive();
+        let request = app.asked().await;
+        let RequestKind::Permission { title, .. } = &request.kind else { panic!("{request:?}") };
+        assert!(title.starts_with("Archive the thread"), "{title}");
+        soon(app.client.run(Command::Answer { thread, request: request.id, answer })).await.unwrap();
+        let used = soon(used).await.unwrap().unwrap();
+        assert!(matches!(used, Reply::Used { failed, .. } if failed != archived), "{used:?}");
+    }
+    // The user goes on with this one, so it is no task of the thread that started it.
+    let start = using("thread_start", serde_json::json!({ "title": "Apart", "task": "hello" }));
+    let request = app.asked().await;
+    soon(app.client.run(Command::Answer { thread, request: request.id, answer: Answer::Allow }))
+        .await
+        .unwrap();
+    let Reply::Used { text, failed: false } = soon(start).await.unwrap().unwrap() else { panic!() };
+    assert!(text.starts_with("The thread "), "{text}");
+    let Reply::Tasks { tasks, .. } = soon(app.client.call(Call::Tasks)).await.unwrap() else { panic!() };
+    assert!(tasks.is_empty(), "{tasks:?}");
+    let full = using("thread_start", serde_json::json!({ "title": "More", "task": "hello", "mode": "full" }));
+    let Reply::Used { failed: true, .. } = soon(full).await.unwrap().unwrap() else { panic!() };
+    // Its own thread works, so that waits for the end of the turn.
+    let settle = using("thread_change", serde_json::json!({ "act": "settle" }));
+    let Reply::Used { failed: false, .. } = soon(settle).await.unwrap().unwrap() else { panic!() };
+    soon(app.client.run(Command::Stop { thread })).await.unwrap();
+    app.until(|update| match update {
+        Update::Event { event: Event::Thread(it), .. } if it.id == thread => {
+            (it.state == crucible_proto::ThreadState::Settled).then_some(())
+        }
+        _ => None,
+    })
+    .await;
     daemon.stop().await;
 }
 

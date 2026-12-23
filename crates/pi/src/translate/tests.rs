@@ -20,6 +20,8 @@ fn spec(mode: Mode) -> SessionSpec {
         servers: Vec::new(),
         asks_to_compact: false,
         goal: None,
+        unsigned: false,
+        note: String::new(),
     }
 }
 

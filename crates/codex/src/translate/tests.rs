@@ -20,6 +20,8 @@ fn spec() -> SessionSpec {
         servers: Vec::new(),
         asks_to_compact: false,
         goal: None,
+        unsigned: false,
+        note: String::new(),
     }
 }
 
@@ -88,6 +90,19 @@ fn a_message_waits_for_the_thread() {
     assert_eq!(method, "turn/start");
     assert_eq!(params["input"][0]["text"], "hello");
     assert_eq!((&params["effort"], &params["serviceTier"]), (&json!("high"), &json!("priority")));
+    assert!(params.get("additionalContext").is_none());
+}
+
+#[test]
+fn it_is_told_where_it_runs_beside_the_message() {
+    let mut codex = Translator::new(SessionSpec { note: "In Crucible.".into(), ..spec() });
+    let start = codex.start();
+    // The user may have instructions of their own for Codex, which these would replace.
+    assert!(asked(start.last().unwrap()).1.get("developerInstructions").is_none());
+    codex.send("hello".into());
+    let (_, params) = asked(&thread(&mut codex).replies[0]);
+    let told = json!({ "crucible": { "kind": "application", "value": "In Crucible." } });
+    assert_eq!(params["additionalContext"], told);
 }
 
 #[test]

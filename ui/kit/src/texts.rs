@@ -1096,6 +1096,8 @@ texts! {
     own_tools_detail: "Was Agenten über Crucible tun dürfen. Ein Agent sieht eine Gruppe ab seiner nächsten Sitzung nicht mehr, und Crucible lehnt sie sofort ab.", "What agents may do through Crucible. An agent no longer sees a group from its next session, and Crucible refuses it at once.";
     tools_threads: "Threads und Projekte", "Threads and projects";
     tools_threads_detail: "Den eigenen Thread umbenennen und über ihn und die anderen Threads des Projekts Auskunft geben.", "Rename their own thread and tell about it and the other threads of the project.";
+    tools_thread_control: "Threads ordnen und starten", "Organize and start threads";
+    tools_thread_control_detail: "Threads des Projekts anheften, zurückstellen, erledigen, archivieren, abzweigen, ihre Warteschlange ändern und neue starten. Vor allem, was nicht den eigenen Thread oder die eigenen Aufgaben betrifft, wirst du gefragt.", "Pin, snooze, settle, archive and fork threads of the project, change their queues and start new ones. You are asked before anything that is not about their own thread or their own tasks.";
     tools_agents: "Agenten", "Agents";
     tools_agents_detail: "Einander schreiben und Aufgaben an Subagenten geben.", "Write to each other and give tasks to subagents.";
     tools_machine: "Rechner", "Computer";
@@ -3553,7 +3555,7 @@ texts! {
     repos_pull_detail: "Hält den Standard-Branch aktuell, wenn der Checkout keine lokalen Änderungen oder Commits hat. Projekte können das überschreiben.", "Keeps the default branch current when the checkout has no local changes or commits. Projects can override it.";
     repos_pull_here: "Hält den Standard-Branch dieses Projekts aktuell, wenn der Checkout keine lokalen Änderungen oder Commits hat.", "Keeps this project's default branch current when the checkout has no local changes or commits.";
     repos_strip: "Agenten-Credits beim Mergen entfernen", "Remove agent credits when merging";
-    repos_strip_detail: "Erkannte Agenten-Credits aus Merge- und Squash-Nachrichten entfernen, sofern der Host das unterstützt; menschliche Co-Autoren bleiben erhalten. Gilt auch für Auto-Merge. Ausgenommen sind Merge-Queues, Stack-Merges und bestehende Commits.", "Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.";
+    repos_strip_detail: "Erkannte Agenten-Credits aus Merge- und Squash-Nachrichten entfernen, sofern der Host das unterstützt; menschliche Co-Autoren bleiben erhalten. Gilt auch für Auto-Merge. Ausgenommen sind Merge-Queues, Stack-Merges und bestehende Commits. Claude Code und Codex nennen sich dann auch in neuen Commits und Pull Requests nicht.", "Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits. Claude Code and Codex then also leave themselves out of new commits and pull requests.";
     merge_way: "Standard-Merge-Methode", "Default merge method";
     merge_way_detail: "Pull Requests starten mit dieser Methode. „Zuletzt ausgewählt“ übernimmt, was du zuletzt auf diesem Gerät gewählt hast.", "Pull requests start with this method. Last selected reuses whatever you chose most recently on this device.";
     merge_way_here: "Pull Requests in diesem Projekt starten mit dieser Methode.", "Pull requests in this project start with this method.";

@@ -235,7 +235,7 @@ fn told(spec: &SessionSpec) -> Value {
         server
     });
     let asks = spec.mode != Mode::Full;
-    json!({ "asks": asks, "servers": servers.collect::<Value>() })
+    json!({ "asks": asks, "servers": servers.collect::<Value>(), "note": spec.note })
 }
 
 #[cfg(test)]

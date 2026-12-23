@@ -50,6 +50,10 @@ pub struct SessionSpec {
     pub asks_to_compact: bool,
     /// What the thread works toward, as it was known last.
     pub goal: Option<crucible_proto::Goal>,
+    /// The agent signs no commit and no pull request. The user is their only author.
+    pub unsigned: bool,
+    /// What the agent is told about where it runs, in one line, beside its own instructions and the user's.
+    pub note: String,
 }
 
 /// A server set up in Crucible as an agent that reads MCP servers as JSON starts it, with its name.
@@ -95,6 +99,8 @@ pub struct Crucible {
 impl Crucible {
     /// The name the agent knows the server by.
     pub const NAME: &'static str = "crucible";
+    /// Where its server finds [`SessionSpec::note`], for agents that take it from nowhere else.
+    pub const NOTE: &'static str = "CRUCIBLE_NOTE";
 
     pub fn arguments(&self) -> Vec<String> {
         vec!["mcp".into()]
@@ -115,13 +121,14 @@ impl Crucible {
 
 impl SessionSpec {
     /// Whether a session opened with `self` can go on under `wanted`. Where it started is not a setting:
-    /// the native id only appears once the session runs.
+    /// the native id only appears once the session runs. What it was told is not worth a new one.
     pub fn serves(&self, wanted: &Self) -> bool {
         let settings = |spec: &Self| Self {
             native: None,
             from: None,
             goal: None,
             asks_to_compact: false,
+            note: String::new(),
             ..spec.clone()
         };
         settings(self) == settings(wanted)

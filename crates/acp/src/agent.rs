@@ -141,8 +141,13 @@ pub trait Agent: Send + 'static {
     }
 
     /// `_meta` of every session.
-    fn session(&self, _hello: &Value) -> Value {
+    fn session(&self, _hello: &Value, _note: &str) -> Value {
         Value::Null
+    }
+
+    /// Whether `session` can add something to the agent's own instructions.
+    fn appends(&self, _hello: &Value) -> bool {
+        false
     }
 
     /// The name of the session that was opened.

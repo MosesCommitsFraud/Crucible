@@ -1024,7 +1024,7 @@ async fn read(
             Call::UseTool { token, name, arguments }
                 if crate::machines::agents::ALL.contains(&name.as_str())
                     || crate::html::TOOLS.contains(&name.as_str())
-                    || name == crate::own::SECRET =>
+                    || crate::own::WAITS.contains(&name.as_str()) =>
             {
                 let engine = engine.clone();
                 looking.spawn(answer(message.id, &outgoing, async move {

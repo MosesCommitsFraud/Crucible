@@ -71,6 +71,16 @@ fn ends(agent: &mut Translator, prompt: &Value, reason: &str) -> Vec<ProviderEve
 }
 
 #[test]
+fn it_is_told_where_it_runs_if_it_takes_that() {
+    let own = |takes: bool| {
+        let hello = json!({ "agentCapabilities": { "_meta": { "antigravity": { "systemPrompt": { "append": takes } } } } });
+        Antigravity::default().session(&hello, "In Crucible.")
+    };
+    assert_eq!(own(true), json!({ "antigravity": { "systemPrompt": { "append": "In Crucible." } } }));
+    assert_eq!(own(false), Value::Null);
+}
+
+#[test]
 fn versions_have_three_numbers() {
     assert_eq!(version("agy_acp_server_1.5.26"), Some([1, 5, 26]));
     assert_eq!(version("v1.5.1-beta"), Some([1, 5, 1]));

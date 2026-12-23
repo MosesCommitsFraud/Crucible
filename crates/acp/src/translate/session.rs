@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use crucible_agent::process::Step;
-use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec};
+use crucible_agent::{Crucible, Ended, Prompt, ProviderEvent, SessionSpec};
 use serde_json::{Value, json};
 
 use super::{PATIENCE, Translator, line, skills, text};
@@ -95,8 +95,10 @@ impl Translator {
     fn open(&mut self, step: &mut Step) {
         let abilities = &self.hello["agentCapabilities"];
         let http = abilities["mcpCapabilities"]["http"] == true || self.agent.http();
-        let mut params = json!({ "cwd": self.spec.workdir, "mcpServers": servers(&self.spec, http) });
-        let mut meta = self.agent.session(&self.hello);
+        let elsewhere = self.agent.appends(&self.hello) && self.spec.from.is_none();
+        let servers = servers(&self.spec, http, !elsewhere);
+        let mut params = json!({ "cwd": self.spec.workdir, "mcpServers": servers });
+        let mut meta = self.agent.session(&self.hello, &self.spec.note);
         let method = match (&self.spec.from, &self.spec.native) {
             (Some(from), _) => {
                 params["sessionId"] = from.native.as_str().into();
@@ -207,8 +209,8 @@ impl Translator {
 }
 
 /// Crucible's own server and those set up in Crucible, in the form ACP gives them. One over HTTP only goes
-/// where the agent said it can reach it.
-fn servers(spec: &SessionSpec, http: bool) -> Value {
+/// where the agent said it can reach it. With `tells`, Crucible's own one says where the agent runs.
+fn servers(spec: &SessionSpec, http: bool, tells: bool) -> Value {
     let program = |name: &str, command: Value, args: Value, env: &[(String, String)]| {
         let env: Vec<Value> =
             env.iter().map(|(name, value)| json!({ "name": name, "value": value })).collect();
@@ -223,8 +225,9 @@ fn servers(spec: &SessionSpec, http: bool) -> Value {
         None => Some(program(&it.name, it.command.as_str().into(), json!(it.args), &it.env)),
     });
     let own = spec.crucible.as_ref().map(|crucible| {
-        let env: Vec<(String, String)> = crucible.environment();
-        program(crucible_agent::Crucible::NAME, json!(crucible.program), json!(crucible.arguments()), &env)
+        let note = (tells && !spec.note.is_empty()).then(|| (Crucible::NOTE.to_owned(), spec.note.clone()));
+        let env: Vec<(String, String)> = crucible.environment().into_iter().chain(note).collect();
+        program(Crucible::NAME, json!(crucible.program), json!(crucible.arguments()), &env)
     });
     set_up.chain(own).filter(|it| !text(&it["name"]).is_empty()).collect()
 }

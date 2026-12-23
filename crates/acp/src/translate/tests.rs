@@ -83,6 +83,8 @@ fn spec() -> SessionSpec {
         servers: Vec::new(),
         asks_to_compact: false,
         goal: None,
+        unsigned: false,
+        note: String::new(),
     }
 }
 
@@ -386,7 +388,8 @@ fn crucibles_own_server_comes_with_the_session() {
         data: "/data".into(),
         token: "t0k".into(),
     };
-    let mut agent = Translator::new(Box::new(Plain), SessionSpec { crucible: Some(crucible), ..spec() });
+    let with = SessionSpec { crucible: Some(crucible), note: "In Crucible.".into(), ..spec() };
+    let mut agent = Translator::new(Box::new(Plain), with);
     let step = hello(&mut agent);
     let new = parsed(&step.replies[0]);
     assert_eq!(new["method"], "session/new");
@@ -397,6 +400,7 @@ fn crucibles_own_server_comes_with_the_session() {
     );
     assert_eq!(server["args"], json!(["mcp"]));
     assert_eq!(server["env"][1], json!({ "name": "CRUCIBLE_TOKEN", "value": "t0k" }));
+    assert_eq!(server["env"][2], json!({ "name": "CRUCIBLE_NOTE", "value": "In Crucible." }));
     // Without it, the list is empty.
     let mut plain = Translator::new(Box::new(Plain), spec());
     assert_eq!(parsed(&hello(&mut plain).replies[0])["params"]["mcpServers"], json!([]));

@@ -33,6 +33,8 @@ fn spec() -> SessionSpec {
         servers: Vec::new(),
         asks_to_compact: false,
         goal: None,
+        unsigned: false,
+        note: String::new(),
     }
 }
 

@@ -106,7 +106,7 @@ impl Agent for Fx {
     }
 
     /// Only then do the user's own servers come along.
-    fn session(&self, _: &Value) -> Value {
+    fn session(&self, _: &Value, _: &str) -> Value {
         json!({ "fx": { "profileMcpServers": true } })
     }
 

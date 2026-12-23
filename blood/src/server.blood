@@ -205,8 +205,10 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
     loop {
         while listener.is_ready() { welcome(mut listener, mut port, mut clients)? }
         let next = agents.wake(mut port, mut engine)
+        for client in mut clients { client.told_of(mut agents) }
         if hands.wake(mut agents, mut port, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         hands.work(mut agents, mut port, mut engine)
+        if agents.soon(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if terminals.wake(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         show(mut clients, mut terminals, mut port, mut engine)
         hands.serve(mut terminals)

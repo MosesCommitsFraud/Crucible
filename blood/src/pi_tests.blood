@@ -1,0 +1,416 @@
+namespace crucibled.pi
+
+priv fn spec(mode: crucibled.model.Mode) -> crucibled.speech.Spec {
+    crucibled.speech.Spec {
+        thread: "t", workdir: ".", native: .None, from: .None, model: .None, effort: .None, extras: [], mode, off: [], crucible: .None,
+        servers: [], asks_to_compact: false, goal: .None, unsigned: false, note: "",
+    }
+}
+
+/// Pi's side of a conversation, by hand.
+priv struct Talk { pi: Pi, ids: crucibled.model.Ids, out: std.bytes.Bytes, now: u64, said: Vec<str>, heard: Vec<crucibled.state.Heard> }
+
+priv fn Talk.new(spec: crucibled.speech.Spec) -> Talk {
+    let t = Talk { pi: Pi.new(spec), ids: crucibled.model.Ids.new(), out: std.bytes.Bytes.new(), now: 1000, said: [], heard: [] }
+    t.pi.start(mut t.ids, mut t.out)
+    t.note()
+    t
+}
+
+/// One that is ready for messages.
+priv fn Talk.ready(mode: crucibled.model.Mode) -> Talk needs { std.sys.Fs } {
+    let t = Talk.new(spec(mode))
+    t.greeted()
+    t
+}
+
+priv fn state(busy: bool) -> str {
+    "{\"model\":{\"provider\":\"p\",\"id\":\"x\",\"contextWindow\":50},\"thinkingLevel\":\"off\",\"sessionFile\":\"/s/one.jsonl\",\"isStreaming\":$busy,\"isCompacting\":false,\"pendingMessageCount\":0}"
+}
+
+priv fn Talk.greeted(mut t: Talk) needs { std.sys.Fs } {
+    let _ = t.answers("get_state", state(false))
+    let _ = t.answers("get_available_models", "{\"models\":[{\"provider\":\"p\",\"id\":\"a/b\",\"name\":\"B\",\"contextWindow\":100}]}")
+    let _ = t.answers("get_commands", "{\"commands\":[{\"name\":\"skill:tidy\",\"description\":\"Tidies up\",\"source\":\"skill\"},{\"name\":\"compact\"}]}")
+    let _ = t.answers("get_entries", "{\"entries\":[],\"leafId\":\"start\"}")
+}
+
+priv fn Talk.note(mut t: Talk) {
+    let all = std.mem.take(mut t.out).into_str_lossy()
+    for line in std.text.lines(all) { t.said.push(line.clone()) }
+}
+
+priv fn Talk.take(mut t: Talk, move step: crucibled.speech.Step) -> str {
+    t.note()
+    let crucibled.speech.Step { heard, fatal, .. } = move step
+    t.heard.append_move(heard)
+    fatal ?? ""
+}
+
+priv fn Talk.hears(mut t: Talk, line: str) -> str needs { std.sys.Fs } {
+    let step = t.pi.read(std.bytes.of_str(line), t.now, mut t.ids, mut t.out)
+    t.take(step)
+}
+
+priv fn Talk.asked(mut t: Talk, kind: str) -> str {
+    let .Some(at) = t.said.find_index { it => crucibled.wire.deep(it, "type") == kind } else { return "" }
+    t.said.try_remove(at) ?? ""
+}
+
+priv fn Talk.answers(mut t: Talk, kind: str, data: str) -> str needs { std.sys.Fs } {
+    let id = crucibled.wire.deep(t.asked(kind), "id")
+    assert id != ""
+    t.hears("{\"type\":\"response\",\"id\":\"$id\",\"command\":\"$kind\",\"success\":true,\"data\":$data}")
+}
+
+priv fn Talk.refuses(mut t: Talk, kind: str, error: str) needs { std.sys.Fs } {
+    let id = crucibled.wire.deep(t.asked(kind), "id")
+    let _ = t.hears("{\"type\":\"response\",\"id\":\"$id\",\"command\":\"$kind\",\"success\":false,\"error\":\"$error\"}")
+}
+
+priv fn Talk.sends(mut t: Talk, text: str) {
+    t.pi.send(mut t.ids, mut t.out, crucibled.speech.Prompt.of(text))
+    t.note()
+}
+
+priv fn Talk.wakes(mut t: Talk) {
+    let step = t.pi.wake(t.now, mut t.ids, mut t.out)
+    let _ = t.take(step)
+}
+
+priv fn Talk.decides(mut t: Talk, native: str, answer: crucibled.model.Answer) {
+    t.pi.answer(mut t.ids, mut t.out, native, answer)
+    t.note()
+}
+
+priv fn Talk.begins(mut t: Talk) needs { std.sys.Fs } {
+    let _ = t.answers("prompt", "{\"disposition\":\"started\"}")
+    let _ = t.hears("{\"type\":\"agent_start\"}")
+}
+
+priv fn Talk.settles(mut t: Talk) needs { std.sys.Fs } {
+    let _ = t.hears("{\"type\":\"agent_settled\"}")
+    let _ = t.answers("get_state", state(false))
+    let _ = t.answers("get_entries", "{\"entries\":[],\"leafId\":\"end\"}")
+}
+
+priv fn Talk.writes(mut t: Talk, text: str) needs { std.sys.Fs } {
+    let _ = t.hears("{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\"$text\"}}")
+}
+
+priv fn Talk.asks_for(mut t: Talk, id: str, tool: str, input: str) needs { std.sys.Fs } {
+    let about = "{\"crucible\":{\"call\":\"c\",\"tool\":\"$tool\",\"input\":$input,\"builtin\":true}}"
+    let _ = t.hears("{\"type\":\"extension_ui_request\",\"id\":\"$id\",\"method\":\"confirm\",\"title\":\"Crucible\",\"message\":${std.json.encode(about)}}")
+}
+
+priv fn Talk.ends(t: Talk) -> str {
+    let all: Vec<str> = []
+    for it in crucibled.wire.ended(t.heard) { all.push(match it.how { .Finished => "finished", .Stopped => "stopped", .Failed { error } => error.clone() }) }
+    std.text.join(all, "|")
+}
+
+priv fn Talk.notices(t: Talk) -> Vec<str> {
+    let all: Vec<str> = []
+    for it in crucibled.wire.items(t.heard) { if it is .Notice { text } { all.push(text.clone()) } }
+    all
+}
+
+/// Plays a session that was recorded with the real program.
+priv fn replay(name: str) -> Talk needs { std.sys.Fs } {
+    let recorded = std.sys.Fs.read_text("../crates/pi/fixtures/$name.ndjson") catch { _ => "" }
+    let t = Talk.new(crucibled.speech.Spec { model: .Some("openrouter/deepseek/deepseek-v4-flash"), effort: .Some("high"), ..spec(.Full) })
+    for line in std.text.lines(recorded) {
+        let doc = crucibled.wire.parsed(line)
+        let it = doc.root()
+        if text(it, "user") != "" {
+            t.sends(if text(it, "user") == "compact" { "/compact ${text(it, "text")}" } else { text(it, "text") })
+            continue
+        }
+        if text(it, "type") == "response" {
+            let id = crucibled.wire.deep(t.asked(text(it, "command")), "id")
+            if id == "" { continue }
+            let all = crucibled.wire.fields(it)
+            crucibled.wire.set(mut all, "id", std.json.encode(id))
+            assert t.hears(crucibled.wire.object(all)) == ""
+        } else { assert t.hears(line) == "" }
+    }
+    // The recording asked for no commands.
+    assert t.asked("get_commands") != "" && t.said.len() == 0
+    t
+}
+
+test "a recorded session is compacted and goes on" {
+    provide { std.sys.Host } {
+        let t = replay("compaction")
+        let texts = crucibled.wire.said_in(t.heard)
+        assert texts[0] == "compaction marker stored" && std.text.contains(texts[texts.len() - 1], "compaction-marker-4Z7Q")
+        let ends = crucibled.wire.ended(t.heard)
+        assert ends.len() == 6
+        for at in 0..6 {
+            if at == 1 { assert ends[1].how is .Failed { error } && std.text.contains(error, "too small") } else { assert ends[at].how is .Finished }
+        }
+        assert ends[0].usage.input == 1803 && ends[0].usage.output == 36 && (ends[0].usage.cost ?? 0.0) > 0.0
+        assert ends[0].usage.context is .Some(it) && it.used == 1839 && it.size == Option.Some(1_048_576)
+        assert ends[4].usage.context is .Some(it) && it.used == 1890
+        assert t.notices() == ["The conversation was compacted."]
+        let reached = 0u64
+        for it in t.heard { if it is .Reached { .. } { reached += 1 } }
+        assert reached == 6
+    }
+}
+
+test "what an extension says too late is left out" {
+    provide { std.sys.Host } {
+        let t = replay("late")
+        assert crucibled.wire.said_in(t.heard) == ["first fixture turn complete", "second fixture turn complete"]
+        assert t.notices().len() == 0 && !t.heard.any({ it => it is .OwnTurn { .. } })
+    }
+}
+
+test "settings are made before the first message" {
+    provide { std.sys.MemFs } {
+        let t = Talk.new(crucibled.speech.Spec { model: .Some("p/a/b"), effort: .Some("off"), ..spec(.Full) })
+        t.sends("hello")
+        t.greeted()
+        let model = t.said[t.said.len() - 1].clone()
+        assert crucibled.wire.deep(model, "provider") == "p" && crucibled.wire.deep(model, "modelId") == "a/b"
+        let _ = t.answers("set_model", "{\"provider\":\"p\",\"id\":\"a/b\",\"contextWindow\":100}")
+        // It was off before, but a model brings its own.
+        assert crucibled.wire.deep(t.said[t.said.len() - 1], "level") == "off"
+        assert !t.heard.any({ it => it is .Session { .. } })
+        let _ = t.answers("set_thinking_level", "null")
+        assert crucibled.wire.deep(t.asked("prompt"), "message") == "hello"
+        let found = 0u64
+        for it in t.heard {
+            if it is .Skills { all } {
+                found += 1
+                assert all.len() == 1 && all[0].name == "tidy" && all[0].text == "/skill:tidy"
+            }
+        }
+        assert found == 1
+    }
+}
+
+test "a branch begins where the turn ended" {
+    provide { std.sys.MemFs } {
+        let listed = "{\"leafId\":\"c\",\"entries\":[{\"id\":\"a\",\"parentId\":\"\",\"message\":{\"role\":\"user\"}},{\"id\":\"b\",\"parentId\":\"a\",\"message\":{\"role\":\"assistant\"}},{\"id\":\"c\",\"parentId\":\"b\",\"message\":{\"role\":\"user\"}}]}"
+        let from = crucibled.speech.Spec { from: .Some(crucibled.model.Point { native: "/s/one.jsonl", at: "b" }), ..spec(.Full) }
+        assert arguments(from) == ["--mode", "rpc", "--fork", "/s/one.jsonl"]
+        let t = Talk.new(from)
+        let _ = t.answers("get_entries", listed)
+        assert crucibled.wire.deep(t.said[0], "entryId") == "c"
+        let _ = t.answers("fork", "{\"text\":\"\",\"cancelled\":false}")
+        t.greeted()
+        assert t.heard.any({ it => it is .Session { .. } })
+
+        let t = Talk.new(from)
+        let _ = t.answers("get_entries", listed)
+        assert t.answers("fork", "{\"cancelled\":true}") != ""
+        let t = Talk.new(from)
+        assert t.answers("get_entries", "{\"entries\":[]}") != ""
+    }
+}
+
+test "a turn ends once nothing more comes" {
+    provide { std.sys.MemFs } {
+        let t = Talk.ready(.Full)
+        t.sends("go")
+        t.begins()
+        t.writes("one")
+        let _ = t.hears("{\"type\":\"agent_settled\"}")
+        // Something began before it answered.
+        let _ = t.hears("{\"type\":\"agent_start\"}")
+        let _ = t.answers("get_state", state(false))
+        assert t.ends() == "" && t.pi.due() is .None
+        // It says itself that it is busy, so it is asked again.
+        let _ = t.hears("{\"type\":\"agent_settled\"}")
+        let _ = t.answers("get_state", state(true))
+        assert t.pi.due() == Option.Some(1500) && t.ends() == ""
+        t.settles()
+        assert t.ends() == "finished" && t.said.len() == 0
+        assert t.heard.any({ it => it is .Reached { at } && at == "end" })
+    }
+}
+
+test "a command without an answer ends the turn" {
+    provide { std.sys.MemFs } {
+        let t = Talk.ready(.Full)
+        t.sends("/name x")
+        let _ = t.answers("prompt", "{\"disposition\":\"handled\"}")
+        let _ = t.answers("get_state", state(false))
+        let _ = t.answers("get_entries", "{\"leafId\":\"end\"}")
+        assert t.ends() == "finished"
+        t.sends("/broken")
+        t.refuses("prompt", "no such command")
+        let _ = t.answers("get_entries", "null")
+        assert t.ends() == "finished|no such command"
+    }
+}
+
+priv const OVERLOADED: str = "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[],\"stopReason\":\"error\",\"errorMessage\":\"overloaded\"}}"
+
+test "only the last failure counts" {
+    provide { std.sys.MemFs } {
+        let t = Talk.ready(.Full)
+        t.sends("go")
+        t.begins()
+        let _ = t.hears(OVERLOADED)
+        let _ = t.hears("{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[],\"stopReason\":\"stop\"}}")
+        t.settles()
+        t.sends("go")
+        t.begins()
+        let _ = t.hears(OVERLOADED)
+        let _ = t.hears("{\"type\":\"auto_retry_end\",\"success\":false,\"finalError\":\"gave up\"}")
+        t.settles()
+        assert t.ends() == "finished|gave up"
+    }
+}
+
+test "a stop leaves nothing waiting" {
+    provide { std.sys.MemFs } {
+        let t = Talk.ready(.Supervised)
+        t.sends("go")
+        t.begins()
+        let _ = t.hears("{\"type\":\"tool_execution_start\",\"toolCallId\":\"c\",\"toolName\":\"bash\",\"args\":{\"command\":\"sleep 9\"}}")
+        t.asks_for("q", "bash", "{\"command\":\"sleep 9\"}")
+        t.pi.interrupt(mut t.ids, mut t.out)
+        t.note()
+        let kinds: Vec<str> = []
+        for it in t.said { kinds.push(crucibled.wire.deep(it, "type")) }
+        assert kinds == ["extension_ui_response", "clear_queue", "abort"] && crucibled.wire.deep(t.said[0], "cancelled") == "true"
+        let _ = t.answers("abort", "null")
+        let _ = t.answers("get_state", state(false))
+        let _ = t.answers("get_entries", "null")
+        assert t.ends() == "stopped" && crucibled.wire.tools(t.heard)[0].state == .Cancelled
+    }
+}
+
+test "messages wait for the end of a compaction" {
+    provide { std.sys.MemFs } {
+        let t = Talk.ready(.Full)
+        t.sends("go")
+        t.begins()
+        let _ = t.hears("{\"type\":\"compaction_start\",\"reason\":\"threshold\"}")
+        t.pi.steer(mut t.ids, mut t.out, crucibled.speech.Prompt.of("more"))
+        t.note()
+        assert t.said.len() == 0
+        let _ = t.hears("{\"type\":\"compaction_end\",\"result\":{\"summary\":\"s\",\"estimatedTokensAfter\":7}}")
+        assert crucibled.wire.deep(t.said[0], "message") == "more" && crucibled.wire.deep(t.said[0], "streamingBehavior") == "steer"
+        assert t.notices().len() == 1
+        // One it does not take is lost, and the turn goes on.
+        t.refuses("prompt", "not now")
+        assert t.notices()[1] == "not now" && t.ends() == ""
+    }
+}
+
+test "a stop does not wait for a compaction" {
+    provide { std.sys.MemFs } {
+        let t = Talk.ready(.Full)
+        t.sends("/compact")
+        assert t.asked("compact") != ""
+        t.pi.interrupt(mut t.ids, mut t.out)
+        t.note()
+        assert t.said.len() == 0
+        t.wakes()
+        assert t.ends() == "stopped"
+        t.sends("next")
+        // It would be refused.
+        assert t.said.len() == 0
+    }
+}
+
+test "it asks before it acts" {
+    provide { std.sys.Host } {
+        let t = Talk.ready(.AcceptEdits)
+        t.sends("go")
+        t.begins()
+        t.asks_for("1", "write", "{\"path\":\"a.txt\"}")
+        assert crucibled.wire.deep(t.asked("extension_ui_response"), "confirmed") == "true"
+        t.asks_for("2", "write", "{\"path\":\"../a.txt\"}")
+        t.asks_for("3", "bash", "{\"command\":\"ls\"}")
+        let opened = crucibled.wire.opened(t.heard)
+        assert opened.len() == 2 && opened[1].kind is .Permission { class, title, .. } && class == .Command && title == "ls"
+        t.decides("3", .Deny { reason: "" })
+        assert t.asked("extension_ui_response") == "{\"type\":\"extension_ui_response\",\"id\":\"3\",\"confirmed\":false}"
+
+        let t = Talk.ready(.ReadOnly)
+        t.sends("go")
+        t.begins()
+        t.asks_for("1", "write", "{\"path\":\"a.txt\"}")
+        assert crucibled.wire.deep(t.asked("extension_ui_response"), "confirmed") == "false" && crucibled.wire.opened(t.heard).len() == 0
+    }
+}
+
+test "extensions ask the user" {
+    provide { std.sys.MemFs } {
+        let t = Talk.ready(.Full)
+        let _ = t.hears("{\"type\":\"extension_ui_request\",\"id\":\"0\",\"method\":\"select\",\"title\":\"Where?\"}")
+        // Nobody looks.
+        assert crucibled.wire.deep(t.asked("extension_ui_response"), "cancelled") == "true"
+        t.sends("go")
+        t.begins()
+        let _ = t.hears("{\"type\":\"extension_ui_request\",\"id\":\"1\",\"method\":\"select\",\"title\":\"Where?\",\"options\":[\"here\",\"there\"]}")
+        let _ = t.hears("{\"type\":\"extension_ui_request\",\"id\":\"2\",\"method\":\"input\",\"title\":\"Name\",\"placeholder\":\"of the file\",\"timeout\":1}")
+        let _ = t.hears("{\"type\":\"extension_ui_request\",\"id\":\"3\",\"method\":\"setStatus\",\"text\":\"x\"}")
+        let asked = crucibled.wire.opened(t.heard)
+        assert asked.len() == 2
+        assert asked[0].kind is .Question { questions } && questions[0].text == "Where?" && questions[0].options.len() == 2
+        assert asked[1].kind is .Question { questions } && questions[0].header == "Name" && questions[0].text == "of the file"
+        t.decides("1", .Choices { choices: [["there"]] })
+        assert crucibled.wire.deep(t.asked("extension_ui_response"), "value") == "there"
+        // It does not wait for the other one for ever.
+        assert t.pi.due() == Option.Some(1001)
+        t.now = 1001
+        t.wakes()
+        assert t.heard[t.heard.len() - 1] is .RequestClosed { .. }
+        t.decides("2", .Allow)
+        assert t.said.len() == 0
+    }
+}
+
+test "it can begin by itself" {
+    provide { std.sys.MemFs } {
+        let t = Talk.ready(.Full)
+        let _ = t.hears("{\"type\":\"agent_start\"}")
+        t.writes("a reminder")
+        t.settles()
+        let turns: Vec<str> = []
+        for it in t.heard {
+            if it is .OwnTurn { turn } { turns.push(turn.clone()) }
+            if it is .OwnTurnEnded { turn, .. } { turns.push(turn.clone()) }
+        }
+        assert turns.len() == 2 && turns[0] == turns[1] && crucibled.wire.said_in(t.heard) == ["a reminder"]
+    }
+}
+
+test "images go along" {
+    provide { std.sys.MemFs } {
+        let t = Talk.ready(.Full)
+        let image = crucibled.speech.Image { path: "a.png", media: "image/png", data: "AA==" }
+        t.pi.send(mut t.ids, mut t.out, crucibled.speech.Prompt { images: [image], ..crucibled.speech.Prompt.of("look") })
+        t.note()
+        assert crucibled.wire.deep(t.asked("prompt"), "images") == "[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"AA==\"}]"
+    }
+}
+
+test "steps of a script belong to it" {
+    provide { std.sys.MemFs } {
+        let t = Talk.ready(.Full)
+        t.sends("go")
+        t.begins()
+        let _ = t.hears("{\"type\":\"tool_execution_start\",\"toolCallId\":\"c\",\"toolName\":\"bash\",\"args\":{\"command\":\"ls\"},\"parentToolCallId\":\"script\"}")
+        let _ = t.hears("{\"type\":\"tool_execution_end\",\"toolCallId\":\"c\",\"toolName\":\"bash\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"a\\nb\\n\"}]},\"isError\":false}")
+        let tool = crucibled.wire.tools(t.heard)[0].clone()
+        assert tool.output == "a\nb" && tool.state == .Done && tool.parent == Option.Some("script")
+    }
+}
+
+test "the extension is told what it needs" {
+    let own = crucibled.speech.Crucible { program: "C:\\c.exe", data: "d", token: "t" }
+    let far = crucibled.speech.Server { name: "far", url: .Some("https://example.org/mcp"), command: "", arguments: [], variables: [], headers: [] }
+    let all = environment(crucibled.speech.Spec { crucible: .Some(own), servers: [far], note: "Be kind", ..spec(.Full) })
+    let said = std.text.strip_prefix(all[0], "CRUCIBLE_PI=")?
+    assert crucibled.wire.deep(said, "asks") == "false" && crucibled.wire.deep(said, "note") == "Be kind"
+    assert crucibled.wire.deep(said, "servers.0.name") == "far" && crucibled.wire.deep(said, "servers.1.name") == "crucible"
+    assert crucibled.wire.deep(said, "servers.1.command") == "C:\\c.exe"
+}

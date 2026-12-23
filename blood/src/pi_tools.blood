@@ -1,0 +1,114 @@
+/// Pi's calls of tools as Crucible shows them, and what may be done without asking.
+namespace crucibled.pi
+
+fn text(n: std.json.DocNode, key: str) -> str { crucibled.speech.text(n, key) }
+
+fn tool(call: str, name: str, input: std.json.DocNode, workdir: str) -> crucibled.model.Tool {
+    let written = crucibled.speech.written(input)
+    let path = text(input, "path")
+    // Pi leaves out such a sign itself.
+    if std.text.starts_with(path, "@") {
+        let all = crucibled.wire.fields(input)
+        crucibled.wire.set(mut all, "path", std.json.encode(path[1..path.len()]))
+        written = crucibled.wire.object(all)
+    }
+    let tool = crucibled.wire.blank(name)
+    tool.call = call.clone()
+    tool.class = match name {
+        "bash" | "powershell" => .Command,
+        "read" | "ls" => .Read,
+        "grep" | "find" => .Search,
+        "edit" | "write" => .Edit,
+        "subagent" => .Task,
+        _ => .Other,
+    }
+    tool.title = if tool.class == .Task { text(input, "agent") } else { crucibled.wire.title(crucibled.wire.parsed(written).root(), workdir) }
+    if tool.title == "" { tool.title = name.clone() }
+    tool.input = written
+    tool
+}
+
+/// Fills in what came out of it, so far or in the end.
+fn fill(mut tool: crucibled.model.Tool, result: std.json.DocNode) {
+    let said = words(result.get("content"))
+    if said != "" { tool.output = crucibled.speech.clip(std.text.trim_end(said)) }
+    let patch = crucibled.speech.some(result.get("details"), "patch")
+    if std.text.trim(patch) == "" { return }
+    tool.diff = .Some(patch)
+    // It only says that the edit worked, and the input repeats the change.
+    tool.output = ""
+    let input = crucibled.wire.parsed(tool.input)
+    if !input.root().is_object() { return }
+    let gone: Vec<str> = ["edits", "oldText", "newText", "content"]
+    tool.input = crucibled.wire.object(crucibled.wire.fields(input.root()).filter { it => !gone.contains(it.0) })
+}
+
+/// The text of a message or a result, which may also be plain.
+fn words(content: Option<std.json.DocNode>) -> str {
+    let .Some(content) = content else { return "" }
+    if content.as_str() is .Some(it) { return it }
+    let parts: Vec<str> = []
+    if content.is_array() {
+        for i in 0..content.len() { if content.at(i) is .Some(part) && part.get("text") is .Some(it) && it.as_str() is .Some(it) { parts.push(it) } }
+    }
+    std.text.join(parts, "\n")
+}
+
+/// Whether one of Pi's own tools may change this file without asking.
+fn is_allowed(mode: crucibled.model.Mode, name: str, input: std.json.DocNode, workdir: str) -> bool needs { std.sys.Fs } {
+    if name != "edit" && name != "write" { return false }
+    let path = if input.get("path") is .Some(it) && it.is_str() { text(input, "path") } else { text(input, "file_path") }
+    if !is_plain(path) { return false }
+    mode == .Full || mode == .AcceptEdits && crucibled.wire.is_inside(path, workdir)
+}
+
+/// Whether Pi and the system understand a path as it is written. Pi goes from `~` to the user's own folder, and Windows
+/// has names that mean something else.
+priv fn is_plain(path: str) -> bool {
+    if path == "" || std.text.starts_with(path, "~") || std.text.starts_with(path, "@") || std.text.starts_with(path, "file:") { return false }
+    for i in 0..path.len() { if path.byte(i) < 32 || path.byte(i) == 127 { return false } }
+    // Further signs that are blank or steer something, which are not in ASCII.
+    for (_, it) in std.text.char_indices(path) {
+        let code: u32 = it
+        if code >= 0x80 && code <= 0xA0 || code == 0x1680 || code >= 0x2000 && code <= 0x200A || code == 0x2028 || code == 0x2029 || code == 0x202F || code == 0x205F || code == 0x3000 { return false }
+    }
+    let drive = path.len() > 1 && path.byte(1) == ':'
+    let rest = std.text.replace(if drive { path[2..path.len()].clone() } else { path.clone() }, "\\", "/")
+    if drive != std.text.starts_with(rest, "/") { return false }
+    for part in std.text.split(rest, "/") {
+        if part == "." { continue }
+        if std.text.ends_with(part, ".") || std.text.ends_with(part, " ") { return false }
+        for odd in [":", "<", ">", "\"", "|", "?", "*"] { if std.text.contains(part, odd) { return false } }
+        let stem = std.text.lower(std.text.trim_end(std.text.split(part, ".")[0]))
+        for device in ["con", "prn", "aux", "nul", "conin$$", "conout$$"] { if stem == device { return false } }
+        if (std.text.starts_with(stem, "com") || std.text.starts_with(stem, "lpt")) && std.text.char_count(stem) == 4 { return false }
+    }
+    true
+}
+
+test "a change of Pi is shown as such" {
+    let doc = crucibled.wire.parsed("{\"path\":\"@src/a.rs\",\"edits\":[{\"oldText\":\"a\",\"newText\":\"b\"}]}")
+    let tool = tool("c", "edit", doc.root(), "/work")
+    assert tool.class == .Edit && tool.title == "src/a.rs"
+    let done = crucibled.wire.parsed("{\"content\":[{\"type\":\"text\",\"text\":\"Edited\"}],\"details\":{\"patch\":\"-a\\n+b\"}}")
+    fill(mut tool, done.root())
+    assert tool.diff == Option.Some("-a\n+b") && tool.output == "" && tool.input == "{\"path\":\"src/a.rs\"}"
+}
+
+priv fn may(mode: crucibled.model.Mode, name: str, path: str, folder: str) -> bool needs { std.sys.Fs } {
+    let said = "{\"path\":${std.json.encode(path)}}"
+    let input = crucibled.wire.parsed(said)
+    is_allowed(mode, name, input.root(), folder)
+}
+
+test "only changes in the folder go through" {
+    provide { std.sys.Host } {
+        let folder = std.path.resolve(".")?
+        assert may(.AcceptEdits, "write", "new/a.txt", folder)
+        assert may(.AcceptEdits, "edit", "$folder\\a.txt", folder)
+        assert !may(.Supervised, "write", "a.txt", folder) && !may(.AcceptEdits, "bash", "a.txt", folder)
+        for path in ["../a.txt", "~/a.txt", "@a.txt", "file:///a.txt", "", "a\u{a0}b", "C:a.txt", "\\a.txt", "nul.txt", "a.txt:b", "a.", "com1", "C:\\Windows\\a.txt"] {
+            assert !may(.AcceptEdits, "write", path, folder)
+        }
+    }
+}

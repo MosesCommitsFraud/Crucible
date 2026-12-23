@@ -1,0 +1,461 @@
+/// Programs that do not talk over their input and output but serve HTTP on this computer. For whoever translates, they
+/// talk in lines all the same: it writes requests with [[ask]], and reads what comes of them as lines of JSON:
+///
+/// - `{"listening":true}` once the server can be asked,
+/// - `{"answered":7,"body":…}` or `{"answered":7,"error":"…"}` after a request with this number,
+/// - `{"event":…}` for everything it tells by itself, after [[listen]],
+/// - `{"failed":"…"}` if it cannot go on.
+namespace crucibled.serving
+
+/// How long a start may take, also the first one after an update, and any answer but one that comes `apart`.
+priv const PATIENCE: u64 = 60_000
+/// A connection that broke most likely means that the program has ended, and that says more. So it gets this long to.
+priv const QUICK: u64 = 2_000
+/// When to look again whether a server took a connection. On the same computer that is nearly always so at once.
+priv const SOON: u64 = 5
+/// What a server says once it can be asked.
+priv const LISTENING: str = "listening on http://"
+
+/// Asks the server something. Each request waits for the answer to the one before, as it may rest on that. One that is
+/// `apart` may take as long as it wants, and what follows does not wait for it. `after` is how long to wait first.
+pub fn ask(mut out: std.bytes.Bytes, id: u64, method: str, path: str, body: str, apart: bool = false, after: u64 = 0) {
+    out.push_str("$id\t$method\t$path\t${if apart { "1" } else { "0" }}\t$after\t$body\n")
+}
+
+/// Wants to hear what the server tells by itself.
+pub fn listen(mut out: std.bytes.Bytes, path: str) { ask(mut out, 0, "GET", path, "", true) }
+
+/// One request and its answer, over a connection of its own.
+pub struct Exchange {
+    priv pipe: crucibled.win.Pipe,
+    priv out: std.bytes.Bytes,
+    priv sent: u64,
+    priv joins: bool,
+    pub reply: crucibled.http.Reply,
+    /// Nothing more comes.
+    pub is_over: bool,
+    pub trouble: Option<crucibled.http.Bad>,
+}
+
+pub fn Exchange.begin(mut port: crucibled.win.Port, to: u16, move request: std.bytes.Bytes) -> Exchange needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
+    let e = Exchange { pipe: crucibled.win.Pipe.connect(mut port, to)?, out: request, sent: 0, joins: true, reply: crucibled.http.Reply.new(), is_over: false, trouble: .None }
+    e.go_on()
+    e
+}
+
+/// Whether it has to be asked again soon, because nothing arrives when the server takes the connection.
+pub fn Exchange.go_on(mut e: Exchange) -> bool needs { crucibled.win.Sys } {
+    if !e.joins || e.is_over { return false }
+    let .Some(joined) = e.pipe.joined() else { return true }
+    e.joins = false
+    if !joined || !e.pipe.read() || !e.pipe.write(e.out.view_of()) { e.end(.Some(.Unreachable)) }
+    false
+}
+
+priv fn Exchange.end(mut e: Exchange, trouble: Option<crucibled.http.Bad>) needs { crucibled.win.Sys } {
+    if e.is_over { return }
+    e.is_over = true
+    e.trouble = trouble
+    e.pipe.close()
+}
+
+pub fn Exchange.has(e: Exchange, it: crucibled.win.Arrival) -> bool { e.pipe.key == it.key }
+
+pub fn Exchange.arrived(mut e: Exchange, it: crucibled.win.Arrival) needs { crucibled.win.Sys } {
+    let wrote = e.pipe.is_writing()
+    match e.pipe.done(it) {
+        .Read { bytes } => {
+            let piece = std.bytes.Bytes.with_capacity(bytes)
+            e.pipe.take(bytes, mut piece)
+            let bad: Option<crucibled.http.Bad> = try {
+                e.reply.take(piece.view_of())?
+                .None
+            } catch { it => .Some(it) }
+            if bad is .Some(_) || e.reply.is_whole() { return e.end(bad) }
+            if !e.pipe.read() { e.hung_up() }
+        },
+        .Written { bytes } => {
+            e.sent += bytes
+            // If that is no longer possible, the answer says why.
+            if e.sent < e.out.len() { let _ = e.pipe.write(e.out.view_range(e.sent, e.out.len())) }
+        },
+        .Ended => if !wrote || e.pipe.is_writing() { e.hung_up() },
+    }
+}
+
+priv fn Exchange.hung_up(mut e: Exchange) needs { crucibled.win.Sys } {
+    let bad: Option<crucibled.http.Bad> = try {
+        e.reply.end()?
+        .None
+    } catch { it => .Some(it) }
+    e.end(bad)
+}
+
+/// Nobody waits for it any more. Windows may still write to what is given back, until that is gone.
+pub fn Exchange.leave(move e: Exchange) -> crucibled.win.Pipe needs { crucibled.win.Sys } {
+    let Exchange { pipe, .. } = move e
+    pipe.close()
+    pipe
+}
+
+/// A request that nobody sent yet.
+priv struct Wanted { id: u64, method: str, path: str, apart: bool, after: u64, body: str }
+
+/// One that is under way. The events are the one without a number.
+priv struct Open { id: u64, apart: bool, due: Option<u64>, exchange: Exchange }
+
+/// The conversation with one server.
+pub struct Serving {
+    priv is_on: bool,
+    /// Whose it is, for messages.
+    priv name: str,
+    /// Name and password, which the server got when it was started.
+    priv login: str,
+    priv host: str,
+    priv place: u16,
+    priv wanted: Vec<Wanted>,
+    /// When the first of them may go out, if it has to wait.
+    priv rests: Option<u64>,
+    priv open: Vec<Open>,
+    /// Closed ones to whose memory Windows may still write.
+    priv leaving: Vec<crucibled.win.Pipe>,
+    /// What failed, and when that is told.
+    priv broken: Vec<(u64, u64, str)>,
+    /// When it fails altogether, and why.
+    priv fate: Option<(u64, str)>,
+    priv begun: bool,
+    priv news: Vec<std.bytes.Bytes>,
+    priv next: Option<u64>,
+}
+
+/// For a program that has no server.
+pub fn Serving.none() -> Serving {
+    Serving {
+        is_on: false, name: "", login: "", host: "", place: 0, wanted: [], rests: .None, open: [], leaving: [], broken: [], fate: .None, begun: false, news: [], next: .None,
+    }
+}
+
+pub fn Serving.new(name: str, login: str, now: u64) -> Serving {
+    let s = Serving.none()
+    s.is_on = true
+    s.name = name.clone()
+    s.login = login.clone()
+    s.fate = .Some((now + PATIENCE, "$name takes too long to start"))
+    s
+}
+
+pub fn Serving.is_on(s: Serving) -> bool { s.is_on }
+
+/// Host and port, if this line says them.
+priv fn address(line: str) -> Option<str> {
+    let at = std.text.find(line, LISTENING) catch { std.NotFound { .. } => return .None }
+    let from = at + LISTENING.len()
+    let to = from
+    while to < line.len() && line.byte(to) > ' ' && line.byte(to) != '/' { to += 1 }
+    if to == from { .None } else { .Some(line[from..to].clone()) }
+}
+
+/// The port, if this is on this computer.
+pub fn port_of(host: str) -> Option<u16> {
+    let parts = std.text.split(host, ":")
+    if parts.len() != 2 || parts[0] != "127.0.0.1" && std.text.lower(parts[0]) != "localhost" { return .None }
+    let port = std.text.parse_u64(parts[1]) catch { _ => return .None }
+    if port == 0 || port > 65_535 { .None } else { .Some(port.to_u16()) }
+}
+
+/// Takes a line that the program printed.
+pub fn Serving.hears(mut s: Serving, line: [u8], now: u64) {
+    if s.host != "" { return }
+    let .Some(host) = address(std.text.from_utf8_lossy(line)) else { return }
+    s.host = host.clone()
+    let .Some(place) = port_of(host) else {
+        s.fate = .Some((now, "${s.name} cannot be reached"))
+        return
+    }
+    s.place = place
+    s.tell("{\"listening\":true}")
+}
+
+priv fn Serving.tell(mut s: Serving, line: str) {
+    let it = std.bytes.Bytes.with_capacity(line.len())
+    it.push_str(line)
+    s.news.push(it)
+}
+
+/// Takes the requests that were written.
+pub fn Serving.take(mut s: Serving, mut out: std.bytes.Bytes) {
+    if out.len() == 0 { return }
+    for line in std.text.split(std.mem.take(mut out).into_str_lossy(), "\n") {
+        let parts = std.text.splitn(line, "\t", 6)
+        if parts.len() < 6 { continue }
+        let id = std.text.parse_u64(parts[0]) catch { _ => continue }
+        let after = std.text.parse_u64(parts[4]) catch { _ => 0 }
+        s.wanted.push(Wanted { id, method: parts[1].clone(), path: parts[2].clone(), apart: parts[3] == "1", after, body: parts[5].clone() })
+        // Whoever asks something has begun.
+        if id != 0 && !s.begun {
+            s.begun = true
+            s.fate = .None
+        }
+    }
+}
+
+/// Sends what can go out, and looks at what came back and at the time.
+pub fn Serving.go_on(mut s: Serving, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys } {
+    s.next = .None
+    let at = 0u64
+    while at < s.open.len() {
+        if s.open[at].exchange.go_on() { s.wakes(now + SOON) }
+        let late = s.open[at].due is .Some(due) && now >= due
+        if !late && !s.open[at].exchange.is_over {
+            if s.open[at].due is .Some(due) { s.wakes(due) }
+            at += 1
+            continue
+        }
+        let .Some(open) = s.open.try_remove(at) else { break }
+        s.close(open, now)
+    }
+    s.send(mut port, now)
+    let waiting: Vec<(u64, u64, str)> = []
+    for (due, id, why) in move std.mem.take(mut s.broken) {
+        if now >= due { s.refuse(id, why) } else {
+            s.wakes(due)
+            waiting.push((due, id, why))
+        }
+    }
+    s.broken = waiting
+    if s.fate is .Some(fate) {
+        let (due, why) = fate.clone()
+        if now >= due {
+            s.fate = .None
+            s.tell("{\"failed\":${std.json.encode(why)}}")
+        } else { s.wakes(due) }
+    }
+}
+
+priv fn Serving.wakes(mut s: Serving, at: u64) { s.next = .Some(std.num.min(s.next ?? at, at)) }
+
+/// When something is to be done even if nothing arrives.
+pub fn Serving.due(s: Serving) -> Option<u64> { if s.news.len() > 0 { .Some(0) } else { s.next } }
+
+priv fn Serving.refuse(mut s: Serving, id: u64, why: str) { s.tell("{\"answered\":$id,\"error\":${std.json.encode(why)}}") }
+
+/// Tells what came of a request that is through.
+priv fn Serving.close(mut s: Serving, move open: Open, now: u64) needs { crucibled.win.Sys } {
+    let Open { id, exchange, .. } = move open
+    let (is_over, trouble, status) = (exchange.is_over, exchange.trouble, exchange.reply.status)
+    let body = std.mem.take(mut exchange.reply.body)
+    let pipe = exchange.leave()
+    if !pipe.is_gone() { s.leaving.push(pipe) }
+    let bad = status < 200 || status > 299
+    if id == 0 {
+        // Why it cannot go on is known only if the server says so itself.
+        s.fate = .Some((now + QUICK, "${s.name} stopped telling what it does"))
+    } else if !is_over {
+        s.refuse(id, "${s.name} takes too long to answer")
+    } else if trouble is .Some(trouble) {
+        s.broken.push((now + QUICK, id, trouble.words(s.name)))
+    } else if bad {
+        let said = message(body.view_of())
+        s.refuse(id, if said == "" { "${s.name} answered with status $status" } else { said })
+    } else {
+        let line = std.bytes.Bytes.with_capacity(body.len() + 32)
+        line.push_str("{\"answered\":$id,\"body\":")
+        if is_json(body.view_of()) { line.push_bytes(body.view_of()) } else { line.push_str("null") }
+        line.push_str("}")
+        s.news.push(line)
+    }
+}
+
+priv fn is_json(bytes: [u8]) -> bool { try { let _ = std.json.Doc.parse_bytes(bytes)?; true } catch { std.json.Bad { .. } => false } }
+
+/// Why a server refused something, in its own words.
+priv fn message(body: [u8]) -> str {
+    try {
+        let doc = std.json.Doc.parse_bytes(body)?
+        crucibled.speech.text(doc.root(), "message")
+    } catch { std.json.Bad { .. } => "" }
+}
+
+priv fn Serving.send(mut s: Serving, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys } {
+    if s.place == 0 { return }
+    while s.wanted.len() > 0 {
+        // Those that broke may mean the end, so what follows them waits too.
+        if s.wanted[0].id != 0 && (s.broken.len() > 0 || s.open.any({ it => !it.apart })) { return }
+        if s.wanted[0].after > 0 {
+            let due = s.rests ?? now + s.wanted[0].after
+            if now < due {
+                s.rests = .Some(due)
+                return s.wakes(due)
+            }
+            s.rests = .None
+        }
+        let .Some(it) = s.wanted.try_remove(0) else { return }
+        let request = std.bytes.Bytes.new()
+        crucibled.http.request(mut request, it.method, it.path, s.host, s.login, it.body)
+        let exchange = try { Exchange.begin(mut port, s.place, request)? } catch {
+            crucibled.win.Refused { .. } => {
+                s.broken.push((now, it.id, crucibled.http.Bad.words(.Unreachable, s.name)))
+                continue
+            },
+        }
+        s.wakes(now + SOON)
+        s.open.push(Open { id: it.id, apart: it.apart, due: if it.apart { .None } else { .Some(now + PATIENCE) }, exchange })
+    }
+}
+
+/// Whether this belongs to one of its connections.
+pub fn Serving.has(s: Serving, it: crucibled.win.Arrival) -> bool { s.open.any({ open => open.exchange.has(it) }) || s.leaving.any({ pipe => pipe.key == it.key }) }
+
+pub fn Serving.arrived(mut s: Serving, it: crucibled.win.Arrival) needs { crucibled.win.Sys } {
+    if (s.leaving.find_index { pipe => pipe.key == it.key }) is .Some(at) {
+        let _ = s.leaving[at].done(it)
+        if s.leaving[at].is_gone() { let _ = s.leaving.try_remove(at) }
+        return
+    }
+    let .Some(at) = s.open.find_index { open => open.exchange.has(it) } else { return }
+    s.open[at].exchange.arrived(it)
+    if s.open[at].id != 0 || s.open[at].exchange.reply.status != 200 { return }
+    while crucibled.http.event(mut s.open[at].exchange.reply.body) is .Some(said) {
+        // Such as a sign of life without a word.
+        if !is_json(said.view_of()) { continue }
+        let line = std.bytes.Bytes.with_capacity(said.len() + 16)
+        line.push_str("{\"event\":")
+        line.push_bytes(said.view_of())
+        line.push_str("}")
+        s.news.push(line)
+    }
+}
+
+/// What came since it was asked last.
+pub fn Serving.news(mut s: Serving) -> Vec<std.bytes.Bytes> { std.mem.take(mut s.news) }
+
+/// Ends all connections. Windows may still write to those that are given back.
+pub fn Serving.leave(move s: Serving) -> Vec<crucibled.win.Pipe> needs { crucibled.win.Sys } {
+    let Serving { open, leaving, .. } = move s
+    let all = leaving
+    for it in move open {
+        let Open { exchange, .. } = move it
+        let pipe = exchange.leave()
+        if !pipe.is_gone() { all.push(pipe) }
+    }
+    all
+}
+
+/// A server for somebody who may wait for it, with a port of its own.
+pub struct Server {
+    priv port: crucibled.win.Port,
+    priv process: crucibled.win.Process,
+    priv serving: Serving,
+    priv rest: std.bytes.Bytes,
+    priv errors: std.bytes.Bytes,
+    /// What it ended with.
+    priv code: Option<u32>,
+    priv is_over: bool,
+}
+
+/// So much is kept of what went wrong.
+priv const ERRORS: u64 = 4096
+
+pub fn Server.start(order: crucibled.win.Order, name: str, login: str) -> Server needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.win.Refused } {
+    let port = crucibled.win.Port.new()?
+    errdefer port.close()
+    let process = crucibled.win.Process.start(mut port, order.line, order.folder, order.environment)?
+    if !process.output.read() { process.output.close() }
+    if !process.errors.read() { process.errors.close() }
+    Server { port, process, serving: Serving.new(name, login, crucibled.engine.now()), rest: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), code: .None, is_over: false }
+}
+
+/// Sends what is wanted, and waits until there is something new or it is `due`.
+pub fn Server.hear(mut s: Server, mut out: std.bytes.Bytes, due: u64) -> Vec<std.bytes.Bytes> needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.win.Refused } {
+    s.serving.take(mut out)
+    loop {
+        let now = crucibled.engine.now()
+        s.serving.go_on(mut s.port, now)
+        let news = s.serving.news()
+        if news.len() > 0 || now >= due || s.is_over { return news }
+        let next = std.num.min(s.serving.due() ?? due, due)
+        for i in 0..s.port.wait(.Some(if next > now { next - now } else { 0 }))? {
+            let arrival = s.port.arrival(i)
+            if s.process.has(arrival) { s.arrived(arrival) } else { s.serving.arrived(arrival) }
+        }
+    }
+}
+
+priv fn Server.arrived(mut s: Server, it: crucibled.win.Arrival) needs { crucibled.win.Sys, std.sys.Clock } {
+    if it.key == s.process.output.key {
+        if s.process.output.done(it) is .Read { bytes } {
+            s.process.output.take(bytes, mut s.rest)
+            loop {
+                let end = std.bytes.find_byte(s.rest, 0, s.rest.len(), 10)
+                if end >= s.rest.len() { break }
+                s.serving.hears(s.rest.view_range(0, end), crucibled.engine.now())
+                s.rest.consume(end + 1)
+            }
+            if s.rest.len() > crucibled.http.LONGEST { s.rest.clear() }
+            if !s.process.output.read() { s.process.output.close() }
+        } else { s.process.output.close() }
+    } else if it.key == s.process.errors.key {
+        if s.process.errors.done(it) is .Read { bytes } {
+            s.process.errors.take(bytes, mut s.errors)
+            if s.errors.len() > ERRORS { s.errors.consume(s.errors.len() - ERRORS) }
+            if !s.process.errors.read() { s.process.errors.close() }
+        } else { s.process.errors.close() }
+    } else if s.process.ended(it) is .Some(code) {
+        s.code = .Some(code)
+        // What it started may keep the pipes open.
+        s.process.end()
+    } else { s.process.forget(it) }
+    if s.code is .Some(code) && !s.is_over && !s.process.output.is_open() && !s.process.errors.is_open() {
+        s.is_over = true
+        let said = std.text.trim(s.errors.clone().into_str_lossy())
+        s.serving.tell("{\"failed\":${std.json.encode(if said == "" { "${s.serving.name} ended unexpectedly (exit code: $code)" } else { said })}}")
+    }
+}
+
+/// Ends it and all it started, and waits until Windows is done with its memory.
+pub fn Server.end(move s: Server) needs { crucibled.win.Sys } {
+    let Server { port, process, serving, .. } = move s
+    let pipes = serving.leave()
+    process.close()
+    while !process.is_gone() || pipes.any({ it => !it.is_gone() }) {
+        let got = try { port.wait(.Some(5000))? } catch { crucibled.win.Refused { .. } => 0 }
+        if got == 0 { break }
+        for i in 0..got {
+            let arrival = port.arrival(i)
+            process.forget(arrival)
+            for it in mut pipes { if it.key == arrival.key { let _ = it.done(arrival) } }
+        }
+    }
+    port.close()
+}
+
+test "a server says where it listens" {
+    assert address("server listening on http://127.0.0.1:4096") == Option.Some("127.0.0.1:4096")
+    assert address("opencode server listening on http://127.0.0.1:1/ \r") == Option.Some("127.0.0.1:1")
+    assert address("Warning: no password") is .None && address("listening on http:// ") is .None
+    assert port_of("127.0.0.1:4096") == Option.Some(4096u16) && port_of("localhost:1") == Option.Some(1u16)
+    assert port_of("example.org:80") is .None && port_of("127.0.0.1") is .None && port_of("127.0.0.1:70000") is .None
+}
+
+priv fn heard(mut s: Serving) -> Vec<str> { s.news().map { it => it.clone().into_str_lossy() } }
+
+test "what breaks is told only if the program goes on" {
+    provide { crucibled.win.Sys } {
+        let port = crucibled.win.Port.new()?
+        defer port.close()
+        let s = Serving.new("It", "", 1000)
+        s.go_on(mut port, 60_999)
+        assert s.news.len() == 0 && s.due() == Option.Some(61_000)
+        s.go_on(mut port, 61_000)
+        assert heard(mut s) == ["{\"failed\":\"It takes too long to start\"}"]
+        let out = std.bytes.Bytes.new()
+        ask(mut out, 7, "GET", "/a", "")
+        s.take(mut out)
+        assert out.len() == 0 && s.wanted.len() == 1
+        s.broken.push((3000, 6, "it hung up"))
+        s.go_on(mut port, 2000)
+        assert s.news.len() == 0
+        s.go_on(mut port, 3000)
+        assert heard(mut s) == ["{\"answered\":6,\"error\":\"it hung up\"}"]
+    }
+}

@@ -1,0 +1,209 @@
+/// How a session of OpenCode begins: new, continued or branched off, with its rules, model and servers.
+namespace crucibled.opencode
+
+/// The most messages the server lists at once.
+priv const PAGE: u64 = 200
+
+fn OpenCode.begin(mut c: OpenCode, mut out: std.bytes.Bytes) {
+    c.add_servers(mut out)
+    let id = if c.spec.from is .Some(from) {
+        c.ask(.Before { next: "" }, "GET", "/api/session/${from.native}/message?order=desc&limit=$PAGE", "", mut out)
+    } else if c.spec.native is .Some(native) {
+        c.ask(.Session, "GET", "/api/session/$native", "", mut out)
+    } else {
+        let body: Vec<(str, str)> = [("location", c.folder()), ("permissions", rules(c.spec))]
+        if c.model_wanted() is .Some(model) { body.push(("model", model)) }
+        c.ask(.Session, "POST", "/api/session", crucibled.wire.object(body), mut out)
+    }
+    c.settings.push(id)
+    // A message may begin with one of them.
+    c.settings.push(c.ask(.Commands, "GET", "/api/command", "", mut out))
+    c.settings.push(c.ask(.Skills, "GET", "/api/skill", "", mut out))
+    let _ = c.ask(.Models, "GET", "/api/model", "", mut out)
+}
+
+priv fn OpenCode.folder(c: OpenCode) -> str { "{\"directory\":${std.json.encode(c.spec.workdir)}}" }
+
+priv fn OpenCode.model_wanted(c: OpenCode) -> Option<str> {
+    let .Some(model) = c.spec.model.clone() else { return .None }
+    model_named(model, c.spec.effort)
+}
+
+/// A program that serves tools, as it is started.
+priv fn program(command: Vec<str>, variables: Vec<(str, str)>) -> str {
+    "{\"type\":\"local\",\"command\":${std.json.encode(command)},\"environment\":${crucibled.speech.object(variables)}}"
+}
+
+/// Crucible's own server and those set up in Crucible. They are added over the connection, as everything the agent starts
+/// could read their secrets in the environment.
+priv fn OpenCode.add_servers(mut c: OpenCode, mut out: std.bytes.Bytes) {
+    let all: Vec<(str, str)> = []
+    for it in c.spec.servers {
+        let config = if it.url is .Some(url) {
+            "{\"type\":\"remote\",\"url\":${std.json.encode(url)},\"headers\":${crucibled.speech.object(it.headers)},\"oauth\":false}"
+        } else {
+            let command: Vec<str> = [it.command.clone()]
+            command.append_cloned(it.arguments)
+            program(command, it.variables)
+        }
+        all.push((it.name.clone(), config))
+    }
+    if c.spec.crucible is .Some(it) { all.push((crucibled.speech.CRUCIBLE, program([it.program.clone(), "mcp"], it.variables()))) }
+    for (name, config) in all {
+        c.settings.push(c.ask(.Extra, "PUT", "/api/experimental/mcp/${crucibled.http.escape(name, "")}", "{\"config\":$config}", mut out))
+    }
+}
+
+/// Takes what came of a request: its `body`, or an `error`.
+fn OpenCode.answered(mut c: OpenCode, id: u64, message: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let .Some(about) = c.about(id) else { return }
+    let nothing = crucibled.wire.parsed("null")
+    let body = message.get("body") ?? nothing.root()
+    let data = body.get("data") ?? nothing.root()
+    if message.get("error") is .Some(it) && it.as_str() is .Some(error) { c.refused(about, error, mut out, mut step) } else {
+        match about {
+            .Session => c.opened(data, mut out, mut step),
+            .Before { next } => c.branch(next, body, mut out, mut step),
+            .Commands => {
+                c.commands = []
+                for i in 0..size(data) { if data.at(i) is .Some(it) && skill(it, text(it, "name")) is .Some(it) { c.commands.push(it) } }
+                c.offer(mut step)
+            },
+            .Skills => {
+                c.skills = []
+                for i in 0..size(data) {
+                    let .Some(it) = data.at(i) else { continue }
+                    // Its rules go by the id, and so does the user.
+                    let id = text(it, "id")
+                    let .Some(skill) = skill(it, id) else { continue }
+                    skill.switched_off = c.spec.off.contains("${crucibled.speech.SKILL}$id")
+                    skill.source = .Some(.Other)
+                    c.skills.push((id, skill))
+                }
+                c.offer(mut step)
+            },
+            .Models => {
+                let found = models(body)
+                c.windows = []
+                for it in found { if it.size is .Some(size) { c.windows.push((it.model.id.clone(), size)) } }
+                // They are still being looked up right after the start.
+                if found.len() > 0 { let _ = c.ask(.Default { models: found.map { it => it.model.clone() } }, "GET", "/api/model/default", "", mut out) }
+            },
+            .Default { models } => {
+                let models = models.clone()
+                default_first(mut models, body)
+                step.models = .Some(models)
+            },
+            .Servers => step.heard.push(.Servers { all: servers(body, c.spec.off) }),
+            // It may have done its work without the agent.
+            .Command => if !c.running { c.finish(.Finished, mut step) },
+            .Interrupt => if body.get("interrupted") is .Some(it) && it.as_bool() == Option.Some(false) && !c.running { c.never_mind(mut out, mut step) },
+            _ => (),
+        }
+    }
+    c.go_to_work(mut ids, mut out, mut step)
+}
+
+/// The server did not do it.
+priv fn OpenCode.refused(mut c: OpenCode, about: About, error: str, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    match about {
+        .Session | .Before { .. } => {
+            step.lost = (c.spec.native is .Some(_) || c.spec.from is .Some(_)) && crucibled.speech.is_gone(error)
+            step.fatal = .Some(error.clone())
+        },
+        .Setting => step.fatal = .Some(error.clone()),
+        .Default { models } => step.models = .Some(models.clone()),
+        .Prompt | .Command => c.finish(.Failed { error: error.clone() }, mut step),
+        // It must not wait forever for an answer that was not taken.
+        .Form { path } => c.withdraw(path, "The answer was not taken: $error", mut out),
+        _ => (),
+    }
+}
+
+/// Whether both are the same folder, however they are written.
+priv fn same_folder(one: str, other: str) -> bool {
+    let (one, other) = (crucibled.win.plain(one), crucibled.win.plain(other))
+    if one.len() != other.len() || one == "" { return one == other }
+    // The letter of a drive is written either way.
+    one[1..one.len()] == other[1..other.len()] && (one[0..1] == other[0..1] || one.len() > 1 && one.byte(1) == ':' && one.byte(0) | 32 == other.byte(0) | 32)
+}
+
+/// The session exists. One that did before may have been made for other settings.
+priv fn OpenCode.opened(mut c: OpenCode, session: std.json.DocNode, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let native = text(session, "id")
+    if native == "" {
+        step.fatal = .Some("OpenCode does not name its session")
+        return
+    }
+    c.native = .Some(native.clone())
+    if c.spec.from is .Some(_) || c.spec.native is .Some(_) {
+        if !same_folder(crucibled.speech.some(session.get("location"), "directory"), c.spec.workdir) {
+            c.settings.push(c.ask(.Setting, "POST", c.here("/move"), c.folder(), mut out))
+        }
+        c.settings.push(c.ask(.Setting, "PATCH", c.here(""), "{\"permissions\":${rules(c.spec)}}", mut out))
+        if c.model_wanted() is .Some(model) { c.settings.push(c.ask(.Setting, "POST", c.here("/model"), "{\"model\":$model}", mut out)) }
+    }
+    // Otherwise commands get the environment of this server, and with its login one could allow itself anything.
+    let variables = c.spec.around.variables.clone()
+    variables.push(("CRUCIBLE_THREAD", c.spec.thread.clone()))
+    c.settings.push(c.ask(.Extra, "PUT", c.here("/environment"), "{\"variables\":${crucibled.speech.object(variables)}}", mut out))
+    if c.spec.note != "" {
+        let path = "/api/experimental/session/$native/instructions/entries/${crucibled.speech.CRUCIBLE}"
+        c.settings.push(c.ask(.Extra, "PUT", path, "{\"value\":${std.json.encode(c.spec.note)}}", mut out))
+    }
+}
+
+/// Looks for the user's message after the place to branch off, from the latest one back.
+priv fn OpenCode.branch(mut c: OpenCode, next: str, answer: std.json.DocNode, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let .Some(from) = c.spec.from.clone() else { return }
+    let next = next.clone()
+    let nothing = crucibled.wire.parsed("null")
+    let all = answer.get("data") ?? nothing.root()
+    for i in 0..size(all) {
+        let .Some(message) = all.at(i) else { continue }
+        if text(message, "id") == from.at {
+            let body = if next == "" { "{}" } else { "{\"before\":${std.json.encode(next)}}" }
+            c.settings.push(c.ask(.Session, "POST", "/api/session/${from.native}/fork", body, mut out))
+            return
+        }
+        if text(message, "type") == "user" { next = text(message, "id") }
+    }
+    let more = crucibled.speech.some(answer.get("cursor"), "next")
+    if more == "" || size(all) == 0 {
+        step.lost = true
+        step.fatal = .Some("OpenCode no longer has this place in the conversation")
+        return
+    }
+    // The cursor knows the order.
+    c.settings.push(c.ask(.Before { next }, "GET", "/api/session/${from.native}/message?limit=$PAGE&cursor=${crucibled.http.escape(more, "")}", "", mut out))
+}
+
+/// Goes to work once everything is set.
+priv fn OpenCode.go_to_work(mut c: OpenCode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let .Some(native) = c.native.clone() else { return }
+    if c.ready || c.settings.len() > 0 || step.fatal is .Some(_) { return }
+    c.ready = true
+    step.heard.push(.Session { native })
+    let _ = c.ask(.Servers, "GET", "/api/mcp", "", mut out)
+    let early = std.mem.take(mut c.early)
+    if c.interrupted { c.finish(.Stopped, mut step) } else if early.len() > 0 { c.submit(crucibled.speech.Prompt.join(early), mut ids, mut out) }
+}
+
+/// Tells what a message may begin with.
+priv fn OpenCode.offer(c: OpenCode, mut step: crucibled.speech.Step) {
+    let all = c.commands.clone()
+    for (_, it) in c.skills { if !c.commands.any({ known => known.name == it.name }) { all.push(it.clone()) } }
+    step.heard.push(.Skills { all })
+}
+
+/// How many are in a list.
+priv fn size(list: std.json.DocNode) -> u64 { if list.is_array() { list.len() } else { 0 } }
+
+priv fn skill(it: std.json.DocNode, name: str) -> Option<crucibled.model.Skill> {
+    if name == "" { return .None }
+    .Some(crucibled.model.Skill { name: name.clone(), detail: text(it, "description"), text: "/$name", source: .None })
+}
+
+test "a folder may be written in more than one way" {
+    assert same_folder("C:\\work\\a", "c:/work/a/") && same_folder("/work", "/work") && !same_folder("/work", "/Work") && !same_folder("", "/work")
+}

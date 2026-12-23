@@ -1,0 +1,94 @@
+/// What needs no conversation.
+namespace crucibled.opencode
+
+/// Whether a rule fits, which may begin or end with `*`.
+priv fn fits(rule: str, it: str) -> bool {
+    if rule == "*" { return true }
+    if std.text.starts_with(rule, "*") { return std.text.ends_with(it, rule[1..rule.len()]) }
+    if std.text.ends_with(rule, "*") { return std.text.starts_with(it, rule[0..rule.len() - 1]) }
+    rule == it
+}
+
+/// What the last rule that fits says.
+priv fn effect(mode: crucibled.model.Mode, off: Vec<str>, action: str, resource: str) -> str {
+    let rules = crucibled.wire.parsed(rules(crucibled.speech.Spec { mode, off: off.clone(), ..crucibled.wire.spec() }))
+    let said = ""
+    for i in 0..rules.root().len() {
+        if rules.root().at(i) is .Some(it) && fits(text(it, "action"), action) && fits(text(it, "resource"), resource) { said = text(it, "effect") }
+    }
+    said
+}
+
+priv fn each(action: str, resource: str) -> Vec<str> {
+    let all: Vec<crucibled.model.Mode> = [.ReadOnly, .Supervised, .AcceptEdits, .Full]
+    all.map { it => effect(it, [], action, resource) }
+}
+
+test "each mode asks for what it should" {
+    assert each("shell", "ls") == ["deny", "ask", "ask", "allow"]
+    assert each("edit", "a.txt") == ["deny", "ask", "allow", "allow"]
+    assert each("external_directory", "/etc/*") == ["deny", "ask", "ask", "allow"]
+    assert each("crucible_threads", "*") == ["deny", "ask", "ask", "allow"]
+    assert each("read", "a.txt") == ["allow", "allow", "allow", "allow"]
+    assert each("read", "x.env") == ["deny", "ask", "ask", "allow"]
+    assert each("question", "*") == ["allow", "allow", "allow", "allow"]
+    assert each("subagent", "general") == ["deny", "allow", "allow", "allow"]
+}
+
+test "what is switched off stays off in every mode" {
+    let off: Vec<str> = ["docs", "skill:pdf", "plugin:some"]
+    assert effect(.Full, off, "docs_find", "*") == "deny" && effect(.Full, off, "skill", "pdf") == "deny"
+    assert effect(.Full, off, "skill", "other") == "allow" && effect(.Full, off, "plugin:some_x", "*") == "allow"
+}
+
+test "the first version gets its rules from the environment" {
+    let (name, said) = first_rules(.AcceptEdits)
+    assert name == "OPENCODE_PERMISSION" && crucibled.wire.deep(said, "edit") == "allow" && crucibled.wire.deep(said, "*") == "ask"
+    let (name, said) = first_rules(.ReadOnly)
+    assert name == CONTENT && crucibled.wire.deep(said, "agent.crucible-read-only.permission.*") == "deny"
+}
+
+test "the provider joins what OpenCode is given already" {
+    let local = crucibled.speech.Local { address: "127.0.0.1:11434", models: ["qwen2.5-coder:7b"] }
+    let all = offered(local, "{\"agent\":{\"plan\":{}}}")
+    let said = std.text.strip_prefix(all[0], "$CONTENT=")?
+    assert crucibled.wire.deep(said, "agent.plan") == "{}"
+    assert crucibled.wire.deep(said, "provider.crucible-ollama.options.baseURL") == "http://127.0.0.1:11434/v1"
+    assert std.text.contains(crucibled.wire.deep(said, "provider.crucible-ollama.models"), "qwen2.5-coder:7b (Ollama)")
+    // Without a model, nothing changes.
+    assert offered(crucibled.speech.Local { models: [] }, "").len() == 0
+}
+
+priv fn question(model: str) -> crucibled.speech.Errand {
+    crucibled.speech.Errand { purpose: .Title, prompt: crucibled.speech.Prompt.of("Name this"), shape: "{}", folder: "/none", model: model.clone(), effort: .Some("high"), version: .None }
+}
+
+test "a session has to ask for everything" {
+    let said = wanted(question("some/model")) ?? ""
+    assert crucibled.wire.deep(said, "model") == "{\"providerID\":\"some\",\"id\":\"model\",\"variant\":\"high\"}"
+    assert crucibled.wire.deep(said, "permissions.0.effect") == "ask" && crucibled.wire.deep(said, "location.directory") == "/none"
+    assert asks(question("some/model")) == "{\"text\":\"Name this\"}" && wanted(question("model")) is .None
+}
+
+test "an answer comes in parts" {
+    let t = Inquiry { wanted: "{}", prompt: "{}", patience: 10, begun: false, session: "", parts: [], due: 0 }
+    let out = std.bytes.Bytes.new()
+    let lines: Vec<str> = [
+        "{\"listening\":true}",
+        "{\"event\":{\"type\":\"server.connected\"}}",
+        "{\"answered\":1,\"body\":{\"data\":{\"id\":\"s\"}}}",
+        "{\"answered\":2,\"body\":null}",
+        "{\"event\":{\"type\":\"session.text.ended\",\"data\":{\"sessionID\":\"s\",\"assistantMessageID\":\"m\",\"ordinal\":0,\"text\":\"old\"}}}",
+        "{\"event\":{\"type\":\"session.text.ended\",\"data\":{\"sessionID\":\"s\",\"assistantMessageID\":\"m\",\"ordinal\":0,\"text\":\"a\"}}}",
+        "{\"event\":{\"type\":\"session.text.ended\",\"data\":{\"sessionID\":\"s\",\"assistantMessageID\":\"m\",\"ordinal\":1,\"text\":\"b\"}}}",
+        "{\"event\":{\"type\":\"permission.asked\",\"data\":{\"sessionID\":\"other\",\"id\":\"per_0\"}}}",
+        "{\"event\":{\"type\":\"permission.asked\",\"data\":{\"sessionID\":\"s\",\"id\":\"per_1\"}}}",
+    ]
+    for it in lines { assert t.hears(std.bytes.of_str(it), 5, mut out) is .None }
+    assert t.due == 15 && t.session == "s"
+    let asked = std.text.lines(out.into_str_lossy())
+    assert asked.len() == 4 && std.text.starts_with(asked[3], "3\tPOST\t/api/session/s/permission/per_1/reply\t")
+    let out = std.bytes.Bytes.new()
+    assert t.hears(std.bytes.of_str("{\"event\":{\"type\":\"session.execution.succeeded\",\"data\":{\"sessionID\":\"s\"}}}"), 5, mut out) == Option.Some(std.Result.Ok("a\nb"))
+    assert t.hears(std.bytes.of_str("{\"event\":{\"type\":\"session.execution.failed\",\"data\":{\"sessionID\":\"s\",\"error\":{\"message\":\"no\"}}}}"), 5, mut out) == Option.Some(std.Result.Err("no"))
+}

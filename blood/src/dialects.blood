@@ -60,6 +60,28 @@ fn environment(k: crucibled.speech.Kind, start: crucibled.speech.Start, spec: cr
     }
 }
 
+/// How its server lets the daemon in, if it is one: the name of the login, and the variable that says the password.
+fn login(k: crucibled.speech.Kind, version: str) -> Option<(str, str)> {
+    if k == .Opencode && !crucibled.opencode.is_first(version) { .Some((crucibled.opencode.LOGIN, crucibled.opencode.PASSWORD)) } else { .None }
+}
+
+/// Whether it can use the models that run on this computer. Those are looked for before it starts, and its version has
+/// to be known.
+fn looks_around(k: crucibled.speech.Kind) -> bool { k == .Opencode }
+
+/// What has to be looked up in files or written there before a session starts, and what else the program is started
+/// with last. `folder` is the daemon's.
+fn prepare(k: crucibled.speech.Kind, mut spec: crucibled.speech.Spec, folder: str) -> Vec<str> needs { std.sys.Fs } fails { crucibled.speech.Unready } {
+    match k {
+        .Muse => {
+            crucibled.muse.prepare(mut spec)
+            []
+        },
+        .Pi => crucibled.pi.prepare(spec, folder)?,
+        _ => [],
+    }
+}
+
 fn is_lost(k: crucibled.speech.Kind, said: str) -> bool {
     match k {
         .Claude => crucibled.claude.is_lost(said),
@@ -179,7 +201,8 @@ fn Dialect.new(k: crucibled.speech.Kind, start: crucibled.speech.Start, found: c
             .Claude(it)
         },
         .Codex => .Codex(crucibled.codex.Codex.new(spec)),
-        .Opencode => .Opencode(crucibled.opencode.OpenCode.new(spec)),
+        // Its first version speaks the common protocol.
+        .Opencode => if crucibled.opencode.is_first(spec.around.version) { .Acp(crucibled.acp.Acp.new(k, start, found, spec)) } else { .Opencode(crucibled.opencode.OpenCode.new(spec)) },
         .Muse => .Muse(crucibled.muse.Muse.new(spec)),
         .Pi => .Pi(crucibled.pi.Pi.new(spec)),
         .Antigravity | .Fx | .Grok | .Kiro | .Acp => .Acp(crucibled.acp.Acp.new(k, start, found, spec)),

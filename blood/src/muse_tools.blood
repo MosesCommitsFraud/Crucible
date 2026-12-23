@@ -1,0 +1,172 @@
+/// Muse's calls of tools as clients show them. As in Rust (`crates/muse/src/tools.rs`).
+namespace crucibled.muse
+
+priv fn text(n: std.json.DocNode, key: str) -> str { crucibled.speech.text(n, key) }
+
+/// What is shown in another way.
+priv fn is_elsewhere(name: str) -> bool { match name { "write_todos" | "request_user_input" | "workflow" | "subagent_spawn" => true, _ => false } }
+
+fn is_hidden(item: std.json.DocNode) -> bool { is_elsewhere(text(item, "tool")) && text(item, "status") != "failed" }
+
+/// Work that others do, and that may go on after the turn.
+fn is_helper(kind: str) -> bool { kind == "subagent" || kind == "workflow" }
+
+fn state(item: std.json.DocNode) -> crucibled.model.ToolState {
+    match text(item, "status") {
+        "inProgress" => if text(item, "kind") == "subagent" && text(item, "controlStatus") == "resultReady" { .Done } else { .Running },
+        "completed" => .Done,
+        "cancelled" => .Cancelled,
+        _ => .Failed,
+    }
+}
+
+fn tool(item: std.json.DocNode, workdir: str) -> crucibled.model.Tool {
+    let tool = if is_helper(text(item, "kind")) { of_helper(item) } else { of_call(item, workdir) }
+    tool.call = text(item, "itemId")
+    tool.state = state(item)
+    let why = text(item, "failureReason")
+    if tool.state == .Failed && why != "" && !std.text.contains(tool.output, why) { tool.output = std.text.trim_end("$why\n${tool.output}") }
+    tool
+}
+
+priv fn first_of(all: Vec<(str, str)>, names: Vec<str>) -> Option<str> {
+    for name in names { if crucibled.wire.said(all, name) is .Some(it) { return .Some(it) } }
+    .None
+}
+
+/// A call as it was made. `name` and `arguments` are also known when it asks for permission.
+fn call(name: str, arguments: str, workdir: str) -> crucibled.model.Tool {
+    let input = crucibled.wire.fields(crucibled.wire.parsed(arguments).root())
+    for (theirs, ours) in [("file_path", "path"), ("filePath", "path"), ("cmd", "command")] {
+        if crucibled.wire.said(input, theirs) is .Some(it) {
+            input = input.filter { known => known.0 != theirs }
+            crucibled.wire.set(mut input, ours, std.json.encode(it))
+        }
+    }
+    let tool = crucibled.wire.blank(name)
+    tool.class = class(name)
+    tool.title = name.clone()
+    if input.len() == 0 { return tool }
+    let title = crucibled.wire.title(crucibled.wire.parsed(crucibled.wire.object(input)).root(), workdir)
+    if title != "" { tool.title = title }
+    let new = first_of(input, ["new_string", "new_str", "newStr", "newText", "content"])
+    let old = first_of(input, ["old_string", "old_str", "oldStr", "oldText"])
+    let by = crucibled.wire.value(input, "subagent_type")
+    if by is .Some(by) && by != "null" { tool.class = .Task }
+    if class(name) == .Edit && new is .Some(new) && crucibled.wire.said(input, "path") is .Some(path) {
+        let gone: Vec<str> = ["new_string", "new_str", "newStr", "newText", "old_string", "old_str", "oldStr", "oldText"]
+        if tool.class == .Edit {
+            tool.diff = .Some(crucibled.wire.diff(path, old, new, workdir))
+            // The input would repeat the change.
+            gone.append_move(["content", "text", "oldString", "newString", "patchText"])
+        }
+        input = input.filter { known => !gone.contains(known.0) }
+    }
+    tool.input = crucibled.wire.object(input)
+    tool
+}
+
+priv fn has_any(name: str, parts: Vec<str>) -> bool {
+    for it in parts { if std.text.contains(name, it) { return true } }
+    false
+}
+
+priv fn class(name: str) -> crucibled.model.ToolClass {
+    let name = std.text.lower(name)
+    // One of an MCP server only sounds like it.
+    if std.text.starts_with(name, "mcp") || std.text.contains(name, "__") || std.text.starts_with(name, "subagent") { return .Other }
+    if has_any(name, ["shell", "bash", "exec_command"]) { return .Command }
+    if has_any(name, ["write", "edit", "patch"]) { return .Edit }
+    if has_any(name, ["web", "browse", "fetch"]) { return .Web }
+    if has_any(name, ["grep", "glob", "search", "find"]) { return .Search }
+    if has_any(name, ["read", "list_dir"]) { return .Read }
+    .Other
+}
+
+/// The first of these that is a text.
+priv fn first_text(all: Vec<(Option<std.json.DocNode>, str)>) -> str {
+    for (of, key) in all { if of is .Some(of) && of.get(key) is .Some(it) && it.as_str() is .Some(it) { return it } }
+    ""
+}
+
+priv fn of_call(item: std.json.DocNode, workdir: str) -> crucibled.model.Tool {
+    let kind = text(item, "kind")
+    let name = if item.get("tool") is .Some(it) && it.is_str() { text(item, "tool") } else if kind == "userShell" { "bash" } else { kind }
+    let arguments = text(item, "args")
+    if item.get("commandText") is .Some(it) && it.is_str() { arguments = crucibled.wire.object([("command", crucibled.speech.written(it))]) }
+    let tool = call(name, arguments, workdir)
+    let said = first_text([(.Some(item), "visibleOutput"), (item.get("result"), "summary"), (.Some(item), "text"), (.Some(item), "fallbackText")])
+    // A command's output comes in a report about it.
+    if tool.class == .Command && crucibled.wire.said(crucibled.wire.fields(crucibled.wire.parsed(said).root()), "output") is .Some(output) { said = output }
+    if tool.diff is .None || state(item) == .Failed { tool.output = crucibled.speech.clip(std.text.trim_end(said)) }
+    tool
+}
+
+priv fn named(item: std.json.DocNode, keys: Vec<str>) -> str {
+    for key in keys {
+        let it = std.text.trim(text(item, key))
+        if it != "" { return it }
+    }
+    ""
+}
+
+priv fn first_line(it: str) -> str {
+    let all = std.text.lines(it)
+    if all.len() == 0 { "" } else { all[0].clone() }
+}
+
+priv fn of_helper(item: std.json.DocNode) -> crucibled.model.Tool {
+    let kind = text(item, "kind")
+    let tool = crucibled.wire.blank(kind)
+    tool.class = .Task
+    if kind == "subagent" {
+        tool.title = first_line(named(item, ["role", "objective", "fallbackText"]))
+        tool.input = crucibled.wire.object([("description", std.json.encode(tool.title)), ("prompt", std.json.encode(named(item, ["objective", "fallbackText"])))])
+        tool.output = crucibled.speech.clip(std.text.trim_end(first_text([(item.get("result"), "text"), (item.get("result"), "summary")])))
+        return tool
+    }
+    tool.title = first_line(named(item, ["entryId", "fallbackText"]))
+    tool.input = crucibled.wire.object([("description", std.json.encode(tool.title))])
+    let parts: Vec<str> = []
+    if item.get("children") is .Some(all) && all.is_array() {
+        for i in 0..all.len() { if all.at(i) is .Some(child) { parts.push(part(i, child)) } }
+    }
+    let summary = text(item, "finalSummary")
+    if summary != "" { parts.push("\n$summary") }
+    tool.output = crucibled.speech.clip(std.text.join(parts, "\n"))
+    tool
+}
+
+/// One agent of a workflow, as a line.
+priv fn part(at: u64, child: std.json.DocNode) -> str {
+    let name = if child.get("label") is .Some(it) && it.is_str() { text(child, "label") } else { "Agent ${at + 1}" }
+    for key in ["failureReason", "failureKind"] {
+        if child.get(key) is .Some(why) && why.as_str() is .Some(why) { return "- [x] $name: $why" }
+    }
+    let how = text(child, "terminal")
+    if how == "completed" { return "- [x] $name" }
+    if how != "" { return "- [x] $name: $how" }
+    "- [${if text(child, "status") == "scheduled" { " " } else { "~" }}] $name"
+}
+
+test "a command shows what it said" {
+    let report = std.json.encode("{\"chunk_id\":\"exec-1-1\",\"exit_code\":0,\"output\":\"a\\nb\\n\"}")
+    let item = "{\"itemId\":\"i\",\"kind\":\"toolCall\",\"tool\":\"bash\",\"status\":\"completed\",\"args\":\"{\\\"command\\\":\\\"ls\\\"}\",\"visibleOutput\":$report}"
+    let it = tool(crucibled.wire.parsed(item).root(), "/work")
+    assert it.class == .Command && it.title == "ls" && it.output == "a\nb" && it.state == .Done && it.call == "i"
+}
+
+test "an edit is shown as a change" {
+    let it = call("edit_file", "{\"file_path\":\"a.rs\",\"old_string\":\"a\",\"new_string\":\"b\"}", "/work")
+    assert it.class == .Edit && it.title == "a.rs" && it.input == "{\"path\":\"a.rs\"}"
+    assert it.diff is .Some(diff) && std.text.contains(diff, "-a\n+b")
+    // It may still be written.
+    assert call("edit_file", "{\"file_p", "/work").title == "edit_file"
+}
+
+test "a failure says why" {
+    let item = crucibled.wire.parsed("{\"itemId\":\"i\",\"kind\":\"toolCall\",\"tool\":\"workflow\",\"status\":\"failed\",\"failureReason\":\"no script\"}")
+    assert !is_hidden(item.root())
+    let it = tool(item.root(), "/work")
+    assert it.output == "no script" && it.state == .Failed
+}

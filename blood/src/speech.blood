@@ -33,6 +33,9 @@ pub struct Crucible {
     pub token: str,
 }
 
+/// Why a session cannot be started. `lost` if the agent does not have the one to continue any more.
+pub struct Unready { pub why: str, pub lost: bool }
+
 /// An MCP server that was set up in Crucible, with what it is sent. A server that is a program has no `url`.
 @derive(std.Eq)
 pub struct Server {
@@ -43,6 +46,22 @@ pub struct Server {
     pub url: Option<str>,
     pub headers: Vec<(str, str)>,
 }
+
+/// The models of Ollama on this computer, and where it listens.
+@derive(std.Eq)
+pub struct Local { pub address: str = "", pub models: Vec<str> }
+
+/// What is found out right before a session starts, for the agents that need it.
+@derive(std.Eq)
+pub struct Around {
+    /// The program's.
+    pub version: str = "",
+    pub local: Local,
+    /// What the daemon found in its environment.
+    pub variables: Vec<(str, str)>,
+}
+
+pub fn Around.none() -> Around { Around { local: Local { models: [] }, variables: [] } }
 
 /// Everything a session is opened with. A thread whose settings change gets a new session.
 @derive(std.Eq)
@@ -70,6 +89,7 @@ pub struct Spec {
     pub unsigned: bool,
     /// What the agent is told about where it runs, beside its own instructions and the user's.
     pub note: str,
+    pub around: Around = Around.none(),
 }
 
 pub const SKILL: str = "skill:"
@@ -246,6 +266,7 @@ pub struct Found {
     pub lists: bool = false,
     pub forgets: bool = false,
     pub signs_in: bool = false,
+    pub local: Local = Local { models: [] },
     /// What an adapter keeps from one question to the next.
     pub notes: Vec<(str, str)>,
     /// So many milliseconds more a program that `talks` is listened to. After that the adapter hears an empty line, and may
@@ -277,6 +298,8 @@ pub struct Question {
     pub talks: bool = false,
     /// What it says went wrong counts as well, after a line break, and nothing at all if it fails.
     pub whole: bool = false,
+    /// It is a server, and heard as [[crucibled.serving]] says.
+    pub serves: bool = false,
     /// How long it may take, in milliseconds.
     pub patience: u64 = 20_000,
 }

@@ -109,7 +109,7 @@ priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, mut engine: cr
 
 /// Has read what the agents need from a password manager, and tells them.
 pub fn Hands.read(mut h: Hands, common: crucibled.common.Common, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, engine: crucibled.engine.Engine)
-    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     for gone in move std.mem.take(mut h.news) {
         h.asking = false
         agents.told_secrets(gone, common, engine)

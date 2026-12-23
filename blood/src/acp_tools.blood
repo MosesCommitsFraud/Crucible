@@ -1,0 +1,239 @@
+/// Tool calls as Crucible shows them, and what of their JSON is read and changed. As in Rust (`crates/acp/src/tools.rs`
+/// and `rights.rs`).
+namespace crucibled.acp
+
+/// The text at the end of a path of names, or nothing.
+fn said(n: std.json.DocNode, path: [str]) -> Option<str> {
+    if path.len() == 0 { return n.as_str() }
+    let .Some(next) = n.get(path[0]) else { return .None }
+    said(next, path[1..path.len()])
+}
+
+/// The same of a field.
+fn one(n: std.json.DocNode, key: str) -> Option<str> {
+    let .Some(it) = n.get(key) else { return .None }
+    it.as_str()
+}
+
+fn word(n: std.json.DocNode, path: [str]) -> str { said(n, path) ?? "" }
+
+fn is_yes(n: std.json.DocNode, path: [str]) -> bool {
+    if path.len() == 0 { return n.as_bool() == Option.Some(true) }
+    let .Some(next) = n.get(path[0]) else { return false }
+    is_yes(next, path[1..path.len()])
+}
+
+/// Whether there is anything but `null`.
+fn has(n: std.json.DocNode, path: [str]) -> bool {
+    if path.len() == 0 { return !n.is_null() }
+    let .Some(next) = n.get(path[0]) else { return false }
+    has(next, path[1..path.len()])
+}
+
+fn count_at(n: std.json.DocNode, path: [str]) -> Option<u64> {
+    if path.len() == 0 { return n.as_u64() }
+    let .Some(next) = n.get(path[0]) else { return .None }
+    count_at(next, path[1..path.len()])
+}
+
+/// As it is written, or `null`.
+fn raw(n: std.json.DocNode, path: [str]) -> str {
+    if path.len() == 0 { return crucibled.speech.written(n) }
+    let .Some(next) = n.get(path[0]) else { return "null" }
+    raw(next, path[1..path.len()])
+}
+
+/// The document in a text, or `null`. It does not borrow the text.
+fn parsed(text: str) -> std.json.Doc {
+    let doc = std.json.Doc.new()
+    try { doc.parse_into(text)? } catch { std.json.Bad { .. } => { try { doc.parse_into("null")? } catch { std.json.Bad { .. } => () } } }
+    doc
+}
+
+/// An object with other values for some of its fields, and without some.
+fn edited(object: std.json.DocNode, sets: Vec<(str, str)>, gone: [str]) -> str {
+    let fields: Vec<str> = []
+    let known: Vec<str> = []
+    if object.is_object() {
+        let all = object.fields()
+        while all.next(object) is .Some(field) {
+            let key = field.key_str()
+            let stays = true
+            for it in gone { if it == key { stays = false } }
+            if !stays { continue }
+            let value = crucibled.speech.written(field.value)
+            for (name, other) in sets { if name == key { value = other.clone() } }
+            fields.push("${std.json.encode(key)}:$value")
+            known.push(key)
+        }
+    }
+    for (name, value) in sets { if !known.contains(name) { fields.push("${std.json.encode(name)}:$value") } }
+    "{${std.text.join(fields, ",")}}"
+}
+
+/// One text as the content of a call.
+fn content_of(text: str) -> str { "[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":${std.json.encode(text)}}}]" }
+
+fn class(kind: str) -> crucibled.model.ToolClass {
+    match kind {
+        "read" => .Read,
+        "search" => .Search,
+        "edit" | "delete" | "move" => .Edit,
+        "execute" => .Command,
+        "fetch" => .Web,
+        _ => .Other,
+    }
+}
+
+/// Fills in what an update of a call says. Updates only name what changed.
+fn fill(mut tool: crucibled.model.Tool, call: std.json.DocNode, workdir: str) {
+    if said(call, ["kind"]) is .Some(kind) { tool.class = class(kind) }
+    if call.get("rawInput") is .Some(input) && input.is_object() && input.len() > 0 {
+        tool.input = crucibled.speech.written(input)
+        if has(input, ["subagent_type"]) { tool.class = .Task }
+    }
+    let named = word(call, ["title"])
+    if tool.name == "" { tool.name = said(call, ["name"]) ?? named }
+    let input = parsed(tool.input)
+    let title = title(input.root(), workdir)
+    tool.title = if title == "" { named } else { title }
+    match word(call, ["status"]) {
+        "pending" | "in_progress" => { tool.state = .Running },
+        "completed" => { tool.state = .Done },
+        "failed" => { tool.state = .Failed },
+        _ => (),
+    }
+    let texts: Vec<str> = []
+    let changes = ""
+    if call.get("content") is .Some(blocks) && blocks.is_array() {
+        for i in 0..blocks.len() {
+            let .Some(block) = blocks.at(i) else { continue }
+            if said(block, ["content", "text"]) is .Some(it) { texts.push(it) }
+            if word(block, ["type"]) == "diff" { changes.push(diff(block, workdir)) }
+        }
+    }
+    if texts.len() > 0 { tool.output = crucibled.speech.clip(std.text.trim_end(std.text.join(texts, "\n"))) }
+    let written = word(call, ["rawOutput", "metadata", "diff"])
+    if std.text.trim(written) != "" { changes = written }
+    if tool.class != .Edit || changes == "" { return }
+    tool.diff = .Some(changes)
+    // It only says that the edit worked, and the input repeats the change.
+    tool.output = ""
+    if input.root().is_object() { tool.input = edited(input.root(), [], ["content", "text", "oldString", "newString", "patchText"]) }
+}
+
+/// Whether nothing of what a client sees of it changed.
+fn is_same(one: crucibled.model.Tool, other: crucibled.model.Tool) -> bool {
+    one.name == other.name && one.class == other.class && one.title == other.title && one.output == other.output && one.diff == other.diff
+        && one.state == other.state && one.parent == other.parent && crucibled.speech.same(one.input, other.input)
+}
+
+/// One line that says what the call is about.
+fn title(input: std.json.DocNode, workdir: str) -> str {
+    let path = ""
+    for key in ["filePath", "path"] {
+        if path == "" && one(input, key) is .Some(it) { path = crucibled.speech.inside(it, workdir) }
+    }
+    let line = ""
+    for key in ["command", "pattern", "query", "url", "description"] {
+        if one(input, key) is .Some(it) {
+            line = crucibled.speech.first_line(it)
+            break
+        }
+    }
+    if path == "" { return line }
+    if line != "" && has(input, ["pattern"]) { "$line in $path" } else { path }
+}
+
+/// A unified diff of an old and a new text, as one hunk between the lines both share at either end.
+priv fn diff(change: std.json.DocNode, workdir: str) -> str {
+    let path = crucibled.speech.inside(local(word(change, ["path"])), workdir)
+    let old = said(change, ["oldText"])
+    let before = std.text.lines(old ?? "")
+    let after = std.text.lines(word(change, ["newText"]))
+    let start = 0u64
+    while start < before.len() && start < after.len() && before[start] == after[start] { start += 1 }
+    let end = 0u64
+    while before.len() - end > start && after.len() - end > start && before[before.len() - 1 - end] == after[after.len() - 1 - end] { end += 1 }
+    let (removed, added) = (before.len() - end - start, after.len() - end - start)
+    let from = if old is .Some(_) { path.clone() } else { "/dev/null" }
+    let diff = "--- $from\n+++ $path\n@@ -${start + if removed > 0 { 1u64 } else { 0u64 }},$removed +${start + if added > 0 { 1u64 } else { 0u64 }},$added @@\n"
+    for i in start..start + removed { diff.push("-${before[i]}\n") }
+    for i in start..start + added { diff.push("+${after[i]}\n") }
+    diff
+}
+
+/// So many images of a call are looked at.
+priv const PICTURES: u64 = 8
+
+/// The images in the content of a call, as base64.
+fn pictures(call: std.json.DocNode) -> Vec<str> {
+    let all: Vec<str> = []
+    let .Some(parts) = call.get("content") else { return all }
+    if !parts.is_array() { return all }
+    for i in 0..parts.len() {
+        let .Some(part) = parts.at(i) else { continue }
+        // The protocol puts each of them into another one.
+        let image = if word(part, ["type"]) == "content" { part.get("content") } else { Option.Some(part) }
+        let .Some(image) = image else { continue }
+        if word(image, ["type"]) != "image" || all.len() == PICTURES { continue }
+        if said(image, ["data"]) is .Some(data) { all.push(data) } else if said(image, ["source", "data"]) is .Some(data) { all.push(data) }
+    }
+    all
+}
+
+/// The files a call changes, as far as it says so.
+struct Touched {
+    paths: Vec<str>,
+    /// It said something about them that cannot be read.
+    unclear: bool = false,
+}
+
+fn Touched.new() -> Touched { Touched { paths: [] } }
+
+priv fn Touched.put(mut t: Touched, path: Option<std.json.DocNode>) {
+    if path is .Some(it) && it.as_str() is .Some(it) && std.text.trim(it) != "" { t.paths.push(local(it)) } else { t.unclear = true }
+}
+
+fn Touched.add(mut t: Touched, call: std.json.DocNode) {
+    if call.get("locations") is .Some(all) && all.is_array() { for i in 0..all.len() { if all.at(i) is .Some(it) { t.put(it.get("path")) } } }
+    if call.get("content") is .Some(all) && all.is_array() {
+        for i in 0..all.len() {
+            let .Some(part) = all.at(i) else { continue }
+            if word(part, ["type"]) != "diff" { continue }
+            if part.get("changes") is .Some(changes) && changes.is_array() {
+                for j in 0..changes.len() {
+                    let .Some(change) = changes.at(j) else { continue }
+                    t.put(change.get("path"))
+                    if word(change, ["operation"]) == "move" { t.put(change.get("oldPath")) }
+                }
+            } else { t.put(part.get("path")) }
+        }
+    }
+    if call.get("rawInput") is .Some(input) { for key in ["path", "filePath", "file_path"] { if input.get(key) is .Some(it) && !it.is_null() { t.put(.Some(it)) } } }
+}
+
+/// Some agents name files as addresses.
+fn local(path: str) -> str {
+    if !std.text.starts_with(path, "file://") { return path.clone() }
+    let rest = path[7..path.len()].clone()
+    if rest.len() > 2 && rest.byte(0) == '/' && rest.byte(2) == ':' { rest[1..rest.len()].clone() } else { rest }
+}
+
+/// Whether all of it is in this folder, wherever links lead.
+fn Touched.is_inside(t: Touched, folder: str) -> bool needs { std.sys.Fs } {
+    if t.unclear || t.paths.len() == 0 { return false }
+    let folder = std.sys.Fs.resolve(folder) catch { std.sys.IoError { .. } => return false }
+    for path in t.paths {
+        // What is not there yet cannot go back up through a link either.
+        for part in std.text.split(std.text.replace(path, "\\", "/"), "/") { if part == ".." { return false } }
+        let whole = if std.path.OsPath.from_str(path).is_absolute() || crucibled.speech.is_separator(path.byte(0)) { path.clone() } else { "$folder/$path" }
+        let whole = std.sys.Fs.resolve(whole) catch { std.sys.IoError { .. } => return false }
+        if whole != folder && crucibled.speech.inside(whole, folder) == whole { return false }
+    }
+    true
+}
+
+test "addresses are paths" {
+    assert local("file:///srv/a") == "/srv/a" && local("file:///C:/a") == "C:/a" && local("a/b") == "a/b"
+}

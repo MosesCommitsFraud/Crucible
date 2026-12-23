@@ -220,8 +220,22 @@ pub struct Account {
 }
 
 fn Account.start(a: Account) -> crucibled.speech.Start {
-    if a.added is .Some(it) { return it.start.clone() }
-    crucibled.speech.Start.none()
+    let .Some(it) = a.added else { return crucibled.speech.Start.none() }
+    // An agent that is not known is called like its account.
+    let start = crucibled.speech.Start { name: a.name.clone(), method: "", ..it.start.clone() }
+    let doc = std.json.Doc.parse(it.source) catch { std.json.Bad { .. } => return start }
+    if crucibled.speech.text(doc.root(), "from") == "registry" { start.method = crucibled.speech.text(doc.root(), "method") }
+    start
+}
+
+/// What its agent is called in messages.
+fn Account.agent(a: Account) -> str { if a.added is .Some(_) { a.name.clone() } else { name_of(a.kind).clone() } }
+
+/// Its id in the registry, if the user has it from there.
+fn Account.registered(a: Account) -> Option<str> {
+    let .Some(it) = a.added else { return .None }
+    let doc = std.json.Doc.parse(it.source) catch { std.json.Bad { .. } => return .None }
+    if crucibled.speech.text(doc.root(), "from") == "registry" { .Some(crucibled.speech.text(doc.root(), "agent")) } else { .None }
 }
 
 priv fn Account.is_common(a: Account) -> bool { a.kind == .Claude || a.kind == .Codex || a.kind == .Opencode }
@@ -233,7 +247,7 @@ fn Account.problem(a: Account) -> Option<str> {
             if it.known is .Refused { return .Some("${it.name} could not be read from ${it.called}. Check its settings and that it is unlocked") }
         }
     }
-    if a.program is .None { return .Some("${name_of(a.kind)} is not installed") }
+    if a.program is .None { return .Some("${a.agent()} is not installed") }
     a.found.problem.clone()
 }
 

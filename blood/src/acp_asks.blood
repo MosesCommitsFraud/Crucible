@@ -1,0 +1,157 @@
+/// What the agent asks, and how the answers go back. As in Rust (`crates/acp/src/translate/asks.rs`).
+namespace crucibled.acp
+
+enum Wants {
+    /// The options that count for this one call, as JSON.
+    Permission { allow: str, deny: str },
+    /// What the options are called, and their ids.
+    Option { all: Vec<(str, str)> },
+    Elicited(crucibled.forms.Elicited),
+    /// What it asked in a way of its own.
+    Own { params: str, kind: crucibled.model.RequestKind },
+}
+
+struct Ask {
+    /// The JSON its answer has to name.
+    native: str,
+    wants: Wants,
+}
+
+priv fn selected(option: str) -> str {
+    if option == "null" { "{\"outcome\":{\"outcome\":\"cancelled\"}}" } else { "{\"outcome\":{\"outcome\":\"selected\",\"optionId\":$option}}" }
+}
+
+fn Ask.answer(a: Ask, answer: crucibled.model.Answer) -> str {
+    let result = match a.wants {
+        // There is no place for a reason in the answer.
+        .Permission { allow, deny } => selected(if answer is .Allow { allow } else { deny }),
+        .Option { all } => {
+            let option = "null"
+            if answer is .Choices { choices } && choices.len() > 0 && choices[0].len() > 0 && (all.find_index { it => it.0 == choices[0][0] }) is .Some(at) { option = all[at].1.clone() }
+            selected(option)
+        },
+        .Elicited(asked) => asked.reply(answer),
+        .Own { params, kind } => {
+            let doc = parsed(params)
+            grok_reply(doc.root(), kind, .Some(answer.clone()))
+        },
+    }
+    answer_to(a.native, result)
+}
+
+/// The turn was stopped.
+fn Ask.cancel(a: Ask) -> str {
+    let result = match a.wants {
+        .Elicited(_) => crucibled.forms.unseen(),
+        .Own { params, kind } => {
+            let doc = parsed(params)
+            grok_reply(doc.root(), kind, .None)
+        },
+        _ => selected("null"),
+    }
+    answer_to(a.native, result)
+}
+
+/// The id of the first option of this kind.
+priv fn option(params: std.json.DocNode, kind: str) -> str {
+    let .Some(all) = params.get("options") else { return "null" }
+    if !all.is_array() { return "null" }
+    for i in 0..all.len() { if all.at(i) is .Some(it) && word(it, ["kind"]) == kind { return raw(it, ["optionId"]) } }
+    "null"
+}
+
+/// What an agent may do without asking the user, where it leaves that to Crucible.
+fn allowed(mode: crucibled.model.Mode, class: crucibled.model.ToolClass, touched: Touched, workdir: str) -> bool needs { std.sys.Fs } {
+    match mode {
+        .Full => true,
+        .AcceptEdits => class == .Edit && touched.is_inside(workdir),
+        _ => false,
+    }
+}
+
+/// It wants to be allowed something.
+fn Acp.permit(mut c: Acp, native: str, params: std.json.DocNode, mut ids: crucibled.model.Ids) needs { std.sys.Fs } {
+    c.rouse(mut ids)
+    c.work()
+    if c.agent.questions(params) {
+        c.choose(native, params, "", word(params, ["toolCall", "title"]), mut ids)
+        return
+    }
+    let (allow, deny) = (option(params, "allow_once"), option(params, "reject_once"))
+    let tool = crucibled.model.Tool { call: "", name: word(params, ["toolCall", "title"]), class: .Other, title: "", input: "null", output: "", diff: .None, state: .Running, parent: .None }
+    let touched = Touched.new()
+    if c.agent.asks_about(params) is .Some((class, title)) {
+        tool.class = class
+        tool.title = title
+    } else {
+        let doc = parsed(raw(params, ["toolCall"]))
+        let whose = c.agent.asker(doc.root())
+        if has(doc.root(), ["_meta"]) { c.call(doc.root(), whose, mut ids) } else {
+            let told = parsed(edited(doc.root(), [("_meta", raw(params, ["_meta"]))], []))
+            c.call(told.root(), whose, mut ids)
+        }
+        let name = word(doc.root(), ["toolCallId"])
+        let .Some(at) = (c.calls.find_index { it => it.name == name }) else {
+            c.lines.push(answer_to(native, selected(deny)))
+            return
+        }
+        tool = c.calls[at].tool.clone()
+        touched = c.calls[at].touched.clone()
+    }
+    if allow != "null" && allowed(c.agent.asks_in(c.spec.mode), tool.class, touched, c.spec.workdir) {
+        c.lines.push(answer_to(native, selected(allow)))
+        return
+    }
+    if allow == "null" && params.get("options") is .Some(all) && all.is_array() && all.len() > 0 {
+        // What it offers instead goes further, which the user has to know.
+        c.choose(native, params, tool.name, tool.title, mut ids)
+        return
+    }
+    c.opens(native, .Permission { tool: tool.name.clone(), class: tool.class, title: tool.title.clone(), input: tool.input.clone() }, .Permission { allow, deny }, mut ids)
+}
+
+/// Lets the user pick one of the options themselves.
+priv fn Acp.choose(mut c: Acp, native: str, params: std.json.DocNode, header: str, text: str, mut ids: crucibled.model.Ids) {
+    let all: Vec<(str, str)> = []
+    let options: Vec<crucibled.model.Choice> = []
+    if params.get("options") is .Some(list) && list.is_array() {
+        for i in 0..list.len() {
+            let .Some(it) = list.at(i) else { continue }
+            let label = one(it, "name") ?? word(it, ["optionId"])
+            options.push(crucibled.model.Choice { label: label.clone(), description: "" })
+            all.push((label, raw(it, ["optionId"])))
+        }
+    }
+    let question = crucibled.model.Question { header: header.clone(), text: text.clone(), multiple: false, options }
+    c.opens(native, .Question { questions: [question] }, .Option { all }, mut ids)
+}
+
+/// A server wants a form filled in.
+fn Acp.form(mut c: Acp, native: str, params: std.json.DocNode, mut ids: crucibled.model.Ids) {
+    c.rouse(mut ids)
+    let asked = crucibled.forms.request(c.agent.name, params)
+    // One outside a turn would never be seen.
+    if c.idle() || asked is .None {
+        c.lines.push(answer_to(native, crucibled.forms.unseen()))
+        return
+    }
+    c.work()
+    if move asked is .Some((kind, asked)) { c.opens(native, kind, .Elicited(asked), mut ids) }
+}
+
+/// A request of the agent's own.
+fn Acp.asked(mut c: Acp, native: str, kind: crucibled.model.RequestKind, params: std.json.DocNode, mut ids: crucibled.model.Ids) {
+    c.rouse(mut ids)
+    if c.idle() {
+        c.lines.push(answer_to(native, grok_reply(params, kind, .None)))
+        return
+    }
+    c.work()
+    c.opens(native, kind.clone(), .Own { params: crucibled.speech.written(params), kind: kind.clone() }, mut ids)
+}
+
+priv fn Acp.opens(mut c: Acp, native: str, move kind: crucibled.model.RequestKind, move wants: Wants, mut ids: crucibled.model.Ids) {
+    c.asks.retain { it => it.native != native }
+    c.asks.push(Ask { native: native.clone(), wants })
+    c.say(crucibled.state.Heard.RequestOpened { id: ids.next(), native: native.clone(), kind })
+}

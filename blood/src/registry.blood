@@ -1,0 +1,399 @@
+/// The registry of agents that speak the Agent Client Protocol. What it says is only taken where it is what it should
+/// be, for others write it. Nothing of it runs before the user added it. As in Rust (`apps/daemon/src/registry.rs`).
+namespace crucibled.registry
+
+pub const ADDRESS: str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
+/// What was read last, for when it cannot be reached.
+priv const FILE: str = "acp-registry.json"
+/// It is not that long. More is something else.
+pub const LARGEST: u64 = 1_048_576
+/// How long the server gets to answer, in milliseconds.
+pub const PATIENCE: u64 = 30_000
+/// How long an answer is good for.
+priv const FRESH: u64 = 300_000
+/// Larger agents than any known one are refused, and it is not waited longer for one.
+pub const LARGEST_AGENT: u64 = 1_073_741_824
+pub const PATIENCE_AGENT: u64 = 600_000
+/// How the registry calls computers like this one.
+const TARGET: str = "windows-x86_64"
+
+/// How an agent gets here.
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Form {
+    /// Built for this computer.
+    Binary,
+    /// A package of npm.
+    Npx,
+    /// A package for Python.
+    Uvx,
+}
+
+/// One that can be had here, as clients read it.
+@derive(std.Json, std.Eq)
+pub struct Listed {
+    pub id: str,
+    pub name: str,
+    pub version: str,
+    pub description: str,
+    @std.Json(omit_empty: true) pub website: Option<str>,
+    @std.Json(omit_empty: true) pub repository: Option<str>,
+    pub form: Form,
+    /// The user has added it already.
+    @std.Json(omit_empty: true) pub added: Option<bool> = Option.None,
+}
+
+@derive(std.Eq)
+enum How {
+    /// The program is below the folder the archive is unpacked to.
+    Binary { archive: str, program: str, sha256: Option<str> },
+    Package { package: str },
+}
+
+@derive(std.Eq)
+struct Entry { listed: Listed, authors: str, how: How, arguments: Vec<str>, variables: Vec<Vec<str>> }
+
+/// The programs that fetch packages, where they are here.
+pub struct Tools { pub npm: Option<str>, pub uv: Option<str> }
+
+pub struct Registry {
+    priv file: str,
+    /// Where the agents go.
+    priv folder: str,
+    /// When it was read, and what it said.
+    priv read: Option<(u64, Vec<Entry>)>,
+}
+
+/// `folder` is the daemon's.
+pub fn Registry.new(folder: str) -> Registry { Registry { file: "$folder\\$FILE", folder: "$folder\\agents", read: .None } }
+
+/// Whether [[ADDRESS]] has to be read before anything is asked here.
+pub fn Registry.is_old(r: Registry, now: u64) -> bool { if r.read is .Some((at, _)) { now >= at + FRESH } else { true } }
+
+/// Takes what the server said, or that it could not be reached, was no registry or too long. Then what it said last counts.
+pub fn Registry.arrived(mut r: Registry, said: Option<str>, tools: Tools, now: u64) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    if said is .Some(said) && said.len() <= LARGEST && entries(said, tools) is .Some(all) {
+        // If it cannot be kept, only the next time without a connection is worse.
+        std.sys.Fs.write_atomic(r.file, said) catch { std.sys.IoError { .. } => () }
+        r.read = .Some((now, all))
+        return
+    }
+    let kept = std.sys.Fs.read_text(r.file) catch { _ => fail crucibled.Refusal.because(.NoAcpRegistry) }
+    let .Some(all) = entries(kept, tools) else { fail crucibled.Refusal.because(.NoAcpRegistry) }
+    r.read = .Some((now, all))
+}
+
+/// Those that match best come first, or all by their names without a word to look for. `added` are the ids of those that
+/// the user has.
+pub fn Registry.search(r: Registry, query: str, added: Vec<str>) -> Vec<Listed> {
+    let found: Vec<(u64, str, Listed)> = []
+    if r.read is .Some((_, all)) {
+        for it in all { if rank(it, query) is .Some(rank) { found.push((rank, std.text.lower(it.listed.name), Listed { added: if added.contains(it.listed.id) { .Some(true) } else { .None }, ..it.listed.clone() })) } }
+    }
+    found.sort_by { one, other => if one.0 != other.0 { std.Ord.cmp(one.0, other.0) } else { std.Ord.cmp(one.1, other.1) } }
+    found.map { it => it.2.clone() }
+}
+
+priv fn Registry.entry(r: Registry, id: str) -> Entry fails { crucibled.Refusal } {
+    if r.read is .Some((_, all)) { for it in all { if it.listed.id == id { return it.clone() } } }
+    fail crucibled.Refusal.because(.NoAcp)
+}
+
+pub fn Registry.listed(r: Registry, id: str) -> Listed fails { crucibled.Refusal } { r.entry(id)?.listed.clone() }
+
+/// How it starts. Its program is empty if it is not here.
+pub fn Registry.start(r: Registry, id: str) -> crucibled.speech.Start needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let it = r.entry(id)?
+    crucibled.speech.Start {
+        name: it.listed.name.clone(), version: it.listed.version.clone(), program: it.program(it.place(r.folder)) ?? "", arguments: it.arguments.clone(),
+        variables: it.variables.clone(),
+    }
+}
+
+/// How an agent is brought here. Half a download never looks like one: everything goes to `part`, which is then renamed
+/// to `place`. A package for Python is made in place, because its programs name the folder they were made in.
+pub struct Fetch {
+    pub place: str,
+    pub part: str,
+    /// To download first.
+    pub archive: Option<Archive>,
+    /// To run after that, with its arguments and what it finds in its environment besides the usual.
+    pub command: Option<(str, Vec<str>)>,
+    pub environment: Vec<(str, str)>,
+}
+
+/// Where it is, and where its bytes go. They are unpacked if there is a command, and are the program itself otherwise.
+pub struct Archive { pub url: str, pub file: str, pub sha256: Option<str> }
+
+/// `part` is a new folder next to where the agent goes, which [[Registry.above]] names.
+pub fn Registry.fetch(r: Registry, id: str, part: str, tools: Tools) -> Fetch fails { crucibled.Refusal } {
+    let it = r.entry(id)?
+    let place = it.place(r.folder)
+    let new = "$part\\new"
+    let fetch = Fetch { place: place.clone(), part: new.clone(), archive: .None, command: .None, environment: [] }
+    match it.how {
+        .Binary { archive, program, sha256 } => {
+            let packed = kind(archive)
+            let file = if packed is .Some(kind) { "$part\\archive.$kind" } else { "$new\\$program" }
+            fetch.archive = .Some(Archive { url: archive.clone(), file: file.clone(), sha256: sha256.clone() })
+            // The one of Windows also reads zip archives.
+            if packed is .Some(_) { fetch.command = .Some(("tar", ["-xf", file, "-C", new])) }
+        },
+        .Package { package } => {
+            if it.listed.form == .Npx {
+                let .Some(npm) = tools.npm else { fail trouble("npm is not installed") }
+                fetch.command = .Some((npm.clone(), ["install", "--global", "--no-audit", "--no-fund", "--prefix", new, package.clone()]))
+            } else {
+                let .Some(uv) = tools.uv else { fail trouble("uv is not installed") }
+                fetch.command = .Some((uv.clone(), ["tool", "install", "--force", package.clone()]))
+                fetch.environment = [("UV_TOOL_DIR", "$place\\tools"), ("UV_TOOL_BIN_DIR", "$place\\bin")]
+                fetch.part = place
+            }
+        },
+    }
+    fetch
+}
+
+/// The folder of one version, which holds the one it is in.
+pub fn Registry.above(r: Registry, id: str) -> str fails { crucibled.Refusal } { r.entry(id)?.above(r.folder) }
+
+pub fn trouble(why: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: why.clone() } }
+
+/// Whether these are the bytes the registry means.
+pub fn Archive.check(a: Archive, bytes: [u8]) fails { crucibled.Refusal } {
+    let .Some(wanted) = a.sha256 else { return }
+    let hash = std.crypto.Sha256.new()
+    hash.update(bytes)
+    let found = std.enc.hex_str(hash.finish())
+    if found != wanted { fail trouble("the download is not the one expected: its SHA-256 is $found") }
+}
+
+priv fn Entry.above(e: Entry, folder: str) -> str { "$folder\\${e.listed.id}\\${e.listed.version}" }
+
+priv fn Entry.place(e: Entry, folder: str) -> str { "${e.above(folder)}\\${match e.listed.form { .Binary => TARGET, .Npx => "npm", .Uvx => "python" }}" }
+
+/// Where the program is below `place`, if it is there and no link leads out of that.
+fn Entry.program(e: Entry, place: str) -> Option<str> needs { std.sys.Fs } {
+    let path = match e.how {
+        .Binary { program, .. } => "$place\\$program",
+        .Package { package } => {
+            let .Some((name, _)) = named(package) else { return .None }
+            if e.listed.form == .Uvx { "$place\\bin\\$name.exe" } else {
+                let about = std.sys.Fs.read_text("$place\\node_modules\\$name\\package.json") catch { _ => return .None }
+                let .Some(bin) = command(about, name) else { return .None }
+                "$place\\$bin.cmd"
+            }
+        },
+    }
+    let whole = crucibled.win.plain(std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => return .None })
+    let folder = crucibled.win.plain(std.sys.Fs.resolve(place) catch { std.sys.IoError { .. } => return .None })
+    let about = std.sys.Fs.stat(whole) catch { std.sys.IoError { .. } => return .None }
+    if about.kind == .File && std.text.starts_with(std.text.lower(whole), "${std.text.lower(folder)}/") { .Some(path) } else { .None }
+}
+
+/// The program a package is started by: the one named like it, or the only one.
+priv fn command(about: str, package: str) -> Option<str> {
+    let doc = std.json.Doc.parse(about) catch { std.json.Bad { .. } => return .None }
+    let parts = std.text.split(package, "/")
+    let short = parts[parts.len() - 1].clone()
+    let .Some(bin) = doc.root().get("bin") else { return .None }
+    let name = short.clone()
+    if bin.is_object() {
+        if bin.get(short) is .None {
+            let all = bin.fields()
+            let .Some(first) = all.next(bin) else { return .None }
+            if all.next(bin) is .Some(_) { return .None }
+            name = first.key_str()
+        }
+    } else if bin.as_str() is .None { return .None }
+    let .Some(name) = inside(name) else { return .None }
+    if std.text.contains(name, "\\") { .None } else { .Some(name) }
+}
+
+priv fn before(text: str, mark: str) -> str {
+    let at = std.text.find(text, mark) catch { std.NotFound { .. } => return text.clone() }
+    text[0..at].clone()
+}
+
+/// What the archive at an address is, or nothing for the program itself.
+fn kind(url: str) -> Option<str> {
+    let path = std.text.lower(before(before(url, "?"), "#"))
+    for (end, kind) in [(".tar.gz", "tgz"), (".tgz", "tgz"), (".tar.bz2", "tbz2"), (".tbz2", "tbz2"), (".zip", "zip")] {
+        if std.text.ends_with(path, end) { return .Some(kind.clone()) }
+    }
+    .None
+}
+
+/// Nothing if this is no registry. An entry that is not right is left out.
+fn entries(text: str, tools: Tools) -> Option<Vec<Entry>> {
+    let doc = std.json.Doc.parse(text) catch { std.json.Bad { .. } => return .None }
+    let .Some(said) = doc.root().get("agents") else { return .None }
+    if !said.is_array() { return .None }
+    let all: Vec<Entry> = []
+    for i in 0..said.len() {
+        if said.at(i) is .Some(it) && entry(it, tools) is .Some(new) && !(all.any { it => it.listed.id == new.listed.id }) { all.push(new) }
+    }
+    .Some(all)
+}
+
+/// What stands there without blanks around it, if it is not too long and has only what can be read.
+priv fn words(said: std.json.DocNode, key: str, most: u64) -> Option<str> {
+    let words = std.text.trim(crucibled.speech.text(said, key)).clone()
+    if std.text.char_count(words) > most { return .None }
+    for i in 0..words.len() {
+        let it = words.byte(i)
+        if it < 32 || it == 127 || it == 0xc2 && words.byte(i + 1) < 0xa0 { return .None }
+    }
+    .Some(words)
+}
+
+priv fn link(said: std.json.DocNode, key: str) -> Option<str> {
+    let it = crucibled.speech.text(said, key)
+    if is_address(it) { .Some(it) } else { .None }
+}
+
+priv fn entry(said: std.json.DocNode, tools: Tools) -> Option<Entry> {
+    let (.Some(id), .Some(version), .Some(name)) = (words(said, "id", 128), words(said, "version", 128), words(said, "name", 160)) else { return .None }
+    if !is_name(id) || !is_version(version) || name == "" { return .None }
+    let .Some(offered) = said.get("distribution") else { return .None }
+    let authors: Vec<str> = crucibled.speech.strings(said, "authors")
+    let listed = Listed {
+        id, name, version, description: words(said, "description", 1024) ?? "", website: link(said, "website"), repository: link(said, "repository"), form: .Binary,
+    }
+    let authors = std.text.lower(std.text.join(authors, " "))
+    if offered.get("binary") is .Some(all) && all.get(TARGET) is .Some(from) && binary(from) is .Some(how) { return started(listed, authors, how, from) }
+    if tools.npm is .Some(_) && offered.get("npx") is .Some(from) && package(from, false) is .Some(how) { return started(Listed { form: .Npx, ..listed }, authors, how, from) }
+    if tools.uv is .Some(_) && offered.get("uvx") is .Some(from) && package(from, true) is .Some(how) { return started(Listed { form: .Uvx, ..listed }, authors, how, from) }
+    .None
+}
+
+/// With what it is started with, all of which has to be texts.
+priv fn started(listed: Listed, authors: str, how: How, from: std.json.DocNode) -> Option<Entry> {
+    let arguments: Vec<str> = []
+    if from.get("args") is .Some(all) && all.is_array() {
+        for i in 0..all.len() {
+            let .Some(it) = all.at(i) else { continue }
+            let .Some(it) = it.as_str() else { return .None }
+            arguments.push(it)
+        }
+    }
+    let variables: Vec<Vec<str>> = []
+    if from.get("env") is .Some(all) && all.is_object() {
+        let fields = all.fields()
+        while fields.next(all) is .Some(field) {
+            let .Some(value) = field.value.as_str() else { return .None }
+            variables.push([field.key_str(), value])
+        }
+    }
+    variables.sort_by { one, other => std.Ord.cmp(one[0], other[0]) }
+    .Some(Entry { listed: listed.clone(), authors: authors.clone(), how: how.clone(), arguments, variables })
+}
+
+priv fn binary(said: std.json.DocNode) -> Option<How> {
+    let archive = crucibled.speech.text(said, "archive")
+    if !is_address(archive) { return .None }
+    let .Some(program) = inside(crucibled.speech.text(said, "cmd")) else { return .None }
+    let sha256: Option<str> = .None
+    if said.get("sha256") is .Some(it) && !it.is_null() {
+        let sum = std.text.lower(it.as_str() ?? "")
+        let fine = all_bytes(sum) { it => is_digit(it) || it >= 'a' && it <= 'f' }
+        if sum.len() != 64 || !fine { return .None }
+        sha256 = .Some(sum)
+    }
+    .Some(.Binary { archive, program, sha256 })
+}
+
+priv fn package(said: std.json.DocNode, python: bool) -> Option<How> {
+    let package = crucibled.speech.text(said, "package")
+    if is_package(package, python) { .Some(.Package { package }) } else { .None }
+}
+
+/// A path that stays in the folder it begins in.
+fn inside(path: str) -> Option<str> {
+    let path = std.text.replace(path, "\\", "/")
+    if std.text.starts_with(path, "/") || std.text.contains(path, ":") { return .None }
+    let parts: Vec<str> = []
+    for part in std.text.split(path, "/") {
+        if part == ".." { return .None }
+        if part != "" && part != "." { parts.push(part.clone()) }
+    }
+    if parts.len() == 0 { .None } else { .Some(std.text.join(parts, "\\")) }
+}
+
+priv fn all_bytes(text: str, fits: fn(u8) -> bool) -> bool {
+    for i in 0..text.len() { if !fits(text.byte(i)) { return false } }
+    true
+}
+
+priv fn is_digit(it: u8) -> bool { it >= '0' && it <= '9' }
+priv fn is_small(it: u8) -> bool { it >= 'a' && it <= 'z' || is_digit(it) }
+priv fn is_letter(it: u8) -> bool { is_small(it) || it >= 'A' && it <= 'Z' }
+
+priv fn is_name(id: str) -> bool {
+    id != "" && is_small(id.byte(0)) && all_bytes(id) { it => is_small(it) || it == '.' || it == '_' || it == '-' }
+}
+
+priv fn is_version(version: str) -> bool {
+    version != "" && is_letter(version.byte(0)) && all_bytes(version) { it => is_letter(it) || it == '.' || it == '_' || it == '+' || it == '-' }
+}
+
+fn is_address(url: str) -> bool {
+    if !std.text.starts_with(url, "https://") || url.len() > 2048 { return false }
+    let fine = all_bytes(url) { it =>
+        it > 32 && it < 127 && it != '"' && it != '\'' && it != '<' && it != '>' && it != '\\' && it != '^' && it != '`' && it != '{' && it != '|' && it != '}'
+    }
+    let host = before(before(before(url[8..url.len()].clone(), "/"), "?"), "#")
+    fine && host != "" && !std.text.contains(host, "@")
+}
+
+/// The name of a package and what comes behind it.
+priv fn named(package: str) -> Option<(str, str)> {
+    for at in 1..package.len() {
+        if package.byte(at) != '@' && package.byte(at) != '=' { continue }
+        let from = at
+        while from < package.len() && (package.byte(from) == '@' || package.byte(from) == '=') { from += 1 }
+        return .Some((package[0..at].clone(), package[from..package.len()].clone()))
+    }
+    .None
+}
+
+priv fn is_word(it: str) -> bool { it != "" && is_letter(it.byte(0)) && all_bytes(it) { it => is_letter(it) || it == '.' || it == '_' || it == '-' } }
+
+/// Only one exact version, so that what was looked at is what comes.
+fn is_package(package: str, python: bool) -> bool {
+    let .Some((name, version)) = named(package) else { return false }
+    let fine = is_word(name)
+    if !python && std.text.starts_with(name, "@") {
+        let scope = before(name[1..name.len()].clone(), "/")
+        fine = is_word(scope) && scope.len() + 2 < name.len() && is_word(name[scope.len() + 2..name.len()])
+    }
+    fine && is_version(version) && is_digit(version.byte(0)) && std.text.contains(version, ".")
+}
+
+/// How well it fits, the smaller the better.
+priv fn rank(e: Entry, query: str) -> Option<u64> {
+    let query = std.text.lower(std.text.trim(query))
+    if query == "" { return .Some(0) }
+    let (id, name) = (std.text.lower(e.listed.id), std.text.lower(e.listed.name))
+    if id == query || name == query { return .Some(0) }
+    if std.text.starts_with(id, query) || std.text.starts_with(name, query) { return .Some(10) }
+    let both = "$id $name"
+    let wanted = std.text.split_whitespace(query)
+    if (wanted.all { word => begins(both, word) }) { return .Some(20) }
+    if (wanted.all { word => std.text.contains(both, word) }) { return .Some(30) }
+    if (wanted.all { word => std.text.contains(e.authors, word) }) { return .Some(40) }
+    let about = std.text.lower(e.listed.description)
+    if (wanted.all { word => std.text.contains(about, word) }) { .Some(50) } else { .None }
+}
+
+/// Whether a word in the text begins like that.
+priv fn begins(text: str, with: str) -> bool {
+    let fresh = true
+    for i in 0..text.len() {
+        // Other letters are longer than a byte.
+        let letter = is_letter(text.byte(i)) || text.byte(i) >= 128
+        if letter && fresh && std.text.starts_with(text[i..text.len()], with) { return true }
+        fresh = !letter
+    }
+    false
+}

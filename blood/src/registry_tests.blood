@@ -1,0 +1,139 @@
+/// Tests of the registry of agents.
+namespace crucibled.registry
+
+priv fn both() -> Tools { Tools { npm: .Some("C:\\npm.cmd"), uv: .Some("C:\\uv.exe") } }
+priv fn none() -> Tools { Tools { npm: .None, uv: .None } }
+
+priv fn agent(id: str, name: str, how: str) -> str {
+    "{\"id\":\"$id\",\"name\":\"$name\",\"version\":\"1.2.0\",\"description\":\"Writes code\",\"authors\":[\"Harbor\"],\"repository\":\"https://example.com/r\",\"website\":\"javascript:x\",\"distribution\":$how}"
+}
+
+priv fn packages(id: str, name: str) -> str { agent(id, name, "{\"npx\":{\"package\":\"@harbor/$id@1.2.0\",\"args\":[\"--acp\"]}}") }
+
+priv fn build(archive: str, program: str) -> str {
+    "{\"binary\":{\"$TARGET\":{\"archive\":\"$archive\",\"cmd\":\"$program\",\"env\":{\"B\":\"c\",\"A\":\"b\"}}},\"npx\":{\"package\":\"x@1.0.0\"}}"
+}
+
+priv fn registry_of(agents: Vec<str>) -> str { "{\"agents\":[${std.text.join(agents, ",")}]}" }
+
+test "only what is right is taken" {
+    let zip = "https://example.com/a.zip"
+    let all = registry_of([
+        agent("own", "Own", build(zip, "./bin/own.exe")), agent("own", "Twice", build(zip, "own")), agent("above", "Above", build(zip, "../own")),
+        agent("plain", "Plain", build("http://example.com/a.zip", "own")), agent("Large Id", "Id", build(zip, "own")),
+        agent("range", "Range", r#"{"npx":{"package":"x@latest"}}"#), agent("option", "Option", r#"{"npx":{"package":"--x@1.0.0"}}"#),
+        agent("other", "Other", r#"{"binary":{"plan9-mips":{"archive":"https://a.b/c","cmd":"c"}}}"#),
+        agent("snake", "Snake", r#"{"uvx":{"package":"snake==2.0","args":["acp"]}}"#), agent("number", "Number", r#"{"npx":{"package":"x@1.0.0","args":[1]}}"#),
+        r#"{"id":"half"}"#, "3",
+    ])
+    let found = entries(all, both()) ?? []
+    // A build that cannot be used gives way to the package.
+    assert found.map { it => "${it.listed.id} ${std.json.encode(it.listed.form)}" } == ["own \"binary\"", "above \"npx\"", "plain \"npx\"", "snake \"uvx\""]
+    assert found[0].variables == [["A", "b"], ["B", "c"]]
+    assert found[0].listed.website is .None && found[0].listed.repository is .Some(_)
+    assert found[0].how == How.Binary { archive: zip, program: "bin\\own.exe", sha256: .None }
+    // Nothing here fetches packages.
+    assert (entries(all, none()) ?? []).len() == 1 && entries("<html>", both()) is .None && entries("{}", both()) is .None
+}
+
+test "addresses, paths and packages are looked at closely" {
+    assert is_address("https://a.b/c?d#e") && !is_address("https://me@a.b/c") && !is_address("https:///c") && !is_address("https://a.b/c d") && !is_address("https://a.b/ä")
+    assert inside("a/./b\\c") == Option.Some("a\\b\\c")
+    assert inside("/a") is .None && inside("C:\\a") is .None && inside("a/../b") is .None && inside("./") is .None
+    assert is_package("@a/b@1.0.0", false) && !is_package("@a/b@1.0.0", true) && !is_package("@a@1.0.0", false) && !is_package("a", false) && !is_package("a@^1.0", false)
+    assert is_package("a==1.0", true) && !is_package("a@1", true)
+    assert kind("https://a.b/x.TAR.GZ?y") == Option.Some("tgz") && kind("https://a.b/x.zip#y") == Option.Some("zip") && kind("https://a.b/x.exe") is .None
+}
+
+priv fn ids(all: Vec<Listed>) -> Vec<str> { all.map { it => it.id.clone() } }
+
+test "it is searched and still known when it cannot be reached" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("C:\\data")?
+        let there = Registry.new("C:\\data")
+        assert there.is_old(5)
+        there.arrived(.Some(registry_of([packages("deep-harbor", "Deep"), packages("harbor", "Zebra"), packages("boat", "Boat")])), both(), 5)?
+        assert !there.is_old(300_004) && there.is_old(300_005)
+        assert ids(there.search("", [])) == ["boat", "deep-harbor", "harbor"]
+        // By its id, by a word of it, and last by who wrote it.
+        assert ids(there.search(" Harbor", [])) == ["harbor", "deep-harbor", "boat"]
+        assert there.search("sail", []).len() == 0 && ids(there.search("writes", [])).len() == 3
+        assert std.json.encode(there.search("boat", ["boat"])[0]) == r#"{"id":"boat","name":"Boat","version":"1.2.0","description":"Writes code","repository":"https://example.com/r","form":"npx","added":true}"#
+
+        let gone = Registry.new("C:\\data")
+        gone.arrived(.None, both(), 5)?
+        assert gone.search("", []).len() == 3
+        let start = gone.start("boat")?
+        assert start.program == "" && start.arguments == ["--acp"] && start.name == "Boat" && start.version == "1.2.0"
+        let why = try { gone.listed("ship")?.id.clone() } catch { crucibled.Refusal { reason, .. } => reason ?? "" }
+        assert why == "no_acp"
+        let nothing = Registry.new("C:\\empty")
+        let why = try {
+            nothing.arrived(.Some("<html>"), both(), 5)?
+            ""
+        } catch { crucibled.Refusal { reason, .. } => reason ?? "" }
+        assert why == "no_acp_registry" && nothing.is_old(5)
+    }
+}
+
+test "an agent is brought here in the way that fits it" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("C:\\data")?
+        let r = Registry.new("C:\\data")
+        r.arrived(.Some(registry_of([
+            agent("own", "Own", build("https://example.com/a.tar.gz", "bin/own.exe")), agent("raw", "Raw", build("https://example.com/raw.exe", "raw.exe")),
+            packages("boat", "Boat"), agent("snake", "Snake", r#"{"uvx":{"package":"snake==2.0"}}"#),
+        ])), both(), 5)?
+        let own = r.fetch("own", "P", none())?
+        assert own.place == "C:\\data\\agents\\own\\1.2.0\\windows-x86_64" && own.part == "P\\new" && r.above("own")? == "C:\\data\\agents\\own\\1.2.0"
+        assert own.command == Option.Some(("tar", ["-xf", "P\\archive.tgz", "-C", "P\\new"]))
+        let raw = r.fetch("raw", "P", none())?
+        assert raw.command is .None && raw.archive is .Some(archive) && archive.file == "P\\new\\raw.exe"
+        let boat = r.fetch("boat", "P", both())?
+        assert boat.archive is .None && boat.command == Option.Some(("C:\\npm.cmd", ["install", "--global", "--no-audit", "--no-fund", "--prefix", "P\\new", "@harbor/boat@1.2.0"]))
+        let snake = r.fetch("snake", "P", both())?
+        assert snake.part == snake.place && snake.environment[1].1 == "${snake.place}\\bin"
+        let why = try { r.fetch("boat", "P", none())?.place.clone() } catch { crucibled.Refusal { message, .. } => message }
+        assert why == "npm is not installed"
+    }
+}
+
+test "the bytes have to be the ones that were meant" {
+    let right = Archive { url: "", file: "", sha256: .Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") }
+    right.check("abc")?
+    let why = try {
+        right.check("abd")?
+        ""
+    } catch { crucibled.Refusal { message, .. } => message }
+    assert std.text.contains(why, "the download is not the one expected: its SHA-256 is ")
+    Archive { url: "", file: "", sha256: .None }.check("abd")?
+}
+
+test "a package is started by the program it names" {
+    assert command(r#"{"bin":{"sail":"x.js"}}"#, "@harbor/harbor") == Option.Some("sail") && command(r#"{"bin":"x.js"}"#, "@harbor/harbor") == Option.Some("harbor")
+    assert command(r#"{"bin":{"sail":"x","harbor":"y"}}"#, "harbor") == Option.Some("harbor") && command(r#"{"bin":{"sail":"x","oar":"y"}}"#, "harbor") is .None
+    assert command(r#"{"bin":{"../sail":"x"}}"#, "harbor") is .None && command("{}", "harbor") is .None
+}
+
+/// Which program it finds before and after npm did its work. That is left as npm leaves it, so npm itself is not needed.
+priv fn sail_in(folder: str) -> Vec<str> needs { std.sys.Fs } fails { crucibled.Refusal, std.sys.IoError } {
+    let place = "$folder\\agents\\boat\\1.2.0\\npm"
+    let r = Registry.new(folder)
+    r.arrived(.Some(registry_of([packages("boat", "Boat")])), both(), 5)?
+    std.sys.Fs.make_dir_all("$place\\node_modules\\@harbor\\boat")?
+    std.sys.Fs.write_atomic("$place\\node_modules\\@harbor\\boat\\package.json", r#"{"bin":{"sail":"x.js"}}"#)?
+    let before = r.start("boat")?.program.clone()
+    std.sys.Fs.write_atomic("$place\\sail.cmd", "")?
+    [before, r.start("boat")?.program.clone()]
+}
+
+test "what is here already is found" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let temp = std.r#test.TempDir.new()?
+        let folder = temp.path().clone()
+        let found = sail_in(folder) catch { _ => [] }
+        std.r#test.TempDir.close(move temp)?
+        let wanted: Vec<str> = ["", "$folder\\agents\\boat\\1.2.0\\npm\\sail.cmd"]
+        assert found == wanted
+    }
+}

@@ -1,0 +1,182 @@
+/// Antigravity as it speaks. As in Rust (`crates/acp/src/antigravity/tests.rs`).
+namespace crucibled.acp
+
+priv const CHILD: str = "0f8fad5b-d9cb-469f-a165-70867728950e"
+priv const HELLO: str = r#"{"agentInfo":{"version":"agy_acp_server_1.5.30"},"authMethods":[{"id":"api-key"},{"id":"oauth-personal"}],"agentCapabilities":{"sessionCapabilities":{"resume":{}}}}"#
+priv const SESSION_OF: str = r#"{"sessionId":"own","configOptions":[{"id":"model","category":"model","currentValue":"flash","options":[{"value":"flash","name":"Flash"},{"value":"pro","name":"Pro"}]},{"id":"think","category":"thought_level","currentValue":"low","options":[{"value":"low"},{"value":"high"}]},{"id":"mode","category":"mode","currentValue":"plan","options":[{"value":"plan"},{"value":"default"},{"value":"auto"}]}]}"#
+
+/// Answers everything until it is ready. Gives what was asked for, and the models it told of first.
+priv fn Stage.ready(mut s: Stage) -> (Vec<str>, Vec<crucibled.speech.Model>) {
+    let all: Vec<str> = []
+    let models: Vec<crucibled.speech.Model> = []
+    s.start()
+    while s.said.len() > 0 {
+        all.push(s.said[0].clone())
+        s.answered(s.told(0, ["id"]), match s.told(0, ["method"]) { "initialize" => HELLO, "session/new" => SESSION_OF, _ => "{}" })
+        if s.step.models is .Some(it) && models.len() == 0 { models = it.clone() }
+    }
+    (all, models)
+}
+
+priv fn antigravity_ready(spec: crucibled.speech.Spec) -> Stage {
+    let s = Stage.of(.Antigravity, spec)
+    let _ = s.ready()
+    s
+}
+
+priv fn set_values(said: Vec<str>) -> Vec<str> {
+    let all: Vec<str> = []
+    for it in said {
+        let doc = parsed(it)
+        if word(doc.root(), ["method"]) == "session/set_config_option" { all.push(word(doc.root(), ["params", "value"])) }
+    }
+    all
+}
+
+/// A session in the middle of a turn, with the id of its prompt.
+priv fn antigravity_works(mode: crucibled.model.Mode) -> (Stage, str) {
+    let s = antigravity_ready(spec_of(mode))
+    s.send("go")
+    let prompt = s.told(0, ["id"])
+    s.tells("own", chunk("agent_message_chunk", "I"))
+    (s, prompt)
+}
+
+test "it is told where it runs if it takes that" {
+    let hello = parsed(r#"{"agentCapabilities":{"_meta":{"antigravity":{"systemPrompt":{"append":true}}}}}"#)
+    assert antigravity_session(hello.root(), "In Crucible.") == r#"{"antigravity":{"systemPrompt":{"append":"In Crucible."}}}"#
+    let hello = parsed(r#"{"agentCapabilities":{"_meta":{"antigravity":{"systemPrompt":{"append":false}}}}}"#)
+    assert antigravity_session(hello.root(), "In Crucible.") == ""
+}
+
+test "versions of Antigravity have three numbers" {
+    assert antigravity_too_old("agy_acp_server_1.5.0") is .Some(_) && antigravity_too_old("v1.4.9-beta") is .Some(_)
+    assert antigravity_too_old("v1.5.1-beta") is .None && antigravity_too_old("1.5") is .None && antigravity_too_old("2.0.0") is .None
+}
+
+test "a session of Antigravity signs in and takes the settings" {
+    let s = Stage.of(.Antigravity, crucibled.speech.Spec { model: .Some("pro-high"), effort: .Some("high"), ..spec_of(.Automatic) })
+    let (said, models) = s.ready()
+    assert said.len() == 6
+    let (login, opens) = (parsed(said[1]), parsed(said[2]))
+    assert word(login.root(), ["method"]) == "authenticate" && word(login.root(), ["params", "methodId"]) == "oauth-personal"
+    assert raw(opens.root(), ["params", "_meta", "antigravity", "eagerMcpServers"]) == "[\"crucible\"]"
+    assert set_values(said) == ["pro-high", "high", "auto"]
+    let known: Vec<(str, u64)> = []
+    for it in models { known.push((it.id.clone(), it.efforts.len())) }
+    assert known == [(USUAL, 0), ("flash", 2), ("pro", 0)]
+}
+
+test "its own choice of a model is left to Antigravity" {
+    let s = Stage.of(.Antigravity, crucibled.speech.Spec { model: .Some(USUAL), ..spec_of(.Full) })
+    let (said, _) = s.ready()
+    // That is the mode, Crucible answers what it asks.
+    assert set_values(said) == ["default"]
+}
+
+test "without a login Antigravity ends" {
+    let s = antigravity_ready(spec_of(.Full))
+    s.hears("Open the following link to authenticate the ACP server: https://accounts.example")
+    assert s.step.fatal == Option.Some("Antigravity is not signed in")
+}
+
+test "commands are shown with their output and how they ended" {
+    let (s, _) = antigravity_works(.Full)
+    s.tells("own", r#"{"sessionUpdate":"tool_call","toolCallId":"c","title":"Running run_command","kind":"execute","status":"in_progress","rawInput":{"CommandLine":"cargo test","Cwd":"/work"}}"#)
+    s.tells("own", r#"{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":{"combinedOutput":"one failed\n","exitCode":101}}"#)
+    let command = s.tools()[0].clone()
+    assert command.class == .Command && command.title == "cargo test" && command.state == .Failed && command.output == "one failed"
+}
+
+test "an edit outside the folder is asked for" {
+    let s = antigravity_ready(crucibled.speech.Spec { workdir: "/work", ..spec_of(.AcceptEdits) })
+    s.send("go")
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/work")?
+        let ask = r#"{"id":ID,"method":"session/request_permission","params":{"sessionId":"own","toolCall":{"toolCallId":"eID","title":"Run write_to_file?","kind":"edit","rawInput":INPUT},"options":[{"optionId":"yes","kind":"allow_once"},{"optionId":"no","kind":"reject_once"}]}}"#
+        s.hears_there(std.text.replace(std.text.replace(ask, "ID", "1"), "INPUT", "{\"TargetFile\":\"/work/a.txt\"}"))
+        assert s.said.len() == 1
+        s.hears_there(std.text.replace(std.text.replace(ask, "ID", "2"), "INPUT", "{\"TargetFile\":\"/elsewhere/a.txt\",\"path\":\"/work/a.txt\"}"))
+        // The other name must not hide where it goes.
+        assert s.said.len() == 0 && s.request() is .Some(_)
+    }
+}
+
+test "the questions of Antigravity are answered with an option" {
+    let (s, _) = antigravity_works(.Full)
+    s.hears(r#"{"id":9,"method":"session/request_permission","params":{"sessionId":"own","toolCall":{"toolCallId":"interaction_4","title":"Which colour?"},"options":[{"optionId":"1","name":"Red"},{"optionId":"2","name":"Blue"}]}}"#)
+    let .Some((native, .Question { questions })) = s.request() else {
+        assert false
+        return
+    }
+    assert s.step.heard.len() == 1 && questions[0].text == "Which colour?" && questions[0].options.len() == 2
+    s.answer(native, .Choices { choices: [["Blue"]] })
+    assert s.told(0, ["result", "outcome", "optionId"]) == "2"
+}
+
+test "the steps of Antigravity are a plan" {
+    let (s, _) = antigravity_works(.Full)
+    s.tells("own", r#"{"sessionUpdate":"tool_call","toolCallId":"s","title":"Run update_steps","rawInput":{"steps":[{"title":"Look","status":"done"},{"title":"Write","status":"in_progress"}]}}"#)
+    let plan = s.tools()[0].clone()
+    assert plan.class == .Todo && plan.title == "Write" && std.text.starts_with(plan.output, "- [x] Look")
+    s.tells("own", r#"{"sessionUpdate":"tool_call_update","toolCallId":"s","status":"completed"}"#)
+    assert s.step.heard.len() == 0
+}
+
+test "what a subagent does belongs to its call" {
+    let (s, _) = antigravity_works(.Full)
+    // Nothing says whose that is.
+    s.tells("own", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$CHILD:1\",\"title\":\"Read\"}")
+    assert s.step.heard.len() == 0
+    s.tells("own", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"w\",\"title\":\"Run swarm\",\"rawInput\":{\"action\":\"add\",\"Role\":\"Reviewer\"},\"rawOutput\":{\"conversation_id\":\"$CHILD\"}}")
+    s.tells("own", "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"$CHILD:2\",\"title\":\"Read\"}")
+    let tools = s.tools()
+    assert tools.len() == 2 && tools[0].class == .Task && tools[0].title == "Reviewer"
+    assert tools[1].parent == Option.Some(tools[0].call.clone())
+}
+
+test "a command outlives the turn and wakes the agent" {
+    let (s, prompt) = antigravity_works(.Full)
+    s.tells("own", r#"{"sessionUpdate":"tool_call","toolCallId":"c","title":"Running run_command","kind":"execute","status":"in_progress","rawInput":{"CommandLine":"sleep 9"}}"#)
+    s.answered(prompt, "{\"stopReason\":\"end_turn\"}")
+    assert s.heard() == ["item", "background 1", "ended finished"] && s.c.busy() && s.c.beyond[0].title == "sleep 9"
+    s.tells("own", r#"{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed"}"#)
+    assert s.heard() == ["background 0"] && !s.c.busy()
+    s.tells("own", chunk("agent_message_chunk", "It is done."))
+    assert s.heard() == ["own turn", "working", "item"]
+    s.tells("own", "{\"sessionUpdate\":\"usage_update\",\"used\":5}")
+    assert s.heard() == ["context 5", "own turn ended finished"]
+}
+
+test "a turn of its own can be stopped or taken over" {
+    let (s, prompt) = antigravity_works(.Full)
+    s.answered(prompt, "{\"stopReason\":\"end_turn\"}")
+    s.tells("own", chunk("agent_message_chunk", "And"))
+    s.steer("wait")
+    s.answered(s.told(0, ["id"]), "{\"stopReason\":\"end_turn\"}")
+    assert s.heard() == ["own turn ended finished"]
+    s.tells("own", chunk("agent_message_chunk", "Now"))
+    s.interrupt()
+    // Nothing may answer that.
+    assert s.told(0, ["method"]) == "session/cancel" && s.c.due() is .Some(_)
+    s.tells("own", "{\"sessionUpdate\":\"usage_update\"}")
+    assert s.heard() == ["own turn ended stopped"] && s.c.due() is .None
+    s.tells("own", chunk("agent_message_chunk", "late"))
+    assert s.step.heard.len() == 0
+}
+
+test "an added message waits until the first one is read" {
+    let s = antigravity_ready(spec_of(.Full))
+    s.send("go")
+    s.steer("and this")
+    assert s.said.len() == 0
+    s.tells("own", chunk("agent_thought_chunk", "Hm"))
+    assert std.text.contains(s.said[0], "\"text\":\"and this\"")
+    assert s.heard() == ["working", "item"]
+}
+
+test "a used up quota is named" {
+    let (s, prompt) = antigravity_works(.Full)
+    s.answered(prompt, "{\"stopReason\":\"refusal\"}")
+    assert s.heard() == ["ended failed The quota of Antigravity is used up for now"]
+}

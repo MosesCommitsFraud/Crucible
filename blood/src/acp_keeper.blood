@@ -1,0 +1,263 @@
+/// What an agent is asked apart from any thread: which sessions it keeps, what was said in one, to delete one, and to
+/// forget its login. As in Rust (`crates/acp/src/translate/asking.rs`).
+namespace crucibled.acp
+
+/// So much of a title is kept.
+priv const TITLE: u64 = 1024
+
+/// What it says it can do with its sessions: name them, delete them, and forget its login.
+struct Can { lists: bool, forgets: bool, leaves: bool }
+
+fn able_to(hello: std.json.DocNode) -> Can {
+    let lists = has(hello, ["agentCapabilities", "sessionCapabilities", "list"])
+    Can { lists, forgets: lists && has(hello, ["agentCapabilities", "sessionCapabilities", "delete"]), leaves: has(hello, ["agentCapabilities", "auth", "logout"]) }
+}
+
+@derive(std.Eq)
+pub enum Wanted {
+    /// The sessions it has for the folder, or those after what the answer before called `next`.
+    List { after: Option<str> },
+    /// All that was said in one.
+    Tell { session: str },
+    Forget { session: str },
+    Leave,
+}
+
+/// One such question. The program is started with [[Asking.question]] in `folder`, and every line it says goes to
+/// [[Asking.hear]] until that is true.
+pub struct Asking {
+    priv kind: crucibled.speech.Kind,
+    priv start: crucibled.speech.Start,
+    priv wanted: Wanted,
+    priv folder: str,
+    /// What it said to the greeting.
+    priv hello: str = "null",
+    priv unlocking: bool = false,
+    /// What it answered.
+    priv answer: str = "null",
+    /// Why nothing came of it.
+    pub problem: Option<str>,
+    priv listener: Listener,
+}
+
+/// What was said in a session has no time, so it all counts as said `now`.
+pub fn Asking.new(kind: crucibled.speech.Kind, start: crucibled.speech.Start, wanted: Wanted, folder: str, now: u64) -> Asking {
+    Asking { kind, start: start.clone(), wanted: wanted.clone(), folder: folder.clone(), problem: .None, listener: Listener.new(now) }
+}
+
+pub fn Asking.question(a: Asking) -> crucibled.speech.Question { crucibled.speech.Question { patience: LONG, ..greeted(a.kind, a.start) } }
+
+priv fn Asking.request(a: Asking) -> str {
+    let folder = std.json.encode(a.folder)
+    let (method, params) = match a.wanted {
+        .List { after } => ("session/list", if after is .Some(after) { "{\"cwd\":$folder,\"cursor\":${std.json.encode(after)}}" } else { "{\"cwd\":$folder}" }),
+        .Tell { session } => {
+            let doc = parsed(a.hello)
+            // Whether it still knows the session shows all the same if it cannot repeat it.
+            let method = if is_yes(doc.root(), ["agentCapabilities", "loadSession"]) { "session/load" } else { "session/resume" }
+            (method, "{\"sessionId\":${std.json.encode(session)},\"cwd\":$folder,\"mcpServers\":[]}")
+        },
+        .Forget { session } => ("session/delete", "{\"sessionId\":${std.json.encode(session)}}"),
+        .Leave => ("logout", "{}"),
+    }
+    request_of(SESSION, method, params)
+}
+
+/// True once there is an answer, or a problem instead.
+pub fn Asking.hear(mut a: Asking, line: [u8], mut out: std.bytes.Bytes) -> bool {
+    let doc = parsed(std.text.from_utf8_lossy(line))
+    let message = doc.root()
+    if one(message, "method") is .Some(method) {
+        if method == "session/update" {
+            if message.get("params") is .Some(params) && params.get("update") is .Some(update) { a.listener.hear(update) }
+        } else if has(message, ["id"]) {
+            // Nobody is there to answer it.
+            out.push_str(crucibled.acp.line("\"id\":${raw(message, ["id"])},\"error\":{\"code\":-32601,\"message\":\"not available\"}"))
+        }
+        return false
+    }
+    let id = count_at(message, ["id"]) ?? 99
+    if id > LOGIN { return false }
+    if message.get("error") is .Some(error) && error.is_object() {
+        if id == SESSION && code_of(message) == LOCKED && !a.unlocking {
+            let hello = parsed(a.hello)
+            if Agent.new(a.kind, a.start, false).unlocks(hello.root()) is .Some(method) {
+                a.unlocking = true
+                out.push_str(login(method))
+                return false
+            }
+        }
+        let why = word(error, ["message"])
+        a.problem = .Some(if why == "" { "it gave no reason" } else { why })
+        return true
+    }
+    if id == SESSION {
+        a.answer = raw(message, ["result"])
+        return true
+    }
+    if id == INITIALIZE { a.hello = raw(message, ["result"]) }
+    out.push_str(a.request())
+    false
+}
+
+/// It ended before that, or took too long.
+pub fn Asking.fail(mut a: Asking, late: bool) {
+    a.problem = .Some("${name_of(a.kind, a.start)} ${if late { "does not answer" } else { "ended without an answer" }}")
+}
+
+/// A session that an agent keeps.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Listed {
+    /// The agent's own name for it.
+    pub session: str,
+    pub title: Option<str>,
+    pub changed: Option<u64>,
+    /// There is a thread for it already.
+    pub here: bool = false,
+}
+
+priv fn cut(title: str) -> str {
+    let (end, count) = (0u64, 0u64)
+    for i in 0..title.len() {
+        // The other bytes only go on with a character.
+        if title.byte(i) & 0xc0 == 0x80 { continue }
+        if count == TITLE { return title[0..i].clone() }
+        count += 1
+    }
+    title.clone()
+}
+
+priv fn changed_at(text: str) -> Option<u64> {
+    if std.text.ends_with(text, "+00:00") { crucibled.records.time("${text[0..text.len() - 6]}Z") } else { crucibled.records.time(text) }
+}
+
+/// The sessions it named, and what asks for those after them if there are any.
+pub fn Asking.listed(a: Asking) -> (Vec<Listed>, Option<str>) {
+    let doc = parsed(a.answer)
+    let all: Vec<Listed> = []
+    if doc.root().get("sessions") is .Some(sessions) && sessions.is_array() {
+        for i in 0..sessions.len() {
+            let .Some(it) = sessions.at(i) else { continue }
+            let session = word(it, ["sessionId"])
+            if session == "" { continue }
+            let title = cut(std.text.trim(word(it, ["title"])))
+            all.push(Listed { session, title: if title == "" { .None } else { .Some(title) }, changed: changed_at(word(it, ["updatedAt"])) })
+        }
+    }
+    (all, one(doc.root(), "nextCursor"))
+}
+
+/// What was said in the session.
+pub fn Asking.past(mut a: Asking) -> crucibled.records.Past {
+    a.listener.close()
+    let past = std.mem.replace(mut a.listener.past, crucibled.records.Past.new())
+    if a.wanted is .Tell { session } { past.native = .Some(session.clone()) }
+    past
+}
+
+/// Writes down what an agent repeats of a session. It says of no message when it was.
+priv struct Listener {
+    past: crucibled.records.Past,
+    at: u64,
+    /// Who speaks, and the agent's name for the message.
+    open: Option<(bool, str)>,
+    words: str = "",
+}
+
+priv fn Listener.new(at: u64) -> Listener { Listener { past: crucibled.records.Past.new(), at, open: .None } }
+
+priv fn Listener.hear(mut l: Listener, update: std.json.DocNode) {
+    let user = match word(update, ["sessionUpdate"]) {
+        "user_message_chunk" => true,
+        "agent_message_chunk" => false,
+        "tool_call" | "agent_thought_chunk" => return l.close(),
+        _ => return,
+    }
+    let whose = Option.Some((user, word(update, ["messageId"])))
+    if l.open != whose {
+        l.close()
+        l.open = whose
+    }
+    if word(update, ["content", "type"]) == "text" { l.words.push(word(update, ["content", "text"])) }
+}
+
+priv fn Listener.close(mut l: Listener) {
+    let words = std.mem.take(mut l.words)
+    let .Some((user, _)) = std.mem.replace(mut l.open, Option.None) else { return }
+    if std.text.trim(words) == "" { return }
+    if user && l.past.title is .None { l.past.title = crucibled.records.name(words) }
+    l.past.say(user, std.text.trim(words), l.at)
+}
+
+/// Goes on with one that forgets its login. What it said so far stands in the notes.
+fn leaving(kind: crucibled.speech.Kind, start: crucibled.speech.Start, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool {
+    let a = Asking.new(kind, start, .Leave, "", 0)
+    if note(found, "left") != "" { a.hello = note(found, "left") }
+    a.unlocking = note(found, "unlocking") != ""
+    let over = a.hear(line, mut out)
+    put_down(mut found, "left", a.hello)
+    if a.unlocking { put_down(mut found, "unlocking", "yes") }
+    found.problem = a.problem.clone()
+    over
+}
+
+priv fn repeated(kind: str, words: str) -> str { "{\"method\":\"session/update\",\"params\":{\"update\":{\"sessionUpdate\":\"$kind\",\"content\":{\"type\":\"text\",\"text\":${std.json.encode(words)}}}}}" }
+
+priv fn asking(wanted: Wanted) -> Asking { Asking.new(.Acp, crucibled.speech.Start { name: "Mine", arguments: ["acp"], variables: [] }, wanted, "C:\\work", 7) }
+
+/// What it writes after a line.
+priv fn Asking.says(mut a: Asking, line: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let _ = a.hear(line, mut out)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+test "what is repeated becomes messages" {
+    let a = asking(.Tell { session: "s" })
+    assert a.says("{\"id\":0,\"result\":{\"agentCapabilities\":{\"loadSession\":true}}}").contains("\"id\":1,\"method\":\"session/load\",\"params\":{\"sessionId\":\"s\",\"cwd\":\"C:\\\\work\",\"mcpServers\":[]}")
+    for (kind, words) in [
+        ("user_message_chunk", "Fix "), ("user_message_chunk", "it"), ("agent_thought_chunk", "Hmm"), ("agent_message_chunk", "I look."), ("tool_call", ""),
+        ("tool_call_update", ""), ("agent_message_chunk", "Done"), ("agent_message_chunk", "."), ("available_commands_update", ""), ("user_message_chunk", " "),
+    ] { assert a.says(repeated(kind, words)) == "" }
+    let out = std.bytes.Bytes.new()
+    assert a.hear("{\"id\":1,\"result\":null}", mut out) && a.problem is .None
+    let past = a.past()
+    let said = past.said.map { it => "${it.user} ${it.text} ${it.at}" }
+    assert said == ["true Fix it 7", "false I look. 7", "false Done. 7"]
+    assert past.title == Option.Some("Fix it") && past.native == Option.Some("s")
+}
+
+test "sessions without a name or a known time are listed as well" {
+    let a = asking(.List { after: .Some("2") })
+    assert a.says("{\"id\":0,\"result\":{}}").contains("\"method\":\"session/list\",\"params\":{\"cwd\":\"C:\\\\work\",\"cursor\":\"2\"}")
+    let _ = a.says(r#"{"id":1,"result":{"sessions":[{"sessionId":"a","title":" Boat ","updatedAt":"1970-01-01T00:00:01Z"},{"sessionId":"b","title":null,"updatedAt":"1970-01-01T00:00:02+00:00"},{"sessionId":"c","updatedAt":"yesterday"},{"title":"without an id"}],"nextCursor":""}}"#)
+    let (all, next) = a.listed()
+    assert all == [
+        Listed { session: "a", title: .Some("Boat"), changed: .Some(1000) }, Listed { session: "b", title: .None, changed: .Some(2000) },
+        Listed { session: "c", title: .None, changed: .None },
+    ]
+    // Even an empty one means that there are more.
+    assert next == Option.Some("")
+}
+
+test "one that wants a login first signs in once" {
+    let a = asking(.Forget { session: "s" })
+    let asked = a.says(r#"{"id":0,"result":{"authMethods":[{"id":"browser"}]}}"#)
+    assert asked.contains("session/delete")
+    assert a.says(r#"{"id":"x","method":"fs/read"}"#).contains("\"id\":\"x\",\"error\":{\"code\":-32601")
+    assert a.says(r#"{"id":1,"error":{"code":-32000,"message":"locked"}}"#).contains("\"id\":2,\"method\":\"authenticate\",\"params\":{\"methodId\":\"browser\"}")
+    assert a.says(r#"{"id":2,"result":{}}"#) == asked
+    let out = std.bytes.Bytes.new()
+    assert a.hear(r#"{"id":1,"error":{"code":-32000,"message":"locked"}}"#, mut out) && a.problem == Option.Some("locked")
+    a.fail(true)
+    assert a.problem == Option.Some("Mine does not answer")
+}
+
+test "it can only do what it says" {
+    let none = parsed("{}")
+    let nothing = able_to(none.root())
+    assert !nothing.lists && !nothing.forgets && !nothing.leaves
+    let all = parsed(r#"{"agentCapabilities":{"sessionCapabilities":{"list":{},"delete":{}},"auth":{"logout":{}}}}"#)
+    let can = able_to(all.root())
+    assert can.lists && can.forgets && can.leaves
+}

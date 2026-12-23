@@ -1,7 +1,9 @@
 //! The same for lines that are marked in a file.
 
+use crucible_diff::Comment;
 use crucible_files::CODE;
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::{Button, Kind, Look, Size, Texts};
+use crucible_proto::FileQuote;
 use crucible_theme::icons;
 use rune::{Cx, El, Tx};
 
@@ -14,6 +16,23 @@ impl App {
         let Some(marked) = self.files.marked() else { return };
         self.files.unmark();
         self.add_to_draft(&(marked.written() + " "), tx);
+        self.save();
+    }
+
+    /// Puts changed lines into the message, and what was written about them.
+    pub fn quote_change(&mut self, it: Comment, texts: &'static Texts, tx: &mut Tx) {
+        if it.removed {
+            // They are not in the file any more, so nothing could lead to them.
+            let place = format!("`{}`, {} ({}):\n\n", it.path, it.lines(texts), texts.before);
+            self.quote(&place, &it.code, tx);
+        } else {
+            let lines = (it.from as usize, it.to as usize);
+            let quote = FileQuote { path: it.path, lines, text: it.code };
+            self.add_to_draft(&(quote.written() + " "), tx);
+        }
+        if !it.text.is_empty() {
+            self.add_to_draft(&(it.text + " "), tx);
+        }
         self.save();
     }
 

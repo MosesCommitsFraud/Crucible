@@ -5,11 +5,15 @@ use std::collections::HashSet;
 use crucible_kit::{Button, Kind, Look, Size, tree_item, tree_style};
 use crucible_proto::Failure;
 use crucible_theme::{font, icons};
-use rune::{Cursor, El, TextStyle, Tx, col, row, text};
+use rune::{Cursor, DragPayload, El, TextStyle, Tx, col, row, text};
 use rune_kit::{FileNode, TextInput, Tree};
 
 use crate::view::{Access, NAMES, more};
 use crate::{Browser, contents};
+
+/// A file or a folder that is dragged out of the tree, by its path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dragged(pub String);
 
 impl Browser {
     /// Whether every folder that is listed is open.
@@ -201,6 +205,7 @@ fn tree<S: 'static>(state: &S, look: &Look, access: Access<S>, project: &str) ->
                 }
             })
             .on_rename_cancel(move |state: &mut S, _, _| write(state).plant())
+            .on_drag_payload(|_: &S, path| Some(DragPayload::new(Dragged(path.to_owned()))))
     };
     tree.build(state, &look.theme.kit).grow(1.0).min_h(0.0)
 }

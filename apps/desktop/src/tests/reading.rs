@@ -94,3 +94,15 @@ fn a_picture_grows_under_the_pointer_with_ctrl_and_the_wheel() {
     let on = (x - after[0]) / grown;
     assert!((on - 120.0).abs() < 1.0, "{on}");
 }
+
+#[test]
+fn a_file_is_dragged_from_the_tree_into_the_message() {
+    let mut window = Window::new(|app| *app = scene("file-gone"));
+    window.settle();
+    let file = |it: &ElementInfo| it.role == "treeitem" && it.label.as_deref() == Some("README.md");
+    let path = window.rt.elements().into_iter().find(|it| !it.exiting && file(it)).unwrap().path;
+    window.hold(&path);
+    window.drop_and("/composer", 0.5, |window| assert!(window.rt.state.mentioning));
+    assert_eq!(window.rt.state.written_text(), "@README.md ");
+    assert!(!window.rt.state.mentioning && window.rt.state.files.opened() == Some("docs/gone.md"));
+}

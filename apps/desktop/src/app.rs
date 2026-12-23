@@ -449,6 +449,8 @@ pub struct App {
     pub pages: crate::html::Pages,
     /// Whether files are held over the chat.
     pub dropping: bool,
+    /// A file from the tree is held over the message.
+    pub mentioning: bool,
     /// Whether files are held over the sidebar, but over no thread of it.
     pub dropping_folders: bool,
     /// The next paste stays text, however long it is.
@@ -828,6 +830,7 @@ impl App {
             suggestions: crate::suggest::Suggestions::default(),
             math: rune_kit::math::Client::default(),
             dropping: false,
+            mentioning: false,
             dropping_folders: false,
             pastes_text: false,
             project: None,

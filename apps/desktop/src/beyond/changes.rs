@@ -50,6 +50,11 @@ pub const REVIEW: crucible_diff::Access<App> = crucible_diff::Access {
     can_discard: |_| false,
     discard: |_, _, _| {},
     open_file: App::open_beyond,
+    quote: |app, it, texts, tx| {
+        // The agent works in another folder, so the file is named in full.
+        let path = app.beyond.looked.as_ref().map(|looked| below(&looked.folder.path, &it.path));
+        app.quote_change(Comment { path: path.unwrap_or_else(|| it.path.clone()), ..it }, texts, tx);
+    },
     scopes: Some(crucible_diff::Scopes { offers: App::offered_beyond, against: bar }),
     ..view::REVIEW
 };

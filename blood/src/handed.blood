@@ -2,6 +2,18 @@
 /// (`crates/core/src/decide.rs`).
 namespace crucibled.state
 
+/// One that was brought in from the records of an agent's program, unless there is one for the same conversation.
+pub fn State.brought(s: State, it: crucibled.bygone.Story) -> Decision {
+    let events: Vec<crucibled.model.Event> = []
+    let known = it.thread.native is .None || it.thread.project is .Some(project) && !s.projects.contains(project)
+    s.threads.for_each { _, kept => if kept.it.account == it.thread.account && kept.it.native == it.thread.native { known = true } }
+    if known { return Decision { events, effects: [] } }
+    events.push(.Thread(it.thread.clone()))
+    for turn in it.turns { events.push(.Turn(turn.clone())) }
+    for item in it.items { events.push(.Item(item.clone())) }
+    Decision { events, effects: [] }
+}
+
 /// A thread at rest works in this folder from now on, perhaps on a branch of its own.
 pub fn State.move_to(s: State, id: str, project: Option<str>, workdir: str, branch: Option<str>) -> Decision fails { crucibled.Refusal, std.Malformed } {
     let it = s.thread(id)?

@@ -314,6 +314,27 @@ pub fn Agents.sources(a: Agents) -> Vec<crucibled.history.Source> {
     all
 }
 
+/// Where programs put what they need for a moment.
+pub fn Agents.temporary(a: Agents) -> str {
+    let place = crucibled.speech.Place { folder: .None, home: a.places.home.clone(), environment: a.places.environment.map { it => variable(it) } }
+    place.variable("TMP") ?? place.variable("TEMP") ?? a.places.home.clone()
+}
+
+/// The accounts in the order of their ids, for whoever looks into what their agents did before.
+pub fn Agents.workers(a: Agents) -> Vec<crucibled.bygone.Worker> {
+    let all: Vec<crucibled.bygone.Worker> = []
+    for it in a.accounts.all {
+        let folders: Vec<str> = if it.shares(a.places) { [] } else { crucibled.history.folders(it.kind, a.place(it)) ?? [] }
+        let models = it.found.models.map { one => one.id.clone() }
+        all.push(crucibled.bygone.Worker {
+            id: it.id.clone(), name: it.name.clone(), kind: it.kind, place: a.place(it), start: it.start(), program: it.program.clone(), environment: a.places.with(a.environment(it)), models,
+            own: it.own, lists: it.found.lists, folders,
+        })
+    }
+    all.sort_by_key { it => it.id.clone() }
+    all
+}
+
 /// What the program of an account finds in its environment besides the usual.
 priv fn Agents.environment(a: Agents, it: Account) -> Vec<(str, str)> {
     let more: Vec<(str, str)> = []
@@ -807,6 +828,7 @@ priv fn Agents.do_now(mut a: Agents, effect: crucibled.state.Effect, mut port: c
                         return engine.hear(thread, .Exited { error: .Some(message) })
                     },
                 }
+                prompt.text.push(crucibled.documents.told(engine.folder, attachments))
             }
             a.sessions[at].carry_out(effect, prompt, mut a.ids, now)
             a.sessions[at].serving.go_on(mut port, now)
@@ -874,7 +896,7 @@ priv fn Agents.deliver(mut a: Agents, thread: str, text: str, attachments: Vec<c
     let now = crucibled.engine.now()
     let prompt = try {
         let prompt = crucibled.speech.Prompt.new(crucibled.quotes.told(text), attachments)?
-        prompt.text = engine.told(record, prompt.text)
+        prompt.text = engine.told(record, "${prompt.text}${crucibled.documents.told(engine.folder, attachments)}")
         a.open(record, mut port, mut engine, now)?
         prompt
     } catch {

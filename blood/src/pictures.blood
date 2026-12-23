@@ -1,0 +1,272 @@
+/// Images and files that were given to messages. They are kept beside the database, since what was pasted is nowhere else
+/// and other files may change or go. Windows itself reads and writes the images. As in Rust (`apps/daemon/src/attachments.rs`).
+namespace crucibled.pictures
+
+/// Providers refuse more than this, and then the whole conversation may be stuck.
+priv const SIDE: u32 = 2000
+priv const BYTES: u64 = 3_500_000
+/// What is kept as it is where the user wants that.
+priv const WHOLE: u64 = 10_485_760
+/// Against images that are small as a file and huge in memory.
+priv const MEMORY: u64 = 536_870_912
+/// How much of a name is kept, in letters.
+priv const LONGEST: u64 = 80
+
+/// How Windows names a pixel of four bytes and one of three, and the two kinds of files that are written.
+priv const FOUR: [u8; 16] = [0x24, 0xc3, 0xdd, 0x6f, 0x03, 0x4e, 0xfe, 0x4b, 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0f]
+priv const THREE: [u8; 16] = [0x24, 0xc3, 0xdd, 0x6f, 0x03, 0x4e, 0xfe, 0x4b, 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0c]
+priv const PNG: [u8; 16] = [0xf4, 0xfa, 0x7c, 0x1b, 0x3f, 0x71, 0x3c, 0x47, 0xbb, 0xcd, 0x61, 0x37, 0x42, 0x5f, 0xae, 0xaf]
+priv const JPEG: [u8; 16] = [0xaa, 0xa5, 0xe4, 0x19, 0x62, 0x56, 0xc5, 0x4f, 0xa0, 0xc0, 0x17, 0x58, 0x02, 0x8e, 0x10, 0x57]
+/// Windows can read this kind only with something that is not installed.
+priv const NOT_READ: u32 = 0x8898_2F50
+
+/// Keeps an image, smaller if some providers would not take it like this, or if `whole` only if none would. With `file`
+/// also what is none, as it is.
+pub fn keep(folder: str, name: str, bytes: Vec<u8>, whole: bool, file: bool) -> crucibled.model.Attachment
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let ids = crucibled.model.Ids.new()
+    ids.renew()
+    let path = "$folder\\attachments\\${ids.next()}"
+    let (image, end, kept): (bool, str, Option<Vec<u8>>) = match fitting(bytes, whole) {
+        .Same { kind } => (true, ".$kind", .None),
+        .Smaller { kind, bytes: made } => (true, ".$kind", .Some(made.clone())),
+        .No if file => (false, "-${plain(name)}", .None),
+        .No => fail crucibled.Refusal.because(.NoImage),
+    }
+    path.push(end)
+    try {
+        std.sys.Fs.make_dir_all("$folder\\attachments")?
+        if kept is .Some(made) { std.sys.Fs.write(path, made)? } else { std.sys.Fs.write(path, bytes)? }
+    } catch { std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "could not write $path: $kind" } }
+    crucibled.model.Attachment { name: name.clone(), path, image }
+}
+
+/// A name that every system takes. The agent sees it, and its end says what the file is.
+priv fn plain(name: str) -> str {
+    let (made, skips) = ("", std.text.char_count(name).saturating_sub(LONGEST))
+    for it in std.text.chars(name) {
+        if skips > 0 {
+            skips -= 1
+            continue
+        }
+        let code: u32 = it
+        let fine = if code < 0x80 { std.text.is_ascii_alnum(code.to_u8()) || code == 0x2D || code == 0x2E || code == 0x5F } else { code >= 0xC0 && !(code >= 0x2000 && code < 0x2C00) && code < 0x1F000 }
+        if fine { made.push_char(it) } else { made.push("-") }
+    }
+    while std.text.ends_with(made, ".") { made = made[0..made.len() - 1].clone() }
+    made
+}
+
+@derive(std.Eq)
+priv enum Fit { No, Same { kind: str }, Smaller { kind: str, bytes: Vec<u8> } }
+
+/// The image as providers take it, and how its file ends.
+priv fn fitting(bytes: [u8], whole: bool) -> Fit needs { crucibled.win.Sys } {
+    let .Some(media) = crucibled.speech.media(bytes) else { return .No }
+    let kind = media[6..].clone()
+    if kind == "png" && !is_complete(bytes) || kind == "gif" && !has_image(bytes) { return .No }
+    let small = bytes.len() <= BYTES
+    let _ = crucibled.win.Sys.begin_objects(0, 0)
+    let shop = Shop { factory: 0, held: [] }
+    let fit = try { shop.fit(bytes, kind, whole)? } catch {
+        crucibled.win.Refused { code, .. } => if code == NOT_READ && (small || whole && bytes.len() <= WHOLE) { Fit.Same { kind } } else { Fit.No },
+    }
+    shop.close()
+    crucibled.win.Sys.end_objects()
+    fit
+}
+
+/// Whether a PNG goes on to its last part. Windows shows as much as there is of others.
+priv fn is_complete(bytes: [u8]) -> bool {
+    let at = 8u64
+    while at + 12 <= bytes.len() {
+        if bytes[at + 4] == 'I' && bytes[at + 5] == 'E' && bytes[at + 6] == 'N' && bytes[at + 7] == 'D' { return true }
+        at += 12 + (bytes[at].to_u64() << 24 | bytes[at + 1].to_u64() << 16 | bytes[at + 2].to_u64() << 8 | bytes[at + 3].to_u64())
+    }
+    false
+}
+
+/// Whether the first image of a GIF is there to its end.
+priv fn has_image(bytes: [u8]) -> bool {
+    if bytes.len() < 13 { return false }
+    let at = 13 + colors(bytes[10])
+    while at + 11 < bytes.len() {
+        let image = bytes[at] == 0x2C
+        if !image && bytes[at] != 0x21 { return false }
+        at += if image { 11 + colors(bytes[at + 9]) } else { 2 }
+        // What follows comes in parts, each after its length, and ends with one that is empty.
+        while at < bytes.len() && bytes[at] != 0 { at += 1 + bytes[at].to_u64() }
+        if at >= bytes.len() { return false }
+        if image { return true }
+        at += 1
+    }
+    false
+}
+
+/// How long the table of colors is that such a part begins with.
+priv fn colors(flags: u8) -> u64 { if flags & 0x80 == 0 { 0 } else { 3u64 << ((flags & 7).to_u64() + 1) } }
+
+/// What Windows gave out while it works on an image.
+priv struct Shop { factory: u64, held: Vec<u64> }
+
+priv fn Shop.close(mut s: Shop) needs { crucibled.win.Sys } {
+    while s.held.len() > 0 {
+        let last = s.held[s.held.len() - 1]
+        crucibled.win.Sys.set_object(mut last, 0)
+        s.held.truncate(s.held.len() - 1)
+    }
+}
+
+/// Keeps what it gave out, or says what it refused.
+priv fn Shop.took(mut s: Shop, what: str, result: i32, it: u64) -> u64 fails { crucibled.win.Refused } {
+    if it != 0 { s.held.push(it) }
+    went(what, result)?
+    if it == 0 { fail crucibled.win.Refused { what: what.clone(), code: 0 } }
+    it
+}
+
+priv fn went(what: str, result: i32) fails { crucibled.win.Refused } {
+    if result < 0 { fail crucibled.win.Refused { what: what.clone(), code: (result.to_i64() + 0x1_0000_0000).to_u32() } }
+}
+
+priv fn Shop.fit(mut s: Shop, bytes: [u8], kind: str, whole: bool) -> Fit needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
+    let (it, frame, image) = (0u64, 0u64, 0u64)
+    let done = crucibled.win.Sys.image_factory(0x237, mut it)
+    s.factory = s.took("the factory", done, it)?
+    let file = s.took("the memory", 0, crucibled.win.Sys.memory_stream(bytes, bytes.len().to_u32()))?
+    it = 0
+    let done = crucibled.win.Sys.image_decoder(s.factory, file, 0, 0, mut it)
+    let decoder = s.took("the decoder", done, it)?
+    let done = crucibled.win.Sys.image_frame(decoder, 0, mut frame)
+    frame = s.took("the image", done, frame)?
+    let (width, height) = size(frame)?
+    if width.to_u64() * height.to_u64() * 4 > MEMORY || width == 0 || height == 0 { return .No }
+    // Also reads one that stays as it is: what is broken should be refused here, and not by the provider.
+    let four = s.like(frame, FOUR)?
+    let done = crucibled.win.Sys.image_in_memory(s.factory, four, 2, mut image)
+    image = s.took("the pixels", done, image)?
+    let large = std.num.max(width, height) > SIDE
+    if !large && bytes.len() <= BYTES || whole && bytes.len() <= WHOLE { return .Same { kind: kind.clone() } }
+    let turn = turned(s.orientation(frame))
+    if turn != 0 {
+        it = 0
+        let done = crucibled.win.Sys.image_turner(s.factory, mut it)
+        let turner = s.took("the turner", done, it)?
+        went("turning", crucibled.win.Sys.turn_image(turner, image, turn))?
+        image = turner
+    }
+    if large {
+        let (width, height) = size(image)?
+        let most = std.num.max(width, height).to_u64()
+        it = 0
+        let done = crucibled.win.Sys.image_scaler(s.factory, mut it)
+        let scaler = s.took("the scaler", done, it)?
+        went("scaling", crucibled.win.Sys.scale_image(scaler, image, part(width, most), part(height, most), 4))?
+        // It would do it all again for each that asks.
+        it = 0
+        let done = crucibled.win.Sys.image_in_memory(s.factory, scaler, 2, mut it)
+        image = s.took("the pixels", done, it)?
+    }
+    if kind != "jpeg" {
+        let made = s.written(image, PNG)?
+        if made.len() <= BYTES { return .Smaller { kind: "png", bytes: made } }
+        image = s.on_white(image)?
+    }
+    let three = s.like(image, THREE)?
+    .Smaller { kind: "jpeg", bytes: s.written(three, JPEG)? }
+}
+
+priv fn part(side: u32, most: u64) -> u32 { std.num.max((side.to_u64() * SIDE.to_u64() + most / 2) / most, 1).to_u32() }
+
+priv fn size(image: u64) -> (u32, u32) needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
+    let (width, height) = (0u32, 0u32)
+    went("the size", crucibled.win.Sys.image_size(image, mut width, mut height))?
+    (width, height)
+}
+
+/// The same with other pixels.
+priv fn Shop.like(mut s: Shop, image: u64, pixels: [u8]) -> u64 needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
+    let it = 0u64
+    let done = crucibled.win.Sys.image_like(pixels, image, mut it)
+    s.took("other pixels", done, it)?
+}
+
+/// How the camera was held, from 1 to 8.
+priv fn Shop.orientation(mut s: Shop, frame: u64) -> u64 needs { crucibled.win.Sys } {
+    let about = 0u64
+    if crucibled.win.Sys.image_notes(frame, mut about) < 0 || about == 0 { return 1 }
+    s.held.push(about)
+    for name in ["/app1/ifd/{ushort=274}", "/ifd/{ushort=274}"] {
+        let said: Vec<u64> = [0, 0, 0]
+        // 18 says that it is a number of two bytes.
+        if crucibled.win.Sys.image_note(about, std.sys.utf8_to_utf16_nul(name), mut said) >= 0 && said[0] & 0xFFFF == 18 { return said[1] & 0xFFFF }
+    }
+    1
+}
+
+/// What Windows does so that such an image stands upright: 1 to 3 are quarters to the right, 8 mirrors it, and 16 turns it upside down.
+priv fn turned(orientation: u64) -> u32 {
+    match orientation { 2 => 8, 3 => 2, 4 => 16, 5 => 11, 6 => 1, 7 => 9, 8 => 3, _ => 0 }
+}
+
+/// JPEG cannot be transparent, and would show black there.
+priv fn Shop.on_white(mut s: Shop, image: u64) -> u64 needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
+    let (width, height) = size(image)?
+    let pixels = Vec.filled(width.to_u64() * height.to_u64() * 4, 0u8)
+    let length = pixels.len().to_u32()
+    went("the pixels", crucibled.win.Sys.image_pixels(image, 0, width * 4, length, mut pixels))?
+    whiten(mut pixels)
+    let it = 0u64
+    let done = crucibled.win.Sys.image_of(s.factory, width, height, FOUR, width * 4, length, pixels, mut it)
+    s.took("an image", done, it)?
+}
+
+priv fn whiten(mut pixels: Vec<u8>) {
+    let at = 0u64
+    while at + 4 <= pixels.len() {
+        let seen = pixels[at + 3].to_u32()
+        if seen != 255 {
+            for i in at..at + 3 { pixels[i] = ((pixels[i].to_u32() * seen + 255 * (255 - seen)) / 255).to_u8() }
+            pixels[at + 3] = 255
+        }
+        at += 4
+    }
+}
+
+/// The image as a file of this kind.
+priv fn Shop.written(mut s: Shop, image: u64, kind: [u8]) -> Vec<u8> needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
+    let (encoder, frame, options) = (0u64, 0u64, 0u64)
+    let file = s.took("the memory", 0, crucibled.win.Sys.memory_stream([], 0))?
+    let done = crucibled.win.Sys.image_encoder(s.factory, kind, 0, mut encoder)
+    encoder = s.took("the encoder", done, encoder)?
+    went("writing", crucibled.win.Sys.begin_image(encoder, file, 2))?
+    let done = crucibled.win.Sys.new_frame(encoder, mut frame, mut options)
+    if options != 0 { s.held.push(options) }
+    frame = s.took("the frame", done, frame)?
+    if kind[0] == JPEG[0] { crucibled.win.set_jpeg(options)? }
+    went("writing", crucibled.win.Sys.begin_frame(frame, options))?
+    let (width, height) = size(image)?
+    went("writing", crucibled.win.Sys.size_frame(frame, width, height))?
+    went("writing", crucibled.win.Sys.write_frame(frame, image, 0))?
+    went("writing", crucibled.win.Sys.end_frame(frame))?
+    went("writing", crucibled.win.Sys.end_image(encoder))?
+    let length = 0u64
+    went("what was written", crucibled.win.Sys.stream_size(file, mut length))?
+    let made = Vec.filled(length, 0u8)
+    went("what was written", crucibled.win.Sys.stream_begin(file))?
+    went("what was written", crucibled.win.Sys.stream_read(file, mut made, length.to_u32()))?
+    made
+}
+
+test "a name fits every system" {
+    assert plain("notes: day 1.txt") == "notes--day-1.txt"
+    assert plain("../../a\\b.") == "..-..-a-b"
+    assert plain("Über uns – neu.md") == "Über-uns---neu.md"
+    assert plain("${std.text.repeat("x", 200)}.txt").len() == LONGEST
+}
+
+test "what is transparent becomes white" {
+    let pixels: Vec<u8> = [0, 0, 0, 0, 0, 10, 0, 255, 100, 0, 200, 51]
+    whiten(mut pixels)
+    assert pixels == [255, 255, 255, 255, 0, 10, 0, 255, 224, 204, 244, 255]
+}

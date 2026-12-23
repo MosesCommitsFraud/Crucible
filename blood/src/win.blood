@@ -83,6 +83,37 @@ pub shareable extern service Sys {
     fn join(socket: u64, @ptr address: [u64], length: i32) -> i32 = "connect";
     fn look_at_socket(@ptr mut all: [u64], count: u32, timeout: i32) -> i32 = "WSAPoll";
     fn close_socket(socket: u64) -> i32 = "closesocket";
+    // Objects that work on images. A number stands for each. What is negative was refused.
+    fn begin_objects(reserved: u64, how: u32) -> i32 = "CoInitializeEx";
+    fn end_objects() = "CoUninitialize";
+    fn set_object(mut object: u64, to: u64) = "IUnknown_Set";
+    fn memory_stream(@ptr bytes: [u8], length: u32) -> u64 = "SHCreateMemStream";
+    fn stream_size(stream: u64, mut length: u64) -> i32 = "IStream_Size";
+    fn stream_begin(stream: u64) -> i32 = "IStream_Reset";
+    fn stream_read(stream: u64, @ptr mut into: [u8], length: u32) -> i32 = "IStream_Read";
+    fn image_factory(version: u32, mut factory: u64) -> i32 = "WICCreateImagingFactory_Proxy";
+    fn image_decoder(factory: u64, stream: u64, vendor: u64, options: u32, mut decoder: u64) -> i32 = "IWICImagingFactory_CreateDecoderFromStream_Proxy";
+    fn image_frame(decoder: u64, which: u32, mut frame: u64) -> i32 = "IWICBitmapDecoder_GetFrame_Proxy";
+    fn image_size(image: u64, mut width: u32, mut height: u32) -> i32 = "IWICBitmapSource_GetSize_Proxy";
+    fn image_like(@ptr pixels: [u8], image: u64, mut other: u64) -> i32 = "WICConvertBitmapSource";
+    fn image_in_memory(factory: u64, image: u64, when: u32, mut other: u64) -> i32 = "IWICImagingFactory_CreateBitmapFromSource_Proxy";
+    fn image_notes(frame: u64, mut notes: u64) -> i32 = "IWICBitmapFrameDecode_GetMetadataQueryReader_Proxy";
+    fn image_note(notes: u64, @ptr name: [u16], @ptr mut said: [u64]) -> i32 = "IWICMetadataQueryReader_GetMetadataByName_Proxy";
+    fn image_turner(factory: u64, mut turner: u64) -> i32 = "IWICImagingFactory_CreateBitmapFlipRotator_Proxy";
+    fn turn_image(turner: u64, image: u64, how: u32) -> i32 = "IWICBitmapFlipRotator_Initialize_Proxy";
+    fn image_scaler(factory: u64, mut scaler: u64) -> i32 = "IWICImagingFactory_CreateBitmapScaler_Proxy";
+    fn scale_image(scaler: u64, image: u64, width: u32, height: u32, how: u32) -> i32 = "IWICBitmapScaler_Initialize_Proxy";
+    fn image_pixels(image: u64, part: u64, row: u32, length: u32, @ptr mut into: [u8]) -> i32 = "IWICBitmapSource_CopyPixels_Proxy";
+    fn image_of(factory: u64, width: u32, height: u32, @ptr pixels: [u8], row: u32, length: u32, @ptr bytes: [u8], mut image: u64) -> i32 = "IWICImagingFactory_CreateBitmapFromMemory_Proxy";
+    fn image_encoder(factory: u64, @ptr kind: [u8], vendor: u64, mut encoder: u64) -> i32 = "IWICImagingFactory_CreateEncoder_Proxy";
+    fn begin_image(encoder: u64, stream: u64, keeps: u32) -> i32 = "IWICBitmapEncoder_Initialize_Proxy";
+    fn new_frame(encoder: u64, mut frame: u64, mut options: u64) -> i32 = "IWICBitmapEncoder_CreateNewFrame_Proxy";
+    fn set_options(options: u64, count: u32, about: u64, values: u64) -> i32 = "IPropertyBag2_Write_Proxy";
+    fn begin_frame(frame: u64, options: u64) -> i32 = "IWICBitmapFrameEncode_Initialize_Proxy";
+    fn size_frame(frame: u64, width: u32, height: u32) -> i32 = "IWICBitmapFrameEncode_SetSize_Proxy";
+    fn write_frame(frame: u64, image: u64, part: u64) -> i32 = "IWICBitmapFrameEncode_WriteSource_Proxy";
+    fn end_frame(frame: u64) -> i32 = "IWICBitmapFrameEncode_Commit_Proxy";
+    fn end_image(encoder: u64) -> i32 = "IWICBitmapEncoder_Commit_Proxy";
 }
 
 /// What Windows says of a process it started.
@@ -496,6 +527,16 @@ pub fn Listener.accept(mut l: Listener, mut port: Port) -> Pipe needs { Sys } fa
     pipe
 }
 
+/// So that a JPEG keeps its colors at the edges of letters, and gets no larger than it needs to be.
+pub fn set_jpeg(options: u64) needs { Sys } fails { Refused } {
+    let names = [held(std.sys.utf8_to_utf16_nul("ImageQuality"))?, held(std.sys.utf8_to_utf16_nul("JpegYCrCbSubsampling"))?]
+    // One is a number of four bytes with a point, 0.85, and one of a single byte, which means that nothing is left out.
+    let about = held_words([4 << 32, 0, names[0], 0, 0, 17 << 32, 0, names[1], 0, 0])?
+    let values = held_words([4, 0x3F59_999A, 0, 17, 3, 0])?
+    let _ = Sys.set_options(options, 2, about, values)
+    for it in [names[0], names[1], about, values] { let _ = Sys.release(Sys.heap(), 0, raw(it)) }
+}
+
 /// Something that Windows reads while it starts a process.
 priv fn held(wide: [u16]) -> u64 needs { Sys } fails { Refused } {
     let bytes = wide.len() * 2
@@ -900,6 +941,64 @@ pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bo
     let ran: Vec<Ran> = []
     for it in move all { ran.push(it.ran) }
     ran
+}
+
+/// Starts a program and talks with it: `heard` gets each of its lines and writes what it is told, until it has had enough.
+/// False if the program ended before that. It is ended in any case.
+pub fn converse(order: Order, patience: u64, heard: |[u8], mut std.bytes.Bytes| -> bool) -> bool needs { Sys, std.sys.Clock } fails { Refused } {
+    let port = Port.new()?
+    defer port.close()
+    let process = Process.start(mut port, order.line, order.folder, order.environment)?
+    let (out, said, wrong) = (order.input.clone(), std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let due = std.sys.Clock.now() + patience * 1_000_000
+    if !process.output.read() { process.output.close() }
+    if !process.errors.read() { process.errors.close() }
+    let (enough, late, seen) = (false, false, 0u64)
+    while !enough && !late && process.output.is_open() {
+        if out.len() > 0 && !process.input.is_writing() && process.input.is_open() && !process.input.write(out) { process.input.close() }
+        let now = std.sys.Clock.now()
+        if now >= due {
+            late = true
+            break
+        }
+        for i in 0..port.wait(.Some((due - now) / 1_000_000 + 1)) catch { Refused { .. } => 0 } {
+            let it = port.arrival(i)
+            if it.key == process.output.key {
+                if process.output.done(it) is .Read { bytes } {
+                    process.output.take(bytes, mut said)
+                    if !process.output.read() { process.output.close() }
+                } else { process.output.close() }
+            } else if it.key == process.errors.key {
+                if process.errors.done(it) is .Read { bytes } {
+                    wrong.clear()
+                    process.errors.take(bytes, mut wrong)
+                    if !process.errors.read() { process.errors.close() }
+                } else { process.errors.close() }
+            } else if it.key == process.input.key {
+                if process.input.done(it) is .Written { bytes } { out.consume(bytes) } else { process.input.close() }
+            } else { let _ = process.ended(it) }
+        }
+        loop {
+            let end = std.bytes.find_byte(said.view_of(), seen, said.len(), 10)
+            if enough || end >= said.len() {
+                seen = said.len()
+                break
+            }
+            if end > 0 && heard(said.view_range(0, end), mut out) { enough = true }
+            said.consume(end + 1)
+            seen = 0
+        }
+    }
+    process.end()
+    process.close()
+    // Windows may still write to its memory.
+    while !process.is_gone() {
+        let got = port.wait(.Some(5000)) catch { Refused { .. } => 0 }
+        if got == 0 { break }
+        for i in 0..got { process.forget(port.arrival(i)) }
+    }
+    if late { fail Refused { what: "the time it may take", code: TIMED_OUT } }
+    enough
 }
 
 priv fn Running.is_over(r: Running) -> bool { !r.ran.whole || r.ended && !r.process.output.is_open() && !r.process.errors.is_open() }

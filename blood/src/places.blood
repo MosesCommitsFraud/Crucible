@@ -131,6 +131,11 @@ pub fn Engine.wanted(mut e: Engine, asked: crucibled.messages.Asked, of: crucibl
     }
 }
 
+/// Which server a project is on, and how it is asked.
+pub fn Engine.about(e: Engine, project: str) -> crucibled.forge.About fails { crucibled.Refusal } {
+    crucibled.forge.About { folder: e.project_place(project)?.folder.clone(), hosts: e.state.repos.hosts.clone(), strip: e.state.repos.of(.Some(project.clone())).1 }
+}
+
 /// Everyone who works in the same folder has to know that its files went back.
 pub fn Engine.restored(mut e: Engine, folder: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } { e.keep(e.state.restored(folder)) }
 

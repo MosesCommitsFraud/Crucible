@@ -158,6 +158,9 @@ pub fn Errand.show(thread: str, call: str, all: Vec<str>) -> Errand {
 /// Removes this worktree if the user does not want to keep it any longer.
 pub fn Errand.clean(worktree: str) -> Errand { Errand { client: 0, id: 0, call: "clean_worktree", payload: std.bytes.Bytes.new(), known: .One(worktree.clone()) } }
 
+/// Writes a guide, which takes minutes.
+pub fn Errand.guide(work: crucibled.guides.Work) -> Errand { Errand { client: 0, id: 0, call: "work_on_guide", payload: std.bytes.Bytes.new(), known: .Guide(work.clone()) } }
+
 /// Something that nobody asked for.
 pub fn Errand.own(call: str) -> Errand { Errand { client: 0, id: 0, call: call.clone(), payload: std.bytes.Bytes.new(), known: .Nothing } }
 
@@ -173,7 +176,7 @@ pub fn Errand.tool(client: u64, id: u64, thread: str, name: str, given: str, ext
 
 /// One of them. Ends when there is nothing more to be done and nothing will come.
 pub fn work(errands: std.sync.Channel<Errand>, done: std.sync.Channel<crucibled.desk.Done>, bell: crucibled.win.Bell, common: crucibled.common.Common)
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     loop {
         let errand = errands.recv() catch { std.sync.ChannelClosed { .. } => return }
         done.send(errand.run(common))
@@ -182,7 +185,7 @@ pub fn work(errands: std.sync.Channel<Errand>, done: std.sync.Channel<crucibled.
 }
 
 priv fn Errand.run(e: Errand, common: crucibled.common.Common) -> crucibled.desk.Done
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let frame = std.bytes.Bytes.new()
     let refused = try {
         let then = e.answer(common, mut frame)?
@@ -257,7 +260,7 @@ priv fn Errand.service(e: Errand, common: crucibled.common.Common, asked: std.js
 
 /// Writes the answer into `out`, and says what else is to be done.
 priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.bytes.Bytes) -> crucibled.desk.Then
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
+    needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
     let asked = std.json.Cursor.new(e.payload.view_of())
     match e.call {
         "quotas" | "add_quota" | "remove_quota" => {

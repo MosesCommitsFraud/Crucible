@@ -247,7 +247,7 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
     }
     match it.then {
         .Nothing | .Go(_) => (),
-        .Guide(work) => h.guides.push(crucibled.errands.Errand { client: 0, id: 0, call: "work_on_guide", payload: std.bytes.Bytes.new(), known: .Guide(work.clone()) }),
+        .Guide(work) => h.guides.push(crucibled.errands.Errand.guide(work)),
         .Guided => h.guiding -= 1,
         .Service { it: new, .. } => engine.choices.generators.put(new) catch { crucibled.Refusal { message, .. } => crucibled.log.note(engine.log, "a text generator was not kept: $message") },
         .Pictured { thread, call, kept } => agents.pictured(thread, call, kept, mut engine),
@@ -386,6 +386,12 @@ pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals
                 .Done
             },
             .Describing { thread } => .Describing(agents.describing(mut engine, crucibled.model.id(thread)?)?),
+            .About { project } => .About(engine.about(project)?),
+            .Guiding { project } => .Guiding(agents.guiding(engine, project)?),
+            .Write(work) => {
+                h.guides.push(crucibled.errands.Errand.guide(work))
+                .Done
+            },
             .Run { body } => .Number(crucibled.own.run_for(mut engine, body)?),
             .Wish { request } => .Wish(crucibled.own.wish_of(engine.state, request)?),
             .Talk { thread } => {

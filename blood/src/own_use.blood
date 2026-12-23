@@ -90,7 +90,10 @@ fn carry_out(thread: str, name: str, given: Given, agreed: bool, agents: crucibl
         "list_projects" => projects(engine.state, thread),
         "mcp_servers" => return servers(mut engine, thread, given, agreed)?,
         "change_project" => return change_project(mut engine, thread, given, agreed)?,
-        _ => fail crucibled.Refusal { kind: "not_found", message: "there is no tool called $name" },
+        _ => {
+            if is_forging(name) { return forge(mut engine, thread, name, given, agreed)? }
+            fail crucibled.Refusal { kind: "not_found", message: "there is no tool called $name" }
+        },
     })
 }
 
@@ -133,7 +136,7 @@ fn run(mut engine: crucibled.engine.Engine, fields: Vec<(str, str)>) needs { std
 
 /// What a tool does that takes long. It is no use to the loop, so somebody on an errand does it.
 pub fn errand(common: crucibled.common.Common, thread: str, name: str, given: str, extra: str, id: u64, mut out: std.bytes.Bytes)
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
     if name == "clean_build_folder" { return clean_build(common, thread, Given.of(given).said("path") ?? "", id, mut out)? }
     try { answer(mut out, id, found_out(common, thread, name, given, extra)?, false) } catch {
         crucibled.Refusal { message, .. } => answer(mut out, id, message, true),
@@ -141,7 +144,7 @@ pub fn errand(common: crucibled.common.Common, thread: str, name: str, given: st
 }
 
 priv fn found_out(common: crucibled.common.Common, thread: str, name: str, given: str, extra: str) -> str
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
     match name {
         "agent_send" => {
             let .Place(place) = common.ask(.Place { thread: thread.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
@@ -205,7 +208,7 @@ priv fn found_out(common: crucibled.common.Common, thread: str, name: str, given
             }
             said
         },
-        _ => fail crucibled.unknown(name),
+        _ => if is_forging(name) { forged(common, thread, extra, name, Given.of(given))? } else { fail crucibled.unknown(name) },
     }
 }
 

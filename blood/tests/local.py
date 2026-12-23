@@ -100,6 +100,13 @@ def story(d, port):
         d.heard.append((call, json.loads(json.dumps(even([more, answer])).replace(json.dumps(kept)[1:-1], "<kept>"))))
         return answer
 
+    def use(tool, **arguments):
+        answer = space["ask"](d, "use_tool", silent=True, token=holder, name=tool, arguments=arguments)
+        text = json.dumps(even([arguments, answer])).replace(json.dumps(kept)[1:-1], "<kept>")
+        # What else runs on the real graphics card changes all the time.
+        text = re.sub(r"\\nUses the GPU: .*?(?=\\n)", "", re.sub(r"\d+ of (\d+ MiB) in use(, \d+% busy)?", r"some of \1 in use", text))
+        d.heard.append((tool, json.loads(text)))
+
     def ran():
         path = os.path.join(kept, "ran.txt")
         if os.path.exists(path):
@@ -178,6 +185,37 @@ def story(d, port):
     ask("local")
     ask("llama")
     ask("local")
+    ran()
+    # The same as an agent, once the user lets it.
+    d.run(command="add_project", id=P, name="One", root=d.work)
+    d.run(command="trust_project", project=P, trusted=True)
+    d.run(command="create_thread", id=space["thread"](1), project=P, account="claude", workdir=d.work)
+    d.send(space["thread"](1), "tools")
+    with open(os.path.join(d.work, "arguments")) as file:
+        served = [json.loads(it) for it in file if "--mcp-config" in it][-1]
+    holder = json.loads(served[served.index("--mcp-config") + 1])["mcpServers"]["crucible"]["env"]["CRUCIBLE_TOKEN"]
+    use("local_models")
+    use("model_load", model="qwen2.5-coder:7b")
+    space["ask"](d, "switch_tool_group", silent=True, group="model-control", on=True)
+    for model in ("qwen2.5-coder:7b", "gone", "--all"):
+        use("model_load", model=model)
+        use("model_unload", model=model)
+    use("model_load")
+    use("llama_server_stop")
+    use("llama_server_start", model=models["one.gguf"])
+    is_("fine")
+    use("llama_server_start", model=models["bad.bin"])
+    use("llama_server_start", model=models["one.gguf"], context=4096, gpu_layers=3)
+    use("local_models")
+    use("llama_server_start", model=models["Two.7b.GGUF"])
+    use("llama_server_stop")
+    use("llama_server_start", model=models["ends.gguf"])
+    use("local_models")
+    use("llama_server_stop")
+    for it in ("away", "empty"):
+        is_(it)
+        use("local_models")
+    is_("fine")
     ran()
     if "slow" in sys.argv:
         ask("llama", start=start(idle_minutes=1))

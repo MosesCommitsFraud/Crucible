@@ -86,6 +86,7 @@ fn carry_out(thread: str, name: str, given: Given, agreed: bool, agents: crucibl
         "thread_queue" => return change_queue(mut engine, thread, given, agreed)?,
         "thread_worktree" => return worktree(mut engine, thread, given)?,
         "storage_status" | "clean_build_folder" => return .Errand { extra: "" },
+        "local_models" | "model_load" | "model_unload" | "llama_server_start" | "llama_server_stop" => return .Errand { extra: "" },
         "list_projects" => projects(engine.state, thread),
         "mcp_servers" => return servers(mut engine, thread, given, agreed)?,
         "change_project" => return change_project(mut engine, thread, given, agreed)?,
@@ -168,6 +169,29 @@ priv fn found_out(common: crucibled.common.Common, thread: str, name: str, given
         "storage_status" => {
             crucibled.storage.measure(common)?
             crucibled.storage.said_to(common, thread)
+        },
+        "local_models" => crucibled.local.told(common),
+        "model_load" | "model_unload" => {
+            let model = Given.of(given).said("model") ?? ""
+            crucibled.local.act(common, model, if name == "model_load" { "load" } else { "unload" })?
+            "Done: $model is ${if name == "model_load" { "loaded" } else { "unloaded" }}."
+        },
+        "llama_server_start" => {
+            crucibled.local.unload_all(common)?
+            let given = Given.of(given)
+            let start = crucibled.llama.Start {
+                model: given.said("model") ?? "", context: std.num.min(given.number("context") ?? 8192, 4_294_967_295).to_u32(), gpu_layers: std.num.min(given.number("gpu_layers") ?? 999, 999).to_u32(),
+                port: 0, free_gpu: true, idle_minutes: .Some(30),
+            }
+            crucibled.llama.begin(common, start)?
+            // So long it may take until it says that it cannot.
+            std.time.sleep(std.time.millis(500))
+            let port: u16 = if common.llama.last() is .Some((start, _)) { start.port } else { 0 }
+            "llama-server starts on http://127.0.0.1:$port. It stops after 30 minutes without a request."
+        },
+        "llama_server_stop" => {
+            crucibled.llama.turn(common, .None)?
+            "llama-server stopped."
         },
         "move_after" => {
             move_after(common, thread, Given.of(given))?

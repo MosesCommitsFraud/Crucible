@@ -60,6 +60,11 @@ priv fn Llama.wake(l: Llama) needs { crucibled.win.Sys } { l.bell.with { mut it 
 
 pub fn Llama.said(l: Llama) -> str { l.running.with { mut it => std.json.encode(it) } }
 
+/// How the one was started that runs or ran last, and how it ended.
+pub fn Llama.last(l: Llama) -> Option<(Start, Option<str>)> {
+    l.running.with { mut it => if it is .Some(it) { .Some((it.start.clone(), it.ended.clone())) } else { .None } }
+}
+
 /// Port and model file of the one that runs, for the agents that can use it.
 pub fn Llama.offers(l: Llama) -> Option<(u16, str)> {
     l.running.with { mut it => if it is .Some(it) && it.ended is .None { .Some((it.start.port, it.start.model.clone())) } else { .None } }
@@ -90,7 +95,13 @@ pub fn turn(common: crucibled.common.Common, start: Option<Start>) needs { cruci
     if start.free_gpu && start.gpu_layers > 0 {
         crucibled.local.unload_all(common) catch { crucibled.Refusal { message, .. } => fail crucibled.conflict("Ollama did not free the graphics card: $message") }
     }
+    begin(common, start)?
+}
+
+/// Starts one, whatever else is on the graphics card.
+pub fn begin(common: crucibled.common.Common, start: Start) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     check(start)?
+    let start = start.clone()
     if start.port == 0 {
         let .Some(port) = free_port(8080) else { fail crucibled.conflict("no port from 8080 to 8129 is free") }
         start.port = port

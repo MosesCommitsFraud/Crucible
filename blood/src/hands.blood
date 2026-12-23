@@ -98,6 +98,7 @@ priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, mut engine: cr
             true
         },
         .Forget { thread, folder, workdir } => {
+            engine.mcp.forget(thread)
             h.desk.forget(crucibled.desk.Place { folder: folder.clone(), thread: thread.clone() }, workdir)
             true
         },
@@ -126,6 +127,12 @@ pub fn Hands.read(mut h: Hands, common: crucibled.common.Common, mut agents: cru
     if wanted.len() == 0 || h.asking { return }
     h.asking = true
     h.errands.push(crucibled.errands.Errand.read(wanted))
+}
+
+/// Has the sign-ins to MCP servers made new that end soon.
+pub fn Hands.renew(mut h: Hands, engine: crucibled.engine.Engine) needs { std.sys.Clock } {
+    let ending = engine.mcp.ending(crucibled.engine.now())
+    if ending.len() > 0 { h.errands.push(crucibled.errands.Errand.renew(ending)) }
 }
 
 /// Makes the folder ready first, if there is something to do in it.
@@ -231,7 +238,7 @@ pub fn Hands.send(mut h: Hands, move errand: crucibled.errands.Errand) { h.erran
 
 /// Answers what somebody on an errand cannot know.
 pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals: crucibled.terminals.Terminals, mut engine: crucibled.engine.Engine) -> crucibled.common.Answer
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let refused = try {
         return match question {
             .Rows { sql, given } => match move engine.rows(sql, given) {
@@ -263,6 +270,12 @@ pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals
             },
             .Letter { thread, given, files } => .Text(crucibled.own.letter(mut engine, thread, given, files)?),
             .Siblings { thread, given, found } => .Text(crucibled.own.siblings_said(engine.state, thread, given, found)),
+            .Grants => .Grants(engine.mcp.grants.clone()),
+            .Grant { key, grant, fresh } => {
+                let _ = engine.mcp.give(key, grant, fresh)?
+                .Done
+            },
+            .Brings { account, project, found } => .Brings(engine.mcp.brings(account, project, found)),
         }
     } catch { crucibled.Refusal { kind, message, reason } => crucibled.Refusal { kind, message, reason } }
     .Refused(refused)

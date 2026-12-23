@@ -141,6 +141,13 @@ pub fn Engine.conversation(mut e: Engine, thread: str) -> crucibled.store.Conver
 pub fn Engine.hear(mut e: Engine, thread: str, move heard: crucibled.state.Heard) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
     if e.broken { return }
     e.ids.renew()
+    if e.state.threads.get_view(thread) is .Some(kept) {
+        let record = kept.it.clone()
+        if e.mcp.heard(record, heard, e.state.active_turn(thread) is .Some(_)) is .Some(wanted) {
+            for name in wanted { e.hear(thread, .Item { id: e.ids.next(), kind: .Notice { text: "MCP server $name needs a sign-in" } }) }
+            return
+        }
+    }
     let goals: crucibled.state.Goals = if e.member(thread) is .Some(it) { it.goals() } else { .Unknown }
     let decision = e.state.hear(now(), mut e.ids, goals, thread, heard)
     e.keep(decision)

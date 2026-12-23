@@ -23,6 +23,8 @@ pub struct Common {
     pub stored: std.sync.Mutex<crucibled.storage.Stored>,
     /// Held while Crucible tidies up on its own.
     pub cleaning: std.sync.Mutex<bool>,
+    /// What those share who sign in to MCP servers.
+    pub signing: std.sync.Mutex<crucibled.mcp.Signing>,
     /// What only the loop knows or can do, and its answers.
     pub questions: std.sync.Channel<Question>,
     pub answers: std.sync.Channel<Answer>,
@@ -62,6 +64,12 @@ pub enum Question {
     Letter { thread: str, given: str, files: Vec<crucibled.model.Attachment> },
     /// Those of them where something was found, as the agent hears of them.
     Siblings { thread: str, given: str, found: Vec<str> },
+    /// What was given for the sign-ins to MCP servers, by server.
+    Grants,
+    /// Keeps what was given for one, or forgets it, see [[crucibled.mcp.Mcp.give]].
+    Grant { key: str, grant: Option<crucibled.mcp.Grant>, fresh: bool },
+    /// The skills of an account in a project, those among them that were just found, and what else its agent has there.
+    Brings { account: str, project: Option<str>, found: Vec<crucibled.model.Skill> },
 }
 
 pub enum Answer {
@@ -73,6 +81,8 @@ pub enum Answer {
     Wish(crucibled.model.SecretWish),
     Talk { among: Vec<str>, fresh: Vec<(i64, crucibled.model.Item)> },
     Text(str),
+    Grants(std.Map<str, crucibled.mcp.Grant>),
+    Brings(Vec<(str, str)>),
     Done,
     Refused(crucibled.Refusal),
 }
@@ -87,6 +97,7 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
         registry: std.sync.Mutex.new(crucibled.registry.Registry.new(folder)),
         installing: std.sync.Mutex.new(false),
         reading: std.sync.Mutex.new(crucibled.elsewhere.Reading.new()),
+        signing: std.sync.Mutex.new(crucibled.mcp.Signing.new()),
         questions: std.sync.Channel.new<Question>(0),
         answers: std.sync.Channel.new<Answer>(0),
         stored: std.sync.Mutex.new(crucibled.storage.Stored.new()),
@@ -99,7 +110,7 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
 }
 
 pub fn Common.close(move c: Common) {
-    let Common { secrets, asking, quotas, listed, registry, installing, reading, stored, cleaning, granted, over, questions, answers, turn, .. } = move c
+    let Common { secrets, asking, quotas, listed, registry, installing, reading, signing, stored, cleaning, granted, over, questions, answers, turn, .. } = move c
     let _ = std.sync.Mutex.into_inner(move secrets)
     let _ = std.sync.Mutex.into_inner(move asking)
     let _ = std.sync.Mutex.into_inner(move quotas)
@@ -108,6 +119,7 @@ pub fn Common.close(move c: Common) {
     let _ = std.sync.Mutex.into_inner(move installing)
     let _ = std.sync.Mutex.into_inner(move reading)
     let _ = std.sync.Mutex.into_inner(move turn)
+    let _ = std.sync.Mutex.into_inner(move signing)
     let _ = std.sync.Mutex.into_inner(move stored)
     let _ = std.sync.Mutex.into_inner(move cleaning)
     let _ = std.sync.Mutex.into_inner(move granted)

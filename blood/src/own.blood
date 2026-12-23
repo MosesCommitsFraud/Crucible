@@ -20,10 +20,7 @@ priv const RARE: [str; 9] = [
 /// GAP: `machines`, `storage`, `models`, `model-control`, `vms`, `vm-control`, `forge`, `forge-write` and `browser`.
 priv const THERE: [str; 6] = ["threads", "thread-control", "projects", "mcp-control", "agents", "machine"]
 
-/// Tools of those groups that are still to come.
-priv const LATER: [str; 1] = ["mcp_servers"]
-
-priv fn is_there(tool: str) -> bool { among(THERE, group(tool)) && !among(LATER, tool) }
+priv fn is_there(tool: str) -> bool { among(THERE, group(tool)) }
 
 priv fn among(all: [str], it: str) -> bool {
     for one in all { if one == it { return true } }

@@ -74,7 +74,7 @@ priv fn open(mut engine: crucibled.engine.Engine, thread: str, move kind: crucib
 }
 
 /// Uses a tool, and writes what comes of it if that is known already.
-fn Use.go(move u: Use, agreed: bool, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+fn Use.go(move u: Use, agreed: bool, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let now = crucibled.engine.now()
     try {
         let given = Given.of(u.given)
@@ -103,7 +103,7 @@ priv fn letter_of(given: Given) -> str {
 }
 
 /// Goes on with what waited, now that something happened or time is over. Says in how many milliseconds to ask again.
-pub fn wake(agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<u64> needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+pub fn wake(agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<u64> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let ended: Vec<str> = []
     engine.own.afterwards.for_each { thread, it => if !(engine.state.active_turn(thread) is .Some(works) && works.id == it.0) { ended.push(thread.clone()) } }
     if ended.len() > 0 || engine.own.answers.len() > 0 { engine.accounts = agents.members() }
@@ -139,7 +139,7 @@ priv enum Stands { Waits, Agreed, Ends { text: str, failed: bool } }
 priv fn failed(why: str) -> Stands { .Ends { text: why.clone(), failed: true } }
 
 priv fn Waiting.look(w: Waiting, answers: Vec<(str, crucibled.model.Answer)>, late: bool, mut engine: crucibled.engine.Engine) -> Stands
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let thread = w.used.thread
     match w.what {
         .Yes { request } => {

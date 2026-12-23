@@ -1,0 +1,237 @@
+/// The MCP servers that the agents load from their own settings, so that one of them can be set up for all. These files
+/// are only read. What is written there as a value may be a secret, so only its name is told. As in Rust
+/// (`apps/daemon/src/setups/found.rs`).
+namespace crucibled.mcp
+
+/// What decides where the agents keep their settings.
+pub struct Homes {
+    /// The folder of the user.
+    pub user: str,
+    /// The folders the user set for the logins of Claude Code and Codex themselves.
+    pub claude: Option<str>,
+    pub codex: Option<str>,
+    pub environment: Vec<(str, str)>,
+}
+
+/// Where a server is named.
+@derive(std.Json)
+pub struct Source {
+    /// The provider whose agent it is.
+    pub agent: str,
+    pub file: str,
+    /// The folder of the only project it is for there.
+    pub project: Option<str>,
+    /// Whether the agent itself does not use it.
+    pub off: bool,
+}
+
+/// An MCP server that agents load from their own settings. Its secrets are named, their values are empty.
+@derive(std.Json)
+pub struct Found {
+    pub setup: Setup,
+    /// Whether it speaks in a way Crucible cannot give to the others.
+    pub unsupported: bool,
+    /// What else is set there that Crucible has no place for.
+    pub dropped: Vec<str>,
+    pub from: Vec<Source>,
+}
+
+priv struct Stated { setup: Setup, unsupported: bool, dropped: Vec<str>, off: bool, project: Option<str> }
+
+priv fn Homes.set(h: Homes, name: str) -> Option<str> {
+    for it in h.environment { if std.text.lower(it.0) == std.text.lower(name) && std.text.trim(it.1) != "" { return .Some(it.1.clone()) } }
+    .None
+}
+
+/// The folder where Codex has its settings.
+pub fn Homes.of_codex(h: Homes) -> str { h.codex.clone() ?? h.set("CODEX_HOME") ?? "${h.user}\\.codex" }
+
+priv fn Homes.files(h: Homes) -> Vec<(str, str)> {
+    [
+        ("claude", "${h.claude.clone() ?? h.set("CLAUDE_CONFIG_DIR") ?? h.user}\\.claude.json"),
+        ("codex", "${h.of_codex()}\\config.toml"),
+        ("kiro", "${h.user}\\.kiro\\settings\\mcp.json"),
+        ("antigravity", "${h.user}\\.gemini\\antigravity\\mcp_config.json"),
+        ("fx", "${h.set("FX_HOME") ?? "${h.user}\\.fx"}\\mcp.json"),
+    ]
+}
+
+/// As a person writes it.
+priv fn Homes.short(h: Homes, path: str) -> str {
+    let (all, user) = (std.text.replace(path, "\\", "/"), std.text.replace(h.user, "\\", "/"))
+    if all == user { return "~/" }
+    if user != "" && std.text.starts_with(all, "$user/") { "~${all[user.len()..all.len()]}" } else { path.clone() }
+}
+
+/// Every server is there once, with all the places that name it. A file that is missing or broken names none.
+pub fn found(homes: Homes) -> Vec<Found> needs { std.sys.Fs } {
+    let all: Vec<Found> = []
+    for (agent, path) in homes.files() {
+        let said = std.sys.Fs.read_text(path) catch { _ => continue }
+        for it in read(agent, said) {
+            let project = if it.project is .Some(folder) { Option.Some(homes.short(folder)) } else { Option<str>.None }
+            let source = Source { agent: agent.clone(), file: homes.short(path), project, off: it.off }
+            let .Some(at) = all.find_index({ known => known.setup == it.setup && known.unsupported == it.unsupported }) else {
+                all.push(Found { setup: it.setup.clone(), unsupported: it.unsupported, dropped: it.dropped.clone(), from: [source] })
+                continue
+            }
+            all[at].from.push(source)
+            for name in it.dropped { if !all[at].dropped.contains(name) { all[at].dropped.push(name.clone()) } }
+        }
+    }
+    all
+}
+
+/// The names of those that Codex has settings of in a session there, wherever these are.
+fn of_codex(home: str, workdir: str) -> Vec<str> needs { std.sys.Fs } {
+    let files: Vec<str> = ["$home\\config.toml"]
+    let at = workdir.clone()
+    loop {
+        files.push("$at\\.codex\\config.toml")
+        at = crucibled.disk.parent(at)
+        if at == "" { break }
+    }
+    let names: Vec<str> = []
+    for it in files {
+        let said = std.sys.Fs.read_text(it) catch { _ => continue }
+        for one in codex(said) { names.push(one.setup.name.clone()) }
+    }
+    names
+}
+
+priv fn read(agent: str, said: str) -> Vec<Stated> {
+    match agent {
+        "claude" => claude(said),
+        "codex" => codex(said),
+        _ => listed(crucibled.wire.parsed(said).root()),
+    }
+}
+
+/// A name that stands for a value of the environment, alone or behind how it signs in. Anything else beside it may be the
+/// secret itself, as in `$${TOKEN:-abc}`.
+fn refers(value: str) -> bool {
+    let bare = value.clone()
+    for it in ["Bearer ", "Basic ", "Token "] {
+        if std.text.starts_with(value, it) {
+            bare = value[it.len()..value.len()].clone()
+            break
+        }
+    }
+    if bare.len() < 4 || !std.text.starts_with(bare, "$${") || !std.text.ends_with(bare, "}") { return false }
+    let name = bare[2..bare.len() - 1].clone()
+    if std.text.starts_with(name, "env:") { name = name[4..name.len()].clone() }
+    if name == "" || name.byte(0) >= '0' && name.byte(0) <= '9' { return false }
+    for i in 0..name.len() { if !std.text.is_ascii_alnum(name.byte(i)) && name.byte(i) != '_' { return false } }
+    true
+}
+
+/// The names and values of an object, by name.
+priv fn by_name(n: std.json.DocNode) -> Vec<(str, str)> {
+    let all = crucibled.wire.fields(n)
+    all.sort_by { one, other => std.Ord.cmp(one.0, other.0) }
+    all
+}
+
+priv fn text(n: std.json.DocNode, key: str) -> Option<str> { if n.get(key) is .Some(it) { it.as_str() } else { .None } }
+
+priv fn first(n: std.json.DocNode, keys: Vec<str>) -> Option<str> {
+    for key in keys { if text(n, key) is .Some(it) { return .Some(it) } }
+    .None
+}
+
+priv fn texts(n: std.json.DocNode, key: str) -> Vec<str> {
+    let all: Vec<str> = []
+    if n.get(key) is .Some(list) && list.is_array() { for i in 0..list.len() { if list.at(i) is .Some(it) && it.as_str() is .Some(said) { all.push(said) } } }
+    all
+}
+
+/// The variables or headers in an object that are texts.
+priv fn pairs(n: std.json.DocNode, key: str) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = []
+    let .Some(object) = n.get(key) else { return all }
+    for (name, value) in by_name(object) { if crucibled.wire.parsed(value).root().as_str() is .Some(said) { all.push((name.clone(), said)) } }
+    all
+}
+
+/// Variables or headers, and which of them have a value that stays here.
+priv fn values(all: Vec<(str, str)>, mut secrets: Vec<str>) -> Vec<Vec<str>> {
+    let made: Vec<Vec<str>> = []
+    for (name, value) in all {
+        if refers(value) { made.push([name.clone(), value.clone()]) } else {
+            secrets.push(name.clone())
+            made.push([name.clone(), ""])
+        }
+    }
+    made
+}
+
+/// What stands there that Crucible has no place for.
+priv fn dropped(entry: std.json.DocNode, known: Vec<str>) -> Vec<str> { by_name(entry).filter({ it => !known.contains(it.0) }).map { it => it.0.clone() } }
+
+/// The form that all of them but Codex share.
+priv fn listed(said: std.json.DocNode) -> Vec<Stated> {
+    let all: Vec<Stated> = []
+    let .Some(servers) = said.get("mcpServers") else { return all }
+    for (name, written) in by_name(servers) {
+        let doc = crucibled.wire.parsed(written)
+        let entry = doc.root()
+        let setup = Setup.new(name)
+        if text(entry, "command") is .Some(command) {
+            setup.command = command
+            setup.args = texts(entry, "args")
+            setup.env = values(pairs(entry, "env"), mut setup.secrets)
+        } else {
+            let .Some(url) = first(entry, ["url", "serverUrl", "httpUrl"]) else { continue }
+            setup.url = .Some(url)
+            setup.headers = values(pairs(entry, "headers"), mut setup.secrets)
+        }
+        let off = entry.get("disabled") is .Some(it) && it.as_bool() == Option.Some(true) || entry.get("enabled") is .Some(it) && it.as_bool() == Option.Some(false)
+        all.push(Stated {
+            unsupported: setup.url is .Some(_) && text(entry, "type") == Option.Some("sse"), setup, off, project: .None,
+            dropped: dropped(entry, ["type", "command", "args", "env", "url", "serverUrl", "httpUrl", "headers", "disabled", "enabled"]),
+        })
+    }
+    all
+}
+
+/// Its own file names those for everywhere, and those of each project.
+priv fn claude(said: str) -> Vec<Stated> {
+    let doc = crucibled.wire.parsed(said)
+    let all = listed(doc.root())
+    let .Some(projects) = doc.root().get("projects") else { return all }
+    for (folder, project) in by_name(projects) {
+        for it in listed(crucibled.wire.parsed(project).root()) { all.push(Stated { project: .Some(folder.clone()), ..it.clone() }) }
+    }
+    all
+}
+
+priv fn codex(said: str) -> Vec<Stated> {
+    let all: Vec<Stated> = []
+    let doc = crucibled.wire.parsed(crucibled.toml.json(said) ?? "null")
+    let .Some(servers) = doc.root().get("mcp_servers") else { return all }
+    for (name, written) in by_name(servers) {
+        let doc = crucibled.wire.parsed(written)
+        let entry = doc.root()
+        let setup = Setup.new(name)
+        // Codex goes on without one that is not set, so an empty value stands for it.
+        if text(entry, "command") is .Some(command) {
+            setup.command = command
+            setup.args = texts(entry, "args")
+            setup.env = values(pairs(entry, "env"), mut setup.secrets)
+            let known = setup.env.map { it => it[0].clone() }
+            for it in texts(entry, "env_vars") { if !known.contains(it) { setup.env.push([it.clone(), "$${$it:-}"]) } }
+        } else {
+            let .Some(url) = text(entry, "url") else { continue }
+            setup.url = .Some(url)
+            setup.headers = values(pairs(entry, "http_headers"), mut setup.secrets)
+            let known = setup.headers.map { it => std.text.lower(it[0]) }
+            if text(entry, "bearer_token_env_var") is .Some(it) && !known.contains("authorization") { setup.headers.push(["Authorization", "Bearer $${$it}"]) }
+            for (header, it) in pairs(entry, "env_http_headers") { if !known.contains(std.text.lower(header)) { setup.headers.push([header.clone(), "$${$it:-}"]) } }
+        }
+        all.push(Stated {
+            setup, unsupported: false, off: entry.get("enabled") is .Some(it) && it.as_bool() == Option.Some(false), project: .None,
+            dropped: dropped(entry, ["command", "args", "env", "env_vars", "url", "bearer_token_env_var", "http_headers", "env_http_headers", "enabled"]),
+        })
+    }
+    all
+}

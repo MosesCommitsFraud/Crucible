@@ -1,0 +1,230 @@
+/// MCP servers set up in Crucible itself, for every session or for those of one project. They go to the agent with each
+/// session; the agent's own settings stay as they are. Secrets stay here: a window only learns that there is one. As in
+/// Rust (`apps/daemon/src/setups.rs`).
+namespace crucibled.mcp
+
+/// A client that the user registered by themselves.
+@derive(std.Json, std.Eq)
+pub struct Client {
+    pub id: str,
+    /// Empty where a window gets it. What it sends back empty stays as it is while `kept` is set.
+    @std.Json(omit_empty: true) pub secret: str = "",
+    /// There is a secret.
+    pub kept: bool = false,
+    /// Who signs the user in, if it is not the server itself.
+    pub issuer: str = "",
+    /// Where tokens come from, if it is another server than the issuer.
+    pub tokens: str = "",
+}
+
+@derive(std.Json, std.Eq)
+pub struct Setup {
+    pub name: str,
+    pub project: Option<str> = Option.None,
+    /// The program that serves it, empty for one over HTTP.
+    pub command: str = "",
+    @std.Json(default: true) pub args: Vec<str>,
+    /// Each with its name and its value.
+    @std.Json(default: true) pub env: Vec<Vec<str>>,
+    /// Where it answers over HTTP, instead of a program.
+    pub url: Option<str> = Option.None,
+    /// How one over HTTP knows who asks: sent as `Authorization: Bearer`. It is kept as one of the headers.
+    @std.Json(omit_empty: true) pub token: Option<str> = Option.None,
+    @std.Json(omit_empty: true, default: true) pub headers: Vec<Vec<str>>,
+    /// The variables and headers whose values stay here. A window gets them empty, and what it sends back empty stays
+    /// as it is.
+    @std.Json(omit_empty: true, default: true) pub secrets: Vec<str>,
+    /// It is kept, but no agent gets it.
+    @std.Json(omit_empty: true) pub off: Option<bool> = Option.None,
+    /// Who Crucible is to the server that signs the user in, if it cannot introduce itself there.
+    @std.Json(omit_empty: true) pub client: Option<Client> = Option.None,
+}
+
+pub fn Setup.new(name: str) -> Setup { Setup { name: name.clone(), args: [], env: [], headers: [], secrets: [] } }
+
+pub fn Setup.is_off(s: Setup) -> bool { s.off == Option.Some(true) }
+
+priv const HEADER: str = "Authorization"
+priv const FILE: str = "mcp-servers.json"
+
+/// All that has to do with MCP servers, skills and plugins of agents, as far as the loop knows it.
+pub struct Mcp {
+    folder: str,
+    /// What the daemon found in its environment.
+    environment: Vec<(str, str)>,
+    /// All servers with their secrets.
+    pub all: Vec<Setup>,
+    /// What is switched off, by account, sorted. What is off for all accounts is under [[ALL]].
+    off: std.Map<str, Vec<str>>,
+    /// What servers gave for a sign-in.
+    pub grants: std.Map<str, Grant>,
+    brought: Brought,
+}
+
+/// With nothing in it, until it is opened.
+pub fn Mcp.new() -> Mcp { Mcp { folder: "", environment: [], all: [], off: std.Map.new(), grants: std.Map.new(), brought: Brought.new() } }
+
+/// What was kept. A file that cannot be read counts as none.
+pub fn Mcp.open(folder: str, environment: Vec<str>) -> Mcp needs { crucibled.win.Sys, std.sys.Fs } {
+    let m = Mcp.new()
+    m.folder = folder.clone()
+    for it in environment { if crucibled.git.cut(it, "=") is .Some(pair) { m.environment.push(pair) } }
+    if crucibled.private.read("$folder\\$FILE") is .Some(text) {
+        let all = std.json.decode<Vec<Setup>>(text) catch { std.json.Bad { .. } => [] }
+        for it in all { if it.is_whole() { m.all.push(with_headers(it)) } }
+    }
+    m.off = switched_off(folder)
+    m.grants = granted(folder)
+    m
+}
+
+/// Names and values always come in pairs.
+fn Setup.is_whole(s: Setup) -> bool { s.env.all({ it => it.len() == 2 }) && s.headers.all({ it => it.len() == 2 }) }
+
+/// Its token is one of the headers, and a secret.
+priv fn with_headers(server: Setup) -> Setup {
+    let made = server.clone()
+    if !made.is_off() { made.off = .None }
+    if made.token is .Some(token) {
+        made.headers.push([HEADER.clone(), "Bearer $token"])
+        made.token = .None
+        made.secrets.push(HEADER.clone())
+    }
+    made
+}
+
+/// As a window sees them.
+pub fn Mcp.told(m: Mcp) -> Vec<Setup> {
+    m.all.map { it =>
+        let told = it.clone()
+        for one in mut told.env { if it.secrets.contains(one[0]) { one[1] = "" } }
+        for one in mut told.headers { if it.secrets.contains(one[0]) { one[1] = "" } }
+        if it.client is .Some(client) { told.client = .Some(Client { kept: client.secret != "", secret: "", ..client.clone() }) }
+        told
+    }
+}
+
+pub fn Mcp.setup(m: Mcp, name: str, project: Option<str>) -> Option<Setup> { m.all.find { it => it.name == name && it.project == project } }
+
+/// Those for a session in `project`: the project's own, and those for everywhere that it has no own of.
+fn Mcp.setups_of(m: Mcp, project: Option<str>) -> Vec<Setup> {
+    let own = m.all.filter { it => it.project is .Some(_) && it.project == project }
+    let here = m.all.filter { it => it.project is .None && !own.any({ one => one.name == it.name }) }
+    here.append_move(own)
+    here
+}
+
+/// The same with what they need from the environment. One that needs something that is not there is left out, and
+/// `missing` says so.
+fn Mcp.ready(m: Mcp, project: Option<str>, mut missing: Vec<str>) -> Vec<Setup> {
+    let all: Vec<Setup> = []
+    for it in m.setups_of(project) {
+        if it.is_off() { continue }
+        let made = it.clone()
+        let lacks: Option<(str, str)> = .None
+        for one in mut made.env { if lacks is .None { if fill_in(one[1], m.environment) is .Ok(said) { one[1] = said } else { lacks = .Some((one[0].clone(), needed(one[1], m.environment))) } } }
+        for one in mut made.headers { if lacks is .None { if fill_in(one[1], m.environment) is .Ok(said) { one[1] = said } else { lacks = .Some((one[0].clone(), needed(one[1], m.environment))) } } }
+        if lacks is .Some((name, needs)) { missing.push("MCP server ${it.name} is left out: $name needs $needs, which is not set") } else { all.push(made) }
+    }
+    all
+}
+
+priv fn needed(said: str, known: Vec<(str, str)>) -> str { match fill_in(said, known) { .Err(name) => name.clone(), .Ok(_) => "" } }
+
+/// With `${NAME}` and `${NAME:-otherwise}` replaced by what is `known`, or the name of what is missing.
+fn fill_in(said: str, known: Vec<(str, str)>) -> std.Result<str, str> {
+    let (all, rest) = ("", said.clone())
+    while crucibled.git.cut(rest, "$${") is .Some((before, after)) {
+        let .Some((inside, behind)) = crucibled.git.cut(after, "}") else { break }
+        if std.text.starts_with(inside, "env:") { inside = inside[4..inside.len()].clone() }
+        let (name, usual) = match crucibled.git.cut(inside, ":-") { .Some((name, usual)) => (name.clone(), Option.Some(usual.clone())), .None => (inside.clone(), Option<str>.None) }
+        let value: Option<str> = .None
+        // Windows does not care how the name of a variable is capitalized.
+        for it in known { if std.text.lower(it.0) == std.text.lower(name) && !(usual is .Some(_) && it.1 == "") { value = .Some(it.1.clone()) } }
+        let value = value ?? usual ?? return .Err(name)
+        all.push(before)
+        all.push(value)
+        rest = behind
+    }
+    all.push(rest)
+    .Ok(all)
+}
+
+/// Adds the server, or replaces the one of the same name for the same place.
+pub fn Mcp.set(mut m: Mcp, server: Setup) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    m.put(server)?
+    m.keep_setups()?
+}
+
+fn Mcp.put(mut m: Mcp, server: Setup) fails { crucibled.Refusal } {
+    if !server.is_whole() { fail crucibled.invalid("malformed control message: a variable or header has a name and a value") }
+    let server = with_headers(server)
+    let at = m.all.find_index { it => it.name == server.name && it.project == server.project }
+    if at is .Some(at) {
+        let old = m.all[at].clone()
+        let secrets = server.secrets.clone()
+        for it in mut server.env { if it[1] == "" && secrets.contains(it[0]) { it[1] = old.secret_of(it[0]) } }
+        for it in mut server.headers { if it[1] == "" && secrets.contains(it[0]) { it[1] = old.secret_of(it[0]) } }
+        if server.client is .Some(client) && old.client is .Some(before) && client.kept && client.secret == "" {
+            server.client = .Some(Client { secret: before.secret.clone(), ..client.clone() })
+        }
+    }
+    check(server)?
+    if at is .Some(at) { m.all[at] = server } else { m.all.push(server) }
+}
+
+/// The value of one that was a secret.
+priv fn Setup.secret_of(s: Setup, name: str) -> str {
+    for it in s.env { if it[0] == name && s.secrets.contains(name) { return it[1].clone() } }
+    for it in s.headers { if it[0] == name && s.secrets.contains(name) { return it[1].clone() } }
+    ""
+}
+
+pub fn Mcp.remove(mut m: Mcp, name: str, project: Option<str>) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    m.all = m.all.filter { it => !(it.name == name && it.project == project) }
+    m.keep_setups()?
+}
+
+priv fn Mcp.keep_setups(m: Mcp) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    crucibled.private.write("${m.folder}\\$FILE", crucibled.bytes_of(std.json.encode_pretty(m.all)).view_of())?
+}
+
+priv fn is_plain(name: str) -> bool {
+    for i in 0..name.len() { if !(std.text.is_ascii_alnum(name.byte(i)) || name.byte(i) == '-' || name.byte(i) == '_') { return false } }
+    name != ""
+}
+
+/// What the agents would refuse or misread.
+priv fn check(server: Setup) fails { crucibled.Refusal } {
+    let name = server.name
+    if !is_plain(name) { fail crucibled.invalid("“$name” is no name for a server: letters, digits, - and _ only") }
+    if name == crucibled.speech.CRUCIBLE { fail crucibled.invalid("“$name” is Crucible's own server") }
+    if server.url is .Some(url) {
+        if !std.text.starts_with(url, "https://") && !std.text.starts_with(url, "http://") { fail crucibled.invalid("$url is no address over HTTP") }
+        if server.command != "" { fail crucibled.invalid("a server has a program or an address, not both") }
+    }
+    if server.client is .Some(client) && std.text.trim(client.id) == "" { fail crucibled.invalid("a client needs an ID") }
+    if server.url is .None && std.text.trim(server.command) == "" { fail crucibled.invalid("a server needs a program or an address") }
+    for it in server.env { if is_bad(it[0], false) { fail crucibled.invalid("“${it[0]}” is no name for a variable or a header") } }
+    for it in server.headers { if is_bad(it[0], true) { fail crucibled.invalid("“${it[0]}” is no name for a variable or a header") } }
+}
+
+priv fn is_bad(name: str, header: bool) -> bool {
+    name == "" || std.text.contains(name, "=") || std.text.split_whitespace(name).len() != 1 || std.text.trim(name) != name || header && std.text.contains(name, ":")
+}
+
+/// All headers of one, with the one for the token.
+fn Setup.sent(s: Setup) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = s.headers.map { it => (it[0].clone(), it[1].clone()) }
+    if s.token is .Some(token) { all.push((HEADER.clone(), "Bearer $token")) }
+    all
+}
+
+/// Those that a session in `project` gets, with what the servers want to see that the user is signed in to.
+pub fn Mcp.served(m: Mcp, project: Option<str>, now: u64, mut missing: Vec<str>) -> Vec<crucibled.speech.Server> {
+    m.ready(project, mut missing).map { it =>
+        let one = it.clone()
+        if !one.has_token() && m.grant(one) is .Some(grant) && !grant.ends_in(now, 0) { one.token = .Some(grant.token.clone()) }
+        crucibled.speech.Server { name: one.name.clone(), command: one.command.clone(), arguments: one.args.clone(), variables: one.env.map({ pair => (pair[0].clone(), pair[1].clone()) }), url: one.url.clone(), headers: one.sent() }
+    }
+}

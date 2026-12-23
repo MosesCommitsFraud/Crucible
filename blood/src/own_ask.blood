@@ -8,7 +8,7 @@ fn answer(mut out: std.bytes.Bytes, id: u64, text: str, failed: bool) {
 
 /// Answers what is asked about the tools. False if it is about something else.
 pub fn ask(client: u64, asked: crucibled.messages.Asked, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) -> bool
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     let m = asked.message
     match asked.call {
         "run" => {
@@ -87,7 +87,7 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, agents: crucibled.agent
 }
 
 /// What a command of the user means for the agents that work together.
-priv fn looks_on(body: std.json.Cursor, mut engine: crucibled.engine.Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.json.Bad } {
+priv fn looks_on(body: std.json.Cursor, mut engine: crucibled.engine.Engine) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.json.Bad } {
     let name = body.field("command")?.as_str()?
     if name != "send" && name != "stop" { return }
     let .Some(thread) = body.opt_str("thread")? else { return }

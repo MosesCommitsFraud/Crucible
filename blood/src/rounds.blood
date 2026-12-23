@@ -35,6 +35,7 @@ pub fn Rounds.wake(mut r: Rounds, mut hands: crucibled.hands.Hands, mut agents: 
     engine.after_limits()
     engine.compact()
     engine.settle(agents.busy())
+    hands.renew(engine)
     r.keep_up(mut hands, engine, now)
     if r.tidied is .None || r.tidied is .Some(at) && now.saturating_sub(at) >= TIDY {
         r.tidied = .Some(now)

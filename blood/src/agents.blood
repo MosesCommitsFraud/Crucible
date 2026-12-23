@@ -299,6 +299,23 @@ priv fn Agents.place(a: Agents, it: Account) -> crucibled.speech.Place {
     crucibled.speech.Place { folder: it.folder(a.accounts.folder, a.places), home: a.places.home.clone(), environment }
 }
 
+/// What the agent of an account is, and where it has what is its own.
+pub fn Agents.whereabouts(a: Agents, account: str) -> Option<(crucibled.speech.Kind, crucibled.speech.Place)> {
+    if a.accounts.get(account) is .Some(it) { .Some((it.kind, a.place(it))) } else { .None }
+}
+
+/// Where the agents have the settings of the user.
+pub fn Agents.homes(a: Agents) -> crucibled.mcp.Homes {
+    crucibled.mcp.Homes { user: a.places.home.clone(), claude: a.home_of("claude"), codex: a.home_of("codex"), environment: a.places.environment.map { it => variable(it) } }
+}
+
+/// The folder that the user set for an account.
+priv fn Agents.home_of(a: Agents, account: str) -> Option<str> {
+    let .Some(it) = a.accounts.get(account) else { return .None }
+    let home = std.text.trim(it.setup.home).clone()
+    if home == "" { .None } else { .Some(a.places.expanded(home)) }
+}
+
 /// The accounts whose programs keep records of their conversations, in the order of their ids.
 pub fn Agents.sources(a: Agents) -> Vec<crucibled.history.Source> {
     let all: Vec<crucibled.history.Source> = []
@@ -543,7 +560,7 @@ priv fn Agents.must_wait(a: Agents, effect: crucibled.state.Effect, engine: cruc
 }
 
 /// Keeps what cannot be done yet. False if it can.
-priv fn Agents.postpones(mut a: Agents, effect: crucibled.state.Effect, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine, now: u64) -> bool needs { crucibled.win.Sys, std.sys.Clock, std.sys.Random } {
+priv fn Agents.postpones(mut a: Agents, effect: crucibled.state.Effect, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine, now: u64) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let thread = thread_of(effect)
     if thread == "" { return false }
     if effect is .Close { .. } || effect is .Kill { .. } {
@@ -829,6 +846,7 @@ priv fn Agents.do_now(mut a: Agents, effect: crucibled.state.Effect, mut port: c
                     },
                 }
                 prompt.text.push(crucibled.documents.told(engine.folder, attachments))
+                if engine.state.threads.get_view(thread) is .Some(kept) { prompt = prompt.call(engine.mcp.known_skills(kept.it.account, kept.it.project)) }
             }
             a.sessions[at].carry_out(effect, prompt, mut a.ids, now)
             a.sessions[at].serving.go_on(mut port, now)
@@ -896,7 +914,9 @@ priv fn Agents.deliver(mut a: Agents, thread: str, text: str, attachments: Vec<c
     let now = crucibled.engine.now()
     let prompt = try {
         let prompt = crucibled.speech.Prompt.new(crucibled.quotes.told(text), attachments)?
-        prompt.text = engine.told(record, "${prompt.text}${crucibled.documents.told(engine.folder, attachments)}")
+        prompt.text.push(crucibled.documents.told(engine.folder, attachments))
+        prompt = prompt.call(engine.mcp.known_skills(record.account, record.project))
+        prompt.text = engine.told(record, prompt.text)
         a.open(record, mut port, mut engine, now)?
         prompt
     } catch {
@@ -909,21 +929,28 @@ priv fn Agents.deliver(mut a: Agents, thread: str, text: str, attachments: Vec<c
 }
 
 /// What a thread's session is opened with.
-priv fn spec_of(t: crucibled.model.Thread, mut engine: crucibled.engine.Engine) -> crucibled.speech.Spec needs { std.sys.Clock, std.sys.Random } {
+priv fn Agents.spec_of(a: Agents, t: crucibled.model.Thread, mut engine: crucibled.engine.Engine) -> crucibled.speech.Spec needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let extras: Vec<(str, str)> = []
     t.extras.for_each { name, chosen => extras.push((name.clone(), chosen.clone())) }
     extras.sort_by { one, other => std.Ord.cmp(one.0, other.0) }
     let unsigned = engine.state.repos.of(t.project).1
+    let missing: Vec<str> = []
+    let servers = engine.mcp.served(t.project, crucibled.engine.now(), mut missing)
+    for it in missing { crucibled.log.note(engine.log, it) }
+    let kind = crucibled.mcp.kind_of(engine.accounts, t.account) ?? ""
+    let homes = a.homes()
+    homes.codex = a.home_of(t.account)
+    let never = if a.accounts.get(t.account) is .Some(it) && it.setup.idle is .Some(idle) { idle == .Never } else { engine.state.terms.idle == "never" }
     crucibled.speech.Spec {
         thread: t.id.clone(), workdir: t.workdir.clone(), native: if t.lost { .None } else { t.native.clone() }, from: if t.lost { .None } else { t.from.clone() },
-        model: t.model.clone(), effort: t.effort.clone(), extras, mode: t.mode, off: [], crucible: engine.own.crucible(t.id), servers: [], asks_to_compact: true, goal: t.goal.clone(),
+        model: t.model.clone(), effort: t.effort.clone(), extras, mode: t.mode, off: engine.mcp.goes_without(t.account, kind, t.project, t.workdir, homes.of_codex()), crucible: engine.own.crucible(t.id), servers, asks_to_compact: !never, goal: t.goal.clone(),
         unsigned, note: crucibled.own.note(crucibled.own.groups_off(engine, t.project), unsigned),
     }
 }
 
 /// The same as things are now. A token was made new meanwhile, or a setting changed: that is no reason to stop what runs.
-priv fn Agents.wanted(a: Agents, record: crucibled.model.Thread, mut engine: crucibled.engine.Engine) -> crucibled.speech.Spec needs { std.sys.Clock, std.sys.Random } {
-    let spec = spec_of(record, mut engine)
+priv fn Agents.wanted(a: Agents, record: crucibled.model.Thread, mut engine: crucibled.engine.Engine) -> crucibled.speech.Spec needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let spec = a.spec_of(record, mut engine)
     if !(engine.state.active_turn(record.id) is .Some(it) && it.state != .Starting) { return spec }
     for it in a.sessions {
         if it.thread != record.id { continue }

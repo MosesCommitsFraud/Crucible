@@ -253,3 +253,66 @@ fn tell_user(mut engine: crucibled.engine.Engine, thread: str, given: Given) nee
     let id = engine.own.new_id()
     engine.hear(thread, .Item { id, kind: .Text { text } })
 }
+
+/// `mcp_servers`. What is in the variables and headers of a server is shown to nobody.
+fn servers(mut engine: crucibled.engine.Engine, thread: str, given: Given, agreed: bool) -> Outcome needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let project = project_of(engine, thread) ?? fail crucibled.invalid("this thread is in no project")
+    let act = given.said("act") ?? ""
+    if act == "list" { return .Said(listed_servers(engine.mcp.all, project)) }
+    if act != "set" && act != "remove" { fail crucibled.invalid("act is one of list, set and remove") }
+    let server: Option<crucibled.mcp.Setup> = if act == "set" { .Some(wished_server(given, project)?) } else { .None }
+    let name = server_name(given)?
+    if act == "remove" && engine.mcp.setup(name, .Some(project.clone())) is .None { fail crucibled.Refusal { kind: "not_found", message: "this project has no such server of its own" } }
+    engine.own.only_reads(thread)?
+    // A server is a program that runs without asking, so whoever adds one has to be allowed that much.
+    if !(engine.state.threads.get_view(thread) is .Some(kept) && kept.it.mode == .Full) { fail refused("only a thread that may do everything without asking sets up servers") }
+    if !agreed {
+        return .Asks { title: if server is .Some(it) {
+            if it.url is .Some(url) { "Give the agents of this project the MCP server $name at $url" } else { "Give the agents of this project the MCP server $name, which runs: ${line_of(it)}" }
+        } else { "Remove the MCP server $name of this project" } }
+    }
+    if server is .None { engine.mcp.remove(name, .Some(project))? }
+    engine.mcp.change(name, server)?
+    .Said("Done. Agents get to know it with their next session.")
+}
+
+priv fn line_of(it: crucibled.mcp.Setup) -> str {
+    let all: Vec<str> = [it.command.clone()]
+    for one in it.args { all.push(one.clone()) }
+    std.text.join(all, " ")
+}
+
+priv fn server_name(given: Given) -> str fails { crucibled.Refusal } {
+    let name = given.text("name") ?? ""
+    let fine = name != "" && name.len() <= 40 && std.text.lower(name) != crucibled.speech.CRUCIBLE
+    for i in 0..name.len() { if !std.text.is_ascii_alnum(name.byte(i)) && name.byte(i) != '-' && name.byte(i) != '_' { fine = false } }
+    if !fine { fail crucibled.invalid("name it with letters, digits, - and _") }
+    name
+}
+
+/// A server that is only for the project.
+fn wished_server(given: Given, project: str) -> crucibled.mcp.Setup fails { crucibled.Refusal } {
+    let (command, url) = (given.text("command"), given.text("url"))
+    if (command is .Some(_)) == (url is .Some(_)) { fail crucibled.invalid("give either a command or a url") }
+    if url is .Some(it) && !std.text.starts_with(it, "https://") && !std.text.starts_with(it, "http://") { fail crucibled.invalid("the url starts with https:// or http://") }
+    let setup = crucibled.mcp.Setup.new(server_name(given)?)
+    setup.project = .Some(project.clone())
+    setup.command = command ?? ""
+    setup.args = given.names("args")
+    setup.url = url
+    setup.env = given.pairs("env")
+    setup.headers = given.pairs("headers")
+    for it in setup.env { setup.secrets.push(it[0].clone()) }
+    for it in setup.headers { setup.secrets.push(it[0].clone()) }
+    setup
+}
+
+/// The MCP servers that the agents of the project get, a line each.
+fn listed_servers(all: Vec<crucibled.mcp.Setup>, project: str) -> str {
+    let lines: Vec<str> = []
+    for it in all {
+        if it.project is .Some(one) && one != project { continue }
+        lines.push("- ${it.name}: ${std.text.trim(it.url.clone() ?? line_of(it))} (${if it.project is .Some(_) { "this project" } else { "all projects" }}${if it.is_off() { ", off" } else { "" }})")
+    }
+    if lines.len() == 0 { "None is set up in Crucible." } else { std.text.join(lines, "\n") }
+}

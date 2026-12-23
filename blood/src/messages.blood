@@ -217,8 +217,6 @@ pub fn answer(asked: Asked, about: About, terminals: u64, mut engine: crucibled.
         l.respond(mut out)
     } else if asked.call == "listening" {
         none(mut out, id, "listening", "programs")
-    } else if asked.call == "skills" {
-        none(mut out, id, "skills", "skills")
     } else if asked.call == "clones" {
         none(mut out, id, "clones", "clones")
     } else if asked.call == "writing" {

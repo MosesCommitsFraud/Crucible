@@ -1,0 +1,160 @@
+namespace crucibled.mcp
+
+const HERE: str = "01900000-0000-7000-8000-000100000001"
+const THERE: str = "01900000-0000-7000-8000-000100000002"
+const THREAD: str = "01900000-0000-7000-8000-000200000001"
+
+priv fn program(name: str, project: Option<str>, command: str) -> Setup { Setup { project: project.clone(), command: command.clone(), ..Setup.new(name) } }
+
+/// Whether it was refused.
+priv fn refused(server: Setup) -> bool {
+    let m = Mcp.new()
+    m.put(server) catch { crucibled.Refusal { .. } => return true }
+    false
+}
+
+priv fn commands(all: Vec<Setup>) -> Vec<str> { all.map { it => it.command.clone() } }
+
+test "a project has its own servers and those for everywhere" {
+    let m = Mcp.new()
+    m.put(program("docs", .None, "docs-mcp"))?
+    m.put(program("db", .None, "db-mcp"))?
+    m.put(program("db", .Some(HERE), "db-mcp --read-only"))?
+    assert commands(m.setups_of(.Some(HERE))) == ["docs-mcp", "db-mcp --read-only"]
+    assert commands(m.setups_of(.Some(THERE))) == ["docs-mcp", "db-mcp"] && commands(m.setups_of(.None)) == ["docs-mcp", "db-mcp"]
+    m.put(program("docs", .None, "docs-mcp --fast"))?
+    assert m.told().len() == 3
+    // One that is off for the project takes the place of the one for everywhere, and no agent gets it.
+    m.put(Setup { off: .Some(true), ..program("docs", .Some(HERE), "docs-mcp") })?
+    let missing: Vec<str> = []
+    assert commands(m.ready(.Some(HERE), mut missing)) == ["db-mcp --read-only"]
+    assert commands(m.ready(.Some(THERE), mut missing)) == ["docs-mcp --fast", "db-mcp"] && missing.len() == 0
+}
+
+test "a secret stays with the daemon" {
+    let m = Mcp.new()
+    let missing: Vec<str> = []
+    m.put(Setup { url: .Some("https://example.com"), token: .Some("t0"), ..Setup.new("web") })?
+    let told = m.told()[0].clone()
+    assert told.token is .None && told.headers == [["Authorization", ""].to_vec()] && told.secrets == ["Authorization"]
+    // Sent back as it was told, it stays. A new one takes its place.
+    m.put(told)?
+    assert m.ready(.None, mut missing)[0].headers[0][1] == "Bearer t0"
+    told.headers[0][1] = "Bearer t1"
+    m.put(told)?
+    assert m.served(.None, 0, mut missing)[0].headers == [("Authorization", "Bearer t1")]
+}
+
+test "a value is taken from the environment" {
+    let known: Vec<(str, str)> = [("TOKEN", "t0"), ("NONE", "")]
+    assert fill_in("Bearer $${TOKEN}", known) == std.Result.Ok("Bearer t0") && fill_in("$${env:token}/$${OTHER:-x}/$${NONE:-y}", known) == std.Result.Ok("t0/x/y")
+    assert fill_in("$${OTHER}", known) == std.Result.Err("OTHER") && fill_in("a $${ b", known) == std.Result.Ok("a $${ b")
+    let m = Mcp.new()
+    m.put(Setup { env: [["A", "$${OTHER}"].to_vec()], ..program("docs", .None, "x") })?
+    let missing: Vec<str> = []
+    assert m.ready(.None, mut missing).len() == 0 && missing == ["MCP server docs is left out: A needs OTHER, which is not set"]
+}
+
+test "what an agent cannot start is refused" {
+    for it in [program("my docs", .None, "x"), program("crucible", .None, "x"), program("empty", .None, " "), Setup { url: .Some("ftp://example.com"), ..Setup.new("web") }] { assert refused(it) }
+    assert refused(Setup { env: [["A=B", "c"].to_vec()], ..program("env", .None, "x") }) && refused(Setup { env: [["A"].to_vec()], ..program("env", .None, "x") })
+    assert !refused(Setup { url: .Some("https://example.com/mcp"), ..Setup.new("web") })
+}
+
+test "what is switched off stays off and is marked" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("C:\\data")?
+        let m = Mcp { folder: "C:\\data", ..Mcp.new() }
+        m.switch("codex-1", "docs", false, [])?
+        m.switch("codex-1", "tracker", false, [])?
+        m.switch("codex-1", "tracker", true, [])?
+        m.switch("claude-1", "skill:deploy", false, [])?
+        m.switch("claude-1", "plugin:notes@market", false, [])?
+        let again = Mcp { off: switched_off("C:\\data"), ..Mcp.new() }
+        assert again.off_of("codex-1") == ["docs"] && again.off_of("none").len() == 0 && again.off_of("claude-1") == ["plugin:notes@market", "skill:deploy"]
+        let marked = again.mark("codex-1", [server("tracker", .Ready)], [])
+        assert marked.map({ it => (it.name.clone(), it.switched_off) }) == [("tracker", false), ("docs", true)]
+        // A skill or a plugin is no server.
+        assert again.mark("claude-1", [], []).len() == 0
+        let skills: Vec<crucibled.model.Skill> = ["deploy", "notes"].to_vec().map { it => crucibled.model.Skill { name: it.clone(), text: "/$it", source: .None } }
+        assert again.mark_skills("claude-1", skills).map({ it => it.switched_off }) == [true, false]
+        assert again.mark_plugins("claude-1", [crucibled.model.Plugin { name: "notes", id: "notes@market" }])[0].switched_off
+    }
+}
+
+test "what is off for all can come back for one" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("C:\\data")?
+        let m = Mcp { folder: "C:\\data", ..Mcp.new() }
+        m.bar("docs", true)?
+        assert m.barred() == ["docs"] && m.off_of("codex").len() == 0
+        let docs = [server("docs", .Failed)].to_vec()
+        assert m.mark("codex", docs, [])[0].switched_off && !m.mark("codex", docs, ["docs"])[0].switched_off
+        assert m.goes_without("claude", "claude", .None, "C:\\w", "C:\\none") == ["docs"]
+        // Codex only knows what is in its settings, and others do not listen.
+        assert m.goes_without("codex", "codex", .None, "C:\\w", "C:\\none").len() == 0 && m.goes_without("pi", "pi", .None, "C:\\w", "C:\\none").len() == 0
+        std.sys.Fs.make_dir_all("C:\\w\\.codex")?
+        std.sys.Fs.write("C:\\w\\.codex\\config.toml", crucibled.bytes_of("[mcp_servers.docs]\ncommand = \"x\"\n").into_vec())?
+        assert m.goes_without("codex", "codex", .None, "C:\\w\\deep", "C:\\none") == ["docs"]
+        m.put(program("docs", .None, "own"))?
+        assert m.goes_without("claude", "claude", .None, "C:\\w", "C:\\none").len() == 0
+        m.switch("codex", "docs", true, ["claude", "codex"])?
+        assert m.barred().len() == 0 && !m.mark("codex", docs, [])[0].switched_off && m.mark("claude", docs, [])[0].switched_off
+    }
+}
+
+priv fn server(name: str, state: crucibled.model.ServerState) -> crucibled.model.McpServer {
+    crucibled.model.McpServer { name: name.clone(), state, tools: [], problem: .None }
+}
+
+test "a server that wants a sign-in is named once until it was signed in to" {
+    let m = Mcp.new()
+    let wants = [server("notes", .SignIn), server("claude.ai Drive", .SignIn), crucibled.model.McpServer { switched_off: true, ..server("off", .SignIn) }, server("docs", .Failed)].to_vec()
+    assert m.wanted(THREAD, wants) == ["notes"] && m.wanted(THREAD, wants).len() == 0
+    assert m.wanted(THREAD, [server("notes", .Ready)]).len() == 0 && m.wanted(THREAD, wants) == ["notes"]
+    m.forget(THREAD)
+    assert m.wanted(THREAD, wants) == ["notes"]
+}
+
+test "a server is found once with all who name it and without its secrets" {
+    provide { std.sys.MemFs } {
+        for it in ["C:\\me\\.kiro\\settings", "C:\\me\\.fx"] { std.sys.Fs.make_dir_all(it)? }
+        let docs = r#""command": "npx", "args": ["-y", "docs"], "env": { "KEY": "s3cret", "HOST": "${HOST}" } }"#
+        let old = r#"{ "C:/me/shop": { "mcpServers": { "old": { "type": "sse", "url": "https://a.example" } } } }"#
+        std.sys.Fs.write("C:\\me\\.claude.json", crucibled.bytes_of("{ \"mcpServers\": { \"docs\": { $docs }, \"projects\": $old }").into_vec())?
+        std.sys.Fs.write("C:\\me\\.kiro\\settings\\mcp.json", crucibled.bytes_of("{ \"mcpServers\": { \"docs\": { \"disabled\": true, \"timeout\": 5, $docs } }").into_vec())?
+        std.sys.Fs.write("C:\\me\\.fx\\mcp.json", crucibled.bytes_of("{ broken").into_vec())?
+        let all = found(Homes { user: "C:\\me", claude: .None, codex: .None, environment: [] })
+        assert all.len() == 2 && all[0].setup.command == "npx" && all[0].setup.args.len() == 2 && all[0].setup.secrets == ["KEY"]
+        assert all[0].setup.env == [["HOST", "$${HOST}"].to_vec(), ["KEY", ""].to_vec()] && all[0].dropped == ["timeout"]
+        assert all[0].from.map({ it => (it.agent.clone(), it.file.clone(), it.off) }) == [("claude", "~/.claude.json", false), ("kiro", "~/.kiro/settings/mcp.json", true)]
+        assert all[1].unsupported && all[1].from[0].project == Option.Some("~/shop") && !std.text.contains(std.json.encode(all), "s3cret")
+    }
+}
+
+test "only a plain reference is told" {
+    assert refers("$${TOKEN}") && refers("Bearer $${env:TOKEN}")
+    for it in ["$${TOKEN:-sk-1}", "abc$${TOKEN}", "$${}", "sk-1", "$${1A}"] { assert !refers(it) }
+}
+
+test "a client of one's own keeps its secret from strangers" {
+    let own = Setup { url: .Some("https://a.example/mcp"), client: .Some(Client { id: "mine", secret: "s3cret" }), ..Setup.new("notes") }
+    assert own.issuer_fits("https://a.example/auth") && !own.issuer_fits("https://b.example") && !own.tokens_fit("https://a.example", "https://b.example/token")
+    let named = Setup { client: .Some(Client { id: "mine", secret: "s3cret", issuer: "https://b.example/", tokens: "https://c.example/token" }), ..own.clone() }
+    assert named.issuer_fits("https://b.example") && !named.issuer_fits("https://a.example") && named.tokens_fit("https://b.example", "https://c.example/token")
+    assert own.fits(true, "mine", "https://a.example", "https://a.example/token") && !own.fits(true, "other", "https://a.example", "https://a.example/token")
+    assert !own.fits(false, "mine", "https://a.example", "https://a.example/token")
+    let grant = Grant { token: "t", tokens: "https://a.example/token", issuer: "https://a.example", client: "mine", own: true, until: .Some(10) }
+    let grants: std.Map<str, Grant> = std.Map.new()
+    grants.insert("notes https://a.example/mcp", grant)
+    assert own.granted(grants) is .Some(_) && Setup { url: .Some("https://a.example/other"), ..own.clone() }.granted(grants) is .None
+    let m = Mcp { grants, all: [own], ..Mcp.new() }
+    let missing: Vec<str> = []
+    assert m.served(.None, 9, mut missing)[0].headers == [("Authorization", "Bearer t")] && m.served(.None, 10, mut missing)[0].headers.len() == 0
+    assert m.ending(0).len() == 1
+}
+
+test "what stands in an address is read as it was written" {
+    assert quoted("a b/ü~") == "a%20b%2F%C3%BC~" && part("http://x/?a=1&code=a%2Bb+c%C3%BC&state=#x", "code") == Option.Some("a+b cü")
+    assert part("http://x/?code=%zz", "code") is .None && part("http://x/", "code") is .None && part("x?state=1#state=2", "state") == Option.Some("1")
+}

@@ -18,6 +18,11 @@ pub enum Known {
     Tool { thread: str, name: str, given: str, extra: str },
     Bygone(crucibled.bygone.Asked),
     Files(Vec<crucibled.model.Attachment>),
+    /// The MCP servers that are set up.
+    Servers(Vec<crucibled.mcp.Setup>),
+    Homes(crucibled.mcp.Homes),
+    /// An agent whose folders are looked into for its skills, and the folder of the project.
+    Skills { account: str, project: Option<str>, agent: Option<(crucibled.speech.Kind, crucibled.speech.Place)>, root: Option<str> },
 }
 
 /// So many are done at the same time.
@@ -48,6 +53,19 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
             let place = agents.temporary()
             .Bygone(crucibled.bygone.Asked { workers: agents.workers(), project, root, home: engine.home.clone(), temporary: place })
         },
+        "mcp_states" | "mcp_sign_in" | "mcp_signed_in" | "mcp_sign_out" => .Servers(engine.mcp.all.clone()),
+        "mcp_found" => .Homes(agents.homes()),
+        "skills" => {
+            let account = asked.message.field("account")?.as_str()?
+            let project = asked.message.opt_str("project")?
+            let root: Option<str> = .None
+            if project.clone() is .Some(it) {
+                let id = crucibled.model.id(it) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") }
+                project = .Some(id.clone())
+                root = try { .Some(engine.project_place(id)?.folder.clone()) } catch { crucibled.Refusal { .. } => .None }
+            }
+            .Skills { agent: agents.whereabouts(account), account, project, root }
+        },
         "search_threads" => .Fresh(engine.unsorted()?),
         "spent" | "spent_elsewhere" | "count_elsewhere" => .Costs { sources: agents.sources(), prices: agents.accounts.prices() },
         "acp_agents" | "fetch_acp" => .Registered(agents.registered()),
@@ -64,6 +82,11 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
 /// Reads all that was not read yet, which nobody asked for.
 pub fn Errand.read(all: Vec<crucibled.agents.SecretReference>) -> Errand {
     Errand { client: 0, id: 0, call: "read_secrets", payload: std.bytes.Bytes.new(), known: .Secrets(all.clone()) }
+}
+
+/// Has the sign-ins to these MCP servers made new, which end soon.
+pub fn Errand.renew(all: Vec<crucibled.mcp.Setup>) -> Errand {
+    Errand { client: 0, id: 0, call: "renew_mcp", payload: std.bytes.Bytes.new(), known: .Servers(all.clone()) }
 }
 
 /// Something that nobody asked for.
@@ -189,6 +212,18 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             let .Bygone(it) = e.known else { return .Nothing }
             crucibled.bygone.forget(common, it, asked.field("account")?.as_str()?, asked.field("session")?.as_str()?)?
             crucibled.messages.said(mut out, e.id, "done", [])?
+        },
+        "mcp_states" | "mcp_sign_in" | "mcp_signed_in" | "mcp_sign_out" => { if e.known is .Servers(all) { crucibled.mcp.answer(common, all, e.call, e.id, asked, mut out)? } },
+        "renew_mcp" => { if e.known is .Servers(all) { let _ = crucibled.mcp.tokens(common, all)? } },
+        "mcp_found" => { if e.known is .Homes(homes) { crucibled.messages.said(mut out, e.id, "mcp_found", [("servers", std.json.encode(crucibled.mcp.found(homes)))])? } },
+        "skills" => {
+            let .Skills { account, project, agent, root } = e.known else { return .Nothing }
+            let found: Vec<crucibled.model.Skill> = []
+            if agent is .Some((kind, place)) {
+                found = match kind { .Claude => crucibled.claude.skills(place, root), .Codex => crucibled.codex.skills(place, root), _ => [] }
+            }
+            let .Brings(all) = common.ask(.Brings { account: account.clone(), project: project.clone(), found })? else { fail crucibled.Refusal.because(.Stopping) }
+            crucibled.messages.said(mut out, e.id, "skills", all)?
         },
         "tidy" => crucibled.rounds.tidy(common)?,
         "measure" => crucibled.storage.measure(common)?,

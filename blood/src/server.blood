@@ -56,6 +56,7 @@ priv fn Client.answer(mut c: Client, asked: crucibled.messages.Asked, payload: [
     let refused = try {
         // What it had to wait for is there.
         if !ready && hands.ask(c.pipe.key, asked, payload, agents, mut engine)? { return }
+        if crucibled.mcp.ask(asked, mut engine, mut c.out)? { return }
         if crucibled.own.ask(c.pipe.key, asked, agents, mut engine, mut c.out)? { return }
         if terminals.ask(c.pipe.key, asked, mut engine, mut port, crucibled.engine.now(), mut c.out)? { return }
         match agents.answer(asked, mut port, mut engine)? {
@@ -201,6 +202,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
     defer agents.end()
     engine.accounts = agents.members()
     engine.home = agents.places.home.clone()
+    engine.mcp = crucibled.mcp.Mcp.open(folder, agents.places.environment)
     agents.look(mut port, crucibled.engine.now())
     let hands = crucibled.hands.Hands.new()
     let terminals = crucibled.terminals.Terminals.new(folder)
@@ -208,6 +210,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
     // Who asked to stop. It is told before that happens.
     let ending: Option<u64> = .None
     let rounds = crucibled.rounds.Rounds.new()
+    hands.renew(engine)
     loop {
         while listener.is_ready() { welcome(mut listener, mut port, mut clients)? }
         let next = agents.wake(mut port, mut engine)

@@ -1,0 +1,205 @@
+/// What an MCP server says about its sign-in (RFC 9728), and what the server says that does it (RFC 8414). As in Rust
+/// (`apps/daemon/src/signing/discovery.rs`).
+namespace crucibled.mcp
+
+/// In seconds.
+priv const PATIENCE: u64 = 15
+/// What is said about a sign-in is short.
+priv const MOST: u64 = 262_144
+/// What a server says about its sign-in is asked for again after this long.
+priv const KNOWN: u64 = 600_000
+
+/// Where a server has people sign in.
+@derive(std.Eq)
+pub struct Desk {
+    issuer: str,
+    /// Where the user says yes.
+    page: str,
+    tokens: str,
+    /// Where Crucible can introduce itself.
+    registers: Option<str>,
+    scopes: Vec<str>,
+    basic: bool,
+}
+
+struct Reply { status: u64, body: str, challenge: Option<str> }
+
+fn Reply.text(r: Reply, name: str) -> Option<str> { if crucibled.wire.parsed(r.body).root().get(name) is .Some(it) { it.as_str() } else { .None } }
+
+fn asked(method: str, url: str, more: Vec<str>, body: Option<str>) -> crucibled.web.Asked {
+    let headers: Vec<str> = ["Accept: application/json"]
+    for it in more { headers.push(it.clone()) }
+    crucibled.web.Asked { method: method.clone(), url: url.clone(), headers, body: body.clone(), patience: PATIENCE }
+}
+
+/// Asks all of them at the same time. Nothing for one where nobody answered.
+fn ask_all(common: crucibled.common.Common, all: Vec<crucibled.web.Asked>) -> Vec<Option<Reply>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    crucibled.web.send_all(common.places, all).map { it =>
+        let made: Option<Reply> = .None
+        if it is .Some(said) {
+            let body = if said.text.len() > MOST { "null" } else { said.text.clone() }
+            made = .Some(Reply { status: said.status, body, challenge: said.challenge.clone() })
+        }
+        made
+    }
+}
+
+/// Where something secret may go: with HTTPS anywhere, without it only to this computer.
+fn is_safe(url: str) -> bool {
+    let .Some(start) = crucibled.web.origin(url) else { return false }
+    let .Some((_, host)) = crucibled.git.cut(start, "://") else { return false }
+    if host == "" || std.text.contains(host, "@") { return false }
+    for i in 0..url.len() { if url.byte(i) <= 0x20 || url.byte(i) >= 0x7F { return false } }
+    if std.text.starts_with(url, "https://") { return true }
+    let (inside, end) = if std.text.starts_with(host, "[") { (host[1..host.len()].clone(), "]") } else { (host.clone(), ":") }
+    let name = std.text.split(inside, end)[0].clone()
+    std.text.starts_with(url, "http://") && (name == "localhost" || name == "::1" || is_loopback(name))
+}
+
+priv fn is_loopback(name: str) -> bool {
+    let parts = std.text.split(name, ".")
+    let fine = parts.len() == 4 && parts[0] == "127"
+    for it in parts {
+        let number = std.text.parse_u64(it) catch { std.Malformed { .. } | std.Overflow { .. } => 256u64 }
+        if number > 255 || it.len() > 1 && std.text.starts_with(it, "0") { fine = false }
+    }
+    fine
+}
+
+/// The server and what comes behind it, without a slash at the end.
+priv fn halves(url: str) -> (str, str) {
+    let server = crucibled.web.origin(url) ?? ""
+    let end = std.text.find_byte_from(url, server.len(), { it => it == '?' || it == '#' }) ?? url.len()
+    let path = bare(url[server.len()..end].clone())
+    (server, path)
+}
+
+/// How far the question about one server got.
+priv struct Search {
+    url: str,
+    /// What the MCP server says about itself.
+    resource: Option<str>,
+    issuer: str,
+    /// What is asked next, one after the other.
+    places: Vec<str>,
+    found: Option<Desk>,
+}
+
+/// Asks each its next question that has one, and gives what is an object. Whatever was asked is off its list.
+priv fn next_all(common: crucibled.common.Common, mut all: Vec<Search>) -> Vec<(u64, str)> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let (who, asks): (Vec<u64>, Vec<crucibled.web.Asked>) = ([], [])
+    for at in 0..all.len() {
+        if all[at].places.len() == 0 { continue }
+        who.push(at)
+        asks.push(asked("GET", all[at].places[0].clone(), [], .None))
+        all[at].places = all[at].places[1..].to_vec()
+    }
+    let answers: Vec<(u64, str)> = []
+    let said = ask_all(common, asks)
+    for i in 0..who.len() { if said[i] is .Some(it) && it.status == 200 && crucibled.wire.parsed(it.body).root().is_object() { answers.push((who[i], it.body.clone())) } }
+    answers
+}
+
+/// What those say who do it only to someone who asks without a sign-in. Another server than itself is not believed.
+priv fn challenge_all(common: crucibled.common.Common, mut all: Vec<Search>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let (who, asks): (Vec<u64>, Vec<crucibled.web.Asked>) = ([], [])
+    for at in 0..all.len() {
+        if all[at].resource is .Some(_) || all[at].url == "" { continue }
+        who.push(at)
+        asks.push(asked("GET", all[at].url.clone(), [], .None))
+    }
+    let places = ask_all(common, asks).map { it => if it is .Some(said) && said.status == 401 { metadata_in(said.challenge.clone() ?? "") } else { "" } }
+    for i in 0..who.len() {
+        let at = who[i]
+        if is_safe(places[i]) && crucibled.web.origin(places[i]) == crucibled.web.origin(all[at].url) { all[at].places.push(places[i].clone()) }
+    }
+    for (at, body) in next_all(common, mut all) { all[at].resource = .Some(body.clone()) }
+}
+
+/// Where a server says about itself how to sign in, or nothing.
+priv fn metadata_in(challenge: str) -> str {
+    let .Some((_, rest)) = crucibled.git.cut(challenge, "resource_metadata=\"") else { return "" }
+    std.text.split(rest, "\"")[0].clone()
+}
+
+/// Where each of these servers has people sign in, if it says so.
+priv fn look_up(common: crucibled.common.Common, urls: Vec<str>) -> Vec<Option<Desk>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let all = urls.map { url =>
+        let search = Search { url: if is_safe(url) { url.clone() } else { "" }, resource: .None, issuer: "", places: [], found: .None }
+        if search.url != "" {
+            let (server, path) = halves(url)
+            let place = "$server/.well-known/oauth-protected-resource"
+            search.places = if path == "" { [place] } else { ["$place$path", place] }
+        }
+        search
+    }
+    for _ in 0..2 {
+        for (at, body) in next_all(common, mut all) {
+            all[at].resource = .Some(body.clone())
+            all[at].places = []
+        }
+    }
+    challenge_all(common, mut all)
+    for it in mut all {
+        it.places = []
+        if it.url == "" { continue }
+        let issuer = halves(it.url).0
+        if it.resource is .Some(said) {
+            // It speaks of another server.
+            if place_in(said, "resource") is .Some(of) && !same(of, it.url) { continue }
+            let named = names_in(said, "authorization_servers")
+            if named.len() > 0 { issuer = named[0].clone() }
+        }
+        if !is_safe(issuer) { continue }
+        it.issuer = issuer.clone()
+        let (server, path) = halves(issuer)
+        it.places = ["$server/.well-known/oauth-authorization-server$path", "$server/.well-known/openid-configuration$path"]
+        if path != "" { it.places.push("$server$path/.well-known/openid-configuration") }
+    }
+    for _ in 0..3 {
+        for (at, body) in next_all(common, mut all) {
+            all[at].places = []
+            all[at].found = desk(all[at].issuer, all[at].resource, body)
+        }
+    }
+    all.map { it => it.found.clone() }
+}
+
+priv fn desk(issuer: str, resource: Option<str>, said: str) -> Option<Desk> {
+    // Otherwise one server could send the sign-in for another one anywhere.
+    if !same(place_in(said, "issuer") ?? return .None, issuer) { return .None }
+    let ways = names_in(said, "token_endpoint_auth_methods_supported")
+    let (page, tokens) = (safe_in(said, "authorization_endpoint") ?? return .None, safe_in(said, "token_endpoint") ?? return .None)
+    .Some(Desk {
+        issuer: issuer.clone(), page, tokens, registers: safe_in(said, "registration_endpoint"),
+        scopes: if resource is .Some(it) { names_in(it, "scopes_supported") } else { [] },
+        basic: ways.len() == 0 || ways.contains("client_secret_basic") && !ways.contains("client_secret_post"),
+    })
+}
+
+priv fn place_in(said: str, name: str) -> Option<str> { if crucibled.wire.parsed(said).root().get(name) is .Some(it) { it.as_str() } else { .None } }
+priv fn safe_in(said: str, name: str) -> Option<str> { if place_in(said, name) is .Some(it) && is_safe(it) { .Some(it) } else { .None } }
+
+priv fn names_in(said: str, name: str) -> Vec<str> {
+    let all: Vec<str> = []
+    if crucibled.wire.parsed(said).root().get(name) is .Some(list) && list.is_array() { for i in 0..list.len() { if list.at(i) is .Some(it) && it.as_str() is .Some(it) { all.push(it) } } }
+    all
+}
+
+/// The same, but nobody is asked twice within a few minutes.
+fn discover(common: crucibled.common.Common, urls: Vec<str>) -> Vec<Option<Desk>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let now = crucibled.engine.now()
+    let known = common.signing.with { mut it => it.known.clone() }
+    let new: Vec<str> = []
+    for url in urls { if !(known.get_cloned(url) is .Some(it) && now < it.0 + KNOWN) && !new.contains(url) { new.push(url.clone()) } }
+    let found = look_up(common, new)
+    let at = crucibled.engine.now()
+    for i in 0..new.len() { known.insert(new[i].clone(), (at, found[i].clone())) }
+    if new.len() > 0 { common.signing.with { mut it => for i in 0..new.len() { it.known.insert(new[i].clone(), (at, found[i].clone())) } } }
+    urls.map { url => if known.get_cloned(url) is .Some(it) { it.1.clone() } else { Option<Desk>.None } }
+}
+
+test "nothing secret goes out in the open" {
+    for good in ["https://mcp.example.com/a", "http://127.0.0.1:80/a", "http://localhost", "http://[::1]:3/a"] { assert is_safe(good) }
+    for bad in ["http://example.com", "https://me:pw@example.com/", "ftp://example.com", "", "https://a b", "http://localhost.example.com", "http://127.0.0.1.example.com"] { assert !is_safe(bad) }
+}

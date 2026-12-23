@@ -240,6 +240,16 @@ def message(line):
     elif first == "/compact":
         say(type="system", subtype="compact_boundary")
         result()
+    elif first.startswith("write "):
+        _, path, more = first.split(" ", 2)
+        with open(path, "w", newline="\n") as file:
+            file.write(more + "\n")
+        speak("Written.")
+        result()
+    elif first.startswith("remove "):
+        os.remove(first[7:])
+        speak("Removed.")
+        result()
     elif first.startswith("long"):
         begin()
         stream(type="content_block_start", index=0, content_block={"type": "text", "text": ""})

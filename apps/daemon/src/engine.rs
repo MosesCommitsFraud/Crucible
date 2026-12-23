@@ -1127,11 +1127,12 @@ impl Engine {
 
     pub async fn changes_since(&self, thread: ThreadId, since: Kept) -> Answered {
         let place = self.place(thread, None).await?;
-        let found = place.changes_since(&kept(thread, since)).await;
+        let name = kept(thread, since);
+        let found = place.changes_since(&name).await;
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
         let changes = match found {
             Some(it) => {
-                let apart = crucible_git::inner_repositories(&place.folder).await.map_err(refused)?;
+                let apart = crucible_git::inner_repositories(&place.folder, &name).await.map_err(refused)?;
                 Some(Changes { patch: it.patch, cut: it.cut, apart })
             }
             None => None,
@@ -2728,6 +2729,8 @@ struct Worker {
     preparing: HashMap<ThreadId, (TurnId, Arc<Notify>)>,
     /// Held while a thread's checkpoint is made, so that its next turn changes nothing before that.
     keeping: HashMap<ThreadId, Arc<Mutex<()>>>,
+    /// What still keeps the end of a turn, to give that up once the next one has waited for long.
+    late: HashMap<ThreadId, std::sync::Weak<keeping::Late>>,
     /// What agents can do, by account and project. Only as long as the daemon runs, sessions say it again.
     skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     /// Those that were found without a session, until one says more.
@@ -2880,6 +2883,7 @@ pub fn start(
         placing: Arc::default(),
         preparing: HashMap::new(),
         keeping: HashMap::new(),
+        late: HashMap::new(),
         skills: HashMap::new(),
         skills_in_folders: HashMap::new(),
         servers: HashMap::new(),
@@ -4168,6 +4172,7 @@ impl Worker {
                 if worktree.is_none() && !crucible_git::in_repository(&folder) {
                     return self.deliver(thread, &text, &attachments);
                 }
+                let last = self.late.get(&thread).cloned().unwrap_or_default();
                 let new = worktree.as_ref().is_some_and(|it| !it.made());
                 let naming = self.naming(thread, &text, &attachments).filter(|_| new);
                 let keeping = self.keeping.entry(thread).or_default().clone();
@@ -4175,19 +4180,18 @@ impl Worker {
                 self.preparing.insert(thread, (turn, stop.clone()));
                 let (inbox, placing) = (self.inbox.clone(), self.placing.clone());
                 tokio::spawn(async move {
+                    let report = Report { inbox: inbox.clone(), thread, turn };
                     let result = match worktree {
-                        Some(worktree) => {
-                            let report = Report { inbox: inbox.clone(), thread, turn };
-                            match naming {
-                                Some(naming) => naming.prepare(worktree, &placing, &report, &stop).await,
-                                None => worktree.prepare(&placing, &report, &stop).await,
-                            }
-                        }
+                        Some(worktree) => match naming {
+                            Some(naming) => naming.prepare(worktree, &placing, &report, &stop).await,
+                            None => worktree.prepare(&placing, &report, &stop).await,
+                        },
                         None => Ok(()),
                     };
-                    if result.is_ok() {
-                        let _last = keeping.lock().await;
-                        keep(&folder, &checkpoint(thread, turn, "start")).await;
+                    let name = checkpoint(thread, turn, "start");
+                    if result.is_ok() && !keeping::keep_first(folder, name, &keeping, last).await {
+                        let kind = ItemKind::Notice { text: crucible_proto::UNKEPT.into() };
+                        report.say(ProviderEvent::Item { id: ItemId::new(), kind }).await;
                     }
                     let _ = inbox.send(Message::Placed { thread, turn, text, attachments, result }).await;
                 });
@@ -4279,12 +4283,14 @@ impl Worker {
             // The end of the turn before is still being kept.
             Err(_) => None,
         };
+        let late = Arc::default();
+        self.late.insert(thread, Arc::downgrade(&late));
         tokio::spawn(async move {
             let held = match held {
                 Some(held) => held,
                 None => keeping.lock_owned().await,
             };
-            keep(&folder, &checkpoint(thread, id, moment)).await;
+            keeping::keep(&folder, &checkpoint(thread, id, moment), late).await;
             drop(held);
             if let Some(inbox) = inbox
                 && let Ok(branch) = crucible_git::branch(&folder).await
@@ -4377,6 +4383,7 @@ impl Worker {
     /// The thread is gone, and nobody goes back to its files any more.
     fn forget(&mut self, thread: ThreadId, folder: PathBuf) {
         self.wanted.forget(thread);
+        self.late.remove(&thread);
         let keeping = self.keeping.remove(&thread).unwrap_or_default();
         let placing = self.placing.clone();
         tokio::spawn(async move {
@@ -5391,11 +5398,8 @@ impl Place {
         against: Option<&str>,
     ) -> Result<Option<crucible_git::Changes>> {
         let folder = &self.folder;
-        if !folder.exists() || crucible_git::repository(folder).await?.is_none() {
+        if !folder.exists() {
             return Ok(None);
-        }
-        if let Span::Commit { id } = span {
-            return crucible_git::changes_of(folder, id, None, LONGEST_PATCH, ignore_space).await;
         }
         if let Some(AskedTurn { start, end, running }) = &self.turn {
             // Whoever hears that it is over may ask before its end is kept.
@@ -5404,13 +5408,20 @@ impl Place {
             }
             return if !crucible_git::known(folder, start).await? {
                 Ok(None)
-            } else if crucible_git::known(folder, end).await? {
-                crucible_git::changes_between(folder, start, end, LONGEST_PATCH, ignore_space).await.map(Some)
-            } else if *running {
-                crucible_git::changes(folder, start, LONGEST_PATCH, ignore_space).await.map(Some)
             } else {
-                Ok(None)
+                let end = crucible_git::known(folder, end).await?.then_some(end.as_str());
+                if end.is_none() && !running {
+                    return Ok(None);
+                }
+                crucible_git::changes_of_turn(folder, start, end, LONGEST_PATCH, ignore_space).await.map(Some)
             };
+        }
+        // What follows needs a commit.
+        if crucible_git::repository(folder).await?.is_none() {
+            return Ok(None);
+        }
+        if let Span::Commit { id } = span {
+            return crucible_git::changes_of(folder, id, None, LONGEST_PATCH, ignore_space).await;
         }
         let since = if *span == Span::Uncommitted { "HEAD".into() } else { self.base(against).await?.commit };
         crucible_git::changes(folder, &since, LONGEST_PATCH, ignore_space).await.map(Some)
@@ -5435,13 +5446,6 @@ fn kept(thread: ThreadId, state: Kept) -> String {
 /// How a thread's folder looked when a turn began or ended.
 fn checkpoint(thread: ThreadId, turn: TurnId, moment: &str) -> String {
     format!("{PREFIX}{thread}/{turn}/{moment}")
-}
-
-/// A turn goes on without it: it only means that its changes cannot be told apart later.
-async fn keep(folder: &Path, name: &str) {
-    if let Err(error) = crucible_git::checkpoint(folder, name).await {
-        log::warn!("no checkpoint {name}: {error:#}");
-    }
 }
 
 /// Tells the turn what happens while its worktree is made ready.
@@ -5688,6 +5692,7 @@ mod wishes;
 pub use commit::Part;
 mod guides;
 mod handover;
+mod keeping;
 mod past;
 #[cfg(test)]
 mod tests;

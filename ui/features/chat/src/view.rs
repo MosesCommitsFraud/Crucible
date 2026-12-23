@@ -1,7 +1,7 @@
 //! The conversation as a column of rows that follows its end.
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{FRESH, ItemId, ItemKind, Retry, SecretEnd, Time, ToolState, compacted_in};
+use crucible_proto::{FRESH, ItemId, ItemKind, Retry, SecretEnd, Time, ToolState, UNKEPT, compacted_in};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, ScrollSpec, Tx, col, row, text};
 
@@ -217,6 +217,9 @@ impl<S: 'static> Rows<'_, S> {
         }
         if text == FRESH {
             return self.line(Some(&icons::ERASER), self.look.texts.new_session);
+        }
+        if text == UNKEPT {
+            return self.line(Some(&icons::INFO), self.look.texts.files_unkept);
         }
         if let Some(server) = crucible_proto::wants_sign_in(text) {
             let said = self.look.texts.server_wants_sign_in.replacen("{}", server, 1);

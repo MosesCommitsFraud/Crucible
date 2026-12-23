@@ -1238,6 +1238,42 @@ async fn what_goes_on_in_the_background_can_be_stopped_alone() {
 }
 
 #[tokio::test]
+async fn a_turn_knows_its_changes_before_the_first_commit() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    std::fs::write(root.join("mine"), "").unwrap();
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    app.thread = ThreadId::new();
+    let mut create = create(app.thread);
+    let Command::CreateThread { workdir, .. } = &mut create else { unreachable!() };
+    *workdir = root.to_string_lossy().into_owned();
+    soon(app.client.run(create)).await.unwrap();
+    app.send("wait").await;
+    app.turn(TurnState::Running).await;
+    let turn = app.conversation().await.turns[0].id;
+    let name = format!("refs/crucible/{}/{turn}/start", app.thread);
+    soon(async {
+        while git(&root, &["for-each-ref", &name]).is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+    std::fs::write(root.join("during"), "").unwrap();
+    soon(app.client.run(Command::Stop { thread: app.thread })).await.unwrap();
+    app.turn(TurnState::Stopped).await;
+    let call =
+        Call::Changes { thread: app.thread, span: Span::Turn { turn }, ignore_space: false, against: None };
+    let Reply::Changes { changes: Some(changes) } = soon(app.client.call(call)).await.unwrap() else {
+        panic!("the turn was kept")
+    };
+    assert!(changes.patch.contains("b/during") && !changes.patch.contains("mine"), "{}", changes.patch);
+    daemon.stop().await;
+}
+
+#[tokio::test]
 async fn files_go_back_to_before_a_turn_only_at_rest_and_never_for_good() {
     let (dir, profile) = profile();
     let root = dir.path().join("project");

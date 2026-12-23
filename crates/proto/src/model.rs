@@ -853,6 +853,9 @@ pub const FRESH: &str = "New session";
 /// What the notice says where the provider could not go on with its session, so that a new one was told what was said.
 pub const LOST: &str = "The agent's session could not be continued. A new one was told what was said so far.";
 
+/// What the notice says where the files could not be kept before a turn, so there is no way back to them.
+pub const UNKEPT: &str = "The files as they were before this turn were not kept.";
+
 /// The error of a turn that never began, because the command that makes its worktree ready failed.
 pub const SETUP_FAILED: &str = "the setup of the worktree failed";
 

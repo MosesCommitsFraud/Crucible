@@ -26,7 +26,7 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
     kept.push_bytes(payload)
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" => .Nothing,
-        "storage" | "clear" | "clean_storage" | "remove_leftover" | "last_storage" => .Nothing,
+        "storage" | "clear" | "clean_storage" | "remove_leftover" | "last_storage" | "attach" => .Nothing,
         "known_projects" | "bring_threads" | "agent_sessions" | "bring_session" | "forget_session" => {
             let (project, root) = ("", "")
             if asked.call != "known_projects" {
@@ -134,6 +134,12 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "remove_leftover" => {
             let unsaved = crucibled.storage.remove_leftover(common, asked.field("path")?.as_str()?, asked.opt_bool("discard")? ?? false)?
             crucibled.messages.said(mut out, e.id, "removed_worktree", [("unsaved", std.json.encode(unsaved))])?
+        },
+        "attach" => {
+            let written = asked.field("data")?.as_str()?
+            let data = std.enc.base64_decode_vec(written, .Standard) catch { std.Malformed { .. } => fail crucibled.invalid("the file is not written as base64") }
+            let kept = crucibled.pictures.keep(common.folder, asked.field("name")?.as_str()?, data, asked.opt_bool("whole")? ?? false, asked.opt_bool("file")? ?? false)?
+            crucibled.messages.said(mut out, e.id, "attached", [("attachment", std.json.encode(kept))])?
         },
         "known_projects" => {
             if e.known is .Bygone(it) { crucibled.messages.said(mut out, e.id, "known_projects", [("projects", std.json.encode(crucibled.bygone.projects(common, it)?))])? }

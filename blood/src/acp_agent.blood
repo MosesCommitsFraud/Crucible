@@ -1,0 +1,365 @@
+/// What sets one agent apart from the others that speak the protocol. As in Rust (`crates/acp/src/agent.rs`), where each
+/// has a file of its own, as here if there is more to say than fits into a line.
+namespace crucibled.acp
+
+/// What happens where the agent does not offer the value of a setting.
+@derive(std.Eq, Copy)
+enum Lacking {
+    Skip,
+    /// The agent decides. Some take more than they list.
+    Try,
+    /// The same, but only if it has such a setting at all.
+    TryKnown,
+    /// Going on would give it more rights than the user chose.
+    Fail,
+}
+
+/// A setting of the session. They are made one after another, because one may change what the next offers.
+@derive(std.Eq)
+struct Wish {
+    /// The agent's id of it or, where that differs between versions, its category.
+    option: str,
+    /// The first one that is offered counts.
+    values: Vec<str>,
+    lacking: Lacking = Lacking.Skip,
+    /// Set even if the agent says it is so already.
+    always: bool = false,
+    /// Only offered once the agent took the model, and never worth failing for.
+    late: bool = false,
+}
+
+fn Wish.new(option: str, value: str, lacking: Lacking) -> Wish { Wish { option: option.clone(), values: [value.clone()], lacking } }
+
+/// How a message reaches a running turn.
+@derive(std.Eq)
+enum Steering {
+    None,
+    /// As another prompt with this `_meta`, which is answered together with the first.
+    Prompt { meta: str },
+    /// By a request of the agent's own that takes text alone. The agent says when it was read.
+    Request { method: str },
+    /// By a request of the agent's own. The message is part of the turn once that is answered.
+    Joins { method: str },
+}
+
+/// Whose an update is.
+@derive(std.Eq)
+enum Whose {
+    Own,
+    /// The call that starts this subagent.
+    Starts { child: str },
+    /// Of that subagent.
+    Child { child: str },
+    /// Nothing the user needs to know.
+    Nobody,
+}
+
+/// The end of something that went on after the call that began it.
+@derive(std.Eq)
+struct Done { call: str, failed: bool, output: Option<str> }
+
+/// What an update says besides the protocol.
+@derive(std.Eq)
+enum News {
+    None,
+    /// The agent works on the prompt.
+    Started,
+    /// By this name the session can be branched off after the turn.
+    Prompt { name: str },
+    /// The message that was added to the turn under this name has been read.
+    Read { name: str },
+    /// What these calls began in the background is through.
+    Done { all: Vec<Done> },
+}
+
+/// An update as it was looked at before it is read, and how it is to be read instead, if that differs.
+struct Seen { whose: Whose, news: News, instead: Option<str> }
+
+fn Seen.of(whose: Whose) -> Seen { Seen { whose: whose.clone(), news: .None, instead: .None } }
+
+/// What a notification of the agent's own says.
+enum Told {
+    None,
+    /// The turn of this prompt is over, with what the answer to it would say, and what it cost in dollars.
+    Over { prompt: str, answer: str, cost: f64 },
+    Done(Done),
+}
+
+/// One of them, with what it has to remember. Most fields are of use to only one.
+struct Agent {
+    kind: crucibled.speech.Kind,
+    /// For messages.
+    name: str,
+    /// How one that was added signs in, if the user chose that.
+    method: str,
+    /// Its key stands in the environment.
+    keyed: bool,
+    /// The name of the session that was opened.
+    session: str = "",
+    /// The subagents whose call is known.
+    children: Vec<str>,
+    /// The calls that only change its list of steps.
+    steps: Vec<str>,
+    /// Calls of its own that are still going on.
+    own: Vec<str>,
+    note: Note,
+    /// Its models as it told of them, and which one is used if nobody chose.
+    models: str = "null",
+    /// What goes on in the background, each with the call that began it.
+    tasks: Vec<(str, str)>,
+    /// What a call is about to stop.
+    stops: Vec<(str, Vec<str>)>,
+}
+
+fn name_of(kind: crucibled.speech.Kind, start: crucibled.speech.Start) -> str { if kind == .Acp { start.name.clone() } else { crucibled.agents.name_of(kind) } }
+
+fn Agent.new(kind: crucibled.speech.Kind, start: crucibled.speech.Start, keyed: bool) -> Agent {
+    Agent { kind, name: name_of(kind, start), method: start.method.clone(), keyed, children: [], steps: [], own: [], note: Note.new(), tasks: [], stops: [] }
+}
+
+/// What it wants to know of Crucible, as `_meta` of the client's capabilities. Nothing is empty here and below.
+fn Agent.client(a: Agent) -> str {
+    // Kiro then runs the user's hooks itself.
+    if a.kind == .Kiro { "{\"kiro\":{\"hooks\":{\"enabled\":true,\"v2\":true}}}" } else { "" }
+}
+
+/// `_meta` of the first message.
+fn Agent.greeting(a: Agent) -> str {
+    // Any other client is refused what the review of Grok does not allow, instead of being asked.
+    if a.kind == .Grok { "{\"clientType\":\"extension\"}" } else { "" }
+}
+
+/// Gets what the agent says when it is greeted and when it opened a session.
+fn Agent.hears(mut a: Agent, it: std.json.DocNode) { if a.kind == .Grok { a.grok_hears(it) } }
+
+/// The models it told of so far, for one that does so when it is greeted.
+fn Agent.known_models(a: Agent) -> Option<Vec<crucibled.speech.Model>> {
+    if a.kind != .Grok { return .None }
+    let state = parsed(a.models)
+    let models = grok_models(state.root())
+    if models.len() == 0 { .None } else { .Some(models) }
+}
+
+/// How it signs in once it started, for one that does not do so by itself.
+fn Agent.login(a: Agent, hello: std.json.DocNode) -> Option<str> {
+    match a.kind {
+        .Antigravity => {
+            let google = "oauth-personal"
+            let offered: Vec<str> = []
+            if hello.get("authMethods") is .Some(all) && all.is_array() {
+                for i in 0..all.len() { if all.at(i) is .Some(it) && one(it, "id") is .Some(id) { offered.push(id) } }
+            }
+            .Some(if offered.len() == 0 || offered.contains(google) { google } else { offered[0].clone() })
+        },
+        .Grok => .Some(if a.keyed { "xai.api_key" } else { "cached_token" }),
+        _ => .None,
+    }
+}
+
+/// How it signs in where it wants no session without that.
+fn Agent.unlocks(a: Agent, hello: std.json.DocNode) -> Option<str> {
+    if a.kind != .Acp { return .None }
+    if a.method != "" { return .Some(a.method.clone()) }
+    let ways = ways(hello, "agent")
+    if ways.len() == 0 { .None } else { .Some(ways[0].clone()) }
+}
+
+/// `_meta` of every session.
+fn Agent.about_session(a: Agent, hello: std.json.DocNode, note: str) -> str {
+    match a.kind {
+        .Antigravity => antigravity_session(hello, note),
+        // Only then do the user's own servers come along.
+        .Fx => "{\"fx\":{\"profileMcpServers\":true}}",
+        _ => "",
+    }
+}
+
+/// Whether that can add something to the agent's own instructions.
+fn Agent.appends(a: Agent, hello: std.json.DocNode) -> bool {
+    a.kind == .Antigravity && is_yes(hello, ["agentCapabilities", "_meta", "antigravity", "systemPrompt", "append"])
+}
+
+/// Whether it reaches MCP servers over HTTP without saying so.
+fn Agent.http(a: Agent) -> bool { a.kind == .Antigravity }
+
+fn Agent.wishes(a: Agent, spec: crucibled.speech.Spec) -> Vec<Wish> {
+    let all: Vec<Wish> = []
+    match a.kind {
+        .Antigravity => {
+            // An older name of a model may not be listed, but is still taken.
+            if spec.model is .Some(model) && model != USUAL { all.push(Wish.new("model", model, .TryKnown)) }
+            if spec.effort is .Some(effort) { all.push(Wish.new("thought_level", effort, .Skip)) }
+            // It refuses the modes that go further, so Crucible answers for the user there.
+            all.push(Wish { option: "mode", values: if spec.mode == .Automatic { ["auto", "default"] } else { ["default"] }, lacking: .Fail })
+        },
+        .Fx => all = fx_wishes(spec),
+        .Kiro => {
+            if spec.model is .Some(model) { all.push(Wish.new("model", model, .Try)) }
+            // It works alone unless it is told not to. The mode it calls so chooses what its agent is good for.
+            all.push(Wish.new("autopilot", if spec.mode == .Full { "on" } else { "off" }, .Try))
+            if spec.effort is .Some(effort) { all.push(Wish { option: "effortLevel", values: [effort.clone()], late: true }) }
+        },
+        .Grok => {
+            // Older versions only take the effort together with the model.
+            if spec.model is .Some(model) { all.push(Wish { option: "model", values: [model.clone()], lacking: .Try, always: spec.effort is .Some(_) }) }
+            if spec.effort is .Some(effort) { all.push(Wish.new("thought_level", effort, .Skip)) }
+        },
+        _ => {
+            if spec.model is .Some(model) { all.push(Wish.new("model", model, if model == USUAL { .Skip } else { .Try })) }
+            if spec.effort is .Some(effort) { all.push(Wish.new("thought_level", effort, .Skip)) }
+        },
+    }
+    all
+}
+
+/// `_meta` of the request that sets the model, where that is no setting like the others.
+fn Agent.chooses(a: Agent, spec: crucibled.speech.Spec) -> str {
+    if a.kind == .Grok && spec.effort is .Some(effort) { "{\"reasoningEffort\":${std.json.encode(effort)}}" } else { "" }
+}
+
+/// Whether it takes images without saying so.
+fn Agent.sees(a: Agent) -> bool { a.kind == .Grok }
+
+/// `_meta` of a prompt that Crucible calls so.
+fn Agent.about_prompt(a: Agent, name: str) -> str { if a.kind == .Grok { "{\"promptId\":\"$name\",\"requestId\":\"$name\"}" } else { "" } }
+
+/// `_meta` of a stop.
+fn Agent.about_stop(a: Agent) -> str {
+    // Without it, what runs in the background would wake Grok again.
+    if a.kind == .Grok { "{\"cancelTrigger\":\"ctrl_c\"}" } else { "" }
+}
+
+/// Whether it may repeat an old conversation without saying when it is through.
+fn Agent.loads_silently(a: Agent) -> bool { a.kind == .Grok }
+
+/// Whether a command is of no use here.
+fn Agent.hides(a: Agent, command: str) -> bool {
+    // The first would undo the mode the user chose, the second says nothing here.
+    a.kind == .Grok && (command == "always-approve" || command == "context")
+}
+
+/// Whether the models a session offers are all there are, by the names Crucible knows them.
+fn Agent.lists_models(a: Agent) -> bool {
+    // A session of fx only lists those of one backend, and one of Grok names them without how long they can think.
+    a.kind == .Antigravity || a.kind == .Acp
+}
+
+/// The model that stands for its own choice, where it does not list one.
+fn Agent.usual(a: Agent) -> Option<crucibled.speech.Model> { if a.kind == .Antigravity { .Some(antigravity_usual()) } else { .None } }
+
+/// The setting that says how long the current model thinks.
+fn Agent.thinking(a: Agent) -> Option<str> { if a.kind == .Antigravity || a.kind == .Acp { .Some("thought_level") } else { .None } }
+
+fn Agent.steering(a: Agent, hello: std.json.DocNode) -> Steering {
+    match a.kind {
+        .Antigravity => .Prompt { meta: "" },
+        .Fx => if is_yes(hello, ["agentCapabilities", "_meta", "fx", "steering"]) { .Prompt { meta: "{\"fx\":{\"steer\":true}}" } } else { .None },
+        .Grok => .Joins { method: "_x.ai/interject" },
+        .Kiro => .Request { method: "_session/steer" },
+        _ => .None,
+    }
+}
+
+/// `_meta` for branching off after the turn it calls `at`, if this version can.
+fn Agent.fork(a: Agent, hello: std.json.DocNode, at: str) -> Option<str> {
+    if a.kind != .Kiro || !is_yes(hello, ["agentCapabilities", "sessionCapabilities", "fork", "_meta", "kiro", "messageId"]) { return .None }
+    .Some("{\"kiro\":{\"messageId\":${std.json.encode(at)}}}")
+}
+
+/// The request that compacts the session, if a message that says so would not.
+fn Agent.compacts(a: Agent, hello: std.json.DocNode) -> Option<str> {
+    let method = "_kiro/session/compact"
+    if a.kind == .Kiro && raw(hello, ["agentCapabilities", "_meta", "kiro", "extensionMethods"]).contains("\"$method\"") { .Some(method) } else { .None }
+}
+
+/// Whether a stop is lost on it before it began to work.
+fn Agent.stops_late(a: Agent) -> bool { a.kind == .Kiro }
+
+/// Whether prompts may overtake each other until it began to work on the first.
+fn Agent.mixes_prompts(a: Agent) -> bool { a.kind == .Antigravity }
+
+/// Whether it goes on without a prompt, going by how it calls that. It ends that with a `usage_update` or says so.
+fn Agent.wakes(a: Agent, prompt: str) -> bool { a.kind == .Antigravity || a.kind == .Grok && is_grok_own(prompt) }
+
+/// Whether a call that still runs at the end of a turn goes on in the background.
+fn Agent.outlives(a: Agent, tool: crucibled.model.Tool) -> bool {
+    match a.kind {
+        // A command it waits for, or a time. A daemon may never end.
+        .Antigravity => {
+            let input = parsed(tool.input)
+            antigravity_named(tool.name) == "schedule" || tool.class == .Command && !is_yes(input.root(), ["IsDaemon"])
+        },
+        .Grok => a.tasks.any { it => it.1 == tool.call },
+        _ => false,
+    }
+}
+
+/// Why the turn failed, for a reason of its own to stop.
+fn Agent.stopped(a: Agent, reason: str) -> Option<str> {
+    if a.kind == .Antigravity && reason == "refusal" { .Some("The quota of Antigravity is used up for now") } else { .None }
+}
+
+/// The mode by which Crucible answers what the agent asks. One that reviews by itself only asks what the user has to
+/// decide.
+fn Agent.asks_in(a: Agent, mode: crucibled.model.Mode) -> crucibled.model.Mode { if a.kind == .Grok && mode == .Automatic { .Supervised } else { mode } }
+
+/// Looks at an update before it is read, and may change it.
+fn Agent.see(mut a: Agent, update: std.json.DocNode) -> Seen {
+    match a.kind {
+        .Antigravity => a.antigravity_see(update),
+        .Fx => Seen.of(if is_yes(update, ["_meta", "fx", "toolCall", "internal"]) { .Nobody } else { .Own }),
+        .Kiro => a.kiro_see(update),
+        .Grok => a.grok_see(update),
+        _ => Seen.of(.Own),
+    }
+}
+
+/// Reads a notification that belongs to the session.
+fn Agent.told(mut a: Agent, method: str, params: std.json.DocNode) -> Told { if a.kind == .Grok { a.grok_told(method, params) } else { .None } }
+
+/// How full the context of this model is, if the `_meta` of an update says so.
+fn Agent.context(a: Agent, params: std.json.DocNode, model: Option<str>) -> Option<crucibled.model.Context> {
+    if a.kind == .Grok { a.grok_context(params, model) } else { .None }
+}
+
+/// Reads a request of the agent's own.
+fn Agent.wants(a: Agent, method: str, params: std.json.DocNode) -> Option<crucibled.model.RequestKind> {
+    if a.kind == .Grok { grok_wants(method, params) } else { .None }
+}
+
+/// Words a call as the protocol does, where it has names of its own.
+fn Agent.tidy(a: Agent, update: std.json.DocNode) -> Option<str> {
+    match a.kind { .Antigravity => antigravity_tidy(update), .Grok => .Some(grok_tidy(update)), _ => .None }
+}
+
+/// Whose the call is that a request is about.
+fn Agent.asker(a: Agent, call: std.json.DocNode) -> Whose {
+    if a.kind == .Antigravity && a.antigravity_child(word(call, ["toolCallId"])) is .Some(child) { .Child { child } } else { .Own }
+}
+
+/// Whether a request for permission is a question to the user, with the options as its answers.
+fn Agent.questions(a: Agent, params: std.json.DocNode) -> bool {
+    a.kind == .Antigravity && std.text.starts_with(word(params, ["toolCall", "toolCallId"]), "interaction_")
+}
+
+/// Corrects how a call is shown.
+fn Agent.correct(a: Agent, mut tool: crucibled.model.Tool, update: std.json.DocNode) {
+    match a.kind {
+        .Antigravity => antigravity_correct(mut tool, update),
+        .Fx => fx_correct(mut tool, update),
+        .Kiro => kiro_correct(mut tool, update),
+        // Without the line for the model, by which a subagent could go on.
+        .Grok => if tool.class == .Task { tool.output = if tool.state == .Running { "" } else { grok_answer(tool.output) } },
+        _ => (),
+    }
+}
+
+/// What a request is about that belongs to no call.
+fn Agent.asks_about(a: Agent, params: std.json.DocNode) -> Option<(crucibled.model.ToolClass, str)> { if a.kind == .Kiro { kiro_asks(params) } else { .None } }
+
+/// Why it cannot go on, if this line that is no message says so.
+fn Agent.refused(a: Agent, line: str) -> Option<str> {
+    // What Antigravity prints instead of an answer.
+    let link = "Open the following link to authenticate the ACP server"
+    if a.kind == .Antigravity && std.text.contains(line, link) { .Some("Antigravity is not signed in") } else { .None }
+}

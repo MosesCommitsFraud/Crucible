@@ -5,23 +5,7 @@ pub fn arguments(kind: crucibled.speech.Kind, start: crucibled.speech.Start, spe
 /// What it finds in its environment besides the usual, as `NAME=value`.
 pub fn environment(kind: crucibled.speech.Kind, start: crucibled.speech.Start, spec: crucibled.speech.Spec) -> Vec<str> { [] }
 
-pub struct Acp {
-    priv kind: crucibled.speech.Kind,
-    priv spec: crucibled.speech.Spec,
-}
-
-pub fn Acp.new(kind: crucibled.speech.Kind, spec: crucibled.speech.Spec) -> Acp { Acp { kind, spec: spec.clone() } }
-
-pub fn Acp.start(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) { }
-pub fn Acp.send(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) { }
-pub fn Acp.steer(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) { }
-pub fn Acp.interrupt(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) { }
-pub fn Acp.stop_background(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) { }
-pub fn Acp.answer(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) { }
-pub fn Acp.read(mut c: Acp, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step { crucibled.speech.Step.new() }
-pub fn Acp.busy(c: Acp) -> bool { false }
-pub fn Acp.due(c: Acp) -> Option<u64> { .None }
-pub fn Acp.wake(mut c: Acp, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step { crucibled.speech.Step.new() }
+pub fn Acp.new(kind: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found, spec: crucibled.speech.Spec) -> Acp { Acp.of(Agent.new(kind, start, false), spec) }
 
 /// Whether the last words of a program that ended mean that it does not have the session to continue.
 pub fn is_lost(said: str) -> bool { crucibled.speech.is_gone(said) }

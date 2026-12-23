@@ -166,14 +166,14 @@ enum Dialect {
     Pi(crucibled.pi.Pi),
 }
 
-fn Dialect.new(k: crucibled.speech.Kind, spec: crucibled.speech.Spec) -> Dialect {
+fn Dialect.new(k: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found, spec: crucibled.speech.Spec) -> Dialect {
     match k {
         .Claude => .Claude(crucibled.claude.Claude.new(spec)),
         .Codex => .Codex(crucibled.codex.Codex.new(spec)),
         .Opencode => .Opencode(crucibled.opencode.OpenCode.new(spec)),
         .Muse => .Muse(crucibled.muse.Muse.new(spec)),
         .Pi => .Pi(crucibled.pi.Pi.new(spec)),
-        .Antigravity | .Fx | .Grok | .Kiro | .Acp => .Acp(crucibled.acp.Acp.new(k, spec)),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => .Acp(crucibled.acp.Acp.new(k, start, found, spec)),
     }
 }
 
@@ -357,7 +357,7 @@ fn Dialect.answer(mut d: Dialect, mut ids: crucibled.model.Ids, mut out: std.byt
     }
 }
 
-fn Dialect.read(mut d: Dialect, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step {
+fn Dialect.read(mut d: Dialect, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step needs { std.sys.Fs } {
     let step = crucibled.speech.Step.new()
     d = match move std.mem.replace(mut d, .None) {
         .None => .None,

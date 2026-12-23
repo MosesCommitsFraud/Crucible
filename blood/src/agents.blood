@@ -526,7 +526,7 @@ priv fn Agents.open(mut a: Agents, record: crucibled.model.Thread, mut port: cru
     if !process.output.read() { process.output.close() }
     if !process.errors.read() { process.errors.close() }
     let talk = Talk.new()
-    let dialect = Dialect.new(account.kind, spec)
+    let dialect = Dialect.new(account.kind, account.start(), account.found, spec)
     dialect.start(mut a.ids, mut talk.out)
     a.sessions.push(Session {
         thread: record.id.clone(), account: account.id.clone(), kind: account.kind, dialect, spec, process, talk, errors: std.bytes.Bytes.new(), code: .None,

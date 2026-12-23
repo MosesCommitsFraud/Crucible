@@ -18,6 +18,8 @@ pub struct Start {
     @std.Json(default: true) pub arguments: Vec<str>,
     /// Each with its name and its value.
     @std.Json(default: true) pub variables: Vec<Vec<str>>,
+    /// The way to sign in that the user chose. It is kept with where the agent is from, and not here.
+    @std.Json(omit_empty: true) pub method: str = "",
 }
 
 pub fn Start.none() -> Start { Start { arguments: [], variables: [] } }

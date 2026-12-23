@@ -1,0 +1,176 @@
+/// How a session begins: new, continued or branched off, and with its settings. As in Rust
+/// (`crates/acp/src/translate/session.rs`).
+namespace crucibled.acp
+
+fn login(method: str) -> str { request_of(LOGIN, "authenticate", "{\"methodId\":${std.json.encode(method)}}") }
+
+/// Signs in if that is why there is no session, once.
+fn Acp.unlocked(mut c: Acp, id: u64, code: i64) -> bool {
+    if id != SESSION || code != LOCKED || c.unlocking { return false }
+    let hello = parsed(c.hello)
+    let .Some(method) = c.agent.unlocks(hello.root()) else { return false }
+    c.unlocking = true
+    c.lines.push(login(method))
+    true
+}
+
+/// Takes an answer that belongs to the beginning.
+fn Acp.opened(mut c: Acp, id: u64, result: std.json.DocNode, error: Option<str>, mut ids: crucibled.model.Ids) -> bool {
+    if id == INITIALIZE || id == LOGIN || id == SESSION {
+        if error is .Some(error) {
+            let continues = c.spec.native is .Some(_) || c.spec.from is .Some(_)
+            c.step.lost = id == SESSION && continues && crucibled.speech.is_gone(error)
+            c.step.fatal = .Some(error.clone())
+            return true
+        }
+    }
+    match id {
+        INITIALIZE => {
+            c.agent.hears(result)
+            c.blind = !is_yes(result, ["agentCapabilities", "promptCapabilities", "image"]) && !c.agent.sees()
+            c.steering = c.agent.steering(result)
+            c.hello = crucibled.speech.written(result)
+            if c.agent.login(result) is .Some(method) { c.lines.push(login(method)) } else { c.enter() }
+        },
+        LOGIN => c.enter(),
+        SESSION => {
+            c.loading = .None
+            // It had fallen silent before.
+            if c.ready { return true }
+            c.agent.hears(result)
+            let hello = parsed(c.hello)
+            if hello.root().get("_meta") is .Some(meta) && meta.get("availableCommands") is .Some(commands) && commands.is_array() {
+                let all = c.skills(.Some(commands))
+                c.say(crucibled.state.Heard.Skills { all })
+            }
+            // Continuing does not name it again.
+            let native = one(result, "sessionId")
+            c.native = if native is .Some(_) { native } else { c.spec.native.clone() }
+            if c.native is .Some(native) { c.agent.session = native.clone() }
+            c.changed(result, mut ids)
+            c.settle(mut ids)
+        },
+        _ => {
+            let .Some(setting) = c.setting else { return false }
+            if setting.id != id { return false }
+            let (option, value, late) = (setting.wish.option.clone(), setting.value.clone(), setting.wish.late)
+            c.setting = .None
+            if error is .Some(error) {
+                if !late { c.step.fatal = .Some(error.clone()) }
+            } else {
+                c.options.set(option, value)
+                c.changed(result, mut ids)
+            }
+            c.settle(mut ids)
+        },
+    }
+    true
+}
+
+/// Opens or continues the session, in the way this version offers.
+priv fn Acp.enter(mut c: Acp) {
+    let hello = parsed(c.hello)
+    let hello = hello.root()
+    let http = is_yes(hello, ["agentCapabilities", "mcpCapabilities", "http"]) || c.agent.http()
+    let elsewhere = c.agent.appends(hello) && c.spec.from is .None
+    let meta = c.agent.about_session(hello, c.spec.note)
+    let method = "session/new"
+    let session = ""
+    if c.spec.from is .Some(from) {
+        session = ",\"sessionId\":${std.json.encode(from.native)}"
+        method = ""
+        if c.agent.fork(hello, from.at) is .Some(place) {
+            meta = place
+            method = "session/fork"
+        }
+    } else if c.spec.native is .Some(native) {
+        session = ",\"sessionId\":${std.json.encode(native)}"
+        // Loading repeats the conversation first, which nobody needs.
+        method = if has(hello, ["agentCapabilities", "sessionCapabilities", "resume"]) { "session/resume" } else if is_yes(hello, ["agentCapabilities", "loadSession"]) { "session/load" } else { "" }
+    }
+    if method == "" {
+        c.step.lost = true
+        c.step.fatal = .Some("This version of ${c.agent.name} cannot continue this session")
+        return
+    }
+    let more = if meta == "" { "" } else { ",\"_meta\":$meta" }
+    c.lines.push(request_of(SESSION, method, "{\"cwd\":${std.json.encode(c.spec.workdir)},\"mcpServers\":${servers(c.spec, http, !elsewhere)}$session$more}"))
+}
+
+/// The agent offers other settings, or has others now.
+fn Acp.changed(mut c: Acp, said: std.json.DocNode, mut ids: crucibled.model.Ids) {
+    c.options.read(said)
+    if c.agent.lists_models() && c.options.models(c.agent.thinking()) is .Some(models) {
+        let all: Vec<crucibled.speech.Model> = []
+        if c.agent.usual() is .Some(usual) { all.push(usual) }
+        for it in models { all.push(crucibled.speech.Model { blind: c.blind, ..it.clone() }) }
+        c.step.models = .Some(all)
+    }
+    if c.patience is .Some(_) { c.settle(mut ids) }
+}
+
+/// Makes the next setting, or goes to work once all of them are made.
+fn Acp.settle(mut c: Acp, mut ids: crucibled.model.Ids) {
+    if c.native is .None || c.ready || c.setting is .Some(_) || c.step.fatal is .Some(_) { return }
+    while c.wishes.len() > 0 {
+        let wish = c.wishes[0].clone()
+        let taken = c.model is .None || c.options.now("model") == c.model
+        if wish.late && !taken {
+            if c.patience is .None { c.patience = .Some(c.now + PATIENCE) }
+            return
+        }
+        c.patience = .None
+        let _ = c.wishes.try_remove(0)
+        let value: Option<str> = .None
+        for it in wish.values { if value is .None && c.options.offers(wish.option, it) { value = .Some(it.clone()) } }
+        if value is .None && (wish.lacking == .Try || wish.lacking == .TryKnown && c.options.has(wish.option)) { value = .Some(wish.values[0].clone()) }
+        let .Some(value) = value else {
+            if wish.lacking != .Fail { continue }
+            c.step.fatal = .Some("This version of ${c.agent.name} does not offer the chosen mode")
+            return
+        }
+        if wish.option == "model" { c.model = .Some(value.clone()) }
+        if !wish.always && c.options.now(wish.option) == Option.Some(value.clone()) { continue }
+        let (method, fields) = c.options.change(wish.option, value)
+        let params = "\"sessionId\":${c.here()}"
+        for (name, value) in fields { params.push(",\"$name\":$value") }
+        let chooses = c.agent.chooses(c.spec)
+        if method == SET_MODEL && chooses != "" { params.push(",\"_meta\":$chooses") }
+        let id = c.request(method, "{$params}")
+        c.setting = .Some(Pending { id, wish, value: value.clone() })
+        return
+    }
+    c.ready = true
+    let .Some(native) = c.native.clone() else { return }
+    c.say(crucibled.state.Heard.Session { native })
+    let early = std.mem.take(mut c.early)
+    if c.interrupted && c.open { c.finish(.Stopped, mut ids) } else if early.len() > 0 { c.begin(crucibled.speech.Prompt.join(early)) }
+}
+
+priv fn named(all: Vec<(str, str)>) -> str {
+    let each: Vec<str> = []
+    for (name, value) in all { each.push("{\"name\":${std.json.encode(name)},\"value\":${std.json.encode(value)}}") }
+    "[${std.text.join(each, ",")}]"
+}
+
+priv fn program(name: str, command: str, arguments: Vec<str>, variables: Vec<(str, str)>) -> str {
+    "{\"name\":${std.json.encode(name)},\"command\":${std.json.encode(command)},\"args\":${std.json.encode(arguments)},\"env\":${named(variables)}}"
+}
+
+/// Crucible's own server and those set up in Crucible, in the form the protocol gives them. One over HTTP only goes where
+/// the agent said it can reach it. With `tells`, Crucible's own one says where the agent runs.
+fn servers(spec: crucibled.speech.Spec, http: bool, tells: bool) -> str {
+    let all: Vec<str> = []
+    for it in spec.servers {
+        if it.name == "" { continue }
+        if it.url is .Some(url) {
+            if http { all.push("{\"type\":\"http\",\"name\":${std.json.encode(it.name)},\"url\":${std.json.encode(url)},\"headers\":${named(it.headers)}}") }
+        } else { all.push(program(it.name, it.command, it.arguments, it.variables)) }
+    }
+    if spec.crucible is .Some(crucible) {
+        let variables = crucible.variables()
+        if tells && spec.note != "" { variables.push((crucibled.speech.NOTE, spec.note.clone())) }
+        all.push(program(crucibled.speech.CRUCIBLE, crucible.program, ["mcp"], variables))
+    }
+    "[${std.text.join(all, ",")}]"
+}

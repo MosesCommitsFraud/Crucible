@@ -1,0 +1,132 @@
+/// The settings a session offers. Older agents list modes and models apart from them. As in Rust
+/// (`crates/acp/src/options.rs`).
+namespace crucibled.acp
+
+const SET_MODE: str = "session/set_mode"
+const SET_MODEL: str = "session/set_model"
+
+/// One of them. What it can be set to comes with its name.
+priv struct Setting {
+    id: str,
+    category: str,
+    /// How it is set, if it came apart.
+    by: str,
+    now: Option<str>,
+    values: Vec<(str, Option<str>)>,
+}
+
+struct Options { priv all: Vec<Setting> }
+
+fn Options.new() -> Options { Options { all: [] } }
+
+/// They may come in groups.
+priv fn values(option: std.json.DocNode) -> Vec<(str, Option<str>)> {
+    let all: Vec<(str, Option<str>)> = []
+    let .Some(entries) = option.get("options") else { return all }
+    if !entries.is_array() { return all }
+    for i in 0..entries.len() {
+        let .Some(entry) = entries.at(i) else { continue }
+        if entry.get("options") is .Some(group) && group.is_array() {
+            all.append_move(values(entry))
+        } else if said(entry, ["value"]) is .Some(value) { all.push((value, said(entry, ["name"]))) }
+    }
+    all
+}
+
+/// One that is listed apart, by the names it has there.
+priv fn apart(from: std.json.DocNode, list: str, all: str, id: str, current: str, name: str, by: str) -> Option<Setting> {
+    let .Some(lists) = from.get(list) else { return .None }
+    let .Some(entries) = lists.get(all) else { return .None }
+    if !entries.is_array() { return .None }
+    let values: Vec<(str, Option<str>)> = []
+    for i in 0..entries.len() {
+        if entries.at(i) is .Some(entry) && one(entry, id) is .Some(value) { values.push((value, one(entry, "name"))) }
+    }
+    .Some(Setting { id: name.clone(), category: name.clone(), by: by.clone(), now: one(lists, current), values })
+}
+
+/// Takes what an answer or an update says. What it does not mention stays.
+fn Options.read(mut o: Options, from: std.json.DocNode) {
+    if from.get("configOptions") is .Some(options) && options.is_array() {
+        let all: Vec<Setting> = []
+        for i in 0..options.len() {
+            let .Some(it) = options.at(i) else { continue }
+            all.push(Setting { id: word(it, ["id"]), category: word(it, ["category"]), by: "", now: said(it, ["currentValue"]), values: values(it) })
+        }
+        for it in o.all { if it.by != "" { all.push(it.clone()) } }
+        o.all = all
+    }
+    for it in [
+        apart(from, "modes", "availableModes", "id", "currentModeId", "mode", SET_MODE),
+        apart(from, "models", "availableModels", "modelId", "currentModelId", "model", SET_MODEL),
+    ] {
+        let .Some(option) = it else { continue }
+        o.all.retain { known => known.by == "" || known.id != option.id }
+        o.all.push(option.clone())
+    }
+    if said(from, ["currentModeId"]) is .Some(mode) { o.set("mode", mode) }
+}
+
+/// By its id or else its category, and before one that came apart.
+priv fn Options.find(o: Options, name: str) -> Option<u64> {
+    if (o.all.find_index { it => it.id == name }) is .Some(at) { return .Some(at) }
+    o.all.find_index { it => it.category == name }
+}
+
+fn Options.has(o: Options, name: str) -> bool { o.find(name) is .Some(_) }
+
+fn Options.now(o: Options, name: str) -> Option<str> {
+    let .Some(at) = o.find(name) else { return .None }
+    o.all[at].now.clone()
+}
+
+fn Options.values(o: Options, name: str) -> Vec<str> {
+    let all: Vec<str> = []
+    if o.find(name) is .Some(at) { for (value, _) in o.all[at].values { all.push(value.clone()) } }
+    all
+}
+
+fn Options.offers(o: Options, name: str, value: str) -> bool { o.values(name).contains(value) }
+
+/// The request that sets it, and its parameters beside the session.
+fn Options.change(o: Options, name: str, value: str) -> (str, Vec<(str, str)>) {
+    let (id, by) = if o.find(name) is .Some(at) { (o.all[at].id.clone(), o.all[at].by.clone()) } else { (name.clone(), "") }
+    if by == SET_MODE { return (by, [("modeId", std.json.encode(value))]) }
+    if by == SET_MODEL { return (by, [("modelId", std.json.encode(value))]) }
+    ("session/set_config_option", [("configId", std.json.encode(id)), ("value", std.json.encode(value))])
+}
+
+/// For an answer that does not say so itself.
+fn Options.set(mut o: Options, name: str, value: str) { for it in mut o.all { if it.id == name { it.now = .Some(value.clone()) } } }
+
+/// How long the current one can think is under `thinking`.
+fn Options.models(o: Options, thinking: Option<str>) -> Option<Vec<crucibled.speech.Model>> {
+    let .Some(at) = o.find("model") else { return .None }
+    let now = o.now("model")
+    let models: Vec<crucibled.speech.Model> = []
+    for (id, name) in o.all[at].values {
+        let model = crucibled.speech.Model.new(id, name.clone() ?? id.clone())
+        if thinking is .Some(thinking) && now == Option.Some(id.clone()) { model.efforts = o.values(thinking) }
+        models.push(model)
+    }
+    if models.len() == 0 { .None } else { .Some(models) }
+}
+
+test "modes and models that come apart are options too" {
+    let o = Options.new()
+    let first = std.json.Doc.parse("{\"modes\":{\"currentModeId\":\"ask\",\"availableModes\":[{\"id\":\"ask\"},{\"id\":\"auto\"}]},\"models\":{\"currentModelId\":\"a\",\"availableModels\":[{\"modelId\":\"a\",\"name\":\"A\"}]},\"configOptions\":[{\"id\":\"effort\",\"category\":\"thought_level\",\"currentValue\":\"low\"}]}")?
+    o.read(first.root())
+    assert o.now("mode") == Option.Some("ask") && o.offers("mode", "auto") && !o.offers("mode", "full")
+    assert o.change("mode", "auto") == (SET_MODE, [("modeId", "\"auto\"")])
+    assert o.change("thought_level", "high") == ("session/set_config_option", [("configId", "\"effort\""), ("value", "\"high\"")])
+    assert o.models(.Some("effort")) == Option.Some([crucibled.speech.Model.new("a", "A")])
+    // One that is there both ways is set as an option.
+    let second = std.json.Doc.parse("{\"configOptions\":[{\"id\":\"mode\",\"currentValue\":\"auto\"}]}")?
+    o.read(second.root())
+    assert o.now("mode") == Option.Some("auto") && o.now("effort") is .None
+    let (method, _) = o.change("mode", "ask")
+    assert method == "session/set_config_option"
+    let third = std.json.Doc.parse("{\"currentModeId\":\"ask\"}")?
+    o.read(third.root())
+    assert o.now("mode") == Option.Some("ask")
+}

@@ -93,7 +93,7 @@ priv fn Flow.launch(mut f: Flow, b: Browsers, common: crucibled.common.Common, p
     ])
     let conn = b.number()
     b.order(.Start { conn, to: f.number, line, folder: common.folder.clone(), environment: common.places.with([]), temporary })
-    if f.begun() is .Some(code) { fail internal("could not start $program: ${told(code)}") }
+    if f.begun() is .Some(code) { fail internal("could not start $program: ${crucibled.win.told(std.num.parse_u32(code) catch { _ => 0 })}") }
     errdefer b.order(.Kill { conn })
     // Chromium writes the port it took and the path of the browser into this file once it listens.
     let until = std.sys.Clock.now() + PATIENCE
@@ -114,16 +114,6 @@ priv fn Flow.launch(mut f: Flow, b: Browsers, common: crucibled.common.Common, p
 priv fn Flow.begun(mut f: Flow) -> Option<str> needs { std.sys.Clock } {
     let said = f.wait(PATIENCE) { it => if it is .Begun { why } { Option.Some(why.clone()) } else { .None } }
     said ?? .Some("the DevTools do not answer")
-}
-
-/// What Windows says to a number, for those that are likely here.
-priv fn told(code: str) -> str {
-    match code {
-        "2" => "The system cannot find the file specified. (os error 2)",
-        "5" => "Access is denied. (os error 5)",
-        "193" => "%1 is not a valid Win32 application. (os error 193)",
-        _ => "(os error $code)",
-    }
 }
 
 /// Ends a browser and waits for it.

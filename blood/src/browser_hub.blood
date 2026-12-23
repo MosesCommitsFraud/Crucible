@@ -93,7 +93,7 @@ struct Conn {
     temporary: Option<str>,
     /// Who waits for its end.
     reaping: u64 = 0,
-    /// Who waits until it is connected, and to what.
+    /// Who waits until it is connected, and to what, until that is asked for.
     joining: u64 = 0,
     path: str = "",
     greeted: bool = false,
@@ -255,7 +255,7 @@ priv fn Browsers.lose(b: Browsers, conn: u64, route: Route, boxes: Vec<Box>) {
 
 /// Waits until something happens and sees to it.
 priv fn Hub.listen(mut h: Hub, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
-    let joins = (h.conns.find_index { it => it.joining != 0 && !it.greeted && it.out.len() == 0 }) is .Some(_)
+    let joins = (h.conns.find_index { it => it.joining != 0 && it.path != "" }) is .Some(_)
     let got = h.port.wait(if joins { .Some(5) } else { .None }) catch { crucibled.win.Refused { what, code } => {
         crucibled.log.note(common.log, "the browsers: $what failed with $code")
         0
@@ -270,11 +270,13 @@ priv fn Hub.listen(mut h: Hub, common: crucibled.common.Common, boxes: Vec<Box>)
 
 /// Goes on with connecting where that has been taken or refused.
 priv fn Hub.join(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Vec<Box>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
-    if h.conns[at].joining == 0 || h.conns[at].greeted || h.conns[at].out.len() > 0 { return }
+    if h.conns[at].joining == 0 || h.conns[at].path == "" { return }
     let joined: Option<bool> = if h.conns[at].pipe.len() > 0 { h.conns[at].pipe[0].joined() } else { .Some(false) }
     if joined is .None { return }
     if joined == Option.Some(false) || !h.conns[at].starts_reading() { return h.lost(at, common, boxes) }
-    h.conns[at].out.push_str("GET ${h.conns[at].path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: Y3J1Y2libGUtYnJvd3Nlcg==\r\n\r\n")
+    // Taken out, as it is asked for only once.
+    let path = std.mem.take(mut h.conns[at].path)
+    h.conns[at].out.push_str("GET $path HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: Y3J1Y2libGUtYnJvd3Nlcg==\r\n\r\n")
     h.conns[at].write()
 }
 
@@ -296,7 +298,8 @@ priv fn Hub.arrived(mut h: Hub, at: u64, it: crucibled.win.Arrival, common: cruc
         return
     }
     if h.conns[at].over { return h.conns[at].process.forget(it) }
-    if h.conns[at].process.ended(it) is .Some(_) {
+    // Windows does not always tell of each program if all are ended at once, but always that none is left.
+    if h.conns[at].process.ended(it) is .Some(_) || it.key == h.conns[at].process.key && it.bytes == NONE_LEFT {
         h.conns[at].over = true
         h.conns[at].process.close()
         if h.conns[at].reaping != 0 { pass(boxes, h.conns[at].reaping, .Ended { conn: h.conns[at].id }) }
@@ -337,6 +340,9 @@ priv fn Hub.settle(mut h: Hub, common: crucibled.common.Common) needs { crucible
     }
     if h.ending && h.conns.len() == 0 { let _ = common.browser.gone.send(true) }
 }
+
+/// How a job says that nothing in it runs any more.
+priv const NONE_LEFT: u64 = 4
 
 /// How failures say that the browser is no longer there.
 const AWAY: str = "the browser went away: channel closed"

@@ -1,0 +1,91 @@
+/// What a thread is about if its message only names issues and pull requests by their address. As in Rust
+/// (`apps/daemon/src/writing/subjects.rs`).
+///
+/// GAP: whoever asks the servers (branch blood-forge) is to look up what [[Linked.all]] finds, at most [[MOST]] of them and
+/// each for at most three seconds, in projects that are trusted. [[Linked.told]] of each, with an empty line between them,
+/// then is `writing.About.linked` of a title.
+namespace crucibled.linked
+
+/// So many are looked up at most. Nobody waits longer for a title.
+pub const MOST: u64 = 2
+priv const LONGEST_TITLE: u64 = 300
+priv const LONGEST_BODY: u64 = 1200
+
+@derive(std.Eq)
+pub struct Linked { pub address: str, pub pull: bool, pub number: u64 }
+
+/// What a model hears of one that was found with its title and its text, or that was not.
+pub fn Linked.told(l: Linked, found: Option<(str, str)>) -> str {
+    let .Some((title, body)) = found else { return "${l.address}: unavailable" }
+    let (title, body) = (crucibled.writing.first_letters(title, LONGEST_TITLE), crucibled.writing.first_letters(body, LONGEST_BODY))
+    "${l.address}\n{\"body\":${std.json.encode(body)},\"title\":${std.json.encode(title)}}"
+}
+
+/// Each address once, without what follows a `?` or `#` and without the end of a sentence.
+priv fn addresses(said: str) -> Vec<str> {
+    let all: Vec<str> = []
+    let parts = std.text.split(said, "https://")
+    for i in 1..parts.len() {
+        let it = parts[i].clone()
+        for (at, letter) in std.text.char_indices(parts[i]) {
+            if std.text.is_whitespace(letter) || is_end(parts[i].byte(at)) {
+                it = parts[i][0..at].clone()
+                break
+            }
+        }
+        for mark in ["?", "#"] { if crucibled.git.cut(it, mark) is .Some((before, _)) { it = before } }
+        while it != "" && ends_sentence(it.byte(it.len() - 1)) { it = it[0..it.len() - 1].clone() }
+        let address = "https://$it"
+        if !all.contains(address) { all.push(address) }
+    }
+    all
+}
+
+priv fn is_end(it: u8) -> bool { it == '<' || it == '>' || it == '|' || it == '"' || it == '\'' || it == ')' || it == ']' || it == '`' }
+
+priv fn ends_sentence(it: u8) -> bool { it == '.' || it == ',' || it == ':' || it == ';' || it == '!' || it == '*' || it == '/' }
+
+/// Those in `said` that are on the server of the project, which the user is signed in to. Each once, also if it is written
+/// in more than one way.
+pub fn Linked.all(said: str, home: crucibled.remote.Place) -> Vec<Linked> {
+    let all: Vec<Linked> = []
+    for address in addresses(said) {
+        let .Some(it) = linked(address, home) else { continue }
+        if (all.find_index { other => other.pull == it.pull && other.number == it.number }) is .None { all.push(it) }
+    }
+    all
+}
+
+priv fn linked(address: str, home: crucibled.remote.Place) -> Option<Linked> {
+    let (_, rest) = crucibled.git.cut(address, "https://")?
+    let (host, path) = crucibled.git.cut(rest, "/")?
+    let start = "${std.text.lower(home.path)}/"
+    if std.text.lower(host) != std.text.lower(home.host) || !std.text.starts_with(std.text.lower(path), start) { return .None }
+    let rest = path[start.len()..path.len()].clone()
+    while std.text.starts_with(rest, "-/") { rest = rest[2..rest.len()].clone() }
+    let parts = std.text.split(rest, "/")
+    if parts.len() < 2 { return .None }
+    let pull = match parts[0] {
+        "issues" | "work_items" => false,
+        "pull" | "merge_requests" => true,
+        _ => return .None,
+    }
+    let number = std.text.parse_u64(parts[1]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    .Some(Linked { address: address.clone(), pull, number })
+}
+
+test "issues and pull requests of the project are recognized" {
+    let said = "Fix https://github.com/acme/Harbor/issues/12#issuecomment-1, see (https://github.com/acme/harbor/pull/7/files?w=1) and https://github.com/acme/harbor/issues/12. Not https://github.com/acme/harbor-two/issues/3, https://example.org/acme/harbor/issues/4 or https://github.com/acme/harbor/blob/main/a.rs"
+    let home = crucibled.remote.Place { host: "github.com", path: "acme/harbor" }
+    assert Linked.all(said, home).map { it => "${it.pull} ${it.number}" } == ["false 12", "true 7"]
+    let home = crucibled.remote.Place { host: "git.example.org", path: "tools/crane" }
+    assert linked("https://git.example.org/tools/crane/-/merge_requests/5", home) == Option.Some(Linked { address: "https://git.example.org/tools/crane/-/merge_requests/5", pull: true, number: 5 })
+    // The path may end inside of a letter.
+    assert linked("https://git.example.org/tools/cran\u{e9}", home) is .None
+}
+
+test "a model hears the beginning of what is linked" {
+    let one = Linked { address: "https://a.b/c/d/issues/1", pull: false, number: 1 }
+    assert one.told(.None) == "https://a.b/c/d/issues/1: unavailable"
+    assert one.told(.Some((std.text.repeat("ä", 301), "x\"y"))) == "https://a.b/c/d/issues/1\n{\"body\":\"x\\\"y\",\"title\":\"${std.text.repeat("ä", 300)}\"}"
+}

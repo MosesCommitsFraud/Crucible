@@ -259,6 +259,42 @@ pub fn Describing.commit(d: Describing, common: crucibled.common.Common, folder:
     }
 }
 
+priv fn Describing.pull(d: Describing, common: crucibled.common.Common, folder: str, remote: str, branch: str, onto: str) -> (str, str)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let .Some(author) = d.author else { fail internal("no model can write") }
+    let changes = crucibled.summary.of_branch(folder, remote, onto)?
+    let template: Option<str> = if d.writing.templates { crucibled.pull_forms.pull(folder, "refs/remotes/$remote/$onto") catch { crucibled.Refusal { .. } => .None } } else { .None }
+    let prompt = pull_prompt(Pull { branch: branch.clone(), onto: onto.clone(), changes, template, said: d.said.clone() }, d.writing.manner(folder, author.is_claude()))
+    let answer = author.ask(common, .Pull, crucibled.speech.Prompt.of(prompt), shape(["title", "body"]), .None)?
+    let title = pull_title(text_in(answer, "title")?) ?? fail internal("the model has no title for it")
+    (title, unsigned(crucibled.speech.text(crucibled.wire.parsed(answer).root(), "body")))
+}
+
+/// The title and the description for what is on the thread's branch. Without a model, what the commits say.
+pub fn Describing.words(d: Describing, common: crucibled.common.Common, folder: str, found: crucibled.repository.Outgoing) -> (str, str)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let branch = found.branch ?? ""
+    let (title, body) = try { d.pull(common, folder, found.remote ?? "", branch, found.onto ?? "")? } catch {
+        crucibled.Refusal { message, .. } => {
+            crucibled.log.note(common.log, "a pull request is called like its thread: $message")
+            called(d.title, found.beyond.map { it => it.title.clone() })
+        },
+    }
+    (title, closing(body, crucibled.names.issue(branch)))
+}
+
+/// What a pull request with these commits is called without a model. The newest comes first.
+priv fn called(title: str, commits: Vec<str>) -> (str, str) {
+    if commits.len() == 1 { return (commits[0].clone(), "") }
+    let lines: Vec<str> = []
+    for i in 0..commits.len() { lines.push("- ${commits[commits.len() - 1 - i]}") }
+    (title.clone(), std.text.join(lines, "\n"))
+}
+
+test "without a model a pull request says what its commits say" {
+    assert called("Thread", ["Only"]) == ("Only", "") && called("Thread", ["Two", "One"]) == ("Thread", "- One\n- Two") && called("Thread", []) == ("Thread", "")
+}
+
 test "a refusal is not tried again" {
     for it in ["status 403", "You've hit your limit", "Quota exceeded", "Unauthorized"] { assert refused_for_good(it) }
     for it in ["status 500", "order 14031", "the model takes too long"] { assert !refused_for_good(it) }

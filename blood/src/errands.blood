@@ -25,11 +25,18 @@ pub enum Known {
     Skills { account: str, project: Option<str>, agent: Option<(crucibled.speech.Kind, crucibled.speech.Place)>, root: Option<str> },
 }
 
+priv const NO_ID: crucibled.Refusal = crucibled.Refusal { kind: "invalid", message: "malformed control message: an id is none" }
+
+priv fn id(asked: std.json.Cursor, name: str) -> str fails { crucibled.Refusal, std.json.Bad } {
+    let named = asked.field(name)?.as_str()?
+    crucibled.model.id(named) catch { std.Malformed { .. } => fail NO_ID.clone() }
+}
+
 /// So many are done at the same time.
 pub const MOST: u64 = 8
 
 /// Takes in what a client asked, if it is something for them.
-pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand> needs { std.sys.Fs } fails { crucibled.Refusal, std.json.Bad } {
+pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], common: crucibled.common.Common, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand> needs { std.sys.Fs } fails { crucibled.Refusal, std.json.Bad } {
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" | "answer_secret" => .Nothing,
         "storage" | "clear" | "clean_storage" | "remove_leftover" | "last_storage" | "attach" => .Nothing,
@@ -47,7 +54,7 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
             let (project, root) = ("", "")
             if asked.call != "known_projects" {
                 let named = asked.message.field("project")?.as_str()?
-                project = crucibled.model.id(named) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") }
+                project = crucibled.model.id(named) catch { std.Malformed { .. } => fail NO_ID.clone() }
                 root = engine.project_place(project)?.folder.clone()
             }
             let place = agents.temporary()
@@ -60,11 +67,19 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
             let project = asked.message.opt_str("project")?
             let root: Option<str> = .None
             if project.clone() is .Some(it) {
-                let id = crucibled.model.id(it) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") }
+                let id = crucibled.model.id(it) catch { std.Malformed { .. } => fail NO_ID.clone() }
                 project = .Some(id.clone())
                 root = try { .Some(engine.project_place(id)?.folder.clone()) } catch { crucibled.Refusal { .. } => .None }
             }
             .Skills { agent: agents.whereabouts(account), account, project, root }
+        },
+        "move_thread" | "switch_thread" | "skip_setup" | "hand_out" | "take_over" | "reach_repository" | "create_project" => .Nothing,
+        "clone_project" | "clone_beside" => {
+            // From now on, it is in the list.
+            let beside = asked.call == "clone_beside"
+            let project = id(asked.message, if beside { "clone" } else { "project" })?
+            crucibled.clones.begin(common, project, asked.message.field("folder")?.as_str()?, if beside { "" } else { asked.message.opt_str("within")? ?? "" })?
+            .Nothing
         },
         "search_threads" => .Fresh(engine.unsorted()?),
         "spent" | "spent_elsewhere" | "count_elsewhere" => .Costs { sources: agents.sources(), prices: agents.accounts.prices() },
@@ -160,7 +175,7 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             crucibled.messages.said(mut out, e.id, "key_kept", [("file", std.json.encode(crucibled.keys.keep(common.folder, key)?))])?
         },
         "answer_secret" => crucibled.messages.said(mut out, e.id, "accepted", [("seq", "${crucibled.own.answer_secret(common, asked)?}")])?,
-        "use_tool" => { if e.known is .Tool { thread, name, given, extra } { crucibled.own.errand(common, thread, name, given, extra, e.id, mut out) } },
+        "use_tool" => { if e.known is .Tool { thread, name, given, extra } { crucibled.own.errand(common, thread, name, given, extra, e.id, mut out)? } },
         "last_storage" => crucibled.storage.said(common, mut out, e.id)?,
         "storage" => {
             crucibled.storage.measure(common)?
@@ -181,6 +196,44 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "run" => {
             if e.known is .Files(files) { crucibled.documents.prepare(common, files) }
             return .Go(e.payload.clone())
+        },
+        "move_thread" => {
+            crucibled.moves.move_thread(common, id(asked, "thread")?, asked.opt_str("branch")?, asked.field("carry")?.as_bool()?)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
+        },
+        "switch_thread" => {
+            crucibled.moves.switch_thread(common, id(asked, "thread")?, asked.field("branch")?.as_str()?, asked.opt_bool("create")? ?? false)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
+        },
+        "skip_setup" => {
+            crucibled.moves.skip_setup(common, id(asked, "thread")?)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
+        },
+        "hand_out" => crucibled.messages.said(mut out, e.id, "parcel", crucibled.moves.hand_out(common, id(asked, "thread")?, id(asked, "handover")?)?)?,
+        "take_over" => {
+            let parcel = asked.field("parcel")?.decode<crucibled.moves.Parcel>()?
+            let thread = crucibled.moves.take_over(common, parcel, id(asked, "project")?, asked.field("account")?.as_str()?, asked.field("from")?.as_str()?, asked.field("story")?.as_str()?)?
+            crucibled.messages.said(mut out, e.id, "taken_over", [("thread", "\"$thread\"")])?
+        },
+        "reach_repository" => {
+            crucibled.clones.reach(asked.field("address")?.as_str()?)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
+        },
+        "create_project" => {
+            let seq = crucibled.clones.create(common, id(asked, "project")?, asked.field("folder")?.as_str()?)?
+            crucibled.messages.said(mut out, e.id, "accepted", [("seq", "$seq")])?
+        },
+        "clone_project" => {
+            let project = id(asked, "project")?
+            defer crucibled.clones.end(common, project)
+            let seq = crucibled.clones.clone_project(common, project, asked.field("address")?.as_str()?, asked.field("folder")?.as_str()?, asked.opt_str("within")? ?? "")?
+            crucibled.messages.said(mut out, e.id, "accepted", [("seq", "$seq")])?
+        },
+        "clone_beside" => {
+            let clone = id(asked, "clone")?
+            defer crucibled.clones.end(common, clone)
+            crucibled.clones.clone_beside(common, id(asked, "project")?, clone, asked.field("address")?.as_str()?, asked.field("folder")?.as_str()?)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
         },
         "attach" => {
             let written = asked.field("data")?.as_str()?
@@ -234,7 +287,7 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
                 let all: Vec<str> = []
                 while list.next_elem()? is .Some(it) {
                     let id = it.as_str()?
-                    all.push(crucibled.model.id(id) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") })
+                    all.push(crucibled.model.id(id) catch { std.Malformed { .. } => fail NO_ID.clone() })
                 }
                 among = .Some(all)
             }

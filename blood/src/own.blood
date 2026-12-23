@@ -17,8 +17,8 @@ priv const RARE: [str; 9] = [
 
 /// The groups whose tools this daemon has. The others are neither listed nor found, and a call is told that there is no
 /// such tool. Whoever adds one of them names it here, sees to it in [[group]] and [[carry_out]], and that is all.
-/// GAP: `machines`, `storage`, `models`, `model-control`, `vms`, `vm-control`, `forge`, `forge-write` and `browser`.
-priv const THERE: [str; 6] = ["threads", "thread-control", "projects", "mcp-control", "agents", "machine"]
+/// GAP: `machines`, `models`, `model-control`, `vms`, `vm-control`, `forge`, `forge-write` and `browser`.
+priv const THERE: [str; 7] = ["threads", "storage", "thread-control", "projects", "mcp-control", "agents", "machine"]
 
 priv fn is_there(tool: str) -> bool { among(THERE, group(tool)) }
 

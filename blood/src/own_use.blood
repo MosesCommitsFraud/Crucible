@@ -84,7 +84,8 @@ fn carry_out(thread: str, name: str, given: Given, agreed: bool, agents: crucibl
         },
         "thread_change" => return change_thread(mut engine, agents.accounts.seen(project_of(engine, thread)), thread, given, agreed)?,
         "thread_queue" => return change_queue(mut engine, thread, given, agreed)?,
-        "thread_worktree" => return worktree(engine, thread, given)?,
+        "thread_worktree" => return worktree(mut engine, thread, given)?,
+        "storage_status" | "clean_build_folder" => return .Errand { extra: "" },
         "list_projects" => projects(engine.state, thread),
         "mcp_servers" => return servers(mut engine, thread, given, agreed)?,
         "change_project" => return change_project(mut engine, thread, given, agreed)?,
@@ -131,7 +132,8 @@ fn run(mut engine: crucibled.engine.Engine, fields: Vec<(str, str)>) needs { std
 
 /// What a tool does that takes long. It is no use to the loop, so somebody on an errand does it.
 pub fn errand(common: crucibled.common.Common, thread: str, name: str, given: str, extra: str, id: u64, mut out: std.bytes.Bytes)
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    if name == "clean_build_folder" { return clean_build(common, thread, Given.of(given).said("path") ?? "", id, mut out)? }
     try { answer(mut out, id, found_out(common, thread, name, given, extra)?, false) } catch {
         crucibled.Refusal { message, .. } => answer(mut out, id, message, true),
     }
@@ -156,9 +158,20 @@ priv fn found_out(common: crucibled.common.Common, thread: str, name: str, given
         },
         "change_project" => {
             let folder = Given.of(given).text("folder") ?? ""
-            new_repository(folder)?
-            let _ = common.ask(.Run { body: crucibled.wire.object(project_fields(extra, folder)) })?
+            if Given.of(given).said("act") == Option.Some("clone") {
+                crucibled.clones.begin(common, extra, folder, "")?
+                defer crucibled.clones.end(common, extra)
+                let _ = crucibled.clones.clone_project(common, extra, Given.of(given).text("address") ?? "", folder, "")?
+            } else { let _ = crucibled.clones.create(common, extra, folder)? }
             added(extra)
+        },
+        "storage_status" => {
+            crucibled.storage.measure(common)?
+            crucibled.storage.said_to(common, thread)
+        },
+        "move_after" => {
+            move_after(common, thread, Given.of(given))?
+            ""
         },
         "thread_worktree" => {
             let .Place(place) = common.ask(.Place { thread: thread.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
@@ -172,6 +185,14 @@ priv fn found_out(common: crucibled.common.Common, thread: str, name: str, given
     }
 }
 
+/// Only from what was measured, and only where no other thread works.
+priv fn clean_build(common: crucibled.common.Common, thread: str, path: str, id: u64, mut out: std.bytes.Bytes)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some(threads) = crucibled.storage.threads_at(common, path) else { return answer(mut out, id, "storage_status did not list that folder", true) }
+    if threads != [thread.clone()] { return answer(mut out, id, "other threads work in that folder too", true) }
+    answer(mut out, id, "Deleted, ${crucibled.storage.sized(crucibled.storage.clean(common, path, false)?)} free again.", false)
+}
+
 /// The folders of all worktrees and the branches in them.
 priv fn worktrees(listed: str) -> Vec<(str, str)> {
     let all: Vec<(str, str)> = []
@@ -182,25 +203,20 @@ priv fn worktrees(listed: str) -> Vec<(str, str)> {
     all
 }
 
-/// Makes a folder with an empty repository.
-priv fn new_repository(folder: str) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
-    // Also a link that leads nowhere counts.
-    let taken = try {
-        let _ = std.sys.Fs.lstat(folder)?
-        true
-    } catch { std.sys.IoError { .. } => false }
-    if taken { fail crucibled.Refusal.because(.FolderTaken) }
-    let made = try {
-        std.sys.Fs.create_dir(folder)?
-        true
-    } catch { std.sys.IoError { .. } => false }
-    if !made { fail crucibled.Refusal.because(.NoParent) }
-    let _ = crucibled.git.said(folder, ["init", "--quiet"]) catch {
-        crucibled.Refusal { kind, message, reason } => {
-            std.sys.Fs.remove_tree(folder) catch { std.sys.IoError { .. } => () }
-            fail crucibled.Refusal { kind, message, reason }
-        },
-    }
+/// Takes a thread elsewhere now that its turn has ended, and has it go on there.
+priv fn move_after(common: crucibled.common.Common, thread: str, given: Given)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let failed: Option<str> = .None
+    let branch: Option<str> = if given.said("act") == Option.Some("enter") { given.text("branch") } else { .None }
+    crucibled.moves.move_thread(common, thread, branch, !given.no("carry")) catch { crucibled.Refusal { message, .. } => {
+        crucibled.log.note(common.log, "thread $thread: it could not move: $message")
+        failed = .Some(message)
+    } }
+    let .Some(then) = given.text("then") else { return }
+    // The agent believes that it moves, so it hears if it does not.
+    let said = if failed is .Some(why) { "This thread could not move ($why), so it is where it was." } else { "This thread has moved." }
+    let text = "Message from Crucible, not from the user:\n\n$said You wanted to go on with:\n$then"
+    let _ = common.ask(.Run { body: crucibled.wire.object([("command", "\"send\""), ("thread", std.json.encode(thread)), ("text", std.json.encode(text)), ("delivery", "\"queue\"")]) })?
 }
 
 /// The threads an agent may read, and what is being said there.

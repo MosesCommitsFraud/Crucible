@@ -2,7 +2,7 @@
 
     python together.py <crucibled.exe in Rust> <crucibled.exe in Blood> <folder with stand_in.rs built as claude.exe> <folder of its own>
 
-Windows only, needs Git, takes about a minute, PART=teams compares the tasks and teams, and ends with 1 if something differs. The stand-in for Claude Code gets the token, and
+Windows only, needs Git, takes about a minute, PART=teams compares the tasks and teams, PART=places what moves, and ends with 1 if something differs. The stand-in for Claude Code gets the token, and
 this script calls the tools with it, as `crucible mcp` does. Nothing is ever sent to a model.
 """
 import json
@@ -33,7 +33,7 @@ class Daemon(base["Daemon"]):
         with open(os.path.join(environment["HOME"], ".gitconfig"), "w") as file:
             file.write("[user]\n\tname = Ada\n\temail = ada@example.com\n")
         with open(os.path.join(self.work, ".gitignore"), "w") as file:
-            file.write("arguments\n")
+            file.write("arguments\ntarget\n")
         for arguments in (["init", "-qb", "main"], ["add", "-A"], ["commit", "-qm", "Begin"]):
             subprocess.run([GIT, "-C", self.work, *arguments], env=environment, check=True, capture_output=True)
 
@@ -288,6 +288,68 @@ def projects(d, one):
     d.use(one, "thread_worktree", act="enter")
 
 
+def places(d, one, two):
+    """Turns that end, since a thread only moves then, and folders that builds fill."""
+    def ends(why):
+        d.run(command="stop", thread=one)
+        d.until(lambda: d.state(one) != "running", why)
+
+    def goes_on(then):
+        d.until(lambda: then in json.dumps(d.turns.get(one)) + d.words and d.rests(one), "it goes on with %r" % then)
+
+    def stands(why):
+        of = d.threads[one]
+        d.note(why, {"branch": of.get("branch"), "apart": of["workdir"] != d.work, "files": sorted(it for it in os.listdir(of["workdir"]) if it != "arguments")})
+
+    def builds(folder, size):
+        target = os.path.join(folder, "target")
+        os.makedirs(target, exist_ok=True)
+        for name, said in ((".rustc_info.json", "{}"), ("CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55"), ("large", "x" * size)):
+            with open(os.path.join(target, name), "w") as file:
+                file.write(said)
+        with open(os.path.join(folder, "Cargo.toml"), "w") as file:
+            file.write("[package]")
+
+    def free(said):
+        d.heard[-1] = (d.heard[-1][0], json.loads(re.sub(r"projects are: [\d.]+ GB", "projects are: much", json.dumps(d.heard[-1][1]))))
+
+    d.asked("switch_tool_group", group="storage", on=True)
+    d.use(one, "clean_build_folder", path=os.path.join(d.work, "target"))
+    free(d.use(one, "storage_status"))
+    builds(d.work, 3_300_000)
+    free(d.use(one, "storage_status"))
+    d.use(one, "clean_build_folder", path=os.path.join(d.work, "target"))
+    d.yes(one, "change_project", act="clone", folder=os.path.join(d.data, "Cloned"), address=d.work)
+    d.yes(one, "change_project", act="clone", folder=os.path.join(d.data, "Cloned"), address=d.work)
+    d.yes(one, "change_project", act="clone", folder=os.path.join(d.data, "Another"), address=os.path.join(d.data, "nothing"))
+    d.use(one, "list_projects")
+    with open(os.path.join(d.work, "loose.txt"), "w") as file:
+        file.write("not committed")
+    d.use(one, "thread_worktree", act="enter", branch="moved", then="First things")
+    ends("it stopped to move")
+    goes_on("First things")
+    stands("in a worktree")
+    d.begins(one, "hang", "running")
+    d.use(one, "thread_worktree", act="enter", branch="main", carry=False, then="Second things")
+    ends("it stopped to move to a branch that is taken")
+    goes_on("Second things")
+    stands("still there")
+    builds(d.threads[one]["workdir"], 10_000)
+    free(d.use(one, "storage_status"))
+    own = os.path.join(d.threads[one]["workdir"], "target")
+    d.begins(one, "hang", "running")
+    d.use(one, "clean_build_folder", path=own)
+    ends("it stopped to be tidied up")
+    d.use(one, "clean_build_folder", path=own)
+    d.begins(one, "hang", "running")
+    d.use(one, "thread_worktree", act="leave", carry=False)
+    ends("it stopped to leave")
+    d.until(lambda: d.threads[one]["workdir"] == d.work, "it is back")
+    stands("in the folder of the project")
+    d.use(one, "thread_worktree", act="leave")
+    d.begins(one, "hang", "running")
+
+
 def story(d):
     d.begin()
     other = number(1, 2)
@@ -320,6 +382,7 @@ def story(d):
 
 PARTS = {
     "": lambda d, one, two, far: (secrets(d, one), letters(d, one, two, far), threads(d, one, two, far), projects(d, one)),
+    "places": lambda d, one, two, far: places(d, one, two),
     "teams": lambda d, one, two, far: (tasks(d, one, two), teams(d, one)),
 }
 agent["Daemon"] = Daemon

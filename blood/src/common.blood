@@ -25,6 +25,10 @@ pub struct Common {
     pub cleaning: std.sync.Mutex<bool>,
     /// What those share who sign in to MCP servers.
     pub signing: std.sync.Mutex<crucibled.mcp.Signing>,
+    /// Projects that are being cloned.
+    pub clones: std.sync.Mutex<Vec<crucibled.clones.Running>>,
+    /// Held while a project gets another folder: what it has is read before.
+    pub adding: std.sync.Mutex<bool>,
     /// What only the loop knows or can do, and its answers.
     pub questions: std.sync.Channel<Question>,
     pub answers: std.sync.Channel<Answer>,
@@ -53,6 +57,8 @@ pub enum Question {
     Release { thread: str },
     /// To have places for oneself, as soon as nobody else is in the way.
     Hold(Vec<crucibled.desk.Use>),
+    /// Something about a thread or a project that goes somewhere else.
+    Step(crucibled.engine.Step),
     Free(u64),
     /// Has a command carried out.
     Run { body: str },
@@ -77,6 +83,7 @@ pub enum Answer {
     Owners(crucibled.storage.Owners),
     Keeping(crucibled.expiry.Keeping),
     Place(crucibled.desk.Place),
+    Stepped(crucibled.engine.Stepped),
     Number(u64),
     Wish(crucibled.model.SecretWish),
     Talk { among: Vec<str>, fresh: Vec<(i64, crucibled.model.Item)> },
@@ -102,6 +109,8 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
         answers: std.sync.Channel.new<Answer>(0),
         stored: std.sync.Mutex.new(crucibled.storage.Stored.new()),
         cleaning: std.sync.Mutex.new(false),
+        clones: std.sync.Mutex.new<Vec<crucibled.clones.Running>>([]),
+        adding: std.sync.Mutex.new(false),
         granted: std.sync.Mutex.new<Vec<u64>>([]),
         over: std.sync.Mutex.new(false),
         turn: std.sync.Mutex.new(false),
@@ -110,7 +119,7 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
 }
 
 pub fn Common.close(move c: Common) {
-    let Common { secrets, asking, quotas, listed, registry, installing, reading, signing, stored, cleaning, granted, over, questions, answers, turn, .. } = move c
+    let Common { secrets, asking, quotas, listed, registry, installing, reading, signing, stored, cleaning, clones, adding, granted, over, questions, answers, turn, .. } = move c
     let _ = std.sync.Mutex.into_inner(move secrets)
     let _ = std.sync.Mutex.into_inner(move asking)
     let _ = std.sync.Mutex.into_inner(move quotas)
@@ -122,6 +131,8 @@ pub fn Common.close(move c: Common) {
     let _ = std.sync.Mutex.into_inner(move signing)
     let _ = std.sync.Mutex.into_inner(move stored)
     let _ = std.sync.Mutex.into_inner(move cleaning)
+    let _ = std.sync.Mutex.into_inner(move clones)
+    let _ = std.sync.Mutex.into_inner(move adding)
     let _ = std.sync.Mutex.into_inner(move granted)
     let _ = std.sync.Mutex.into_inner(move over)
     std.sync.Channel.release(move questions)
@@ -149,6 +160,12 @@ pub fn Common.rows(c: Common, sql: str, move given: Vec<bsqlite.OwnedVal>) -> bs
 
 pub fn Common.owners(c: Common) -> crucibled.storage.Owners needs { crucibled.win.Sys } fails { crucibled.Refusal } {
     let .Owners(it) = move c.ask(.Owners)? else { fail ENDS.clone() }
+    it
+}
+
+/// Has the loop take a step of moving something.
+pub fn Common.step(c: Common, move step: crucibled.engine.Step) -> crucibled.engine.Stepped needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let .Stepped(it) = move c.ask(.Step(step))? else { fail ENDS.clone() }
     it
 }
 

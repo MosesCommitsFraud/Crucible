@@ -14,3 +14,23 @@ pub fn note(path: str, text: str) needs { std.sys.Fs, std.sys.Clock } {
         std.sys.Fs.write_all(file, "${std.time.format_rfc3339(std.sys.Clock.wall())} $text\n")?
     } catch { std.sys.IoError { .. } => () }
 }
+
+/// How far back [[tail]] reads.
+priv const TAIL: u64 = 262_144
+
+/// The last `lines` lines.
+pub fn tail(path: str, lines: u64) -> Vec<str> needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let (end, start) = (std.bytes.Bytes.new(), 0u64)
+    try {
+        let file: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+        defer std.sys.Fs.close_quiet(move file)
+        let length = std.sys.Fs.stat(path)?.len
+        if length > TAIL { start = length - TAIL }
+        let _ = std.sys.Fs.read_at(file, start, TAIL, mut end)?
+    } catch { std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "$kind" } }
+    let all = std.text.lines(std.text.from_utf8_lossy(end.view_of()))
+    // The first one is not whole.
+    let from = if start > 0 { 1u64 } else { 0u64 }
+    if all.len() > from + lines { from = all.len() - lines }
+    all[from..].to_vec()
+}

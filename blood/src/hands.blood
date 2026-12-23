@@ -29,9 +29,9 @@ priv const PATIENCE: u64 = 10_000
 priv const UNKEPT: str = "The files as they were before this turn were not kept."
 
 /// Takes in what a client asked, if it is something for the workers.
-pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> bool
+pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, payload: [u8], common: crucibled.common.Common, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> bool
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
-    if crucibled.errands.ask(client, asked, payload, agents, mut engine)? is .Some(errand) {
+    if crucibled.errands.ask(client, asked, payload, common, agents, mut engine)? is .Some(errand) {
         h.errands.push(errand)
         return true
     }
@@ -257,6 +257,7 @@ pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals
                 engine.release(mut place)?
                 .Place(place)
             },
+            .Step(step) => .Stepped(engine.move_on(step, h.desk.places())?),
             .Hold(uses) => .Number(h.desk.hold(uses.map { it => it.again() })),
             .Free(number) => {
                 h.desk.done(number)
@@ -277,6 +278,10 @@ pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals
             },
             .Brings { account, project, found } => .Brings(engine.mcp.brings(account, project, found)),
         }
-    } catch { crucibled.Refusal { kind, message, reason } => crucibled.Refusal { kind, message, reason } }
+    } catch {
+        crucibled.Refusal { kind, message, reason } => crucibled.Refusal { kind, message, reason },
+        std.json.Bad { expected, .. } => crucibled.invalid("malformed control message: $expected is missing"),
+        std.Malformed { .. } => crucibled.invalid("malformed control message: an id or a text is none"),
+    }
     .Refused(refused)
 }

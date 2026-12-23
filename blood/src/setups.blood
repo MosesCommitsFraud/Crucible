@@ -222,7 +222,10 @@ pub fn begin(tree: crucibled.trees.Tree, number: u64, results: std.sync.Channel<
     needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
     let step = Step { number, repository: tree.repository.clone(), folder: tree.folder.clone() }
     // Nobody could answer.
-    if crucibled.trees.exists(std.path.join(tree.folder, ".gitmodules")) && !step.run("submodules", "git submodule update --init --recursive", [], results, bell, stops) { return false }
+    if tree.submodules != "none" && crucibled.trees.exists(std.path.join(tree.folder, ".gitmodules")) {
+        let line = if tree.submodules == "top" { "git submodule update --init" } else { "git submodule update --init --recursive" }
+        if !step.run("submodules", line, [], results, bell, stops) { return false }
+    }
     if read(tree.repository)? is .Some(setup) {
         if tree.setup != Option.Some(setup.clone()) {
             let line = if setup.setup == "" { FILE } else { setup.setup.clone() }

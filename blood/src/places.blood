@@ -188,7 +188,7 @@ pub fn Engine.tree(e: Engine, thread: str) -> Option<crucibled.trees.Tree> {
     for action in e.state.defaults.actions_of(of.it) { if action.on_worktree && action.first { first.push(action.command.clone()) } }
     .Some(crucibled.trees.Tree {
         repository: of.it.root.clone(), folder: it.workdir.clone(), branch, base: it.base.clone(), origin, remote: it.remote ?? e.state.trees.of(it.project).0,
-        setup: of.it.setup.clone(), first,
+        submodules: e.state.trees.of(it.project).1, setup: of.it.setup.clone(), first,
     })
 }
 

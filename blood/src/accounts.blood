@@ -630,7 +630,13 @@ pub fn Places.new() -> Places needs { std.sys.Env } {
         if name == "CLAUDECODE" || name == "CLAUDE_CODE_ENTRYPOINT" { continue }
         p.environment.push("$name=$value")
         let name = std.text.lower(name)
-        if name == "path" { p.path = std.text.split(value, ";") }
+        if name == "path" {
+            // Many are there twice, and each is looked through for all programs.
+            for it in std.text.split(value, ";") {
+                let it = std.text.trim(it).clone()
+                if std.path.OsPath.from_str(it).is_absolute() && !p.path.contains(it) { p.path.push(it) }
+            }
+        }
         if name == "userprofile" { p.home = value.clone() }
         if name == "localappdata" { p.local = value.clone() }
     }
@@ -659,9 +665,8 @@ pub fn Places.find(p: Places, name: str) -> Option<str> needs { std.sys.Fs } {
     if p.home != "" { folders.append_move(["${p.home}\\.local\\bin", "${p.home}\\.$name\\bin"]) }
     if p.local != "" { folders.append_move(["${p.local}\\Programs\\OpenAI\\Codex\\bin", "${p.local}\\agy\\bin"]) }
     for folder in folders {
-        let folder = std.text.trim(folder)
-        if !std.path.OsPath.from_str(folder).is_absolute() { continue }
-        for it in ["$folder\\$name.exe", "$folder\\$name.cmd"] { if is_file(it) { return .Some(it.clone()) } }
+        // Asking whether something is there at all is much faster, and nearly nothing is.
+        for it in ["$folder\\$name.exe", "$folder\\$name.cmd"] { if crucibled.trees.exists(it) && is_file(it) { return .Some(it.clone()) } }
     }
     .None
 }

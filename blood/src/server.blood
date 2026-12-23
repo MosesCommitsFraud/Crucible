@@ -213,7 +213,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
     engine.accounts = agents.members()
     engine.home = agents.places.home.clone()
     engine.mcp = crucibled.mcp.Mcp.open(folder, agents.places.environment)
-    agents.look(mut port, crucibled.engine.now())
+    agents.look(crucibled.engine.now())
     let hands = crucibled.hands.Hands.new()
     let terminals = crucibled.terminals.Terminals.new(folder)
     terminals.bring_back(engine, crucibled.engine.now())
@@ -225,7 +225,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         while listener.is_ready() { welcome(mut listener, mut port, mut clients)? }
         let next = agents.wake(mut port, mut engine)
         for client in mut clients { client.told_of(mut agents) }
-        if clients.len() > 0 && agents.look_after(engine.state.terms.chores, mut port, crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
+        if clients.len() > 0 && agents.look_after(engine.state.terms.chores, crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if hands.wake(mut agents, mut port, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if crucibled.own.wake(agents, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         hands.work(mut agents, mut port, mut engine)

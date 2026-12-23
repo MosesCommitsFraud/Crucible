@@ -255,6 +255,11 @@ def submodule(d):
     d.inside(at, "-C", "lib", "add", "-A")
     d.inside(at, "-C", "lib", "commit", "-qm", "Mine")
     d.tell("remove_worktree", thread=number(2, at), discard=False)
+    for which in ("top", "none"):
+        d.run(command="set_trees", trees={"submodules": which})
+        at = d.new(branch="sub-" + which, remote=False)
+        d.work_in(at)
+        d.looks(at, "submodules: " + which)
 
 
 def story(d):

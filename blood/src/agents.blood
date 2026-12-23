@@ -154,6 +154,8 @@ pub struct Agents {
     /// Accounts whose secrets have to be known before their program is looked at.
     priv unread: Vec<str>,
     credits: Vec<Credit>,
+    /// Those that are looked at next. Starting a program takes a while, so nobody waits for more than one.
+    priv due: Vec<str>,
     /// All of them are being looked at, and when that began last.
     priv looks: bool,
     priv begun: u64,
@@ -165,36 +167,36 @@ pub fn Agents.new(folder: str, log: str) -> Agents needs { std.sys.Env, std.sys.
     let accounts = Accounts.open(folder, log, places)
     Agents {
         sessions: [], leaving: [], parting: [], asking: [], local: crucibled.speech.Local { models: [] }, later: [], hurries: false, accounts, registry: .None, places,
-        ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [], credits: [], looks: false, begun: crucibled.engine.now(),
+        ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [], credits: [], due: [], looks: false, begun: crucibled.engine.now(),
     }
 }
 
 /// Whether it is still being found out what an account is, or any of them.
 pub fn Agents.is_looking(a: Agents, account: Option<str>) -> bool {
     for it in a.later { if it is .Ask { account: waits, .. } && (account is .None || account == Option.Some(waits.clone())) { return true } }
-    let .Some(id) = account else { return a.probes.len() > 0 || a.unread.len() > 0 }
-    (a.probes.find_index { it => it.account == id }) is .Some(_) || a.unread.contains(id)
+    let .Some(id) = account else { return a.probes.len() > 0 || a.unread.len() > 0 || a.due.len() > 0 }
+    (a.probes.find_index { it => it.account == id }) is .Some(_) || a.unread.contains(id) || a.due.contains(id)
 }
 
 /// How often to see whether what speaks against looking at them is over, in milliseconds.
 priv const LOOKING: u64 = 10_000
 
 /// Asks all programs again what they are, apart from those that are not used.
-pub fn Agents.look(mut a: Agents, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+pub fn Agents.look(mut a: Agents, now: u64) {
     a.looks = true
     a.begun = now
-    for at in 0..a.accounts.all.len() { if !a.accounts.all[at].setup.is_unused() { a.look_once(at, mut port, now) } }
+    for it in a.accounts.all { if !it.setup.is_unused() && !a.due.contains(it.id) { a.due.push(it.id.clone()) } }
 }
 
 /// The same now and then, as often as the user wants, and says when that is next. Nobody sees how they are without a
 /// window, and asking them all takes some power.
-pub fn Agents.look_after(mut a: Agents, chores: crucibled.overview.Chores, mut port: crucibled.win.Port, now: u64) -> Option<u64> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+pub fn Agents.look_after(mut a: Agents, chores: crucibled.overview.Chores, now: u64) -> Option<u64> needs { crucibled.win.Sys } {
     let every = a.accounts.upkeep().every * 1000
     if every == 0 { return .None }
     if now >= a.begun + every {
         // Something speaks against it at the moment, such as an empty battery.
         if crucibled.load.waits(chores) { return .Some(LOOKING) }
-        a.look(mut port, now)
+        a.look(now)
     }
     .Some(a.begun + every - now)
 }
@@ -203,6 +205,10 @@ pub fn Agents.look_after(mut a: Agents, chores: crucibled.overview.Chores, mut p
 /// it was.
 pub fn Agents.learn(mut a: Agents, common: crucibled.common.Common, mut port: crucibled.win.Port, now: u64) -> Vec<SecretReference> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let all: Vec<SecretReference> = []
+    if a.due.len() > 0 {
+        let id = a.due.try_remove(0) ?? ""
+        if (a.accounts.all.find_index { it => it.id == id }) is .Some(at) { a.look_once(at, mut port, now) }
+    }
     for id in move std.mem.take(mut a.unread) {
         let .Some(at) = a.accounts.all.find_index { it => it.id == id } else { continue }
         let _ = a.accounts.all[at].learn(common)
@@ -636,7 +642,7 @@ pub fn Agents.help(mut a: Agents, need: crucibled.installs.Need, mut port: cruci
             if !a.held.contains(kind) { a.held.push(kind) }
         },
         .LetGo(provider) => { if kind_of(provider) is .Some(kind) { a.release(kind) } },
-        .Look => a.look(mut port, crucibled.engine.now()),
+        .Look => a.look(crucibled.engine.now()),
     }
     let (versions, theirs): (Vec<(str, Option<str>)>, Vec<str>) = ([], [])
     for it in a.accounts.all {
@@ -675,7 +681,7 @@ pub fn Agents.answer(mut a: Agents, asked: crucibled.messages.Asked, mut port: c
     match asked.call {
         "accounts" => .Accounts { after: .None, all: false },
         "check_accounts" => {
-            a.look(mut port, now)
+            a.look(now)
             .Accounts { after: .None, all: true }
         },
         "check_limits" => {
@@ -1346,6 +1352,7 @@ pub fn Agents.wake(mut a: Agents, mut port: crucibled.win.Port, mut engine: cruc
 
 /// In how many milliseconds a server or what waits needs something, also if that is so since it was woken.
 pub fn Agents.soon(a: Agents, now: u64) -> Option<u64> {
+    if a.due.len() > 0 { return .Some(0) }
     let due: Option<u64> = if a.asking.len() > 0 { .Some(std.num.min(a.asking[0].due, now + 5)) } else if a.hurries { .Some(now) } else { .None }
     for it in a.sessions { if it.serving.due() is .Some(at) { due = sooner(due, at) } }
     for it in a.probes { if it.serving.due() is .Some(at) { due = sooner(due, at) } }

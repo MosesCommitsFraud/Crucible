@@ -688,12 +688,21 @@ pub fn Agents.arrived(mut a: Agents, it: crucibled.win.Arrival, mut port: crucib
     true
 }
 
+/// Some sessions only know the efforts of the model they use. What an earlier one said of the others stays.
+priv fn with_efforts(models: Vec<crucibled.speech.Model>, before: Vec<crucibled.speech.Model>) -> Vec<crucibled.speech.Model> {
+    let all = models.clone()
+    for it in mut all {
+        if it.efforts.len() == 0 && (before.find_index { one => one.id == it.id }) is .Some(known) { it.efforts = before[known].efforts.clone() }
+    }
+    all
+}
+
 /// Takes over what a session learned of its account, and ends it after its last word.
 priv fn Agents.end_with(mut a: Agents, at: u64, last: Option<crucibled.state.Heard>, now: u64, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     if std.mem.replace(mut a.sessions[at].models, Option.None) is .Some(models) {
         let account = a.sessions[at].account.clone()
-        if (a.accounts.all.find_index { it => it.id == account }) is .Some(it) { a.accounts.all[it].found.models = models }
+        if (a.accounts.all.find_index { it => it.id == account }) is .Some(it) { a.accounts.all[it].found.models = with_efforts(models, a.accounts.all[it].found.models) }
     }
     if last is .Some(last) {
         a.sessions[at].tell(now, mut engine)

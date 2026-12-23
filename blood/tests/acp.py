@@ -245,6 +245,7 @@ def story(d, account):
         d.flag("out", False)
     else:
         sign_out(d, account)
+    d.flag("silent", False)
     # The daemon ends while it works.
     last = number(2, 0x101)
     d.run(command="create_thread", id=last, project=P, account=account, workdir=d.work, mode="supervised")

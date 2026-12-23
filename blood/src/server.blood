@@ -283,7 +283,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
                 engine.rest()
                 terminals.keep(crucibled.engine.now())
                 for (file, text) in std.mem.take(mut terminals.keeping) {
-                    crucibled.terminals.put(file, text) catch { std.sys.IoError { kind, .. } => crucibled.log.note(log, "a terminal was not kept: $kind") }
+                    crucibled.terminals.put(file, text) catch { crucibled.Refusal { message, .. } => crucibled.log.note(log, "a terminal was not kept: $message") }
                 }
             }
             spread(mut clients, mut engine)

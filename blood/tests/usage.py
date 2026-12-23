@@ -69,9 +69,9 @@ def story(d):
     # Fresh, so that nothing is fetched.
     write(os.path.join(d.data, "model-prices.json"), [{"at": NOW + DAY, "models": {"listed-1": {"short": {"usual": rate, "fast": {**rate, "input": 5e-6}}}}, "unheard": ["claude-new-1", "nobody", "mine", "preview", "beta"]}])
     # And if something wants to after all, it finds a program that fails.
-    os.makedirs(os.path.join(ROOT, d.name, "bin"))
-    shutil.copy(os.path.join(space["STAND_IN"], "claude.exe"), os.path.join(ROOT, d.name, "bin", "curl.exe"))
-    d.space["ENVIRONMENT"]["PATH"] = os.path.join(ROOT, d.name, "bin") + ";" + d.space["ENVIRONMENT"]["PATH"]
+    os.makedirs(os.path.join(ROOT, d.name, "beside"))
+    shutil.copy(os.path.join(space["STAND_IN"], "claude.exe"), os.path.join(ROOT, d.name, "beside", "curl.exe"))
+    d.space["ENVIRONMENT"]["PATH"] = os.path.join(ROOT, d.name, "beside") + ";" + d.space["ENVIRONMENT"]["PATH"]
     d.space["ENVIRONMENT"]["STAND_IN_CURL"] = os.path.join(HERE, "nothing.py")
     d.heard = []
     d.begin()

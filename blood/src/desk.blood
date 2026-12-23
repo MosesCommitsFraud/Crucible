@@ -271,7 +271,7 @@ priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: cruc
             let said = try {
                 crucibled.terminals.put(file, text)?
                 ""
-            } catch { std.sys.IoError { kind, .. } => "a terminal was not kept: $kind" }
+            } catch { crucibled.Refusal { message, .. } => "a terminal was not kept: $message" }
             Done { number, said }
         },
         .Clear => {

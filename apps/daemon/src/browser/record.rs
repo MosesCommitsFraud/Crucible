@@ -37,6 +37,8 @@ type Newest = Option<(String, f64)>;
 pub(super) struct Recording {
     pub place: Place,
     pub tab: String,
+    /// The user ends it, not an agent.
+    pub by_user: bool,
     encoder: Reach,
     context: String,
     /// The way to the tab that gives the pictures.
@@ -187,7 +189,8 @@ impl Tab {
         }
         let format = json!({ "format": "jpeg", "quality": QUALITY, "everyNthFrame": 1 });
         hand.call("Page.startScreencast", format).await?;
-        Ok(Recording { place, tab: self.id.clone(), encoder, context: context.to_owned(), hand, work })
+        let (tab, context) = (self.id.clone(), context.to_owned());
+        Ok(Recording { place, tab, by_user: false, encoder, context, hand, work })
     }
 }
 
@@ -206,10 +209,15 @@ impl Recording {
     /// is closed.
     pub async fn stop(mut self, tab: Option<&Tab>, folder: &Path) -> Result<(PathBuf, bool), Failure> {
         let written = self.written(tab, folder).await;
+        self.forget().await;
+        written
+    }
+
+    /// Ends it without a video.
+    pub async fn forget(self) {
         self.work.abort();
         self.encoder.browser.forget(&self.encoder.session);
         dispose(&self.encoder.browser, &self.context).await;
-        written
     }
 
     async fn written(&mut self, tab: Option<&Tab>, folder: &Path) -> Result<(PathBuf, bool), Failure> {

@@ -218,6 +218,52 @@ fn what_a_page_asks_is_answered_above_it() {
 }
 
 #[test]
+fn a_picture_of_a_page_goes_into_the_message() {
+    use crucible_proto::{BrowserDownload, BrowserSeen, BrowserTaken};
+    let mut window = Window::new(|app| {
+        *app = scene("browser");
+        app.language = rune::system_languages().first().cloned();
+    });
+    window.settle();
+    let come = |window: &mut Window, taken: BrowserTaken| {
+        let live = window.rt.state.browser.live.clone();
+        let bytes = crucible_client::ScreenBytes::Bytes(BrowserSeen::Taken(taken).encode());
+        assert!(crate::browser::take(bytes, &live, |_, _, _| {}));
+        window.rt.update(|app, tx| app.browser_heard(tx));
+        window.settle();
+    };
+    let there = |id: &str, film, cut| {
+        let file = BrowserDownload { id: id.into(), name: format!("{id}.webm") };
+        BrowserTaken::There { file, path: format!("/shots/{id}.webm"), film, cut }
+    };
+    let films = |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/take/films"));
+    let boxes = |window: &Window| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/browser-asks"))
+    };
+    window.rt.update(|app, _| app.take_page(true));
+    come(&mut window, BrowserTaken::Films);
+    assert!(films(&window) && !boxes(&window));
+    window.rt.update(|app, _| app.take_page(false));
+    come(&mut window, there("one", true, true));
+    assert!(!films(&window) && window.shows(texts().browser_filmed_cut));
+    window.click("/browser-asks/acts/yes");
+    window.settle();
+    assert!(!boxes(&window));
+    let attached: Vec<_> = window.rt.state.attached().iter().map(|it| it.path.clone()).collect();
+    assert_eq!(attached, ["/shots/one.webm"]);
+    // Nothing is left of one that nobody wants.
+    come(&mut window, there("two", false, false));
+    assert!(window.shows(texts().browser_shot));
+    window.click("/browser-asks/acts/no");
+    window.settle();
+    assert!(!boxes(&window) && window.rt.state.attached().len() == 1);
+    // Why there is none is said by what was asked for.
+    window.rt.update(|app, _| app.take_page(true));
+    come(&mut window, BrowserTaken::Failed { said: "it is busy".into() });
+    assert!(window.shows(texts().browser_no_film) && window.shows("it is busy"));
+}
+
+#[test]
 fn words_are_looked_for_in_the_page() {
     use crucible_proto::BrowserSeen;
     let come = |window: &mut Window, seen: BrowserSeen| {

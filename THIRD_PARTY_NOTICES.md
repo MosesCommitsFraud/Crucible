@@ -223,6 +223,8 @@ How the icon of a page is found and drawn in `apps/daemon/src/browser/icon.rs` a
 
 What a page of its own size is dragged by in `apps/desktop/src/browser/edges.rs` follows `BrowserViewportResizeHandles.tsx`, `useBrowserViewportResize.ts` and `browserViewportLayout.ts` in `apps/web/src/browser` of T3 Code at commit `21ade2d3701` in its measures, its steps and its words.
 
+How a new zoom is said in `apps/desktop/src/browser/zoom.rs`, and the button for pictures and recordings of a page in `apps/desktop/src/browser/taken.rs` with its words, follow `ZoomIndicator.tsx`, `PreviewChromeRow.tsx` and `PreviewView.tsx` in `apps/web/src/components/preview` of T3 Code at commit `21ade2d3701`. The code is new.
+
 Which computers the list shows in `apps/desktop/src/sidebar/scope/computers.rs`, and what stands at the end of a project in the same menu in `apps/desktop/src/sidebar/scope/ends.rs`, follow `SidebarEnvironmentFilter.tsx` and `SidebarProjectScopeMenu.tsx` in `apps/web/src/components/sidebar` and `ProjectEnvironmentBadge.tsx`, `ProjectComboboxRow.tsx` and `ProjectPinButton.tsx` in `apps/web/src/components` of T3 Code at commit `21ade2d3701`. The code is new.
 
 The kinds of callouts, their signs and colours in `ui/features/chat/src/callout.rs` follow `apps/web/src/components/ChatMarkdown.tsx`, `apps/web/src/markdown/wordsHast.ts` and `packages/shared/src/markdownGithubAlerts.ts` of DevBench at commit `1699841f`. The code is new.

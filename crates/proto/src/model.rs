@@ -18,8 +18,8 @@ use crate::ids::{HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId,
 use crate::issues::{IssueCan, IssueEvent, IssuePull};
 use crate::message::Failure;
 use crate::pages::{
-    BrowserAnswer, BrowserAsk, BrowserChoices, BrowserDownload, BrowserIcon, BrowserPointer, BrowserWish,
-    FilePiece,
+    BrowserAnswer, BrowserAsk, BrowserChoices, BrowserDownload, BrowserIcon, BrowserPointer, BrowserTaken,
+    BrowserWish, FilePiece,
 };
 use crate::repos::Repos;
 use crate::trees::Trees;
@@ -503,9 +503,15 @@ pub enum BrowserInput {
         id: u64,
         at: u32,
     },
-    /// Sends a downloaded file, in pieces.
+    /// Sends a downloaded file, or one that was [`BrowserSeen::Taken`], in pieces.
     Keep {
         id: String,
+    },
+    /// Takes a picture of what the page shows. Answered with [`BrowserSeen::Taken`], like the next one.
+    Shoot,
+    /// Records the page until it is asked for with `on` off.
+    Film {
+        on: bool,
     },
     /// Goes to the next place with these words, or the one before. Without words nothing is marked any more.
     Find {
@@ -559,6 +565,7 @@ pub enum BrowserSeen {
     /// An agent wants the page to look like this.
     Wish(BrowserWish),
     Icon(BrowserIcon),
+    Taken(BrowserTaken),
 }
 
 /// `kind` and then `value` as JSON.
@@ -602,6 +609,7 @@ impl BrowserSeen {
             Self::Found(count) => framed(13, count),
             Self::Icon(icon) => framed(14, icon),
             Self::FoundAt(at) => framed(15, at),
+            Self::Taken(taken) => framed(16, taken),
         }
     }
 
@@ -628,6 +636,7 @@ impl BrowserSeen {
             (13, count) => serde_json::from_slice(count).ok().map(Self::Found),
             (14, icon) => serde_json::from_slice(icon).ok().map(Self::Icon),
             (15, at) => serde_json::from_slice(at).ok().map(Self::FoundAt),
+            (16, taken) => serde_json::from_slice(taken).ok().map(Self::Taken),
             _ => None,
         }
     }

@@ -87,6 +87,26 @@ pub struct BrowserDownload {
     pub name: String,
 }
 
+/// What became of a picture or a recording that the user asked for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "taken", rename_all = "snake_case")]
+pub enum BrowserTaken {
+    /// The page is being recorded.
+    Films,
+    /// It is a file on the computer of the browser, at `path`.
+    There {
+        file: BrowserDownload,
+        path: String,
+        film: bool,
+        /// The recording ends early, as it got too large.
+        #[serde(default)]
+        cut: bool,
+    },
+    Failed {
+        said: String,
+    },
+}
+
 /// What a page is recognised by.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrowserIcon {

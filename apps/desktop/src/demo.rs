@@ -1493,6 +1493,16 @@ const OWN: &[Scene] = &[
         browsing(app, 600);
         app.browser.finds("crucible", 12, 3);
     }),
+    ("browser-taken", |app| {
+        browsing(app, 600);
+        // One that was recorded while the next one begins.
+        let file = BrowserDownload { id: "1".into(), name: "recording-1.webm".into() };
+        let there = BrowserTaken::There { file, path: "/recording-1.webm".into(), film: true, cut: true };
+        for taken in [there, BrowserTaken::Films] {
+            let bytes = crucible_client::ScreenBytes::Bytes(BrowserSeen::Taken(taken).encode());
+            crate::browser::take(bytes, &app.browser.live, |_, _, _| {});
+        }
+    }),
     ("browser-devices", |app| {
         browsing(app, 390);
         let size = crate::browser::size::Size::of(2);

@@ -172,6 +172,7 @@ def begun(d):
         d.run(command="create_thread", id=it, project=P, account="claude", workdir=d.work)
     w = Window(d)
     w.tell("programs")
+    w.tell("last_storage")
     w.client.send({"id": 900000, "call": "subscribe"})
     w.until(lambda: 900000 in w.answers and w.lists, "it subscribed")
     return w

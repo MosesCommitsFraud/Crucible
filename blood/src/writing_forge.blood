@@ -49,7 +49,7 @@ priv fn examples(folder: str, claude: bool) -> str needs { crucibled.git.Git, st
 priv fn rules(folder: str, name: str) -> str needs { std.sys.Fs } {
     try {
         let path = crucibled.win.plain(std.sys.Fs.resolve("$folder\\$name")?)
-        if !std.text.starts_with(std.text.lower(path), "${std.text.lower(crucibled.win.plain(std.sys.Fs.resolve(folder)?))}\\") { return "" }
+        if !std.text.starts_with(std.text.lower(path), "${std.text.lower(crucibled.win.plain(std.sys.Fs.resolve(folder)?))}/") { return "" }
         let about = std.sys.Fs.stat(path)?
         if about.kind != .File || about.len > RULES { "" } else { std.text.trim(std.sys.Fs.read_text(path)?) }
     } catch { std.sys.IoError { .. } | std.Malformed { .. } => "" }

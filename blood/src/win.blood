@@ -59,6 +59,9 @@ pub shareable extern service Sys {
     fn attribute(list: Option<Raw>, flags: u32, which: u64, value: Option<Raw>, size: u64, before: Option<Raw>, after: Option<Raw>) -> i32 = "UpdateProcThreadAttribute";
     fn forget_attributes(list: Option<Raw>) = "DeleteProcThreadAttributeList";
     fn copy_file(@ptr from: [u16], @ptr to: [u16], only_new: i32) -> i32 = "CopyFileW";
+    fn free_space(@ptr folder: [u16], @ptr mut free: [u64], @ptr mut total: [u64], @ptr mut all: [u64]) -> i32 = "GetDiskFreeSpaceExW";
+    fn execution_state(flags: u32) -> u32 = "SetThreadExecutionState";
+    fn lock_file(file: u64, flags: u32, reserved: u32, low: u32, high: u32, @ptr mut at: [u64]) -> i32 = "LockFileEx";
     fn counter(mut count: i64) -> i32 = "QueryPerformanceCounter";
     fn own_thread() -> u32 = "GetCurrentThreadId";
     fn post(port: u64, bytes: u32, key: u64, overlapped: Option<Raw>) -> i32 = "PostQueuedCompletionStatus";
@@ -173,6 +176,26 @@ pub fn entries(folder: str) -> Vec<Entry> needs { Sys } {
     }
     let _ = Sys.find_close(find)
     all
+}
+
+/// How many bytes are free for this user on the drive that a folder is on. None if it is not there.
+pub fn free(folder: str) -> Option<u64> needs { Sys } {
+    let (free, total, all): (Vec<u64>, Vec<u64>, Vec<u64>) = ([0], [0], [0])
+    if Sys.free_space(wide(folder), mut free, mut total, mut all) == 0 { .None } else { .Some(free[0]) }
+}
+
+/// Whether the computer has to stay awake from now on. Only the thread that says so can take it back.
+pub fn stay_awake(on: bool) needs { Sys } { let _ = Sys.execution_state(if on { 0x8000_0001 } else { 0x8000_0000 }) }
+
+/// Whether somebody holds the lock on a file. False if there is none.
+pub fn is_locked(path: str) -> bool needs { Sys } {
+    let file = Sys.create_file(wide(path), 0x8000_0000, 7, .None, 3, 0, 0)
+    if file == NO_HANDLE { return false }
+    // Alone and without waiting. Closing it lets go of that again.
+    let at: Vec<u64> = [0, 0, 0, 0]
+    let free = Sys.lock_file(file, 3, 0, 0xFFFF_FFFF, 0xFFFF_FFFF, mut at) != 0
+    let _ = Sys.close_handle(file)
+    !free
 }
 
 /// Copies a file with the time it was changed. False if that does not work.
@@ -877,6 +900,64 @@ pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bo
     let ran: Vec<Ran> = []
     for it in move all { ran.push(it.ran) }
     ran
+}
+
+/// Starts a program and talks with it: `heard` gets each of its lines and writes what it is told, until it has had enough.
+/// False if the program ended before that. It is ended in any case.
+pub fn converse(order: Order, patience: u64, heard: |[u8], mut std.bytes.Bytes| -> bool) -> bool needs { Sys, std.sys.Clock } fails { Refused } {
+    let port = Port.new()?
+    defer port.close()
+    let process = Process.start(mut port, order.line, order.folder, order.environment)?
+    let (out, said, wrong) = (order.input.clone(), std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let due = std.sys.Clock.now() + patience * 1_000_000
+    if !process.output.read() { process.output.close() }
+    if !process.errors.read() { process.errors.close() }
+    let (enough, late, seen) = (false, false, 0u64)
+    while !enough && !late && process.output.is_open() {
+        if out.len() > 0 && !process.input.is_writing() && process.input.is_open() && !process.input.write(out) { process.input.close() }
+        let now = std.sys.Clock.now()
+        if now >= due {
+            late = true
+            break
+        }
+        for i in 0..port.wait(.Some((due - now) / 1_000_000 + 1)) catch { Refused { .. } => 0 } {
+            let it = port.arrival(i)
+            if it.key == process.output.key {
+                if process.output.done(it) is .Read { bytes } {
+                    process.output.take(bytes, mut said)
+                    if !process.output.read() { process.output.close() }
+                } else { process.output.close() }
+            } else if it.key == process.errors.key {
+                if process.errors.done(it) is .Read { bytes } {
+                    wrong.clear()
+                    process.errors.take(bytes, mut wrong)
+                    if !process.errors.read() { process.errors.close() }
+                } else { process.errors.close() }
+            } else if it.key == process.input.key {
+                if process.input.done(it) is .Written { bytes } { out.consume(bytes) } else { process.input.close() }
+            } else { let _ = process.ended(it) }
+        }
+        loop {
+            let end = std.bytes.find_byte(said.view_of(), seen, said.len(), 10)
+            if enough || end >= said.len() {
+                seen = said.len()
+                break
+            }
+            if end > 0 && heard(said.view_range(0, end), mut out) { enough = true }
+            said.consume(end + 1)
+            seen = 0
+        }
+    }
+    process.end()
+    process.close()
+    // Windows may still write to its memory.
+    while !process.is_gone() {
+        let got = port.wait(.Some(5000)) catch { Refused { .. } => 0 }
+        if got == 0 { break }
+        for i in 0..got { process.forget(port.arrival(i)) }
+    }
+    if late { fail Refused { what: "the time it may take", code: TIMED_OUT } }
+    enough
 }
 
 priv fn Running.is_over(r: Running) -> bool { !r.ran.whole || r.ended && !r.process.output.is_open() && !r.process.errors.is_open() }

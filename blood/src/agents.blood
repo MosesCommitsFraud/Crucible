@@ -317,6 +317,27 @@ pub fn Agents.sources(a: Agents) -> Vec<crucibled.history.Source> {
     all
 }
 
+/// Where programs put what they need for a moment.
+pub fn Agents.temporary(a: Agents) -> str {
+    let place = crucibled.speech.Place { folder: .None, home: a.places.home.clone(), environment: a.places.environment.map { it => variable(it) } }
+    place.variable("TMP") ?? place.variable("TEMP") ?? a.places.home.clone()
+}
+
+/// The accounts in the order of their ids, for whoever looks into what their agents did before.
+pub fn Agents.workers(a: Agents) -> Vec<crucibled.bygone.Worker> {
+    let all: Vec<crucibled.bygone.Worker> = []
+    for it in a.accounts.all {
+        let folders: Vec<str> = if it.shares(a.places) { [] } else { crucibled.history.folders(it.kind, a.place(it)) ?? [] }
+        let models = it.found.models.map { one => one.id.clone() }
+        all.push(crucibled.bygone.Worker {
+            id: it.id.clone(), name: it.name.clone(), kind: it.kind, place: a.place(it), start: it.start(), program: it.program.clone(), environment: a.places.with(a.environment(it)), models,
+            own: it.own, lists: it.found.lists, folders,
+        })
+    }
+    all.sort_by_key { it => it.id.clone() }
+    all
+}
+
 /// What the program of an account finds in its environment besides the usual.
 fn Agents.environment(a: Agents, it: Account) -> Vec<(str, str)> {
     let more: Vec<(str, str)> = []
@@ -1119,6 +1140,26 @@ priv fn Session.wake(mut s: Session, now: u64, mut engine: crucibled.engine.Engi
     if now >= s.used + REST { s.used = now }
     std.num.min(next, s.used + REST - now)
 }
+
+/// A provider that is tried again and again and says nothing for so long gives up.
+priv const STALLED: u64 = 900_000
+
+/// Ends the turns whose agents wait for their provider in vain.
+pub fn Agents.end_stalled(mut a: Agents, mut engine: crucibled.engine.Engine, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let stalled: Vec<(str, str)> = []
+    engine.state.open_items.for_each { _, it =>
+        if it.kind is .Retry(retry) {
+            for s in a.sessions { if s.thread == it.thread && now.saturating_sub(s.used) >= (retry.wait ?? 0) + STALLED { stalled.push((s.thread.clone(), retry.why.clone())) } }
+        }
+    }
+    for (thread, why) in stalled {
+        let .Some(at) = a.sessions.find_index { it => it.thread == thread } else { continue }
+        a.end_with(at, .Some(.Exited { error: .Some(why.clone()) }), now, mut engine)
+    }
+}
+
+/// The threads whose agents still do something, also without a turn.
+pub fn Agents.busy(a: Agents) -> Vec<str> { (a.sessions.filter { it => it.dialect.busy() }).map { it => it.thread.clone() } }
 
 /// Does what is due by now, and says in how many milliseconds something is due again.
 pub fn Agents.wake(mut a: Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine) -> Option<u64>

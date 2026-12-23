@@ -213,7 +213,7 @@ def even(it):
         return {key: even(value) for key, value in it.items() if value is not False or key not in ("blind", "steady", "custom")}
     if isinstance(it, (list, tuple)):
         return [even(value) for value in it]
-    return re.sub(r"(cannot be read): .*", r"\1", it) if isinstance(it, str) else it
+    return re.sub(r"(cannot be read|malformed control message): .*", r"\1", it) if isinstance(it, str) else it
 
 
 def compare(tell, what):

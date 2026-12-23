@@ -136,6 +136,13 @@ priv fn value(environment: Vec<(str, str)>, name: str) -> Option<str> {
     .None
 }
 
+/// The threads in whose terminals a program runs.
+pub fn Terminals.threads(t: Terminals) -> Vec<str> {
+    let all: Vec<str> = []
+    for it in t.open { if it.console is .Some(_) && it.place is .Thread { id } && !all.contains(id) { all.push(id.clone()) } }
+    all
+}
+
 pub fn Terminals.count(t: Terminals) -> u64 { t.open.len() }
 
 /// All of them, as clients read it.

@@ -282,7 +282,7 @@ pub fn State.decide(s: State, now: u64, mut ids: crucibled.model.Ids, move comma
             s.threads.for_each { _, kept => if kept.it.origin is .Some(from) && from.thread == was.id { needed = true } }
             if !needed {
                 let root: Option<str> = if was.project is .Some(project) && s.projects.get_view(project) is .Some(kept) { .Some(kept.it.root.clone()) } else { .None }
-                d.effects.push(Effect.Forget { thread: id, folder: root ?? was.workdir.clone() })
+                d.effects.push(Effect.Forget { thread: id, folder: root ?? was.workdir.clone(), workdir: was.workdir.clone() })
             }
             d
         },

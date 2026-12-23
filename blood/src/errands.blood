@@ -21,6 +21,8 @@ pub enum Known {
     /// A commit whose message is to be written.
     Commit { of: crucibled.writing.Describing, folder: str },
     Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
+    Dropped(crucibled.storage.Dropped),
+    Bygone(crucibled.bygone.Asked),
 }
 
 /// So many are done at the same time.
@@ -32,6 +34,17 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
     kept.push_bytes(payload)
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" => .Nothing,
+        "storage" | "clear" | "clean_storage" | "remove_leftover" | "last_storage" => .Nothing,
+        "known_projects" | "bring_threads" | "agent_sessions" | "bring_session" | "forget_session" => {
+            let (project, root) = ("", "")
+            if asked.call != "known_projects" {
+                let named = asked.message.field("project")?.as_str()?
+                project = crucibled.model.id(named) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") }
+                root = engine.project_place(project)?.folder.clone()
+            }
+            let place = agents.temporary()
+            .Bygone(crucibled.bygone.Asked { workers: agents.workers(), project, root, home: engine.home.clone(), temporary: place })
+        },
         "search_threads" => .Fresh(engine.unsorted()?),
         "spent" | "spent_elsewhere" | "count_elsewhere" => .Costs { sources: agents.sources(), prices: agents.accounts.prices() },
         "acp_agents" | "fetch_acp" => .Registered(agents.registered()),
@@ -55,6 +68,14 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
 /// Reads all that was not read yet, which nobody asked for.
 pub fn Errand.read(all: Vec<crucibled.agents.SecretReference>) -> Errand {
     Errand { client: 0, id: 0, call: "read_secrets", payload: std.bytes.Bytes.new(), known: .Secrets(all.clone()) }
+}
+
+/// Something that nobody asked for.
+pub fn Errand.own(call: str) -> Errand { Errand { client: 0, id: 0, call: call.clone(), payload: std.bytes.Bytes.new(), known: .Nothing } }
+
+/// The worktree of a thread that is gone goes too, if nothing is lost with it.
+pub fn Errand.drop(it: crucibled.storage.Dropped) -> Errand {
+    Errand { client: 0, id: 0, call: "drop_worktree", payload: std.bytes.Bytes.new(), known: .Dropped(it.clone()) }
 }
 
 /// One of them. Ends when there is nothing more to be done and nothing will come.
@@ -166,6 +187,51 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             let key = if asked.opt_field("from")? is .Some(from) { crucibled.secrets.check(common, from.decode<crucibled.agents.SecretReference>()?)? } else { asked.opt_str("key")? ?? "" }
             crucibled.messages.said(mut out, e.id, "key_kept", [("file", std.json.encode(crucibled.keys.keep(common.folder, key)?))])?
         },
+        "last_storage" => crucibled.storage.said(common, mut out, e.id)?,
+        "storage" => {
+            crucibled.storage.measure(common)?
+            crucibled.storage.said(common, mut out, e.id)?
+        },
+        "clear" => {
+            crucibled.storage.clean_unused(common)?
+            crucibled.storage.said(common, mut out, e.id)?
+        },
+        "clean_storage" => {
+            let bytes = crucibled.storage.clean(common, asked.field("path")?.as_str()?, false)?
+            crucibled.messages.said(mut out, e.id, "cleaned", [("bytes", "$bytes")])?
+        },
+        "remove_leftover" => {
+            let unsaved = crucibled.storage.remove_leftover(common, asked.field("path")?.as_str()?, asked.opt_bool("discard")? ?? false)?
+            crucibled.messages.said(mut out, e.id, "removed_worktree", [("unsaved", std.json.encode(unsaved))])?
+        },
+        "known_projects" => {
+            if e.known is .Bygone(it) { crucibled.messages.said(mut out, e.id, "known_projects", [("projects", std.json.encode(crucibled.bygone.projects(common, it)?))])? }
+        },
+        "bring_threads" => {
+            let .Bygone(it) = e.known else { return .Nothing }
+            let (stories, failed) = crucibled.bygone.stories(common, it)?
+            crucibled.messages.said(mut out, e.id, "brought", [("threads", "${stories.len()}"), ("failed", "$failed")])?
+            return .Brought(stories)
+        },
+        "agent_sessions" => {
+            let .Bygone(it) = e.known else { return .Nothing }
+            let (all, next) = crucibled.bygone.sessions(common, it, asked.field("account")?.as_str()?, asked.opt_str("after")?)?
+            crucibled.messages.said(mut out, e.id, "agent_sessions", [("sessions", std.json.encode(all)), ("next", std.json.encode(next))])?
+        },
+        "bring_session" => {
+            let .Bygone(it) = e.known else { return .Nothing }
+            let story = crucibled.bygone.pick(common, it, asked.field("account")?.as_str()?, asked.field("session")?.decode<crucibled.acp.Listed>()?)?
+            crucibled.messages.said(mut out, e.id, "brought", [("threads", if story is .Some(_) { "1" } else { "0" }), ("failed", "0")])?
+            if story is .Some(story) { return .Brought([story]) }
+        },
+        "forget_session" => {
+            let .Bygone(it) = e.known else { return .Nothing }
+            crucibled.bygone.forget(common, it, asked.field("account")?.as_str()?, asked.field("session")?.as_str()?)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
+        },
+        "tidy" => crucibled.rounds.tidy(common)?,
+        "measure" => crucibled.storage.measure(common)?,
+        "drop_worktree" => { if e.known is .Dropped(it) { crucibled.storage.drop(common, it) } },
         "search_threads" => {
             let among: Option<Vec<str>> = .None
             if asked.opt_field("among")? is .Some(list) {

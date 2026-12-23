@@ -45,6 +45,14 @@ priv fn in_the_way(one: Way, other: Way) -> bool {
 
 pub struct Use { folder: str, way: Way }
 
+pub fn Use.again(u: Use) -> Use { Use { folder: u.folder.clone(), way: u.way } }
+
+/// Where worktrees are made and removed, one after the other.
+pub const PLACES: str = "worktrees"
+
+/// All of a folder, or of [[PLACES]].
+pub fn Use.whole(folder: str) -> Use { Use { folder: if folder == PLACES { folder.clone() } else { crucibled.disk.key(folder) }, way: .Change } }
+
 pub enum Work {
     /// What a client asked.
     Answer { client: u64, id: u64, call: str, payload: std.bytes.Bytes },
@@ -62,6 +70,8 @@ pub enum Work {
     Write { file: str, text: Option<str> },
     /// Removes the folder with all that is in it. It is one that only the daemon writes to.
     Clear,
+    /// Nothing for a worker: whoever runs an errand has the places until they say so.
+    Hold,
     /// Closes a console, which waits until all it said was read.
     Shut { console: u64 },
 }
@@ -91,10 +101,14 @@ pub enum Then {
     Service { it: crucibled.generators.Generator, again: std.bytes.Bytes },
     /// A model has a better title for this thread.
     Titled { thread: str, before: str, title: str },
+    /// The branch does not exist yet, so a model may name it.
+    Unnamed,
     /// What the branch is called that is made for the turn with this number, unless no model could say it.
     Named { number: u64, name: Option<str> },
     /// The request can be done now that a model wrote what was missing in it.
     Worded { again: std.bytes.Bytes },
+    /// Conversations from before Crucible.
+    Brought(Vec<crucibled.bygone.Story>),
     /// Something to be seen in the turn that waits.
     Heard(crucibled.state.Heard),
 }
@@ -131,7 +145,7 @@ pub fn Desk.add(mut d: Desk, move place: Place, way: Way, move work: Work) -> u6
     let uses: Vec<Use> = [Use { folder: std.text.lower(crucibled.win.plain(place.folder)), way }]
     // Another thread may be about to take the same name.
     let places = work is .Make || work is .Rename { .. } || work is .Answer { call, .. } && call == "remove_worktree"
-    if places { uses.push(Use { folder: "worktrees", way: .Change }) }
+    if places { uses.push(Use.whole(PLACES)) }
     d.waiting.push(Job { number: d.last, place, work, uses })
     d.last
 }
@@ -143,6 +157,21 @@ pub fn Desk.branched(mut d: Desk, thread: str, was: str, branch: str) {
         let .Some(tree) = std.mem.take(mut job.place.tree) else { continue }
         job.place.tree = .Some(if tree.branch == was { crucibled.trees.Tree { branch: branch.clone(), ..tree } } else { tree })
     }
+}
+
+/// Forgets what was kept of a thread, once nobody keeps anything in its own folder any more.
+pub fn Desk.forget(mut d: Desk, move place: Place, workdir: str) {
+    d.last += 1
+    let uses: Vec<Use> = [Use.whole(place.folder)]
+    if crucibled.disk.key(workdir) != crucibled.disk.key(place.folder) { uses.push(Use.whole(workdir)) }
+    d.waiting.push(Job { number: d.last, place, work: .Forget, uses })
+}
+
+/// Somebody wants to have places for themselves.
+pub fn Desk.hold(mut d: Desk, move uses: Vec<Use>) -> u64 {
+    d.last += 1
+    d.waiting.push(Job { number: d.last, place: Place { folder: "" }, work: .Hold, uses })
+    d.last
 }
 
 /// What can begin now.
@@ -167,8 +196,8 @@ priv fn clash(one: Vec<Use>, other: Vec<Use>) -> bool {
 
 /// Whether a worktree is being made or removed, or will be.
 pub fn Desk.places(d: Desk) -> bool {
-    let one = Use { folder: "worktrees", way: .Change }
-    d.running.find_index { it => clash(it.1, [Use { folder: one.folder.clone(), way: one.way }]) } is .Some(_) || d.waiting.find_index { it => clash(it.uses, [Use { folder: one.folder.clone(), way: one.way }]) } is .Some(_)
+    let one: Vec<Use> = [Use.whole(PLACES)]
+    d.running.find_index { it => clash(it.1, one) } is .Some(_) || d.waiting.find_index { it => clash(it.uses, one) } is .Some(_)
 }
 
 pub fn Desk.is_busy(d: Desk) -> bool { d.running.len() > 0 }
@@ -260,7 +289,11 @@ priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: cruc
         .Make => {
             let .Some(tree) = place.tree else { return Done { number } }
             let was = tree.branch.clone()
-            if place.ways is .Some(ways) { tree.branch = plain_name(tree, ways) }
+            // One that is there already was worked on under its name.
+            if place.ways is .Some(ways) && crucibled.names.is_free(tree.repository, tree.branch) {
+                results.send(Done { number, goes_on: true, then: .Unnamed })
+                tree.branch = plain_name(tree, ways)
+            }
             // Known before it is there, so that nobody sees it under another name.
             if tree.branch != was {
                 results.send(Done { number, goes_on: true, then: .Branched { thread: place.thread.clone(), was, branch: tree.branch.clone() } })
@@ -302,6 +335,7 @@ priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: cruc
             crucibled.win.close_console(console)
             Done { number }
         },
+        .Hold => Done { number },
         .Prepare { turn } => {
             let fresh = false
             if place.tree is .Some(tree) && tree.is_pending() {
@@ -320,13 +354,11 @@ priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: cruc
     }
 }
 
-/// What a new branch is called first, unless it is there already: then somebody worked on it under its name.
+/// What a new branch is called first.
 priv fn plain_name(tree: crucibled.trees.Tree, ways: crucibled.writing.Writing) -> str needs { crucibled.git.Git } {
     let plain = crucibled.names.plain(tree.branch, ways)
     if plain == tree.branch { return plain }
-    try {
-        if crucibled.git.holds(tree.repository, ["show-ref", "--verify", "--quiet", "refs/heads/${tree.branch}"])? { tree.branch.clone() } else { crucibled.names.free(tree.repository, plain)? }
-    } catch { crucibled.Refusal { .. } => tree.branch.clone() }
+    try { crucibled.names.free(tree.repository, plain)? } catch { crucibled.Refusal { .. } => tree.branch.clone() }
 }
 
 /// Whether it is no fault of who asks if Git fails.

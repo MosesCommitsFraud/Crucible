@@ -50,6 +50,10 @@ pub linear struct Engine {
     pub firsts: Vec<First>,
     /// Folders that nobody needs any more.
     pub trash: Vec<str>,
+    /// Worktrees that go with their threads.
+    pub dropped: Vec<crucibled.storage.Dropped>,
+    /// A turn has ended since builds were measured.
+    pub worked: bool,
     ids: crucibled.model.Ids,
 }
 
@@ -58,7 +62,7 @@ pub fn Engine.open(folder: str, log: str) -> Engine needs { std.sys.Fs, std.sys.
     let store = crucibled.store.Store.open(folder, now())?
     errdefer crucibled.store.Store.close(move store)
     let state = store.load()?
-    Engine { state, store: move store, folder: folder.clone(), home: "", log: log.clone(), news: [], broken: false, todo: [], moments: [], fates: [], accounts: [], choices: crucibled.choices.Choices.open(folder), firsts: [], trash: [], ids: crucibled.model.Ids.new() }
+    Engine { state, store: move store, folder: folder.clone(), home: "", log: log.clone(), news: [], broken: false, todo: [], moments: [], fates: [], accounts: [], choices: crucibled.choices.Choices.open(folder), firsts: [], trash: [], dropped: [], worked: false, ids: crucibled.model.Ids.new() }
 }
 
 pub fn Engine.close(move e: Engine) needs { std.sys.Fs } {
@@ -70,7 +74,12 @@ pub fn Engine.close(move e: Engine) needs { std.sys.Fs } {
 pub fn now() -> u64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_u64() / 1_000_000 }
 
 /// Reads something for those who run errands.
-pub fn Engine.rows(mut e: Engine, it: crucibled.common.Question) -> std.Result<bsqlite.RowSet, str> needs { std.sys.Fs } { e.store.rows(it.sql, it.given) }
+pub fn Engine.rows(mut e: Engine, sql: str, given: Vec<bsqlite.OwnedVal>) -> std.Result<bsqlite.RowSet, str> needs { std.sys.Fs } { e.store.rows(sql, given) }
+
+/// Whether the file of the database stays as it is for now, so that it can be copied.
+pub fn Engine.hold_still(mut e: Engine, on: bool) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    try { e.store.hold_still(on)? } catch { crucibled.store.Trouble { why } => fail internal(why) }
+}
 
 /// What is being said right now, for a search.
 pub fn Engine.unsorted(mut e: Engine) -> Vec<(i64, crucibled.model.Item)> needs { std.sys.Fs } fails { crucibled.Refusal } {
@@ -109,9 +118,11 @@ pub fn Engine.run(mut e: Engine, id: str, body: [u8]) -> u64
     let distrusts = ""
     if command is .TrustProject { project, trusted } { if trusted { looks = .Some(project.clone()) } else { distrusts = crucibled.model.id(project)? } }
     let command = e.placed(move command)?
+    let going: Option<crucibled.storage.Dropped> = if command is .DeleteThread { thread } { e.goes_with(crucibled.model.id(thread)?) } else { .None }
     e.ids.renew()
     let decision = e.state.decide(now(), mut e.ids, command)?
     e.step(.Some(given), decision)?
+    if going is .Some(it) { e.dropped.push(it) }
     let seq = e.store.seq
     if looks is .Some(project) { e.look_at(crucibled.model.id(project)?)? }
     // A resting agent would still use what it found there.
@@ -121,6 +132,31 @@ pub fn Engine.run(mut e: Engine, id: str, body: [u8]) -> u64
         for thread in move theirs { e.todo.push(crucibled.state.Effect.Close { thread }) }
     }
     seq
+}
+
+/// Carries out what nobody asked for.
+pub fn Engine.change(mut e: Engine, why: str, move command: crucibled.state.Command) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    e.ids.renew()
+    try {
+        let decision = e.state.decide(now(), mut e.ids, command)?
+        e.step(.None, decision)?
+    } catch {
+        crucibled.Refusal { message, .. } => crucibled.log.note(e.log, "$why: $message"),
+        std.Malformed { .. } => (),
+    }
+}
+
+pub fn Engine.order(mut e: Engine, why: str, move order: crucibled.state.Order) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    try {
+        let around = e.around(order)?
+        e.ids.renew()
+        let decision = e.state.follow(now(), mut e.ids, order, around)?
+        e.step(.None, decision)?
+    } catch {
+        crucibled.Refusal { message, .. } => crucibled.log.note(e.log, "$why: $message"),
+        std.Malformed { .. } => (),
+        std.json.Bad { .. } => (),
+    }
 }
 
 fn Engine.member(e: Engine, thread: str) -> Option<Member> {
@@ -247,6 +283,7 @@ fn Engine.step(mut e: Engine, given: Option<crucibled.store.Given>, move decisio
             // One that a user began is kept before its agent hears of it.
             let begins = turn.on_its_own && !turn.compacts && !(e.state.turns.get_view(turn.thread) is .Some(last) && last.it.id == turn.id)
             if begins { e.moments.push(Moment { thread: turn.thread.clone(), turn: turn.id.clone(), ends: false }) }
+            if turn.ended is .Some(_) { e.worked = true }
             if turn.ended is .Some(_) { e.moments.push(Moment { thread: turn.thread.clone(), turn: turn.id.clone(), ends: true }) }
         }
         match event {

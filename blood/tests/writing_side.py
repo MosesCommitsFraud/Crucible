@@ -37,7 +37,8 @@ def asked(agent, arguments, told):
     schema = value_after(arguments, "--json-schema")
     arguments = ["the shape" if it == schema else NAMED.sub(r"\1", it) for it in arguments]
     note = {"agent": agent, "arguments": arguments, "told": told, "images": images, "shape": json.loads(shape), "settings": settings, "in": os.getcwd(),
-            "inside": os.environ.get("CLAUDECODE", "") + os.environ.get("CLAUDE_CODE_ENTRYPOINT", "")}
+            # Of the others, only the daemon in Blood keeps it.
+            "inside": agent == "claude" and os.environ.get("CLAUDECODE", "") + os.environ.get("CLAUDE_CODE_ENTRYPOINT", "")}
     folder = os.environ["STAND_IN_ASKED"]
     before = [it for it in os.listdir(folder) if it.endswith(".json")]
     path = os.path.join(folder, "%d-%d" % (time.time_ns(), os.getpid()))

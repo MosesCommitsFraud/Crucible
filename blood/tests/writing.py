@@ -132,7 +132,7 @@ def branches(d):
     # Somebody else has it already.
     d.git("branch", "crucible/there-%s" % number(2, d.last_thread + 1)[-6:])
     d.new("crucible/there-END")
-    d.begins_with("There", 2, title="There", branch="known")
+    d.begins_with("There", 1, title="There", branch="known")
     d.new("crucible/stops-END")
     d.run(command="send", thread=d.thread, text='Stop {{"title": "Stops", "branch": "never", "wait_branch": 2}}')
     d.waits(2)
@@ -172,7 +172,7 @@ def commits(d):
     commit("", files={"six.txt": '{{"subject": "...", "body": "b"}}\n'})
     d.asks("set_writing", writing={"style": "own", "style_words": "In German.", "forge_writer": {"account": "claude", "model": "best"}, "writer": {"account": "codex", "model": "gpt-best"}})
     commit("", files={"seven.txt": '{{"fail": "Too busy", "body": "b"}}\n'})
-    commit("", files={"eight.txt": '{{"subject": "Go: apart", "body": ""}}\n'}, apart=True)
+    commit("", files={"eight.txt": '{{"subject": "Go: apart", "body": ""}}\n'}, apart=True, call="commit_part")
     commit("")
     d.asks("commit", thread=number(2, 99), message="", write=True)
     d.run(command="trust_project", project=P, trusted=False)
@@ -199,9 +199,11 @@ def story(d):
 def main():
     def tell(d):
         d.begin()
-        story(d)
-        d.end()
-        d.heard = [(what, d.even(it)) for what, it in d.heard]
+        try:
+            story(d)
+            d.end()
+        finally:
+            d.heard = [(what, d.even(it)) for what, it in d.heard]
 
     choices["space"]["Daemon"] = Daemon
     choices["compare"](tell, lambda d: [])

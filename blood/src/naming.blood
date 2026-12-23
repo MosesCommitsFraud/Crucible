@@ -54,6 +54,11 @@ pub fn written(answer: str, w: crucibled.writing.Writing) -> Option<str> {
     .Some(if w.naming == "prefix" { prefixed(w.prefix, name) } else { name })
 }
 
+/// Whether there is no such branch yet.
+pub fn is_free(folder: str, branch: str) -> bool needs { crucibled.git.Git } {
+    try { !crucibled.git.holds(folder, ["show-ref", "--verify", "--quiet", "refs/heads/$branch"])? } catch { crucibled.Refusal { .. } => false }
+}
+
 /// Gives a branch another name that is checked out in the folder. Git says whether it can be one.
 pub fn rename(folder: str, from: str, to: str) needs { crucibled.git.Git } fails { crucibled.Refusal } {
     if crucibled.past.branch(folder)? != Option.Some(from.clone()) { fail crucibled.git.trouble("the folder is on another branch by now") }

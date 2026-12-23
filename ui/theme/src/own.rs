@@ -31,14 +31,6 @@ const fn inside(file: &'static str) -> &'static str {
 own! {
     /// An agent: a small being of embers.
     AGENT "agent";
-    /// It sleeps until its limit starts over.
-    AGENT_RESTS "agent-rests";
-    /// It looks at its work.
-    AGENT_WORKS "agent-works";
-    /// It looks at the user.
-    AGENT_ASKS "agent-asks";
-    AGENT_DONE "agent-done";
-    AGENT_FAILED "agent-failed";
     FILE_ADDED "file-added";
     FILE_MODIFIED "file-modified";
     FILE_MOVED "file-moved";

@@ -21,13 +21,13 @@ pub fn sign(
     Some(match status {
         Status::Permission => (&icons::SHIELD_ALERT_FILLED, texts.status_permission, t.warning_foreground),
         Status::Question => (&icons::CIRCLE_HELP_FILLED, texts.status_question, t.question_foreground),
-        Status::Plan => (&icons::AGENT_ASKS, texts.needs_you, t.warning_foreground),
-        Status::Limited => (&icons::AGENT_RESTS, texts.limited, t.warning_foreground),
-        Status::Failed => (&icons::AGENT_FAILED, texts.status_failed, t.destructive_foreground),
+        Status::Plan => (&icons::USER_ALERT_FILLED, texts.needs_you, t.warning_foreground),
+        Status::Limited => (&icons::CIRCLE_ALERT_FILLED, texts.limited, t.warning_foreground),
+        Status::Failed => (&icons::CIRCLE_ALERT_FILLED, texts.status_failed, t.destructive_foreground),
         Status::Working(_) => {
-            (&icons::AGENT_WORKS, if goal { texts.works_on_goal } else { texts.works }, t.info_foreground)
+            (&icons::CIRCLE_DASHED, if goal { texts.works_on_goal } else { texts.works }, t.info_foreground)
         }
-        Status::Idle(_) if unread => (&icons::AGENT_DONE, texts.status_done, t.success_foreground),
+        Status::Idle(_) if unread => (&icons::CIRCLE_CHECK_FILLED, texts.status_done, t.success_foreground),
         Status::Idle(_) => return None,
     })
 }

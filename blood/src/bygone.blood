@@ -1,0 +1,360 @@
+/// What agents did here before Crucible: the folders they worked in, and their conversations, which can go on as threads.
+/// All of it is only read, and only once the user asks for it. As in Rust (`apps/daemon/src/past.rs` and `known.rs`).
+namespace crucibled.bygone
+
+/// Older ones stay where they are. Their programs know them still.
+priv const RECENT: u64 = 30 * 86_400_000
+/// Of one project. Whoever has more of them does not want to go on with all.
+priv const MOST: u64 = 100
+/// So much of a record is looked at to learn where its conversation took place.
+priv const BEGINNING: u64 = 1_048_576
+/// A longer line holds pictures or the output of a tool, and none of it is wanted.
+priv const LINE: u64 = 4_194_304
+priv const PART: u64 = 65_536
+/// So many times Git is asked at once.
+priv const ASKED: u64 = 8
+
+/// An account, and how its program is found and asked.
+pub struct Worker {
+    pub id: str,
+    pub name: str,
+    pub kind: crucibled.speech.Kind,
+    pub place: crucibled.speech.Place,
+    pub start: crucibled.speech.Start,
+    pub program: Option<str>,
+    pub environment: Vec<str>,
+    pub models: Vec<str>,
+    /// Crucible keeps it, so it has only worked in its projects.
+    pub own: bool,
+    /// Its agent keeps sessions that can be asked for.
+    pub lists: bool,
+    /// Where its conversations are, if they can be read.
+    pub folders: Vec<str>,
+}
+
+/// The accounts, a project's folder where one was named, and the daemon's own folder.
+pub struct Asked { pub workers: Vec<Worker>, pub project: str, pub root: str, pub home: str, pub temporary: str }
+
+/// A conversation of the user, of which only the beginning was read.
+priv struct Found { worker: u64, path: str, folder: str, changed: u64, native: str }
+
+/// One that became a thread, with everything in it.
+pub struct Story { pub thread: crucibled.model.Thread, pub turns: Vec<crucibled.model.Turn>, pub items: Vec<crucibled.model.Item> }
+
+/// One way to write a folder, whatever the agent wrote.
+priv fn plain(folder: str) -> str {
+    let it = std.text.replace(crucibled.win.plain(folder), "/", "\\")
+    if it.len() > 3 && std.text.ends_with(it, "\\") { it[0..it.len() - 1].clone() } else { it }
+}
+
+/// Where a file has the name of its conversation, the program finds it by that. What is written in it may be the name of
+/// the one it went on from.
+priv fn named(name: str) -> Option<str> {
+    let stem = if crucibled.last_cut(name, ".") is .Some((stem, _)) { stem } else { name.clone() }
+    let parts = std.text.split(stem, "-").map { it => it.len() }
+    if parts != [8, 4, 4, 4, 12] { return .None }
+    for i in 0..stem.len() {
+        let it = stem.byte(i)
+        if !(it == '-' || it >= '0' && it <= '9' || (it | 0x20) >= 'a' && (it | 0x20) <= 'f') { return .None }
+    }
+    .Some(stem)
+}
+
+/// Reads line by line, until there is enough of it.
+priv fn read(path: str, kind: crucibled.speech.Kind, most: u64, glance: bool) -> crucibled.records.Past needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move file)
+    let past = crucibled.records.Past.new()
+    let teller = crucibled.history.Teller.new(kind)
+    let part = std.bytes.Bytes.new()
+    let (at, seen, skips) = (0u64, 0u64, false)
+    loop {
+        let got = if at < most { std.sys.Fs.read_at(file, at, std.num.min(PART, most - at), mut part)? } else { 0 }
+        at += got
+        let (begin, from) = (0u64, seen)
+        loop {
+            if begin >= part.len() { break }
+            let end = std.bytes.find_byte(part.view_of(), from, part.len(), 10)
+            if end >= part.len() && got > 0 { break }
+            let end = std.num.min(end, part.len())
+            if !skips && end - begin < LINE {
+                let text = std.text.from_utf8_slice(part.view_range(begin, end)) catch { std.Malformed { .. } => "" }
+                if text != "" { teller = teller.read(text, mut past) }
+                if glance && (past.folder is .Some(_) || past.inner) { return past }
+            }
+            skips = false
+            begin = end + 1
+            from = begin
+        }
+        part.consume(std.num.min(begin, part.len()))
+        if part.len() >= LINE {
+            part.clear()
+            skips = true
+        }
+        seen = part.len()
+        if got == 0 { return past }
+    }
+}
+
+/// The conversations since then, the latest first and each once. Those in `own` are Crucible's already.
+priv fn found(workers: Vec<Worker>, own: std.Map<str, u64>, since: u64, fits: |Worker| -> bool) -> Vec<Found> needs { crucibled.win.Sys, std.sys.Fs } {
+    let files: Vec<Found> = []
+    for i in 0..workers.len() {
+        if !fits(workers[i]) || !(workers[i].kind == .Claude || workers[i].kind == .Codex) { continue }
+        for folder in workers[i].folders {
+            crucibled.elsewhere.conversations(folder) { it, path =>
+                // Only what was used is read out of packed ones.
+                if !crucibled.elsewhere.is_packed(it.name) && it.changed >= since { files.push(Found { worker: i, path: path.clone(), folder: "", changed: it.changed, native: named(it.name) ?? "" }) }
+            }
+        }
+    }
+    files.sort_by_key { it => 0xFFFF_FFFF_FFFF_FFFFu64 - it.changed }
+    let seen: std.Map<str, bool> = std.Map.new()
+    let all: Vec<Found> = []
+    for it in move files {
+        // Its program may have removed it meanwhile.
+        let past = read(it.path, workers[it.worker].kind, BEGINNING, true) catch { std.sys.IoError { .. } => continue }
+        if it.native == "" { it.native = past.native ?? "" }
+        let .Some(folder) = past.folder else { continue }
+        if it.native == "" || past.inner || own.contains(it.native) || seen.contains("${it.worker} ${it.native}") { continue }
+        seen.insert("${it.worker} ${it.native}", true)
+        it.folder = plain(folder)
+        all.push(move it)
+    }
+    all
+}
+
+/// The conversations that took place in this folder, and how many of them could not be read.
+pub fn stories(common: crucibled.common.Common, asked: Asked) -> (Vec<Story>, u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let now = crucibled.engine.now()
+    let ids = crucibled.model.Ids.new()
+    ids.renew()
+    let own = crucibled.said.natives(common)?
+    let (stories, failed, taken) = (std.Vec.new<Story>(), 0u64, 0u64)
+    for it in found(asked.workers, own, now.saturating_sub(RECENT), { it => !it.own && it.program is .Some(_) }) {
+        if crucibled.disk.key(it.folder) != crucibled.disk.key(asked.root) { continue }
+        if taken == MOST { break }
+        taken += 1
+        let worker = asked.workers[it.worker]
+        let past = read(it.path, worker.kind, 0xFFFF_FFFF_FFFF, false) catch {
+            std.sys.IoError { kind, .. } => {
+                crucibled.log.note(common.log, "a conversation could not be brought in: $kind")
+                failed += 1
+                continue
+            },
+        }
+        past.native = .Some(it.native.clone())
+        if past.is_whole() { stories.push(story(worker, past, asked, mut ids, now)) }
+    }
+    (stories, failed)
+}
+
+/// A turn from before.
+priv fn over(id: str, thread: str, at: u64, on_its_own: bool) -> crucibled.model.Turn {
+    crucibled.model.Turn { id: id.clone(), thread: thread.clone(), state: .Finished, started: at, ended: .Some(at), usage: .None, error: .None, on_its_own, using: .None, at: .None }
+}
+
+priv fn item(mut ids: crucibled.model.Ids, thread: str, turn: str, move kind: crucibled.model.ItemKind) -> crucibled.model.Item needs { std.sys.Clock, std.sys.Random } {
+    crucibled.model.Item { id: ids.next(), thread: thread.clone(), turn: turn.clone(), started: .None, ended: .None, kind }
+}
+
+priv fn story(worker: Worker, past: crucibled.records.Past, asked: Asked, mut ids: crucibled.model.Ids, now: u64) -> Story needs { std.sys.Clock, std.sys.Random } {
+    let id = ids.next()
+    let (first, last) = if past.said.len() > 0 { (past.said[0].at, past.said[past.said.len() - 1].at) } else { (now, now) }
+    let turns: Vec<crucibled.model.Turn> = []
+    let items: Vec<crucibled.model.Item> = []
+    let answered = false
+    for i in 0..past.said.len() {
+        let said = past.said[i]
+        // What the user adds before there is an answer belongs to the same turn.
+        if turns.len() == 0 || said.user && answered {
+            answered = false
+            turns.push(over(ids.next(), id, said.at, !said.user))
+        }
+        let last = turns.len() - 1
+        turns[last].ended = .Some(std.num.max(said.at, turns[last].started))
+        if !said.user { answered = true }
+        let turn = turns[last].id.clone()
+        items.push(item(mut ids, id, turn, if said.user { .User { text: said.text.clone(), attachments: [] } } else { .Text { text: said.text.clone() } }))
+        if i == 0 && past.omitted > 0 { items.push(item(mut ids, id, turn, .Notice { text: "${past.omitted} earlier messages were not imported." })) }
+    }
+    let model: Option<str> = if past.model is .Some(it) && worker.models.contains(it) { .Some(it.clone()) } else { .None }
+    let thread = crucibled.model.Thread {
+        id, project: .Some(asked.project.clone()), title: past.title.clone() ?? "", account: worker.id.clone(), model, effort: .None, extras: std.Map.new(), workdir: plain(asked.root),
+        branch: .None, base: .None, origin: .None, remote: .None, state: .Settled, snoozed_until: .None, revived: .None, settled: .Some(now), kept: [], queue: [], native: past.native.clone(),
+        background: [], goal: .None, from: .None, dropped: [], ran_on: .None, brought: .Some(now), created: first, updated: last,
+    }
+    Story { thread, turns, items }
+}
+
+/// The agent of an account that keeps its sessions itself.
+priv fn Asked.keeper(a: Asked, account: str) -> Worker fails { crucibled.Refusal } {
+    for it in a.workers { if it.id == account && it.lists && it.program is .Some(_) { return it.clone() } }
+    fail crucibled.Refusal.because(.NoAccount)
+}
+
+priv fn asked(words: str) -> str { "{\"type\":\"user\",\"cwd\":\"C:/x\",\"sessionId\":\"s\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"role\":\"user\",\"content\":\"$words\"}}" }
+
+test "a record is read line by line, whatever is in it" {
+    provide { std.sys.MemFs } {
+        // One that is too long, one that is empty, and one without an end.
+        std.sys.Fs.write("/a.jsonl", crucibled.bytes_of("${asked("one")}\n${asked(std.text.repeat("y", LINE))}\n\nno json\n${asked("two")}").into_vec())?
+        let past = read("/a.jsonl", .Claude, 0xFFFF_FFFF, false)?
+        assert past.said.map({ it => it.text.clone() }) == ["one", "two"]
+        assert read("/a.jsonl", .Claude, BEGINNING, true)?.folder == Option.Some("C:/x")
+        std.sys.Fs.write("/empty.jsonl", [])?
+        assert read("/empty.jsonl", .Codex, BEGINNING, true)?.folder is .None
+    }
+}
+
+/// Asks it something apart from any thread.
+priv fn Worker.ask(w: Worker, wanted: crucibled.acp.Wanted, root: str) -> crucibled.acp.Asking needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let asking = crucibled.acp.Asking.new(w.kind, w.start, wanted, root, crucibled.engine.now())
+    let question = asking.question()
+    let environment = w.environment.clone()
+    for it in question.environment { environment.push(it.clone()) }
+    let order = crucibled.win.Order { line: crucibled.speech.line(w.program ?? "", question.arguments), folder: root.clone(), environment, input: question.input.clone() }
+    let answered = crucibled.win.converse(order, question.patience) { line, mut out => asking.hear(line, mut out) } catch {
+        crucibled.win.Refused { what, code } => {
+            if code != crucibled.win.TIMED_OUT { fail internal("${w.name} does not start: $what failed with $code") }
+            asking.fail(true)
+            true
+        },
+    }
+    if !answered { asking.fail(false) }
+    if asking.problem is .Some(why) { fail internal(why) }
+    asking
+}
+
+priv fn internal(why: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: why.clone() } }
+
+/// The sessions the agent keeps for the project's folder, and what asks for those after them.
+pub fn sessions(common: crucibled.common.Common, asked: Asked, account: str, after: Option<str>) -> (Vec<crucibled.acp.Listed>, Option<str>)
+    needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let (all, next) = asked.keeper(account)?.ask(.List { after: after.clone() }, asked.root)?.listed()
+    let own = crucibled.said.natives(common)?
+    for it in mut all { it.here = own.contains(it.session) }
+    (all, next)
+}
+
+/// What stands in a thread for a session of which the agent does not repeat what was said.
+priv const UNTOLD: str = "The agent has the earlier messages, but does not repeat them."
+
+/// A thread of a session that the user picked, which is there to go on with at once. None if there is one already.
+pub fn pick(common: crucibled.common.Common, asked: Asked, account: str, session: crucibled.acp.Listed) -> Option<Story> needs { crucibled.win.Sys, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let worker = asked.keeper(account)?
+    if crucibled.said.natives(common)?.contains(session.session) { return .None }
+    let asking = worker.ask(.Tell { session: session.session.clone() }, asked.root)?
+    let past = asking.past()
+    let (now, ids) = (crucibled.engine.now(), crucibled.model.Ids.new())
+    ids.renew()
+    past.native = .Some(session.session.clone())
+    if session.title is .Some(title) { past.title = .Some(title.clone()) }
+    let story = story(worker, past, asked, mut ids, now)
+    story.thread.state = .Active
+    story.thread.settled = .None
+    story.thread.updated = session.changed ?? now
+    if past.said.len() == 0 {
+        story.thread.created = story.thread.updated
+        let turn = over(ids.next(), story.thread.id, story.thread.updated, true)
+        story.items.push(item(mut ids, story.thread.id, turn.id, .Notice { text: UNTOLD }))
+        story.turns.push(turn)
+    }
+    .Some(story)
+}
+
+/// Has the agent delete one for good.
+pub fn forget(common: crucibled.common.Common, asked: Asked, account: str, session: str) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let worker = asked.keeper(account)?
+    if crucibled.said.natives(common)?.contains(session) { fail crucibled.Refusal.because(.SessionInUse) }
+    let _ = worker.ask(.Forget { session: session.clone() }, asked.root)?
+}
+
+@derive(std.Json)
+pub struct Known {
+    root: str,
+    /// The names of the agents that know it.
+    agents: Vec<str>,
+    /// How many conversations took place there that are not Crucible's, and when the last one did.
+    threads: u64 = 0,
+    latest: Option<u64>,
+    git: bool = false,
+    /// The server and the repository it comes from.
+    repository: Option<str>,
+}
+
+priv struct Places {
+    all: Vec<Known>,
+    /// Where each folder is in there. There may be thousands of conversations, but few folders.
+    known: std.Map<str, Option<u64>>,
+    home: str,
+    /// Where nobody keeps a project.
+    elsewhere: Vec<str>,
+}
+
+/// An agent was in a folder, and when, if that was a conversation.
+priv fn Places.add(mut p: Places, agent: str, folder: str, at: Option<u64>) needs { std.sys.Fs } {
+    let folder = plain(folder)
+    if !p.known.contains(folder) {
+        let fits = is_project(folder, p.home) && !p.elsewhere.any({ it => folder == it || std.text.starts_with(folder, "$it\\") })
+        p.known.insert(folder.clone(), if fits { .Some(p.all.len()) } else { .None })
+        if fits { p.all.push(Known { root: folder.clone(), agents: [], latest: .None, repository: .None }) }
+    }
+    let .Some(.Some(i)) = p.known.get_cloned(folder) else { return }
+    if !p.all[i].agents.contains(agent) { p.all[i].agents.push(agent.clone()) }
+    if at is .Some(at) {
+        p.all[i].threads += 1
+        p.all[i].latest = .Some(std.num.max(p.all[i].latest ?? 0, at))
+    }
+}
+
+/// The folders that agents have worked in. Leaves out what is gone and what nobody would call a project. Sorted by name.
+pub fn projects(common: crucibled.common.Common, asked: Asked) -> Vec<Known> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    // Some agents also note the folder where they only write texts.
+    let elsewhere: Vec<str> = [plain(asked.temporary), plain("${common.folder}\\writing")]
+    let places = Places { all: [], known: std.Map.new(), home: plain(asked.home), elsewhere }
+    for it in asked.workers {
+        if it.own { continue }
+        let folders: Vec<str> = if it.kind == .Claude { crucibled.claude.projects(it.place) } else if it.kind == .Codex { crucibled.codex.projects(it.place) } else { [] }
+        for folder in folders { places.add(it.name, folder, .None) }
+    }
+    let own = crucibled.said.natives(common)?
+    for it in found(asked.workers, own, 0, { it => !it.own }) { places.add(asked.workers[it.worker].name, it.folder, .Some(it.changed)) }
+    let all = move std.mem.take(mut places.all)
+    all.sort_by_key { it => (std.text.lower(crucibled.disk.name(it.root)), std.text.replace(it.root, "\\", "\u{1}")) }
+    for it in mut all { it.git = is_in_git(it.root) }
+    let from = 0u64
+    let asks: Vec<u64> = []
+    for i in 0..all.len() { if all[i].git { asks.push(i) } }
+    while from < asks.len() {
+        let to = std.num.min(from + ASKED, asks.len())
+        let part = asks[from..to].to_vec()
+        let ran = crucibled.git.Git.answer(part.map { i => crucibled.git.Ask { folder: all[i].root.clone(), arguments: crucibled.remote.asked() } }, crucibled.git.MOST) catch { crucibled.Refusal { .. } => [] }
+        for n in 0..ran.len() {
+            let i = part[n]
+            let address: Option<str> = try { crucibled.remote.Settings.read(ran[n])?.origin(all[i].root)? } catch { crucibled.Refusal { .. } => .None }
+            if address is .Some(it) && crucibled.remote.Place.read(it) is .Some(place) { all[i].repository = .Some("${place.host}/${place.path}") }
+        }
+        from = to
+    }
+    all
+}
+
+priv fn is_in_git(folder: str) -> bool needs { std.sys.Fs } {
+    let folder = folder.clone()
+    while folder != "" {
+        if crucibled.trees.exists("$folder\\.git") { return true }
+        folder = crucibled.disk.parent(folder)
+    }
+    false
+}
+
+priv fn is_project(folder: str, home: str) -> bool needs { std.sys.Fs } {
+    if folder.len() < 3 || folder[1..3] != ":\\" && !std.text.starts_with(folder, "\\\\") { return false }
+    if home == folder || std.text.starts_with(home, "$folder\\") || folder.len() == 3 && std.text.starts_with(home, folder) { return false }
+    let inside = if std.text.starts_with(folder, "$home\\") { folder[home.len()..].clone() } else { folder.clone() }
+    if std.text.contains(inside, "\\.") { return false }
+    // In a worktree `.git` is a file. It belongs to a project and is not one.
+    let worktree = try { std.sys.Fs.stat("$folder\\.git")?.kind == .File } catch { std.sys.IoError { .. } => false }
+    !worktree && crucibled.terminals.is_folder(folder)
+}

@@ -72,7 +72,7 @@ class Agent:
         self.session, self.at, self.waits, self.memory = None, 100, [], {}
         # Several may be looked at at once, and how often is not always the same.
         works = "CRUCIBLE_THREAD" in os.environ
-        self.kept = os.path.join(HOME, "sessions-%s.json" % (KIND if works else os.getpid()))
+        self.kept = os.path.join(HOME, "sessions-%s.json" % (KIND if works or is_set("keeps") else os.getpid()))
         self.log = "heard-" + KIND if works else "asked-%s-%d" % (KIND, os.getpid())
         self.settings = {}
 
@@ -203,6 +203,14 @@ class Agent:
                 self.update("user_message_chunk", content={"type": "text", "text": "long ago"})
                 self.say("From before.")
             self.opened(id, params["sessionId"], answers=False)
+        elif method == "session/list":
+            all = sorted(self.sessions())
+            if is_set("no lists"):
+                self.tell(id=id, error={"code": -32603, "message": "Not today"})
+                return
+            after = params.get("cursor")
+            part = [{"sessionId": it, "title": "  Session %s " % it[:8], "cwd": params["cwd"], "updatedAt": "2026-05-01T10:00:0%d+00:00" % at} for at, it in enumerate(all)]
+            self.tell(id=id, result={"sessions": part[1:] if after else part[:1] + [{"title": "nameless"}], **({} if after or len(all) < 2 else {"nextCursor": "more"})})
         elif method == "session/delete":
             all = self.sessions()
             all.pop(params["sessionId"], None)

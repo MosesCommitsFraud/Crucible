@@ -902,6 +902,64 @@ pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bo
     ran
 }
 
+/// Starts a program and talks with it: `heard` gets each of its lines and writes what it is told, until it has had enough.
+/// False if the program ended before that. It is ended in any case.
+pub fn converse(order: Order, patience: u64, heard: |[u8], mut std.bytes.Bytes| -> bool) -> bool needs { Sys, std.sys.Clock } fails { Refused } {
+    let port = Port.new()?
+    defer port.close()
+    let process = Process.start(mut port, order.line, order.folder, order.environment)?
+    let (out, said, wrong) = (order.input.clone(), std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let due = std.sys.Clock.now() + patience * 1_000_000
+    if !process.output.read() { process.output.close() }
+    if !process.errors.read() { process.errors.close() }
+    let (enough, late, seen) = (false, false, 0u64)
+    while !enough && !late && process.output.is_open() {
+        if out.len() > 0 && !process.input.is_writing() && process.input.is_open() && !process.input.write(out) { process.input.close() }
+        let now = std.sys.Clock.now()
+        if now >= due {
+            late = true
+            break
+        }
+        for i in 0..port.wait(.Some((due - now) / 1_000_000 + 1)) catch { Refused { .. } => 0 } {
+            let it = port.arrival(i)
+            if it.key == process.output.key {
+                if process.output.done(it) is .Read { bytes } {
+                    process.output.take(bytes, mut said)
+                    if !process.output.read() { process.output.close() }
+                } else { process.output.close() }
+            } else if it.key == process.errors.key {
+                if process.errors.done(it) is .Read { bytes } {
+                    wrong.clear()
+                    process.errors.take(bytes, mut wrong)
+                    if !process.errors.read() { process.errors.close() }
+                } else { process.errors.close() }
+            } else if it.key == process.input.key {
+                if process.input.done(it) is .Written { bytes } { out.consume(bytes) } else { process.input.close() }
+            } else { let _ = process.ended(it) }
+        }
+        loop {
+            let end = std.bytes.find_byte(said.view_of(), seen, said.len(), 10)
+            if enough || end >= said.len() {
+                seen = said.len()
+                break
+            }
+            if end > 0 && heard(said.view_range(0, end), mut out) { enough = true }
+            said.consume(end + 1)
+            seen = 0
+        }
+    }
+    process.end()
+    process.close()
+    // Windows may still write to its memory.
+    while !process.is_gone() {
+        let got = port.wait(.Some(5000)) catch { Refused { .. } => 0 }
+        if got == 0 { break }
+        for i in 0..got { process.forget(port.arrival(i)) }
+    }
+    if late { fail Refused { what: "the time it may take", code: TIMED_OUT } }
+    enough
+}
+
 priv fn Running.is_over(r: Running) -> bool { !r.ran.whole || r.ended && !r.process.output.is_open() && !r.process.errors.is_open() }
 
 priv fn Running.begin(mut r: Running, input: std.bytes.Bytes) needs { Sys } {

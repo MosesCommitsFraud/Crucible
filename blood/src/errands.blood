@@ -14,6 +14,7 @@ pub enum Known {
     Registered(Vec<str>),
     Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
     Dropped(crucibled.storage.Dropped),
+    Bygone(crucibled.bygone.Asked),
 }
 
 /// So many are done at the same time.
@@ -26,6 +27,16 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" => .Nothing,
         "storage" | "clear" | "clean_storage" | "remove_leftover" | "last_storage" => .Nothing,
+        "known_projects" | "bring_threads" | "agent_sessions" | "bring_session" | "forget_session" => {
+            let (project, root) = ("", "")
+            if asked.call != "known_projects" {
+                let named = asked.message.field("project")?.as_str()?
+                project = crucibled.model.id(named) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") }
+                root = engine.project_place(project)?.folder.clone()
+            }
+            let place = agents.temporary()
+            .Bygone(crucibled.bygone.Asked { workers: agents.workers(), project, root, home: engine.home.clone(), temporary: place })
+        },
         "search_threads" => .Fresh(engine.unsorted()?),
         "spent" | "spent_elsewhere" | "count_elsewhere" => .Costs { sources: agents.sources(), prices: agents.accounts.prices() },
         "acp_agents" | "fetch_acp" => .Registered(agents.registered()),
@@ -123,6 +134,31 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "remove_leftover" => {
             let unsaved = crucibled.storage.remove_leftover(common, asked.field("path")?.as_str()?, asked.opt_bool("discard")? ?? false)?
             crucibled.messages.said(mut out, e.id, "removed_worktree", [("unsaved", std.json.encode(unsaved))])?
+        },
+        "known_projects" => {
+            if e.known is .Bygone(it) { crucibled.messages.said(mut out, e.id, "known_projects", [("projects", std.json.encode(crucibled.bygone.projects(common, it)?))])? }
+        },
+        "bring_threads" => {
+            let .Bygone(it) = e.known else { return .Nothing }
+            let (stories, failed) = crucibled.bygone.stories(common, it)?
+            crucibled.messages.said(mut out, e.id, "brought", [("threads", "${stories.len()}"), ("failed", "$failed")])?
+            return .Brought(stories)
+        },
+        "agent_sessions" => {
+            let .Bygone(it) = e.known else { return .Nothing }
+            let (all, next) = crucibled.bygone.sessions(common, it, asked.field("account")?.as_str()?, asked.opt_str("after")?)?
+            crucibled.messages.said(mut out, e.id, "agent_sessions", [("sessions", std.json.encode(all)), ("next", std.json.encode(next))])?
+        },
+        "bring_session" => {
+            let .Bygone(it) = e.known else { return .Nothing }
+            let story = crucibled.bygone.pick(common, it, asked.field("account")?.as_str()?, asked.field("session")?.decode<crucibled.acp.Listed>()?)?
+            crucibled.messages.said(mut out, e.id, "brought", [("threads", if story is .Some(_) { "1" } else { "0" }), ("failed", "0")])?
+            if story is .Some(story) { return .Brought([story]) }
+        },
+        "forget_session" => {
+            let .Bygone(it) = e.known else { return .Nothing }
+            crucibled.bygone.forget(common, it, asked.field("account")?.as_str()?, asked.field("session")?.as_str()?)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
         },
         "tidy" => crucibled.rounds.tidy(common)?,
         "measure" => crucibled.storage.measure(common)?,

@@ -152,6 +152,9 @@ pub fn Engine.timed_out(mut e: Engine, thread: str, turn: str) needs { std.sys.F
 }
 
 /// No agent works any more, because the daemon ends or has just begun.
+/// A thread that goes on with a conversation from before Crucible.
+pub fn Engine.bring(mut e: Engine, it: crucibled.bygone.Story) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } { e.keep(e.state.brought(it)) }
+
 fn Engine.recover(mut e: Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
     if e.broken { return }
     e.ids.renew()

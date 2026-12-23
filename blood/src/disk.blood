@@ -29,7 +29,7 @@ pub fn is_in(path: str, folder: str) -> bool {
 
 priv fn has(inside: Vec<crucibled.win.Entry>, name: str) -> bool { (inside.find_index { it => it.kind == .File && it.name == name }) is .Some(_) }
 
-priv fn name_of(folder: str) -> str {
+pub fn name(folder: str) -> str {
     let plain = crucibled.win.plain(folder)
     if crucibled.last_cut(plain, "/") is .Some((_, name)) { name } else { plain }
 }
@@ -45,7 +45,7 @@ fn made_by_cargo(folder: str, inside: Vec<crucibled.win.Entry>) -> bool needs { 
 
 /// When a package manager last finished its work in this folder, if it can install the same again.
 fn installed(folder: str, inside: Vec<crucibled.win.Entry>) -> Option<u64> needs { std.sys.Fs } {
-    if name_of(folder) != "node_modules" { return .None }
+    if name(folder) != "node_modules" { return .None }
     let above = parent(folder)
     if !crucibled.trees.exists("$above\\package.json") { return .None }
     for (mark, lock, other) in INSTALLERS {
@@ -68,7 +68,7 @@ pub fn build_folders(root: str) -> Vec<str> needs { crucibled.win.Sys, std.sys.F
         }
         // One that is not installed holds no build folder of the project, just as little as what Git has. Both can be
         // very large.
-        if name_of(folder) == "node_modules" && folder != root { continue }
+        if name(folder) == "node_modules" && folder != root { continue }
         for it in inside { if it.kind == .Folder && it.name != ".git" { left.push("$folder\\${it.name}") } }
     }
     sort(mut found)

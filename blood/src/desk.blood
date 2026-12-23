@@ -93,6 +93,8 @@ pub enum Then {
     Secrets { gone: Option<str> },
     /// What the registry of agents says. With `again`, a request can be answered now that waited for it.
     Registry { said: crucibled.registry.Registry, again: Option<std.bytes.Bytes> },
+    /// Conversations from before Crucible.
+    Brought(Vec<crucibled.bygone.Story>),
     /// Something to be seen in the turn that waits.
     Heard(crucibled.state.Heard),
 }

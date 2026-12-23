@@ -243,8 +243,10 @@ def message(line):
     elif first.startswith("long"):
         begin()
         stream(type="content_block_start", index=0, content_block={"type": "text", "text": ""})
-        for at in range(int(first[4:])):
+        for at in range(int(first.split()[0][4:])):
             stream(type="content_block_delta", index=0, delta={"type": "text_delta", "text": "word %d " % at})
+            if text.endswith("slowly"):
+                time.sleep(0.01)
         stream(type="content_block_stop", index=0)
         result()
     else:
@@ -261,7 +263,7 @@ def main():
         os.remove("forgotten")
         print("No conversation found with session ID: " + SESSION, file=sys.stderr)
         sys.exit(1)
-    if "--no-session-persistence" not in ARGUMENTS:
+    if "STAND_IN_NOTES" in os.environ and "--no-session-persistence" not in ARGUMENTS:
         with open("arguments", "a") as file:
             print(json.dumps(ARGUMENTS), file=file)
     while True:

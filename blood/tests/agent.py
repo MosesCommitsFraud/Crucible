@@ -45,7 +45,7 @@ class Daemon:
         hidden = {"CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
         environment = {key: value for key, value in self.space["ENVIRONMENT"].items() if key.upper() not in hidden | {"PATH"}}
         environment.update(PATH=";".join([STAND_IN, windows + "\\System32", windows]), USERPROFILE=home, HOME=home, APPDATA=home, LOCALAPPDATA=home,
-                           STAND_IN=os.path.join(HERE, "claude.py"), STAND_IN_PYTHON=sys.executable)
+                           STAND_IN=os.path.join(HERE, "claude.py"), STAND_IN_PYTHON=sys.executable, STAND_IN_NOTES="1")
         self.space["ENVIRONMENT"] = environment
         self.told, self.said, self.names, self.at, self.last, self.words = [], [], {}, 0, 0, ""
 
@@ -56,6 +56,7 @@ class Daemon:
         return folder
 
     def begin(self):
+        self.leaving = False
         self.process, self.client, _ = self.space["start"]()
         self.watcher = self.space["Client"]()
         found = self.watcher.ask("subscribe")["ok"]
@@ -69,7 +70,7 @@ class Daemon:
     def listen(self, watcher):
         try:
             while message := watcher.next():
-                if message["message"] == "event":
+                if message["message"] == "event" and not self.leaving:
                     with self.changed:
                         self.event(message["event"])
                         self.changed.notify_all()
@@ -148,6 +149,8 @@ class Daemon:
         if kills:
             self.process.kill()
         else:
+            # Which of its last events still arrive depends on the time. What came of them is seen after the next start.
+            self.leaving = True
             self.client.ask("shutdown")
         self.process.wait(20)
 
@@ -346,4 +349,5 @@ def main():
     sys.exit(bool(wrong) or one != other)
 
 
-main()
+if __name__ == "__main__":
+    main()

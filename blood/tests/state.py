@@ -13,7 +13,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUST, BLOOD, ROOT = map(os.path.abspath, sys.argv[1:4])
 # What one of them always writes and the other one leaves out. A reader fills in the same.
-USUAL = {"own_actions": False, "stays": False, "extras": {}}
+USUAL = {"own_actions": False, "stays": False, "lost": False, "extras": {}}
 
 
 def wire(daemon, folder):

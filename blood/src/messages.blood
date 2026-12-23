@@ -202,6 +202,17 @@ pub fn answer(asked: Asked, about: About, mut engine: crucibled.engine.Engine, m
         l.w.field_u64("tasks_at_once", 6)
         l.w.field_u64("held", 0)
         l.respond(mut out)
+    } else if asked.call == "worktree_setup" {
+        // This daemon makes no worktrees, so nothing says how.
+        Letter.reply(mut out, id, "worktree_setup").respond(mut out)
+    } else if asked.call == "team_templates" {
+        none(mut out, id, "team_templates", "templates")
+    } else if asked.call == "tasks" {
+        none(mut out, id, "tasks", "tasks")
+    } else if asked.call == "listening" {
+        none(mut out, id, "listening", "programs")
+    } else if asked.call == "skills" {
+        none(mut out, id, "skills", "skills")
     } else if asked.call == "quotas" {
         none(mut out, id, "quotas", "sources")
     } else if asked.call == "clones" {

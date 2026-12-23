@@ -57,7 +57,7 @@ pub fn Store.open(folder: str, now: u64) -> Store needs { std.sys.Fs } fails { T
         let found = if is_new { 0 } else { number(mut db, "SELECT version FROM schema")? }
         if found > VERSION { fail Trouble { why: "it was written by a newer version (schema $found, this one knows $VERSION)" } }
         // A power cut can lose the last moments, but never leaves half a transaction.
-        let _ = db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?
+        let _ = db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -2048;")?
         if found < 1 { let _ = db.exec("BEGIN; $FIRST COMMIT;")? }
         if found < 2 { let _ = db.exec("BEGIN; $SECOND COMMIT;")? }
         forget_receipts(mut db, now)?
@@ -309,7 +309,8 @@ priv fn Store.gather(mut s: Store, thread: str) needs { std.sys.Fs } fails { bsq
     if streamed.len() == 0 { return }
     for it in streamed {
         for data in s.column("SELECT data FROM items WHERE id = ?1", [text(it.item)])? {
-            let _ = s.db.exec_params("UPDATE items SET data = ?2 WHERE id = ?1", [text(it.item), text(longer(data, it.text)?)])?
+            // An UPDATE by its id reads all items.
+            s.put_in("items", it.item, thread, longer(data, it.text)?)?
         }
     }
     let _ = s.db.exec_params("DELETE FROM pieces WHERE thread = ?1", [text(thread)])?

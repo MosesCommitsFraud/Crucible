@@ -27,13 +27,16 @@ pub struct Hands {
     /// What waits to be given to those who run errands, and how many they still are at.
     priv errands: Vec<crucibled.errands.Errand>,
     priv away: u64,
+    /// Guides that wait to be written, and how many are.
+    priv guides: Vec<crucibled.errands.Errand>,
+    priv guiding: u64,
     /// What was read from the password manager is news for the agents, and from where nothing is any more.
     priv news: Vec<Option<str>>,
     /// It is being asked.
     priv asking: bool,
 }
 
-pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [], errands: [], away: 0, news: [], asking: false } }
+pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [], errands: [], away: 0, guides: [], guiding: 0, news: [], asking: false } }
 
 /// Keeping the files takes at most so long. After that, the agent begins without it.
 priv const PATIENCE: u64 = 10_000
@@ -211,6 +214,8 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
     }
     match it.then {
         .Nothing | .Go(_) => (),
+        .Guide(work) => h.guides.push(crucibled.errands.Errand { client: 0, id: 0, call: "work_on_guide", payload: std.bytes.Bytes.new(), known: .Guide(work.clone()) }),
+        .Guided => h.guiding -= 1,
         .Service { it: new, .. } => engine.choices.generators.put(new) catch { crucibled.Refusal { message, .. } => crucibled.log.note(engine.log, "a text generator was not kept: $message") },
         .Registry { said, .. } => { agents.registry = .Some(said.clone()) },
         .Secrets { gone } => h.news.push(gone.clone()),
@@ -282,6 +287,11 @@ pub fn Hands.serve(mut h: Hands, mut terminals: crucibled.terminals.Terminals) {
 pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, errands: std.sync.Channel<crucibled.errands.Errand>, stops: std.sync.Mutex<Vec<u64>>, common: crucibled.common.Common) {
     stops.with { mut all => if all.len() != h.stopped.len() { all = h.stopped.clone() } }
     for job in move h.desk.next() { if job.work is .Hold { common.grant(job.number) } else { let _ = jobs.send(move job) } }
+    while h.guides.len() > 0 && h.guiding < crucibled.guides.AT_ONCE {
+        let next = h.guides.try_remove(0) ?? break
+        h.guiding += 1
+        h.errands.push(next)
+    }
     for it in move std.mem.take(mut h.errands) {
         h.away += 1
         let _ = errands.send(move it)

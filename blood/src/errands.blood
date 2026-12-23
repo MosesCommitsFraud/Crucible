@@ -20,6 +20,9 @@ pub enum Known {
     Branch { naming: crucibled.writing.Naming, number: u64 },
     /// A commit whose message is to be written.
     Commit { of: crucibled.writing.Describing, folder: str },
+    /// Who writes a guide, and what is to be written once that is known.
+    Guiding(crucibled.guides.Guiding),
+    Guide(crucibled.guides.Work),
     Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
     Dropped(crucibled.storage.Dropped),
     Bygone(crucibled.bygone.Asked),
@@ -74,6 +77,8 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], common: 
         "spent" | "spent_elsewhere" | "count_elsewhere" => .Costs { sources: agents.sources(), prices: agents.accounts.prices() },
         "acp_agents" | "fetch_acp" => .Registered(agents.registered()),
         "keep_generator" | "look_at_generator" | "try_generator" => .Services { all: engine.choices.generators.all.clone(), taken: agents.names() },
+        "guide" => .Nothing,
+        "write_guide" => .Guiding(agents.guiding(engine, id(asked.message, "project")?)?),
         "write_title" => agents.retitling(mut engine, crucibled.model.id(asked.message.field("thread")?.as_str()?)?)?,
         "commit" | "commit_part" => {
             if !(asked.message.opt_bool("write")? ?? false) || std.text.trim(asked.message.field("message")?.as_str()?) != "" { return .None }
@@ -371,6 +376,14 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         },
         "keep_generator" | "look_at_generator" | "try_generator" => return e.service(common, asked, mut out)?,
         "write_title" | "first_title" | "name_branch" | "commit" | "commit_part" => return e.write(common, asked, mut out)?,
+        "guide" => crucibled.messages.said(mut out, e.id, "guide", crucibled.guides.known(common, asked.field("url")?.as_str()?))?,
+        // GAP: this needs what the server says of the pull request (branch blood-forge). It makes a `guide.Subject` of the
+        // detail, calls `guides.begin`, answers as "guide" does and returns `.Guide` with what is to be written.
+        "write_guide" => fail crucibled.unknown(e.call),
+        "work_on_guide" => {
+            if e.known is .Guide(work) { work.write(common) }
+            return .Guided
+        },
         "read_secrets" => {
             if e.known is .Secrets(all) { crucibled.secrets.read(common, all) }
             return .Secrets { gone: .None }

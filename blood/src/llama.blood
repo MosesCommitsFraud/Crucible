@@ -156,7 +156,7 @@ priv fn Llama.run(l: Llama, common: crucibled.common.Common, program: str, start
                 process.end()
                 over = true
             } else if process.ended(it) is .Some(code) {
-                l.running.with { mut now => if now is .Some(was) { now = .Some(Running { pid: .None, ended: .Some("ended with code ${if code > 0x7FFF_FFFF { code.to_i64() - 0x1_0000_0000 } else { code.to_i64() }}"), ..was.clone() }) } }
+                l.ended(if code > 0x7FFF_FFFF { code.to_i64() - 0x1_0000_0000 } else { code.to_i64() })
                 over = true
             } else if it.key == process.output.key {
                 if read(mut process.output, it, mut out) && l.keep(mut out) { used = crucibled.engine.now() }
@@ -171,6 +171,9 @@ priv fn Llama.run(l: Llama, common: crucibled.common.Common, program: str, start
         crucibled.log.note(common.log, "llama-server rested for ${rest / 60_000} minutes and stops")
         process.end()
         l.note("Crucible stopped it after ${rest / 60_000} minutes without a request.")
+        // Windows does not say that it ended when it is ended together with all it started.
+        l.ended(1)
+        over = true
     }
     // The last lines come after its end.
     while !process.is_gone() {
@@ -187,6 +190,10 @@ priv fn Llama.run(l: Llama, common: crucibled.common.Common, program: str, start
         }
     }
     process.close()
+}
+
+priv fn Llama.ended(l: Llama, code: i64) {
+    l.running.with { mut now => if now is .Some(was) { now = .Some(Running { pid: .None, ended: .Some("ended with code $code"), ..was.clone() }) } }
 }
 
 /// Whether something came. Reads on.

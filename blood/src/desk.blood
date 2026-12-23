@@ -109,6 +109,9 @@ pub enum Then {
     Named { number: u64, name: Option<str> },
     /// The request can be done now that a model wrote what was missing in it.
     Worded { again: std.bytes.Bytes },
+    /// A guide through a pull request can be written, or was.
+    Guide(crucibled.guides.Work),
+    Guided,
     /// What was asked can be answered now.
     Go(std.bytes.Bytes),
     /// Conversations from before Crucible.

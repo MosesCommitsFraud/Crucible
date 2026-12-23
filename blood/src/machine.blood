@@ -160,7 +160,7 @@ priv fn number(from: std.bytes.Bytes, at: u64, bytes: u64) -> u64 {
     all
 }
 
-priv fn hex(it: u8) -> str {
+fn hex(it: u8) -> str {
     let digits = "0123456789abcdef"
     let (high, low) = (it.to_u64() >> 4, it.to_u64() & 15)
     "${digits[high..high + 1]}${digits[low..low + 1]}"

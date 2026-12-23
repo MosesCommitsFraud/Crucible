@@ -28,6 +28,8 @@ pub struct Common {
     pub llama: crucibled.llama.Llama,
     /// What the computer was short of when somebody looked last, and when that was.
     pub strain: std.sync.Mutex<Option<(crucibled.load.Strain, u64)>>,
+    /// The guides that are being written, and those that could not be, by the address of the pull request.
+    pub guides: std.sync.Mutex<std.Map<str, crucibled.guides.Run>>,
     /// Projects that are being cloned.
     pub clones: std.sync.Mutex<Vec<crucibled.clones.Running>>,
     /// Held while a project gets another folder: what it has is read before.
@@ -93,6 +95,7 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
         pulling: std.sync.Mutex.new<Option<crucibled.local.Pulling>>(.None),
         llama: crucibled.llama.Llama.new(),
         strain: std.sync.Mutex.new<Option<(crucibled.load.Strain, u64)>>(.None),
+        guides: std.sync.Mutex.new(crucibled.guides.open(folder)),
         clones: std.sync.Mutex.new<Vec<crucibled.clones.Running>>([]),
         adding: std.sync.Mutex.new(false),
         granted: std.sync.Mutex.new<Vec<u64>>([]),
@@ -103,7 +106,7 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
 }
 
 pub fn Common.close(move c: Common) {
-    let Common { secrets, asking, quotas, listed, registry, installing, reading, stored, cleaning, pulling, llama, strain, clones, adding, granted, over, questions, answers, turn, .. } = move c
+    let Common { secrets, asking, quotas, listed, registry, installing, reading, stored, cleaning, pulling, llama, strain, guides, clones, adding, granted, over, questions, answers, turn, .. } = move c
     let _ = std.sync.Mutex.into_inner(move secrets)
     let _ = std.sync.Mutex.into_inner(move asking)
     let _ = std.sync.Mutex.into_inner(move quotas)
@@ -117,6 +120,7 @@ pub fn Common.close(move c: Common) {
     let _ = std.sync.Mutex.into_inner(move pulling)
     let _ = std.sync.Mutex.into_inner(move strain)
     crucibled.llama.Llama.close(move llama)
+    let _ = std.sync.Mutex.into_inner(move guides)
     let _ = std.sync.Mutex.into_inner(move clones)
     let _ = std.sync.Mutex.into_inner(move adding)
     let _ = std.sync.Mutex.into_inner(move granted)

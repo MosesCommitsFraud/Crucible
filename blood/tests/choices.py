@@ -91,6 +91,21 @@ def ask(d, call, silent=False, **more):
     return answer
 
 
+def guides(d):
+    """Those that were written before, and who may not have one written."""
+    os.makedirs(os.path.join(d.data, "guides"), exist_ok=True)
+    stop = {"title": "One", "attention": {"kind": "taste", "note": "x"}, "excerpts": [{"path": "a", "from": 1, "to": 2}], "files": [{"path": "b"}], "notes": [{"path": "a", "line": 1, "title": "t"}]}
+    for name, text in (("7", json.dumps({"head": "a1", "at": 5, "stops": [stop, {}]})), ("8", "{}"), ("_41", json.dumps({"head": "a2", "at": 6, "writer": {"account": "claude", "model": "best"}, "stops": []}))):
+        with open(os.path.join(d.data, "guides", "https_3a_2f_2fgit.example_2f%s.json" % name), "w", encoding="utf-8") as file:
+            file.write(text)
+    for name in ("7", "8", "9", "A", "a"):
+        ask(d, "guide", url="https://git.example/" + name)
+    ask(d, "write_guide", project=P, number=7)
+    ask(d, "write_guide", project="nothing", number=7)
+    d.run(command="add_project", id=P, name="Guided", root=d.work)
+    ask(d, "write_guide", project=P, number=7)
+
+
 def story(d, port):
     prepare(d)
     url = "http://127.0.0.1:%d" % port
@@ -155,6 +170,7 @@ def story(d, port):
     other = {"guide_writer": None, "style": "haiku", "naming": "shout"}
     writing(forge_writer=chosen("claude", "best"), guide_writer=chosen("claude", "best"), projects={P: own, thread(3): other, thread(4): {}})
     ask(d, "writing")
+    guides(d)
 
     def keep(**more):
         return ask(d, "keep_generator", generator=more)
@@ -200,6 +216,9 @@ def story(d, port):
     setup = {"off": True}
     ask(d, "set_up_account", silent=True, account="codex", setup=setup)
     writing()
+    ask(d, "set_up_account", silent=True, account="claude", setup=setup)
+    writing(guides=True)
+    ask(d, "write_guide", project=P, number=7)
     ask(d, "pause_agents", paused=False)
     d.end()
     for name in ("writing.json", "model-classes.json", "tasks-at-once.json", "tasks-per-account.json", "advised.json", "teams.json", "team-templates.json", "generators.json", "agents-paused.json"):

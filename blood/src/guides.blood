@@ -1,0 +1,165 @@
+/// Guides through pull requests: an agent looks into the changes in the background, in a checkout of its own. As in Rust
+/// (`apps/daemon/src/engine/guides.rs`).
+namespace crucibled.guides
+
+/// So many are written at the same time. Others have to wait, for whoever writes one is busy for minutes.
+pub const AT_ONCE: u64 = 8
+
+/// How writing one goes, or how it went wrong.
+@derive(std.Json, std.Eq)
+@std.Json(tag: "state", rename_all: "snake_case")
+pub enum Run {
+    Running { head: str, since: u64 },
+    Failed { head: str, at: u64, said: str },
+}
+
+/// Who writes, and what the user wants of it.
+pub struct Guiding { pub author: crucibled.writing.Author, pub wishes: str, pub root: str }
+
+/// Begins without the checkouts of a daemon that was ended in the middle of it.
+pub fn open(folder: str) -> std.Map<str, Run> needs { std.sys.Fs } {
+    std.sys.Fs.remove_tree("$folder\\guides\\work") catch { std.sys.IoError { .. } => () }
+    std.Map.new()
+}
+
+/// Two addresses never get the same name, on systems that do not tell capitals apart either.
+priv fn file(folder: str, url: str) -> str {
+    let name = ""
+    for i in 0..url.len() {
+        let it = url.byte(i)
+        if std.text.is_ascii_lower(it) || std.text.is_ascii_digit(it) || it == '.' || it == '-' { name.push(url[i..i + 1]) } else { name.push("_${std.text.lower(crucibled.win.hex(it))}") }
+    }
+    "$folder\\guides\\$name.json"
+}
+
+/// What was written, a file for each pull request.
+pub fn read(folder: str, url: str) -> Option<crucibled.guide.Guide> needs { std.sys.Fs } {
+    try {
+        let it = std.json.decode<crucibled.guide.Guide>(std.sys.Fs.read_text(file(folder, url))?)?
+        for stop in mut it.stops { if stop.attention is .Some(attention) { stop.attention = .Some(attention.known()) } }
+        .Some(it)
+    } catch { std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => .None }
+}
+
+priv fn keep(folder: str, url: str, guide: crucibled.guide.Guide) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let why = try {
+        std.sys.Fs.make_dir_all("$folder\\guides")?
+        std.sys.Fs.write(file(folder, url), crucibled.bytes_of(std.json.encode(guide)).into_vec())?
+        return
+    } catch { std.sys.IoError { kind, .. } => "$kind" }
+    fail crucibled.Refusal { kind: "internal", message: why }
+}
+
+/// What there is for a pull request, as fields of an answer.
+pub fn known(common: crucibled.common.Common, url: str) -> Vec<(str, str)> needs { std.sys.Fs } {
+    let run: Option<Run> = common.guides.with { mut it => it.get_cloned(url) }
+    [("guide", std.json.encode(read(common.folder, url))), ("run", std.json.encode(run))]
+}
+
+/// Whether nobody writes one for the same commit already.
+priv fn claim(mut runs: std.Map<str, Run>, url: str, run: Run) -> bool {
+    if runs.get_cloned(url) is .Some(.Running { head: now, .. }) && run is .Running { head, .. } && now == head { return false }
+    runs.insert(url.clone(), run.clone())
+    true
+}
+
+/// How a run is taken in that is over. False if a newer commit has another one written meanwhile.
+priv fn finish(mut runs: std.Map<str, Run>, url: str, run: Run, failed: Option<Run>) -> bool {
+    if runs.get_cloned(url) != Option.Some(run.clone()) { return false }
+    if failed is .Some(it) { runs.insert(url.clone(), it.clone()) } else { let _ = runs.remove(url) }
+    true
+}
+
+/// What is written for whom, once it is said that it began.
+pub struct Work { priv of: Guiding, priv subject: crucibled.guide.Subject, priv run: Run }
+
+/// Something to do, unless it is being done. [[known]] says of both that it runs.
+pub fn begin(common: crucibled.common.Common, of: Guiding, move subject: crucibled.guide.Subject) -> Option<Work> needs { std.sys.Clock } fails { crucibled.Refusal } {
+    if subject.head == "" { fail crucibled.Refusal { kind: "internal", message: "unknown", reason: .Some("unknown") } }
+    let run = Run.Running { head: subject.head.clone(), since: crucibled.engine.now() }
+    if !(common.guides.with { mut it => claim(mut it, subject.url, run) }) { return .None }
+    .Some(Work { of: of.clone(), subject, run })
+}
+
+/// Writes it. That takes minutes.
+pub fn Work.write(w: Work, common: crucibled.common.Common) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let url = w.subject.url
+    let why = try {
+        let stops = w.stops(common)?
+        let guide = crucibled.guide.Guide { head: w.subject.head.clone(), at: crucibled.engine.now(), writer: .Some(w.of.author.chosen.clone()), stops }
+        // One that nobody waits for any more does not take the place of a newer one.
+        let current = common.guides.with { mut it => it.get_cloned(url) == Option.Some(w.run.clone()) }
+        if current { keep(common.folder, url, guide)? }
+        ""
+    } catch { crucibled.Refusal { message, .. } => if message == "" { "it failed" } else { message } }
+    let failed: Option<Run> = if why == "" { .None } else { .Some(.Failed { head: w.subject.head.clone(), at: crucibled.engine.now(), said: why.clone() }) }
+    let counts = common.guides.with { mut it => finish(mut it, url, w.run, failed) }
+    if counts && why != "" { crucibled.log.note(common.log, "the guide for $url was not written: $why") }
+}
+
+priv fn Work.stops(w: Work, common: crucibled.common.Common) -> Vec<crucibled.guide.Stop>
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let root = w.of.root
+    // The name of a folder is what Git knows a checkout by.
+    let name = "guide-${crucibled.win.unique()}"
+    let around = "${common.folder}\\guides\\work\\$name"
+    std.sys.Fs.make_dir_all(around) catch { std.sys.IoError { .. } => fail crucibled.Refusal { kind: "internal", message: "there is no place for the checkout" } }
+    defer { std.sys.Fs.remove_tree(around) catch { std.sys.IoError { .. } => () } }
+    let remotes = remotes(root)?
+    if remotes.len() == 0 { fail crucibled.git.trouble("this project's checkout has no server") }
+    let own = remotes.find_index { it => holds(it.1, w.subject.url) } ?? 0u64
+    let sources: Vec<str> = ["refs/heads/${w.subject.branch}"]
+    if w.subject.kept is .Some(kept) { sources.push(kept.clone()) }
+    let wanted = crucibled.study.Wanted { remote: remotes[own].0.clone(), onto: w.subject.onto.clone(), head: w.subject.head.clone(), sources }
+    let study = crucibled.study.Study.new(root, "$around\\$name", wanted)?
+    defer crucibled.study.Study.clear(move study)
+    let prompt = crucibled.speech.Prompt.of(crucibled.guide.prompt(w.subject, study.base, w.of.wishes))
+    let answer = w.of.author.ask(common, .Guide, prompt, crucibled.guide.shape(), .Some(study.folder.clone()))?
+    let told = std.json.decode<crucibled.guide.Told>(answer) catch {
+        std.json.Bad { expected, .. } => fail crucibled.Refusal { kind: "internal", message: "the answer is no guide: $expected is missing" },
+    }
+    crucibled.guide.settle(told, study.differing()?)
+}
+
+/// The names of all servers with their addresses, the usual one first.
+priv fn remotes(folder: str) -> Vec<(str, str)> needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let settings = crucibled.remote.Settings.read(crucibled.git.run(folder, crucibled.remote.asked())?)?
+    let usual = settings.of("") ?? ""
+    let all: Vec<(str, str)> = []
+    for name in settings.names {
+        let .Some(address) = crucibled.git.found(folder, ["remote", "get-url", "--", name.clone()])? else { continue }
+        if name == usual { all.insert(0, (name.clone(), address)) catch { std.NotFound { .. } => () } } else { all.push((name.clone(), address)) }
+    }
+    all
+}
+
+/// Whether the pull request at `url` belongs to the repository at `address`. A fork has its own server and the other.
+priv fn holds(address: str, url: str) -> bool {
+    let .Some(place) = crucibled.remote.Place.read(address) else { return false }
+    let rest = if crucibled.git.cut(url, "://") is .Some((_, rest)) { rest } else { url.clone() }
+    std.text.starts_with(std.text.lower(rest), "${place.host}/${std.text.lower(place.path)}/")
+}
+
+test "a pull request belongs to its repository" {
+    let url = "https://github.com/Acme/Widgets/pull/7"
+    assert holds("git@github.com:acme/widgets.git", url) && holds("https://github.com/acme/widgets", url)
+    assert !holds("https://github.com/acme/widget", url) && !holds("https://github.com/me/widgets", url) && !holds("/srv/widgets", url)
+}
+
+test "two pull requests never share a file" {
+    assert file("C:\\d", "https://a.b/C-1") == "C:\\d\\guides\\https_3a_2f_2fa.b_2f_43-1.json"
+}
+
+test "only one is written for a commit and the newest counts" {
+    let runs: std.Map<str, Run> = std.Map.new()
+    let (first, second) = (Run.Running { head: "1", since: 1 }, Run.Running { head: "2", since: 1 })
+    assert claim(mut runs, "a", first) && !claim(mut runs, "a", first)
+    assert claim(mut runs, "A", first) && claim(mut runs, "a", second)
+    assert !finish(mut runs, "a", first, .None) && runs.get_cloned("a") == Option.Some(second.clone())
+    assert finish(mut runs, "a", second, .None) && runs.get_cloned("a") is .None
+    let failed = Run.Failed { head: "1", at: 2, said: "no" }
+    assert finish(mut runs, "A", first, .Some(failed.clone())) && runs.get_cloned("A") == Option.Some(failed.clone())
+    assert std.json.encode(failed) == "{\"state\":\"failed\",\"head\":\"1\",\"at\":2,\"said\":\"no\"}"
+    // After one that failed, another try may begin.
+    assert claim(mut runs, "A", first)
+}

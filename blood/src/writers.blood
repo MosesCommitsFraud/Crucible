@@ -24,7 +24,11 @@ pub fn Agents.author(a: Agents, engine: crucibled.engine.Engine, thread: str, fo
     let chosen = if forge && writing.forge_writer is .Some(_) { writing.forge_writer.clone() } else { writing.writer.clone() }
     // Whoever works with a model on their own computer does not expect their words to leave it.
     if chosen is .None && (classes.find_index { it => it.class == .Local && it.account == of.account && Option.Some(it.model.clone()) == of.model }) is .Some(_) { return .None }
-    let chosen = crucibled.writing.pick(all, classes, chosen)?
+    a.author_of(c, crucibled.writing.pick(all, classes, chosen)?)
+}
+
+priv fn Agents.author_of(a: Agents, c: crucibled.choices.Choices, chosen: crucibled.overview.Chosen) -> Option<crucibled.writing.Author> {
+    let chosen = chosen.clone()
     for it in c.generators.all { if it.id == chosen.account { return .Some(crucibled.writing.Author { chosen, by: .Service(it.clone()) }) } }
     let account = a.accounts.get(chosen.account)?
     let program = account.program.clone()?
@@ -32,6 +36,18 @@ pub fn Agents.author(a: Agents, engine: crucibled.engine.Engine, thread: str, fo
         chosen,
         by: .Agent(crucibled.writing.Helper { kind: account.kind, program, place: a.place(account), environment: a.environment(account), version: account.found.version.clone(), local: a.local.clone() }),
     })
+}
+
+/// Who writes guides through the pull requests of a project, unless the user has them off.
+pub fn Agents.guiding(a: Agents, engine: crucibled.engine.Engine, project: str) -> crucibled.guides.Guiding fails { crucibled.Refusal } {
+    let root = engine.project_place(project)?.folder.clone()
+    let of = Option.Some(project.clone())
+    let c = engine.choices
+    let writing = c.writing.of(of)
+    if !writing.guides { fail crucibled.conflict("guides through pull requests are off") }
+    let .Some(chosen) = writing.writers(c.classes, a.writers(c, of)).guide_writer else { fail crucibled.Refusal.because(.NoWriter) }
+    let .Some(author) = a.author_of(c, chosen) else { fail crucibled.Refusal.because(.NoWriter) }
+    crucibled.guides.Guiding { author, wishes: writing.guide_words.clone(), root }
 }
 
 /// What a title for this thread has to go by, besides what was said.

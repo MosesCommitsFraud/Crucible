@@ -208,7 +208,7 @@ priv fn copy_to(common: crucibled.common.Common, project: str, address: str, fol
 }
 
 /// Deletes what is left. Helpers of Git may still write for a moment after it has ended.
-priv fn remove(folder: str) needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn remove(folder: str) needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let kept = ""
     for pause in [0i64, 50, 200, 1000] {
         std.time.sleep(std.time.millis(pause))

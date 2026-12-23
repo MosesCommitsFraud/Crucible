@@ -19,7 +19,7 @@ priv fn times() -> (u64, u64) needs { Sys } {
 }
 
 /// How much memory is used, and how much there is.
-pub fn memory() -> (u64, u64) needs { Sys } {
+pub fn main_memory() -> (u64, u64) needs { Sys } {
     let all: Vec<u64> = Vec.filled(8, 0u64)
     all[0] = 64
     if Sys.memory(mut all) == 0 { return (0, 0) }
@@ -207,7 +207,7 @@ priv fn is_screen_locked() -> bool needs { Sys } {
 
 test "Windows says how the computer is" {
     provide { crucibled.win.Sys, std.sys.Host } {
-        let (used, total) = memory()
+        let (used, total) = main_memory()
         assert total > 0 && used <= total && processors() > 0 && up() > 0 && busy(20) <= 100
         assert std.text.starts_with(system(), "Windows")
         let (free, all) = room("C:\\Windows")

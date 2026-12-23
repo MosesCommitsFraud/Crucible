@@ -205,14 +205,14 @@ pub fn answer(asked: Asked, about: About, terminals: u64, mut engine: crucibled.
         l.w.field_u64("tasks_at_once", engine.choices.tasks.most)
         l.w.field_u64("held", engine.choices.quiet.held.len())
         l.respond(mut out)
-    } else if asked.call == "listening" {
-        none(mut out, id, "listening", "programs")
     } else if asked.call == "skills" {
         none(mut out, id, "skills", "skills")
     } else if engine.answer_move(asked)? {
         said(mut out, id, "done", [])?
     } else if asked.call == "logs" {
         said(mut out, id, "logs", [("lines", std.json.encode(crucibled.log.tail(engine.log, asked.message.field("lines")?.as_u64()?)?))])?
+    } else if asked.call == "restore_database" {
+        fail crucibled.Refusal.because(.NotBroken)
     } else if asked.call == "shutdown" {
         Letter.reply(mut out, id, "shutting_down").respond(mut out)
     } else {

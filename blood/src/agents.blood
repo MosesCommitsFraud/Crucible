@@ -60,6 +60,8 @@ priv const PAUSE: u64 = 30
 priv const STOP: u64 = 10_000
 /// A session that nobody needed for so long is ended. It goes on with the next message.
 priv const REST: u64 = 1_800_000
+/// The same for a session whose agent has started something that listens.
+priv const AGAIN: u64 = 60_000
 
 /// Writes on, if there is something and nothing is being written.
 priv fn Talk.write(mut t: Talk, mut to: crucibled.win.Pipe) needs { crucibled.win.Sys } {
@@ -588,8 +590,32 @@ pub fn password() -> str needs { std.sys.Random, std.sys.Clock } {
     all
 }
 
-/// Nothing starts with this agent until it is let go again.
-pub fn Agents.hold(mut a: Agents, kind: crucibled.speech.Kind) { a.held.push(kind) }
+/// Helps whoever installs a program.
+pub fn Agents.help(mut a: Agents, need: crucibled.installs.Need, mut port: crucibled.win.Port, engine: crucibled.engine.Engine) -> crucibled.installs.Known
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    match need {
+        .Known => (),
+        .Hold(provider) => {
+            let .Some(kind) = kind_of(provider) else { fail crucibled.Refusal.because(.NoAccount) }
+            let open: Vec<str> = []
+            for it in a.accounts.all { if it.kind == kind { open.append_move(a.threads_of(it.id)) } }
+            if open.any({ it => a.works(it, engine) }) { fail crucibled.Refusal.because(.AgentWorks) }
+            for it in open { a.close(it) }
+            // Nothing starts with this agent until it is let go again.
+            if !a.held.contains(kind) { a.held.push(kind) }
+        },
+        .LetGo(provider) => { if kind_of(provider) is .Some(kind) { a.release(kind) } },
+        .Look => a.look(mut port, crucibled.engine.now()),
+    }
+    let (versions, theirs): (Vec<(str, Option<str>)>, Vec<str>) = ([], [])
+    for it in a.accounts.all {
+        if it.own { continue }
+        versions.push((it.id.clone(), it.found.version.clone()))
+        if !it.setup.is_unused() && it.setup.program == "" { theirs.push(it.id.clone()) }
+    }
+    let upkeep = a.accounts.upkeep()
+    crucibled.installs.Known { versions, theirs, updates: upkeep.updates, installs: upkeep.installs, rests: !engine.works(), looks: a.is_looking(.None) }
+}
 
 /// Whether nothing starts with it now.
 fn Agents.is_held(a: Agents, kind: crucibled.speech.Kind) -> bool { a.held.contains(kind) }
@@ -965,7 +991,7 @@ priv fn Agents.open(mut a: Agents, record: crucibled.model.Thread, mut port: cru
     arguments.append_move(last)
     let more = a.environment(account)
     for one in environment(account.kind, account.start(), real) { more.push(variable(one)) }
-    more.push(("CRUCIBLE_THREAD", record.id.clone()))
+    more.push((crucibled.running.MARK, record.id.clone()))
     let serving = crucibled.serving.Serving.none()
     if login(account.kind, real.around.version) is .Some(entry) {
         let password = password()
@@ -1179,7 +1205,11 @@ pub fn Agents.wake(mut a: Agents, mut port: crucibled.win.Port, mut engine: cruc
     let now = crucibled.engine.now()
     let next: Option<u64> = .None
     let over: Vec<str> = []
-    for s in a.sessions { if now >= s.used + REST && s.rests(engine) { over.push(s.thread.clone()) } }
+    for s in mut a.sessions {
+        if now < s.used + REST || !s.rests(engine) { continue }
+        // What the agent started ends with it, also a server that nobody waits for. That one may end by itself soon.
+        if crucibled.running.listening(s.thread).len() > 0 { s.used = now + AGAIN - REST } else { over.push(s.thread.clone()) }
+    }
     for thread in over { a.close(thread) }
     for at in 0..a.sessions.len() { next = sooner(next, a.sessions[at].wake(now, mut engine)) }
     while (a.sessions.find_index { it => it.dialect.due() is .Some(due) && now >= due }) is .Some(at) {

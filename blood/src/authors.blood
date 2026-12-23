@@ -271,6 +271,9 @@ priv fn Describing.pull(d: Describing, common: crucibled.common.Common, folder: 
 }
 
 /// The title and the description for what is on the thread's branch. Without a model, what the commits say.
+///
+/// GAP: this is for `open_pull` with `write` (branch blood-forge), once the branch is on the server and if it has a branch
+/// that it goes into. What the user left empty is taken from it. Meanwhile `underway` says that something is written.
 pub fn Describing.words(d: Describing, common: crucibled.common.Common, folder: str, found: crucibled.repository.Outgoing) -> (str, str)
     needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let branch = found.branch ?? ""

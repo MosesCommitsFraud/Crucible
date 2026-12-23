@@ -71,7 +71,7 @@ pub fn say(common: crucibled.common.Common, id: u64, mut out: std.bytes.Bytes) n
     let all = drives(crucibled.win.volumes(), data)
     // The processors are measured over a short while, not at one moment.
     let cpu = crucibled.win.busy(200)
-    let (used, memory) = crucibled.win.memory()
+    let (used, memory) = crucibled.win.main_memory()
     let now = crucibled.engine.now()
     let short = common.strain.with { mut last =>
         let it = strain(last, free, total, now)

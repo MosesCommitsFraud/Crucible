@@ -58,6 +58,15 @@ pub shareable extern service Sys {
     fn attributes(list: Option<Raw>, count: u32, flags: u32, mut size: u64) -> i32 = "InitializeProcThreadAttributeList";
     fn attribute(list: Option<Raw>, flags: u32, which: u64, value: Option<Raw>, size: u64, before: Option<Raw>, after: Option<Raw>) -> i32 = "UpdateProcThreadAttribute";
     fn forget_attributes(list: Option<Raw>) = "DeleteProcThreadAttributeList";
+    fn real_name(file: u64, @ptr mut into: [u16], most: u32, how: u32) -> u32 = "GetFinalPathNameByHandleW";
+    fn connections(@ptr mut into: [u32], mut size: u32, sorted: i32, family: u32, which: u32, reserved: u32) -> u32 = "GetExtendedTcpTable";
+    fn open_process(access: u32, inherits: i32, pid: u32) -> u64 = "OpenProcess";
+    fn about_process(process: u64, what: i32, @ptr mut into: [u64], length: u32, wrote: Option<Raw>) -> i32 = "NtQueryInformationProcess";
+    fn read_memory(process: u64, at: u64, @ptr mut into: [u64], length: u64, mut read: u64) -> i32 = "ReadProcessMemory";
+    fn read_letters(process: u64, at: u64, @ptr mut into: [u16], length: u64, mut read: u64) -> i32 = "ReadProcessMemory";
+    fn about_memory(process: u64, at: u64, @ptr mut into: [u64], length: u64) -> u64 = "VirtualQueryEx";
+    fn process_times(process: u64, mut began: u64, mut ended: u64, mut inside: u64, mut outside: u64) -> i32 = "GetProcessTimes";
+    fn process_name(process: u64, how: u32, @ptr mut into: [u16], mut length: u32) -> i32 = "QueryFullProcessImageNameW";
     fn copy_file(@ptr from: [u16], @ptr to: [u16], only_new: i32) -> i32 = "CopyFileW";
     fn free_space(@ptr folder: [u16], @ptr mut free: [u64], @ptr mut total: [u64], @ptr mut all: [u64]) -> i32 = "GetDiskFreeSpaceExW";
     fn execution_state(flags: u32) -> u32 = "SetThreadExecutionState";
@@ -245,6 +254,101 @@ pub fn is_locked(path: str) -> bool needs { Sys } {
     let _ = Sys.close_handle(file)
     !free
 }
+
+/// Where a file or folder really is, once all links are followed.
+pub fn real(path: str) -> Option<str> needs { Sys } {
+    let file = Sys.create_file(wide(path), 0, 7, .None, 3, 0x0200_0000, 0)
+    if file == NO_HANDLE { return .None }
+    defer { let _ = Sys.close_handle(file) }
+    let into: Vec<u16> = Vec.filled(32_768, 0u16)
+    let length = Sys.real_name(file, mut into, 32_768, 0).to_u64()
+    if length == 0 || length >= 32_768 { return .None }
+    let name = std.utf16.utf16_to_utf8_lossy(into[0..length])
+    .Some(if std.text.starts_with(name, "\\\\?\\") && !std.text.starts_with(name, "\\\\?\\UNC\\") { name[4..name.len()].clone() } else { name })
+}
+
+/// Each port that somebody listens at for connections, with the number of the process.
+pub fn ports() -> Vec<(u32, u16)> needs { Sys } {
+    let all: Vec<(u32, u16)> = []
+    // So many numbers for each, and where its port and its process are among them.
+    for (family, width, port, pid) in [(2u32, 6u64, 2u64, 5u64), (23u32, 14u64, 5u64, 13u64)] {
+        let into: Vec<u32> = Vec.filled(4096, 0u32)
+        let size = (into.len() * 4).to_u32()
+        let said = Sys.connections(mut into, mut size, 0, family, 3, 0)
+        while said == 122 {
+            // Others may have come since it said how much it needs.
+            into = Vec.filled(size.to_u64() / 4 + 1024, 0u32)
+            size = (into.len() * 4).to_u32()
+            said = Sys.connections(mut into, mut size, 0, family, 3, 0)
+        }
+        if said != 0 { continue }
+        for i in 0..into[0].to_u64() {
+            let (written, id) = (into[1 + i * width + port], into[1 + i * width + pid])
+            all.push((id, ((written & 0xFF) << 8 | written >> 8 & 0xFF).to_u16()))
+        }
+    }
+    all
+}
+
+/// A process of the same user, or one that may be looked at anyway.
+pub struct Seen {
+    pub name: str,
+    /// In seconds since 1970.
+    pub since: u64,
+    pub parent: u64,
+    /// What it was started with, each as `NAME=value`.
+    pub environment: Vec<str>,
+}
+
+pub fn look_at(pid: u32) -> Option<Seen> needs { Sys } {
+    let process = Sys.open_process(0x0410, 0, pid)
+    if process == 0 { return .None }
+    defer { let _ = Sys.close_handle(process) }
+    seen(process)
+}
+
+priv fn seen(process: u64) -> Option<Seen> needs { Sys } {
+    let about: Vec<u64> = Vec.filled(6, 0u64)
+    if Sys.about_process(process, 0, mut about, 48, .None) < 0 || about[1] == 0 { return .None }
+    let (began, ended, inside, outside) = (0u64, 0u64, 0u64, 0u64)
+    if Sys.process_times(process, mut began, mut ended, mut inside, mut outside) == 0 { return .None }
+    // What it was started with lies in its own memory.
+    let given = memory(process, about[1] + 0x20) ?? return .None
+    let environment = memory(process, given + 0x80) ?? return .None
+    let part: Vec<u64> = Vec.filled(6, 0u64)
+    if Sys.about_memory(process, environment, mut part, 48) == 0 { return .None }
+    let length = (part[0] + part[3] - environment) / 2
+    // Windows allows far less.
+    if length > 0x80_0000 { return .None }
+    let (letters, read): (Vec<u16>, u64) = (Vec.filled(length, 0u16), 0)
+    if Sys.read_letters(process, environment, mut letters, length * 2, mut read) == 0 || read != length * 2 { return .None }
+    let (all, from): (Vec<str>, u64) = ([], 0)
+    for at in 0..letters.len() {
+        if letters[at] != 0 { continue }
+        if at == from { break }
+        all.push(std.utf16.utf16_to_utf8_lossy(letters[from..at]))
+        from = at + 1
+    }
+    let (name, size): (Vec<u16>, u32) = (Vec.filled(32_768, 0u16), 32_768)
+    if Sys.process_name(process, 0, mut name, mut size) == 0 { size = 0 }
+    .Some(Seen { name: std.utf16.utf16_to_utf8_lossy(name[0..size.to_u64()]), since: (began / 10_000_000).saturating_sub(11_644_473_600), parent: about[5], environment: all })
+}
+
+priv fn memory(process: u64, at: u64) -> Option<u64> needs { Sys } {
+    let (into, read): (Vec<u64>, u64) = ([0], 0)
+    if Sys.read_memory(process, at, mut into, 8, mut read) == 0 || read != 8 { .None } else { .Some(into[0]) }
+}
+
+/// Ends another process if `is_it` says so of what is seen of it. False if it is not there or may not be ended.
+pub fn end_other(pid: u32, is_it: |Seen| -> bool) -> bool needs { Sys } {
+    let process = Sys.open_process(0x0411, 0, pid)
+    if process == 0 { return false }
+    defer { let _ = Sys.close_handle(process) }
+    let .Some(seen) = seen(process) else { return false }
+    is_it(seen) && Sys.end_process(raw(process), 1) != 0
+}
+
+pub fn own_id() -> u64 needs { Sys } { Sys.own_id().to_u64() }
 
 /// Copies a file with the time it was changed. False if that does not work.
 pub fn copy(from: str, to: str) -> bool needs { Sys } { Sys.copy_file(wide(from), wide(to), 0) != 0 }
@@ -536,6 +640,9 @@ priv fn Listener.offer(mut l: Listener, mut port: Port, first: bool) needs { Sys
 
 /// Whether a client was there already, so that nothing arrives for it.
 pub fn Listener.is_ready(l: Listener) -> bool { l.ready }
+
+/// A client has arrived that is let in later.
+pub fn Listener.put_off(mut l: Listener) { l.ready = true }
 
 /// The pipe a client has taken. The next one is offered under another key.
 pub fn Listener.accept(mut l: Listener, mut port: Port) -> Pipe needs { Sys } fails { Refused } {
@@ -903,7 +1010,7 @@ priv const COMPLAINTS: u64 = 1_048_576
 /// What a program is started with. `input` is all that it can read.
 pub struct Order { pub line: str, pub folder: str, pub environment: Vec<str>, pub input: std.bytes.Bytes = std.bytes.Bytes.new() }
 
-priv struct Running { process: Process, ran: Ran, sent: u64, ended: bool }
+priv struct Running { of: u64, process: Process, ran: Ran, sent: u64, ended: bool }
 
 /// Runs these programs at the same time, each to its end, and gives back what they say in the same order. Only this
 /// thread waits for them. One that takes too long or cannot be started ends all of them.
@@ -914,14 +1021,31 @@ pub fn run(orders: Vec<Order>, limits: Limits) -> Vec<Ran> needs { Sys, std.sys.
 /// The same for somebody who wants to know what they say while they do. `heard` gets it at least every `pace`
 /// milliseconds, also if it is nothing, and can end them all.
 pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bool) -> Vec<Ran> needs { Sys, std.sys.Clock } fails { Refused } {
+    let ran: Vec<Ran> = []
+    for it in move attend(orders, limits, pace, true, heard)? { if it is .Some(it) { ran.push(it) } }
+    ran
+}
+
+/// The same, but none ends the others. There is nothing from one that takes too long or cannot be started.
+pub fn run_apart(orders: Vec<Order>, limits: Limits) -> Vec<Option<Ran>> needs { Sys, std.sys.Clock } fails { Refused } {
+    attend(orders, limits, 60_000, false) { _ => true }?
+}
+
+priv fn attend(orders: Vec<Order>, limits: Limits, pace: u64, together: bool, heard: |[u8]| -> bool) -> Vec<Option<Ran>> needs { Sys, std.sys.Clock } fails { Refused } {
     let port = Port.new()?
     defer port.close()
     let all: Vec<Running> = []
     let failed: Option<Refused> = try {
         let due = std.sys.Clock.now() + limits.milliseconds * 1_000_000
-        for it in orders {
-            let process = Process.start(mut port, it.line, it.folder, it.environment)?
-            all.push(Running { process, ran: Ran { code: 0, out: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), whole: true }, sent: 0, ended: false })
+        for of in 0..orders.len() {
+            let it = orders[of]
+            let process = Process.start(mut port, it.line, it.folder, it.environment) catch {
+                Refused { what, code } => {
+                    if !together { continue }
+                    fail Refused { what, code }
+                },
+            }
+            all.push(Running { of, process, ran: Ran { code: 0, out: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), whole: true }, sent: 0, ended: false })
             let at = all.len() - 1
             all[at].begin(it.input)
         }
@@ -932,7 +1056,7 @@ pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bo
             for i in 0..port.wait(.Some(std.num.min((due - now) / 1_000_000 + 1, pace)))? {
                 let arrival = port.arrival(i)
                 let .Some(at) = all.find_index { it => it.process.has(arrival) } else { continue }
-                all[at].arrived(arrival, orders[at].input, limits.bytes)
+                all[at].arrived(arrival, orders[all[at].of].input, limits.bytes)
             }
             for at in 0..all.len() {
                 let goes_on = heard(all[at].ran.out.view_range(before[at].0, all[at].ran.out.len()))
@@ -941,8 +1065,10 @@ pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bo
         }
         .None
     } catch { Refused { what, code } => .Some(Refused { what, code }) }
+    let ran: Vec<Option<Ran>> = orders.map { _ => Option<Ran>.None }
     for it in mut all {
-        if failed is .None && it.ran.whole { let _ = try { it.process.release()? } catch { Refused { .. } => () } } else { it.process.end() }
+        if it.is_over() && !together { ran[it.of] = .Some(it.ran.clone()) }
+        if (failed is .None || !together && it.is_over()) && it.ran.whole { let _ = try { it.process.release()? } catch { Refused { .. } => () } } else { it.process.end() }
         it.process.drop()
     }
     // Windows may still write to their memory.
@@ -954,9 +1080,9 @@ pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bo
             for it in mut all { it.process.forget(arrival) }
         }
     }
+    if !together { return ran }
     if failed is .Some(why) { fail Refused { what: why.what.clone(), code: why.code } }
-    let ran: Vec<Ran> = []
-    for it in move all { ran.push(it.ran) }
+    for it in move all { ran[it.of] = .Some(it.ran) }
     ran
 }
 

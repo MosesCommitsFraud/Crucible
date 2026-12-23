@@ -78,12 +78,12 @@ pub fn Engine.rows(mut e: Engine, sql: str, given: Vec<bsqlite.OwnedVal>) -> std
 
 /// Whether the file of the database stays as it is for now, so that it can be copied.
 pub fn Engine.hold_still(mut e: Engine, on: bool) needs { std.sys.Fs } fails { crucibled.Refusal } {
-    try { e.store.hold_still(on)? } catch { crucibled.store.Trouble { why } => fail internal(why) }
+    try { e.store.hold_still(on)? } catch { crucibled.store.Trouble { why, .. } => fail internal(why) }
 }
 
 /// What is being said right now, for a search.
 pub fn Engine.unsorted(mut e: Engine) -> Vec<(i64, crucibled.model.Item)> needs { std.sys.Fs } fails { crucibled.Refusal } {
-    try { e.store.unsorted(e.state.working())? } catch { crucibled.store.Trouble { why } => fail internal(why) }
+    try { e.store.unsorted(e.state.working())? } catch { crucibled.store.Trouble { why, .. } => fail internal(why) }
 }
 
 pub fn Engine.seq(e: Engine) -> u64 { e.store.seq }
@@ -216,7 +216,7 @@ priv fn Engine.in_conversation(mut e: Engine, mut around: crucibled.state.Around
 
 priv fn Engine.known(mut e: Engine, given: crucibled.store.Given) -> crucibled.store.Receipt
     needs { std.sys.Fs } fails { crucibled.Refusal } {
-    try { e.store.receipt(given.id, given.body)? } catch { crucibled.store.Trouble { why } => fail internal(why) }
+    try { e.store.receipt(given.id, given.body)? } catch { crucibled.store.Trouble { why, .. } => fail internal(why) }
 }
 
 /// A thread without a project gets an empty folder.
@@ -268,7 +268,7 @@ fn Engine.step(mut e: Engine, given: Option<crucibled.store.Given>, move decisio
     let written = events.map { it => it.write() }
     let seq = e.store.seq
     try { e.store.commit(now(), given, events, written)? } catch {
-        crucibled.store.Trouble { why } => {
+        crucibled.store.Trouble { why, .. } => {
             crucibled.log.note(e.log, "could not store: $why")
             e.broken = true
             fail internal(why)
@@ -305,7 +305,7 @@ pub enum Begun { Resumed { seq: u64, missed: Vec<crucibled.store.Numbered> }, Sn
 
 pub fn Engine.begin(mut e: Engine, after: Option<u64>) -> Begun needs { std.sys.Fs } fails { crucibled.Refusal } {
     if after is .Some(known) {
-        let missed = try { e.store.after(known)? } catch { crucibled.store.Trouble { why } => fail internal(why) }
+        let missed = try { e.store.after(known)? } catch { crucibled.store.Trouble { why, .. } => fail internal(why) }
         if missed is .Some(missed) { return .Resumed { seq: e.store.seq, missed } }
     }
     .Snapshot { seq: e.store.seq }

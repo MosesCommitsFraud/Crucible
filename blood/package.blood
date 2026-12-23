@@ -40,6 +40,14 @@ Package {
             "UpdateProcThreadAttribute",
             "DeleteProcThreadAttributeList",
             "PostQueuedCompletionStatus",
+            "GetFinalPathNameByHandleW",
+            "GetExtendedTcpTable",
+            "OpenProcess",
+            "NtQueryInformationProcess",
+            "ReadProcessMemory",
+            "VirtualQueryEx",
+            "GetProcessTimes",
+            "QueryFullProcessImageNameW",
             "CopyFileW",
             "CreateSymbolicLinkW",
             "DeviceIoControl",
@@ -112,7 +120,7 @@ Package {
             "IWICBitmapFrameEncode_Commit_Proxy",
             "IWICBitmapEncoder_Commit_Proxy",
         ]
-        windows: Link { libs: ["advapi32", "ws2_32", "iphlpapi", "wtsapi32", "ole32", "shlwapi", "windowscodecs"] }
+        windows: Link { libs: ["advapi32", "ws2_32", "iphlpapi", "ntdll", "wtsapi32", "ole32", "shlwapi", "windowscodecs"] }
     }
     deps: [Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }]
 }

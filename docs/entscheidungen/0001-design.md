@@ -50,7 +50,7 @@ Wie die einzelnen Ansichten aussehen, steht in [0002](0002-ansichten.md).
 
 **Lizenz:** SIL OFL 1.1, Copyright Renzhi Li, Ahmed Hatem und Anomaly. Geprüfter Stand: [v1.002](https://github.com/anomalyco/openmono). Ligaturen steuert das OpenType-Merkmal `calt`. Sie gelten für Codeblöcke, Diffs und Dateien. Befehle, Freigaben und Terminals zeigen immer jedes Zeichen einzeln, damit niemand einen Befehl falsch liest.
 
-Beide Lizenztexte werden mit der App ausgeliefert und in `THIRD_PARTY_NOTICES.md` genannt.
+Beide Lizenztexte werden mit der App ausgeliefert und in `LICENSES.md` genannt.
 
 ### Größen
 

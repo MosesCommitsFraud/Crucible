@@ -1,5 +1,5 @@
 //! Markdown inside of a line while it is typed: which letters are only marks, and how those between them look. It
-//! reads marks as the reference's composer does, and comes from Kladde, see THIRD_PARTY_NOTICES.md.
+//! reads marks as the reference's composer does.
 
 use std::ops::Range;
 

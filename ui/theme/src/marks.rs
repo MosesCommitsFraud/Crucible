@@ -1,4 +1,4 @@
-//! The marks of servers for source control and of what keeps issues. Where they are from is in THIRD_PARTY_NOTICES.md.
+//! The marks of servers for source control and of what keeps issues. Where they are from is in LICENSES.md.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

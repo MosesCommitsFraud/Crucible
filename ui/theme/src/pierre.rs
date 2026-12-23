@@ -1,4 +1,4 @@
-//! Ways to the lines that a diff leaves out, in the shapes of `@pierre/diffs`. See THIRD_PARTY_NOTICES.md.
+//! Ways to the lines that a diff leaves out, in the shapes of `@pierre/diffs`. See LICENSES.md.
 
 use rune::Icon;
 

@@ -119,7 +119,7 @@ fn event(key: String, mark: El, body: El) -> El {
 
 /// The sign on the line, so far down, or in the middle of its row.
 fn mark(top: Option<f32>, inner: El, look: &Look) -> El {
-    let ground = row().size(MARK, MARK).center().fill(look.theme.card).child(inner);
+    let ground = row().size(MARK, MARK).radius(MARK / 2.0).center().fill(look.theme.card).child(inner);
     match top {
         Some(top) => ground.key("mark").absolute(0.0, top),
         None => col().key("mark").absolute(0.0, 0.0).h_full().justify_center().child(ground),

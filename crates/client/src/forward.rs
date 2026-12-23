@@ -222,8 +222,9 @@ mod tests {
         let other = listen(port).await.unwrap().local_addr().unwrap();
         assert!(other.port() != port && other.ip().is_loopback());
         drop(taken);
-        let everywhere = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await;
-        if everywhere.is_ok() {
+        // Without listening, or the firewall of Windows asks the user about every new build of this test.
+        let everywhere = TcpSocket::new_v4().unwrap();
+        if everywhere.bind((Ipv4Addr::UNSPECIFIED, port).into()).is_ok() {
             assert_ne!(listen(port).await.unwrap().local_addr().unwrap().port(), port);
         }
     }

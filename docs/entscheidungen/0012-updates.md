@@ -27,6 +27,7 @@ Stand 22.12.2026. Anlass: Plan 7.11 und Schritt 9 in [portierung.md](../portieru
 - Crucible sucht kurz nach dem Start und danach alle vier Stunden. Es lädt und installiert nichts von selbst, sondern erst auf Knopfdruck. Vor dem Neustart fragt es.
 - Kanäle sind „Stable“ und „Vorschau“. Wer von der Vorschau zurückwechselt, bekommt erst wieder etwas, wenn Stable neuer ist als die Vorschau. Zurück auf eine ältere Version geht Crucible nie.
 - Unter Windows ersetzt das Setup das Programm, wenn das Setup es installiert hat. Ein AppImage wird in einem Schritt durch das neue ersetzt.
+- Das Setup ist ein eigenes kleines Programm (`apps/setup`), hinter dem das Paket hängt. `cargo xtask pakete` setzt es an die Stelle des Programms, das Rune davorstellt. Von Hand gestartet zeigt es ein Fenster, in dem während der Installation das Zeichen gegossen wird. Mit Argumenten arbeitet es ohne Fenster, und so ruft es auch das Update aus Crucible heraus auf.
 - Ein `.deb` bleibt Sache des Paketmanagers. Ein `.deb`, ein entpacktes Archiv und die App für macOS sagen nur Bescheid und öffnen die Seite der Version.
 - Agenten und Terminals laufen beim Update weiter. Der Daemon läuft bei einer Installation aus dem Setup deshalb aus einer Kopie bei den Daten, wie schon beim AppImage. Das neue Fenster ersetzt ihn, sobald er nichts mehr zu tun hat. Läuft doch einer aus dem Ordner des Programms, bricht das Update ab.
 - Die Daemons verbundener Rechner aktualisiert Crucible wie bisher beim Verbinden. Einen eigenen Schritt dafür gibt es nicht.

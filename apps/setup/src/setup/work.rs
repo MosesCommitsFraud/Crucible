@@ -1,11 +1,9 @@
 //! An installation under way, beside the window.
 
+use super::package::Package;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
-
-#[cfg(windows)]
-use crate::package::Package;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Step {
@@ -34,6 +32,16 @@ pub enum News {
     Ended(Result<(), String>),
 }
 
+/// What has to end before anything can be put into the folder.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Runs {
+    Nothing,
+    /// Only the window. The daemon works elsewhere and goes on.
+    Window,
+    /// The daemon as well, and with it the agents.
+    Agents,
+}
+
 /// What there is to do on this computer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Plan {
@@ -49,8 +57,7 @@ pub enum Plan {
 /// Where the package comes from. Only a setup has one; whoever works on the window sees it played.
 #[derive(Clone)]
 pub enum Source {
-    #[cfg(windows)]
-    Package(Package),
+    Package(Box<Package>),
     /// This file is not all of a setup.
     Broken,
     Played(Plan),
@@ -59,7 +66,6 @@ pub enum Source {
 impl Source {
     pub fn version(&self) -> &str {
         match self {
-            #[cfg(windows)]
             Self::Package(it) => it.version(),
             Self::Broken | Self::Played(_) => env!("CARGO_PKG_VERSION"),
         }
@@ -72,7 +78,6 @@ impl Source {
             let at = say.clone();
             let said = move |step| drop(at.send(News::At(step)));
             let ended = match source {
-                #[cfg(windows)]
                 Self::Package(it) => it.install(&folder, desktop, &said),
                 Self::Broken | Self::Played(_) => {
                     let _ = (folder, desktop);

@@ -14,6 +14,7 @@ pub struct Texts {
     pub older: &'static str,
     pub older_button: &'static str,
     pub running: &'static str,
+    pub stops: &'static str,
     pub folder: &'static str,
     pub change: &'static str,
     pub choose: &'static str,
@@ -35,7 +36,7 @@ pub struct Texts {
 }
 
 static GERMAN: Texts = Texts {
-    about: "Viele Coding-Agenten,\nein Fenster.",
+    about: "Gieß deine Ideen\nin Software.",
     install: "Installieren",
     kept: "Deine Threads und Einstellungen bleiben erhalten.",
     update: "Aktualisieren",
@@ -48,15 +49,16 @@ static GERMAN: Texts = Texts {
     older: "Installiert ist {}, dieses Setup bringt {}. Die ältere Version kann deine Threads vielleicht nicht mehr öffnen.",
     older_button: "Trotzdem installieren",
     running: "Crucible ist geöffnet und wird dafür geschlossen. Deine Agenten arbeiten im Hintergrund weiter.",
+    stops: "Crucible wird dafür geschlossen. Agenten, die gerade arbeiten, werden dabei angehalten.",
     folder: "Ordner",
     change: "Ändern",
     choose: "Ordner für Crucible wählen",
     desktop: "Verknüpfung auf dem Desktop",
-    checking: "Paket wird geprüft",
-    unpacking: "Dateien werden entpackt",
-    placing: "Crucible wird eingerichtet",
-    ready: "Crucible ist bereit",
-    found_in: "Du findest es auch im Startmenü.",
+    checking: "Der Tiegel wird heiß",
+    unpacking: "Das Metall fließt",
+    placing: "Crucible nimmt Form an",
+    ready: "Fertig gegossen",
+    found_in: "Crucible ist bereit. Du findest es auch im Startmenü.",
     open: "Crucible öffnen",
     close: "Schließen",
     failed: "Das hat nicht geklappt",
@@ -69,7 +71,7 @@ static GERMAN: Texts = Texts {
 };
 
 static ENGLISH: Texts = Texts {
-    about: "Many coding agents,\none window.",
+    about: "Cast your ideas\ninto software.",
     install: "Install",
     kept: "Your threads and settings are kept.",
     update: "Update",
@@ -82,15 +84,16 @@ static ENGLISH: Texts = Texts {
     older: "Version {} is installed, and this setup brings {}. The older version may not be able to open your threads.",
     older_button: "Install anyway",
     running: "Crucible is open and will be closed for this. Your agents go on in the background.",
+    stops: "Crucible will be closed for this. Agents that are at work are stopped.",
     folder: "Folder",
     change: "Change",
     choose: "Choose a folder for Crucible",
     desktop: "Desktop shortcut",
-    checking: "Checking the package",
-    unpacking: "Unpacking files",
-    placing: "Setting up Crucible",
-    ready: "Crucible is ready",
-    found_in: "You also find it in the Start menu.",
+    checking: "The crucible heats up",
+    unpacking: "The metal flows",
+    placing: "Crucible takes shape",
+    ready: "Fresh from the mould",
+    found_in: "Crucible is ready. You also find it in the Start menu.",
     open: "Open Crucible",
     close: "Close",
     failed: "That did not work",
@@ -104,7 +107,8 @@ static ENGLISH: Texts = Texts {
 
 /// The texts for a language as the system names it, such as `de-AT`.
 pub fn of(language: Option<&str>) -> &'static Texts {
-    let german = language.is_some_and(|it| it.split(['-', '_']).next().is_some_and(|it| it.eq_ignore_ascii_case("de")));
+    let german = language
+        .is_some_and(|it| it.split(['-', '_']).next().is_some_and(|it| it.eq_ignore_ascii_case("de")));
     if german { &GERMAN } else { &ENGLISH }
 }
 

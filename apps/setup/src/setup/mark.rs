@@ -8,8 +8,8 @@ use rune::{Icon, Pixels};
 
 type Point = [f32; 2];
 
-const SIGN: &str = include_str!("../../../design/final/zeichen-glut.svg");
-const NAME: &str = include_str!("../../../design/final/schriftzug-hell.svg");
+const SIGN: &str = include_str!("../../../../design/final/zeichen-glut.svg");
+const NAME: &str = include_str!("../../../../design/final/schriftzug-hell.svg");
 
 /// The middle that its strands turn around, and where the light end of it is. The shader knows the same numbers.
 pub const MIDDLE: Point = [268.0, 268.0];
@@ -34,11 +34,11 @@ fn outline(path: &str) -> Vec<Point> {
         .split(|it: char| !(it.is_ascii_digit() || it == '.' || it == '-'))
         .filter_map(|it| it.parse().ok())
         .collect();
-    let points: Vec<Point> = numbers.chunks_exact(2).map(|it| [it[0], it[1]]).collect();
+    let points: Vec<Point> = numbers.as_chunks::<2>().0.to_vec();
     let Some((&first, curves)) = points.split_first() else { return Vec::new() };
     let mut line = vec![first];
     let mut from = first;
-    for curve in curves.chunks_exact(3) {
+    for curve in curves.as_chunks::<3>().0 {
         const PIECES: u8 = 6;
         for piece in 1..=PIECES {
             let t = f32::from(piece) / f32::from(PIECES);
@@ -97,7 +97,7 @@ impl Mould {
             for (part, rows_of) in map.chunks_mut(rows * SIDE * 4).enumerate() {
                 let line = &line;
                 scope.spawn(move || {
-                    for (index, texel) in rows_of.chunks_exact_mut(4).enumerate() {
+                    for (index, texel) in rows_of.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                         let place = |it: usize| (it as f32 + 0.5) * SPAN / SIDE as f32;
                         let (x, y) = (index % SIDE, part * rows + index / SIDE);
                         let deep = depth(line, [CORNER[0] + place(x), CORNER[1] + place(y)]);
@@ -171,7 +171,8 @@ mod tests {
     #[test]
     fn metal_runs_in_one_strand_after_the_other_and_then_in_one() {
         let mould = Mould::new();
-        for (turned, strands) in [(5.0, 0), (30.0, 1), (60.0, 2), (120.0, 3), (180.0, 3), (260.0, 1), (330.0, 1)]
+        for (turned, strands) in
+            [(5.0, 0), (30.0, 1), (60.0, 2), (120.0, 3), (180.0, 3), (260.0, 1), (330.0, 1)]
         {
             assert_eq!(mould.strands(turned).len(), strands, "after {turned} degrees");
         }

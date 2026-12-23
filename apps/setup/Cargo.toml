@@ -11,10 +11,8 @@ publish.workspace = true
 # Pictures of the window from the command line: `--snap out.png --at 2.0`.
 stills = ["rune-small/tooling"]
 
-[dependencies]
-rune-small = { workspace = true, features = ["accessibility", "cpu-boot", "desktop-shell", "embedded-sans", "icons", "layer-effects", "native-file-dialog", "wgsl-compiler"] }
-
 [target.'cfg(windows)'.dependencies]
+rune-small = { workspace = true, features = ["accessibility", "cpu-boot", "desktop-shell", "embedded-sans", "icons", "layer-effects", "native-file-dialog", "wgsl-compiler"] }
 rune-update = { workspace = true, features = ["win-install"] }
 
 [build-dependencies]

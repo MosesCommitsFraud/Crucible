@@ -112,7 +112,8 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
 
     // The ground: iron, lighter towards the top.
     let whole = p / u_rune.size;
-    var c = mix(vec3<f32>(0.086, 0.078, 0.075), vec3<f32>(0.052, 0.046, 0.046), smoothstep(0.0, 1.0, whole.y));
+    let plain = mix(vec3<f32>(0.086, 0.078, 0.075), vec3<f32>(0.052, 0.046, 0.046), whole.y);
+    var c = plain;
     c += vec3<f32>(0.030, 0.027, 0.026) * exp(-length((whole - vec2<f32>(0.72, 0.0)) * vec2<f32>(1.2, 1.0)) * 2.6);
     let brushed = noise(vec2<f32>(p.x * 0.35, p.y * 2.2)) - 0.5;
     c += brushed * 0.006;
@@ -248,6 +249,8 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
         // Nothing flies through the words.
         c += light * smoothstep(0.34, 0.50, whole.x);
     }
+
+    c = mix(plain, c, rune_param(16u));
 
     // Without this the dark ground has steps.
     c += (hash(p * u_rune.scale + fract(time) * 61.0 * (1.0 - still)) - 0.5) / 255.0;

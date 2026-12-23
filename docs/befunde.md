@@ -24,9 +24,9 @@ Stand 19.12.2026. Geprüft auf einem Mac mit Apple-Prozessor, dazu laufen alle T
 - Den Zeilen einer Liste, die mit den Pfeiltasten durchlaufen wird, gibt Rune keinen Ring für die Tastatur. Crucible zeichnet ihn dort selbst. Ein Test geht mit Tab durch das ganze Fenster und verlangt an jedem Halt, dass zu sehen ist, wo die Tastatur steht.
 - Auf macOS kann ein einzelner Teil des Fensters durchsichtig sein. Auf den anderen Systemen zeichnet Crucible die Seitenleiste deckend.
 - Mitteilungen brauchen auf macOS ein App-Bundle.
-- Rune hat noch keine stabile Ausgabe. Crucible hängt deshalb an einem festen Commit, und nur `apps/desktop` und `ui/` dürfen Rune verwenden. `cargo xtask deps verify` prüft das.
+- Rune hat noch keine stabile Ausgabe. Crucible hängt deshalb an einem festen Commit, und nur `apps/desktop`, `apps/setup` und `ui/` dürfen Rune verwenden. `cargo xtask deps verify` prüft das.
 
-**Ausweichweg:** Daemon, Protokoll und CLI kennen Rune nicht. Eine andere Oberfläche ersetzt nur `apps/desktop` und `ui/`.
+**Ausweichweg:** Daemon, Protokoll und CLI kennen Rune nicht. Eine andere Oberfläche ersetzt nur `apps/desktop`, `apps/setup` und `ui/`.
 
 ## S3 OpenCode
 

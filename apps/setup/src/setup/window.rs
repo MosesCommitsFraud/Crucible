@@ -5,13 +5,14 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use rune::{
-    Color, Cursor, Cx, El, FileDialogOptions, Icon, IntoTextStr, Live, TextStyle, Tx, col, el, icon, row, spacer, text,
+    Color, Cursor, Cx, El, FileDialogOptions, Icon, IntoTextStr, Live, TextStyle, Tx, col, el, icon, row,
+    spacer, text,
 };
 
-use crate::mark::LETTERS;
-use crate::metal::{Metal, Mood};
-use crate::texts::{Texts, fill};
-use crate::work::{News, Plan, Source, Step};
+use super::mark::LETTERS;
+use super::metal::{Metal, Mood, SHADER};
+use super::texts::{Texts, fill};
+use super::work::{News, Plan, Runs, Source, Step};
 
 pub const SIZE: (f32, f32) = (880.0, 520.0);
 pub const BAR: f32 = 36.0;
@@ -67,7 +68,7 @@ pub struct Setup {
     folder: PathBuf,
     /// Whether it lies there already, which decides the folder.
     is_there: bool,
-    runs: bool,
+    runs: Runs,
     desktop: bool,
     is_on_desktop: bool,
     pub phase: Phase,
@@ -90,7 +91,6 @@ impl Setup {
         let (mut plan, mut folder, mut is_there, mut is_on_desktop) =
             (Plan::New, PathBuf::from(r"C:\Programs\Crucible"), false, false);
         match &source {
-            #[cfg(windows)]
             Source::Package(package) => {
                 let there = package.installed();
                 plan = package.plan();
@@ -109,7 +109,7 @@ impl Setup {
             plan,
             folder,
             is_there,
-            runs: false,
+            runs: Runs::Nothing,
             // Nobody gets one with an update that they had taken away.
             desktop: !is_there && !is_on_desktop,
             is_on_desktop,
@@ -130,7 +130,6 @@ impl Setup {
 
     /// Whether Crucible has to be closed for this.
     fn look(&mut self) {
-        #[cfg(windows)]
         if let Source::Package(package) = &self.source {
             self.runs = package.runs_in(&self.folder);
         }
@@ -159,7 +158,6 @@ impl Setup {
     }
 
     fn open(&mut self, tx: &mut Tx) {
-        #[cfg(windows)]
         if let Source::Package(package) = &self.source
             && let Err(why) = package.open(&self.folder)
         {
@@ -176,7 +174,6 @@ impl Setup {
         tx.open_folder(options, |setup: &mut Self, picked, _| {
             let Ok(Some(picked)) = picked else { return };
             setup.folder = match &setup.source {
-                #[cfg(windows)]
                 Source::Package(package) => package.folder_in(&picked),
                 _ => picked.join("Crucible"),
             };
@@ -232,7 +229,9 @@ pub fn view(setup: &Setup, cx: &mut Cx<Setup>) -> El {
         .gap(10.0)
         .role("heading")
         .label(format!("Crucible {}", setup.source.version()))
-        .child(el().size(136.0, 30.0).child(icon(&*LETTERS, 136.0).color(Color::srgb(INK)).absolute(0.0, 0.0)))
+        .child(
+            el().size(136.0, 30.0).child(icon(&*LETTERS, 136.0).color(Color::srgb(INK)).absolute(0.0, 0.0)),
+        )
         .child(text(setup.source.version().to_owned()).font(SMALL).color(Color::srgb(FAINT)).mt(12.0));
     let page = match &setup.phase {
         Phase::Ready => ready(setup),
@@ -242,14 +241,13 @@ pub fn view(setup: &Setup, cx: &mut Cx<Setup>) -> El {
                 Some(why) => (format!("{} {why}", texts.not_opened), WARM),
                 None => (texts.found_in.to_owned(), QUIET),
             };
-            said(texts.ready, col().child(paragraph(words, ink)))
-                .child(spacer())
-                .child(large(texts.open))
+            said(texts.ready, col().child(paragraph(words, ink))).child(spacer()).child(large(texts.open))
         }
         Phase::Failed(why) => {
             let broken = matches!(setup.source, Source::Broken);
             let before = (!broken).then(|| paragraph(texts.failed_why, QUIET));
-            let why = paragraph(why.clone(), INK).max_lines(7);
+            // So that a long path goes on in the next line.
+            let why = paragraph(why.replace('\\', "\\\u{200b}"), INK).max_lines(7);
             said(texts.failed, col().gap(8.0).children(before).child(why))
                 .child(spacer())
                 .child(large(if broken { texts.close } else { texts.back }))
@@ -261,8 +259,10 @@ pub fn view(setup: &Setup, cx: &mut Cx<Setup>) -> El {
         .child(name)
         .child(page.grow(1.0).mt(34.0));
     let still = cx.is_reduced_motion();
+    setup.metal.is_ready.set(cx.is_shader_ready(&SHADER));
+    // The ground of the picture, until that is there.
     el().size(SIZE.0, SIZE.1)
-        .fill(Color::srgb(DARK))
+        .gradient(Color::srgb(0x161413), Color::srgb(0x0d0c0c))
         .child(setup.metal.picture(SIZE, MIDDLE, still))
         .child(el().key("bar").absolute(0.0, 0.0).size(SIZE.0, BAR).window_drag())
         .child(controls(setup))
@@ -323,9 +323,13 @@ fn ready(setup: &Setup) -> El {
         Plan::Again => texts.again,
         Plan::Back(_) => texts.older_button,
     };
-    let running = setup.runs.then(|| {
-        text(texts.running).key("running").font(SMALL).color(Color::srgb(WARM)).w(WIDE).wrap().mb(16.0)
-    });
+    let closes = match setup.runs {
+        Runs::Nothing => None,
+        Runs::Window => Some(texts.running),
+        Runs::Agents => Some(texts.stops),
+    };
+    let running =
+        closes.map(|it| text(it).key("running").font(SMALL).color(Color::srgb(WARM)).w(WIDE).wrap().mb(16.0));
     let desktop = (!setup.is_on_desktop).then(|| desktop(setup).key("desktop").mb(20.0));
     page.child(spacer()).children(running).child(folder(setup).mb(10.0)).children(desktop).child(large(does))
 }
@@ -354,7 +358,13 @@ fn folder(setup: &Setup) -> El {
         .min_w(0.0)
         .gap(1.0)
         .child(text(texts.folder).font(SMALL).color(Color::srgb(FAINT)))
-        .child(text(path.clone()).font(SMALL).color(Color::srgb(QUIET)).truncate_middle().help_when_truncated(path));
+        .child(
+            text(path.clone())
+                .font(SMALL)
+                .color(Color::srgb(QUIET))
+                .truncate_middle()
+                .help_when_truncated(path),
+        );
     row().key("folder").w(WIDE).gap(16.0).items_end().child(words).children(change)
 }
 
@@ -418,7 +428,9 @@ fn works(setup: &Setup) -> El {
         .role("progressbar")
         .label(step)
         .live_range_value(&setup.bar)
-        .child(el().h(3.0).w(WIDE).radius(1.5).fill(Color::srgb(INK)).origin(0.0, 0.5).live_w_frac(&setup.bar));
+        .child(
+            el().h(3.0).w(WIDE).radius(1.5).fill(Color::srgb(INK)).origin(0.0, 0.5).live_w_frac(&setup.bar),
+        );
     col()
         .w(WIDE)
         .child(text(number).key("number").font(NUMBER).color(Color::srgb(INK)).a11y_hidden())
@@ -427,12 +439,17 @@ fn works(setup: &Setup) -> El {
         .child(bar.key("progress"))
 }
 
+#[cfg(feature = "stills")]
+type Scene = (&'static str, fn(&mut Setup));
+
 /// Moments of it to look at: `cargo run -p crucible-setup --features stills -- --snap out.png --scene half --at 4`.
 #[cfg(feature = "stills")]
-pub const SCENES: &[(&str, fn(&mut Setup))] = &[
+pub const SCENES: &[Scene] = &[
     ("new", |_| {}),
     ("near", |it| it.is_near = true),
-    ("update", |it| (it.plan, it.is_there, it.runs) = (Plan::Update(Some("0.0.9".into())), true, true)),
+    ("update", |it| {
+        (it.plan, it.is_there, it.runs) = (Plan::Update(Some("0.0.9".into())), true, Runs::Window)
+    }),
     ("again", |it| (it.plan, it.is_there) = (Plan::Again, true)),
     ("back", |it| (it.plan, it.is_there) = (Plan::Back("0.9.0".into()), true)),
     ("early", |it| (it.phase, it.step) = (Phase::Works, Step::Unpacking(0.0))),

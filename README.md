@@ -56,6 +56,8 @@ Beim ersten Start zeigt die App die gefundenen Agenten und die Projekte, die Cla
 
 Zum Installieren baut `cargo xtask pakete` ein Paket für das System, auf dem du es aufrufst: ein Setup für Windows, AppImage und `.deb` für Linux oder eine App für macOS. Wie eine Version veröffentlicht wird, steht in [0012](docs/entscheidungen/0012-updates.md).
 
+`cargo run -p crucible-setup` zeigt unter Windows das Fenster des Setups und spielt die Installation nur vor.
+
 Mit der Umgebungsvariable `CRUCIBLE_DATA` nutzt Crucible einen anderen Datenordner, zum Beispiel zum Ausprobieren.
 
 **Plattformen** · Die CI baut und testet auf Windows, Linux und macOS.

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use rune_update::win_install::{self, InstallLocation, OverlayInfo, ProductSpec, folders, registry};
 
-use crate::work::{Plan, Say, Step};
+use super::work::{Plan, Runs, Say, Step};
 
 const DETACHED_PROCESS: u32 = 0x0000_0008;
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
@@ -67,7 +67,9 @@ impl Package {
         }
         match registry::read_display_version_under(win_install::UNINSTALL_KEY, &self.spec.app_id) {
             Some(there) if there == self.spec.version => Plan::Again,
-            Some(there) if win_install::is_superseded_version(&self.spec.version, &there) => Plan::Back(there),
+            Some(there) if win_install::is_superseded_version(&self.spec.version, &there) => {
+                Plan::Back(there)
+            }
             there => Plan::Update(there),
         }
     }
@@ -86,9 +88,15 @@ impl Package {
         InstallLocation::resolve(&self.spec, Some(folder)).is_ok()
     }
 
-    /// Whether something runs from there that has to end first.
-    pub fn runs_in(&self, folder: &Path) -> bool {
-        InstallLocation::resolve(&self.spec, Some(folder)).is_ok_and(|it| it.running())
+    /// Usually the daemon runs from a copy elsewhere, but not if someone started it by hand.
+    pub fn runs_in(&self, folder: &Path) -> Runs {
+        if !win_install::running_exe(&folder.join("crucibled.exe")).is_empty() {
+            Runs::Agents
+        } else if InstallLocation::resolve(&self.spec, Some(folder)).is_ok_and(|it| it.running()) {
+            Runs::Window
+        } else {
+            Runs::Nothing
+        }
     }
 
     pub fn is_on_desktop(&self) -> bool {

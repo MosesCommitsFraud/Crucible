@@ -1127,6 +1127,26 @@ priv fn Session.wake(mut s: Session, now: u64, mut engine: crucibled.engine.Engi
     std.num.min(next, s.used + REST - now)
 }
 
+/// A provider that is tried again and again and says nothing for so long gives up.
+priv const STALLED: u64 = 900_000
+
+/// Ends the turns whose agents wait for their provider in vain.
+pub fn Agents.end_stalled(mut a: Agents, mut engine: crucibled.engine.Engine, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let stalled: Vec<(str, str)> = []
+    engine.state.open_items.for_each { _, it =>
+        if it.kind is .Retry(retry) {
+            for s in a.sessions { if s.thread == it.thread && now.saturating_sub(s.used) >= (retry.wait ?? 0) + STALLED { stalled.push((s.thread.clone(), retry.why.clone())) } }
+        }
+    }
+    for (thread, why) in stalled {
+        let .Some(at) = a.sessions.find_index { it => it.thread == thread } else { continue }
+        a.end_with(at, .Some(.Exited { error: .Some(why.clone()) }), now, mut engine)
+    }
+}
+
+/// The threads whose agents still do something, also without a turn.
+pub fn Agents.busy(a: Agents) -> Vec<str> { (a.sessions.filter { it => it.dialect.busy() }).map { it => it.thread.clone() } }
+
 /// Does what is due by now, and says in how many milliseconds something is due again.
 pub fn Agents.wake(mut a: Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine) -> Option<u64>
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {

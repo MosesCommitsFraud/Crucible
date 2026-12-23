@@ -160,9 +160,6 @@ priv fn snapshot(mut out: std.bytes.Bytes, id: u64, seq: u64, engine: crucibled.
 /// How short texts are written in a new installation, although nothing writes them yet.
 priv const WRITING: str = "{\"writer\":null,\"forge_writer\":null,\"titles\":\"\",\"style\":\"project\",\"style_words\":\"\",\"templates\":true,\"naming\":\"prefix\",\"prefix\":\"crucible\",\"naming_words\":\"\",\"guides\":false,\"guide_writer\":null,\"guide_words\":\"\"}"
 
-/// Nobody has measured yet what takes how much room.
-priv const UNMEASURED: str = "{\"database\":0,\"backups\":0,\"attachments\":0,\"folders\":0,\"logs\":0}"
-priv const NO_STATES: str = "{\"count\":0,\"oldest\":null,\"kept\":0,\"bytes\":0}"
 
 /// Answers `asked`. What a client that subscribes has to hear from then on begins after the number returned.
 pub fn answer(asked: Asked, about: About, terminals: u64, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) -> Option<u64>
@@ -228,13 +225,6 @@ pub fn answer(asked: Asked, about: About, terminals: u64, mut engine: crucibled.
         none(mut out, id, "skills", "skills")
     } else if asked.call == "clones" {
         none(mut out, id, "clones", "clones")
-    } else if asked.call == "last_storage" {
-        let l = Letter.reply(mut out, id, "storage")
-        for name in ["at", "free", "cleared"] { l.w.field_null(name) }
-        for name in ["folders", "worktrees", "tidied"] { l.w.field_raw(name, "[]")? }
-        l.w.field_raw("own", UNMEASURED)?
-        l.w.field_raw("states", NO_STATES)?
-        l.respond(mut out)
     } else if asked.call == "writing" {
         let l = Letter.reply(mut out, id, "writing")
         l.w.field_raw("writing", WRITING)?

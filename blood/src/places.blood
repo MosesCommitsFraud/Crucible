@@ -160,6 +160,15 @@ pub fn Engine.release(mut e: Engine, mut place: crucibled.desk.Place) fails { cr
     for thread in move users { e.todo.push(crucibled.state.Effect.Close { thread }) }
 }
 
+/// The worktree that goes with a thread, if the user wants that.
+pub fn Engine.goes_with(e: Engine, thread: str) -> Option<crucibled.storage.Dropped> needs { std.sys.Fs } {
+    if !e.state.takes_worktree(thread) { return .None }
+    let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
+    let .Some(tree) = e.tree(thread) else { return .None }
+    let keep = crucibled.unsaved.Keep.of(e.state.trees.of(kept.it.project).2.keep)
+    if crucibled.terminals.is_folder(tree.folder) { .Some(crucibled.storage.Dropped { thread: thread.clone(), tree, keep }) } else { .None }
+}
+
 /// The user agrees to what a file in the project is about to say.
 pub fn Engine.agree_to(mut e: Engine, project: str, setup: crucibled.model.Setup)
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {

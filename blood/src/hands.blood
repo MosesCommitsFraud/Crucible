@@ -60,6 +60,7 @@ pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, pay
 /// Does what the engine wants to have done. What needs Git goes to the workers first.
 pub fn Hands.work(mut h: Hands, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    for it in move std.mem.take(mut engine.dropped) { h.errands.push(crucibled.errands.Errand.drop(it)) }
     for folder in move std.mem.take(mut engine.trash) { let _ = h.desk.add(crucibled.desk.Place { folder }, .Change, .Clear) }
     while (engine.todo.len() > 0 || engine.moments.len() > 0) && !engine.broken {
         for it in move std.mem.take(mut engine.moments) { h.keep(it, engine) }
@@ -89,8 +90,8 @@ priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, mut engine: cr
             let (text, attachments) = engine.first_message(thread, turn)
             h.prepare(thread, turn, text, attachments, engine)
         },
-        .Forget { thread, folder } => {
-            let _ = h.desk.add(crucibled.desk.Place { folder: folder.clone(), thread: thread.clone() }, .Change, .Forget)
+        .Forget { thread, folder, workdir } => {
+            h.desk.forget(crucibled.desk.Place { folder: folder.clone(), thread: thread.clone() }, workdir)
             true
         },
         .Interrupt { thread, .. } => {
@@ -199,9 +200,9 @@ pub fn Hands.serve(mut h: Hands, mut terminals: crucibled.terminals.Terminals) {
 }
 
 /// Lets the workers begin with what can be done now, and end what nobody waits for.
-pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, errands: std.sync.Channel<crucibled.errands.Errand>, stops: std.sync.Mutex<Vec<u64>>) {
+pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, errands: std.sync.Channel<crucibled.errands.Errand>, stops: std.sync.Mutex<Vec<u64>>, common: crucibled.common.Common) {
     stops.with { mut all => if all.len() != h.stopped.len() { all = h.stopped.clone() } }
-    for job in move h.desk.next() { let _ = jobs.send(move job) }
+    for job in move h.desk.next() { if job.work is .Hold { common.grant(job.number) } else { let _ = jobs.send(move job) } }
     for it in move std.mem.take(mut h.errands) {
         h.away += 1
         let _ = errands.send(move it)
@@ -209,3 +210,44 @@ pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, erra
 }
 
 pub fn Hands.is_busy(h: Hands) -> bool { h.desk.is_busy() || h.away > 0 }
+
+/// Asks the server of a project for what is new, which nobody waits for.
+pub fn Hands.fetch(mut h: Hands, move place: crucibled.desk.Place) {
+    let payload = std.bytes.Bytes.new()
+    payload.push_str("{\"fetch\":true}")
+    let _ = h.desk.add(place, .Look, .Answer { client: 0, id: 0, call: "tracking", payload })
+}
+
+/// Something that nobody asked for is to be done by those who run errands.
+pub fn Hands.send(mut h: Hands, move errand: crucibled.errands.Errand) { h.errands.push(errand) }
+
+/// Answers what somebody on an errand cannot know.
+pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals: crucibled.terminals.Terminals, mut engine: crucibled.engine.Engine) -> crucibled.common.Answer
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let refused = try {
+        return match question {
+            .Rows { sql, given } => match move engine.rows(sql, given) {
+                .Ok(it) => .Rows(it),
+                .Err(why) => .Refused(crucibled.Refusal { kind: "internal", message: "the database cannot be read: $why" }),
+            },
+            .Still(on) => {
+                engine.hold_still(on)?
+                .Done
+            },
+            .Owners => .Owners(engine.owners(terminals)),
+            .Keeping => .Keeping(crucibled.expiry.keeping(engine)),
+            .Place { thread } => .Place(engine.place_of(thread)?),
+            .Release { thread } => {
+                let place = engine.place_of(thread)?
+                engine.release(mut place)?
+                .Place(place)
+            },
+            .Hold(uses) => .Number(h.desk.hold(uses.map { it => it.again() })),
+            .Free(number) => {
+                h.desk.done(number)
+                .Done
+            },
+        }
+    } catch { crucibled.Refusal { kind, message, reason } => crucibled.Refusal { kind, message, reason } }
+    .Refused(refused)
+}

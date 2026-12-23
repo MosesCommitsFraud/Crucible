@@ -165,6 +165,13 @@ pub fn Store.rows(mut s: Store, sql: str, given: Vec<bsqlite.OwnedVal>) -> std.R
     try { .Ok(s.db.query_params(sql, given)?) } catch { e => .Err(bsqlite.error_text(e)) }
 }
 
+/// Brings everything into the file and leaves it as it is from then on, or no more. What is written meanwhile is in the log
+/// beside it.
+pub fn Store.hold_still(mut s: Store, on: bool) needs { std.sys.Fs } fails { Trouble } {
+    let order = if on { "PRAGMA wal_autocheckpoint = 0; PRAGMA wal_checkpoint(TRUNCATE);" } else { "PRAGMA wal_autocheckpoint = 1000;" }
+    try { let _ = s.db.exec(order)? } catch { e => fail trouble(e) }
+}
+
 pub fn Store.close(move s: Store) needs { std.sys.Fs } {
     let Store { db, .. } = move s
     bsqlite.Database.close(move db)

@@ -17,6 +17,8 @@ pub struct Place {
     pub running: bool = false,
     /// The worktree that is made for the thread.
     pub tree: Option<crucibled.trees.Tree> = Option.None,
+    /// Nobody chose the name of its branch, which so gets the prefix that the user wants.
+    pub ways: Option<crucibled.writing.Writing> = Option.None,
 }
 
 /// How something gets along with what else happens in a folder.
@@ -52,6 +54,8 @@ pub enum Work {
     Prepare { turn: str },
     /// Makes the thread's own worktree, or makes sure that there is one.
     Make,
+    /// Gives the thread's branch the name that a model found. An exact one is not made to fit.
+    Rename { name: str, exact: bool },
     /// Nobody needs what was kept for a thread that is gone.
     Forget,
     /// Writes a small file as a whole, or deletes it.
@@ -85,6 +89,12 @@ pub enum Then {
     Registry { said: crucibled.registry.Registry, again: Option<std.bytes.Bytes> },
     /// This service can be kept, now that it said its models. The request `again` is answered after that.
     Service { it: crucibled.generators.Generator, again: std.bytes.Bytes },
+    /// A model has a better title for this thread.
+    Titled { thread: str, before: str, title: str },
+    /// What the branch is called that is made for the turn with this number, unless no model could say it.
+    Named { number: u64, name: Option<str> },
+    /// The request can be done now that a model wrote what was missing in it.
+    Worded { again: std.bytes.Bytes },
     /// Something to be seen in the turn that waits.
     Heard(crucibled.state.Heard),
 }
@@ -93,7 +103,7 @@ pub enum Then {
 pub fn Then.again(t: Then) -> Option<std.bytes.Bytes> {
     match t {
         .Registry { again, .. } => again.clone(),
-        .Service { again, .. } => .Some(again.clone()),
+        .Service { again, .. } | .Worded { again } => .Some(again.clone()),
         _ => .None,
     }
 }
@@ -119,10 +129,20 @@ pub fn Desk.new() -> Desk { Desk { waiting: [], running: [], last: 0 } }
 pub fn Desk.add(mut d: Desk, move place: Place, way: Way, move work: Work) -> u64 {
     d.last += 1
     let uses: Vec<Use> = [Use { folder: std.text.lower(crucibled.win.plain(place.folder)), way }]
-    let places = work is .Make || work is .Answer { call, .. } && call == "remove_worktree"
+    // Another thread may be about to take the same name.
+    let places = work is .Make || work is .Rename { .. } || work is .Answer { call, .. } && call == "remove_worktree"
     if places { uses.push(Use { folder: "worktrees", way: .Change }) }
     d.waiting.push(Job { number: d.last, place, work, uses })
     d.last
+}
+
+/// What still waits for a thread is done on its branch under the new name.
+pub fn Desk.branched(mut d: Desk, thread: str, was: str, branch: str) {
+    for job in mut d.waiting {
+        if job.place.thread != thread { continue }
+        let .Some(tree) = std.mem.take(mut job.place.tree) else { continue }
+        job.place.tree = .Some(if tree.branch == was { crucibled.trees.Tree { branch: branch.clone(), ..tree } } else { tree })
+    }
 }
 
 /// What can begin now.
@@ -239,8 +259,23 @@ priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: cruc
         },
         .Make => {
             let .Some(tree) = place.tree else { return Done { number } }
+            let was = tree.branch.clone()
+            if place.ways is .Some(ways) { tree.branch = plain_name(tree, ways) }
+            // Known before it is there, so that nobody sees it under another name.
+            if tree.branch != was {
+                results.send(Done { number, goes_on: true, then: .Branched { thread: place.thread.clone(), was, branch: tree.branch.clone() } })
+                bell.ring()
+            }
             try { tree.make()? } catch { crucibled.Refusal { message, .. } => return Done { number, then: .Unready { why: message.clone(), failed: false }, said: message } }
             Done { number }
+        },
+        .Rename { name, exact } => {
+            let .Some(tree) = place.tree else { return Done { number } }
+            try {
+                let name = if exact { name } else { crucibled.names.free(place.folder, name)? }
+                crucibled.names.rename(place.folder, tree.branch, name)?
+                Done { number, then: .Branched { thread: place.thread, was: tree.branch, branch: name } }
+            } catch { crucibled.Refusal { message, .. } => Done { number, said: "the branch ${tree.branch} keeps its name: $message" } }
         },
         .Forget => {
             let said = try {
@@ -283,6 +318,15 @@ priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: cruc
             Done { number, then: .Ready { kept: said == "" }, said }
         },
     }
+}
+
+/// What a new branch is called first, unless it is there already: then somebody worked on it under its name.
+priv fn plain_name(tree: crucibled.trees.Tree, ways: crucibled.writing.Writing) -> str needs { crucibled.git.Git } {
+    let plain = crucibled.names.plain(tree.branch, ways)
+    if plain == tree.branch { return plain }
+    try {
+        if crucibled.git.holds(tree.repository, ["show-ref", "--verify", "--quiet", "refs/heads/${tree.branch}"])? { tree.branch.clone() } else { crucibled.names.free(tree.repository, plain)? }
+    } catch { crucibled.Refusal { .. } => tree.branch.clone() }
 }
 
 /// Whether it is no fault of who asks if Git fails.

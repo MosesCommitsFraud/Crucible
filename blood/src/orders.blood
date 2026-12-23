@@ -14,10 +14,37 @@ priv fn Engine.order(mut e: Engine, body: str) -> Option<str> needs { std.sys.Fs
     }
 }
 
+/// The first message of a thread, for which a better title is wanted than its first line.
+pub struct First { pub thread: str, pub before: str, pub text: str, pub attachments: Vec<crucibled.model.Attachment> }
+
+/// Carries out what a client wants.
+pub fn Engine.obey(mut e: Engine, id: str, body: [u8]) -> u64 needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    let said = std.json.Cursor.new(body)
+    let first: Option<First> = .None
+    if said.field("command")?.as_str()? == "send" {
+        let thread = crucibled.model.id(said.field("thread")?.as_str()?)?
+        if e.state.threads.get_view(thread) is .Some(kept) && kept.it.title == "" {
+            let attachments: Vec<crucibled.model.Attachment> = if said.opt_field("attachments")? is .Some(all) { all.decode<Vec<crucibled.model.Attachment>>()? } else { [] }
+            first = .Some(First { thread, before: "", text: said.field("text")?.as_str()?, attachments })
+        }
+    }
+    let seq = e.run(id, body)?
+    if first is .Some(it) && std.text.trim(it.text) != crucibled.state.COMPACT && e.state.threads.get_view(it.thread) is .Some(kept) {
+        e.firsts.push(First { before: kept.it.title.clone(), ..it.clone() })
+    }
+    seq
+}
+
 /// Lets a message between agents go on that waited.
 pub fn Engine.pass_on(mut e: Engine, it: crucibled.tasks.Held) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let body = "{\"command\":\"send\",\"thread\":\"${it.to}\",\"text\":${std.json.encode(it.text)},\"attachments\":${std.json.encode(it.files)},\"delivery\":\"queue\"}"
     if e.order(body) is .Some(why) { crucibled.log.note(e.log, "thread ${it.to}: a message from thread ${it.from} was lost: $why") }
+}
+
+/// Everything that was said and done in a thread.
+pub fn Engine.items(mut e: Engine, thread: str) -> Vec<crucibled.model.Item> needs { std.sys.Fs, std.sys.Clock } {
+    let (_, items) = e.said(thread)
+    items
 }
 
 /// Whoever renamed the thread meanwhile knows better.

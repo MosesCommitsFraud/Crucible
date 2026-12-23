@@ -4,13 +4,24 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load(name, *changes):
+    source = open(os.path.join(HERE, name), encoding="utf-8").read()
+    for before, after in changes:
+        source = source.replace(before, after)
+    exec(compile(source, name, "exec"), globals())
+
+
 if "exec" in sys.argv:
-    exec(compile(open(os.path.join(HERE, "writing_side.py"), encoding="utf-8").read(), "writing_side.py", "exec"))
-    answer = asked("codex", sys.argv[1:], sys.stdin.buffer.read().decode("utf-8"))
+    load("writing_side.py")
+    try:
+        answer = asked("codex", sys.argv[1:], sys.stdin.buffer.read().decode("utf-8"))
+    except Refused as why:
+        sys.exit(str(why))
     with open(sys.argv[sys.argv.index("--output-last-message") + 1], "w", encoding="utf-8") as file:
-        json.dump(answer, file)
+        file.write("Here it is: " + json.dumps(answer))
 elif sys.argv[-3:] == ["mcp", "list", "--json"]:
-    print(json.dumps([{"name": "docs", "enabled": True}, {"name": "off", "enabled": False}]))
+    print(json.dumps([{"name": "docs", "enabled": True}, {"name": "a.b"}, {"name": "off", "enabled": False}]))
 else:
-    source = open(os.path.join(HERE, "codex_server.py"), encoding="utf-8").read()
-    exec(compile(source.replace('"usedPercent": 100', '"usedPercent": 10').replace("gpt-small", "gpt-luna"), "codex_server.py", "exec"))
+    load("codex_server.py", ('"usedPercent": 100', '"usedPercent": 10'), ("gpt-small", "gpt-luna"))

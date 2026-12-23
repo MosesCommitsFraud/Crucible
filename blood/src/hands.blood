@@ -2,7 +2,18 @@
 namespace crucibled.hands
 
 /// A turn whose agent does not know of it yet, because its folder is being made ready.
-priv struct Preparing { thread: str, turn: str, text: str, attachments: Vec<crucibled.model.Attachment>, number: u64, making: Option<u64>, due: Option<u64> }
+priv struct Preparing {
+    thread: str, turn: str, text: str, attachments: Vec<crucibled.model.Attachment>, number: u64, making: Option<u64>, due: Option<u64>,
+    /// When it is too late for a model to name the branch. None if nobody does.
+    naming: Option<u64> = Option.None,
+    /// The name the user has for it is taken as it is.
+    exact: bool = false,
+    /// What it is to be called, and the work that does it.
+    name: Option<str> = Option.None,
+    renaming: Option<u64> = Option.None,
+    /// Whether the files were kept, once only the name is missing.
+    ready: Option<bool> = Option.None,
+}
 
 pub struct Hands {
     priv desk: crucibled.desk.Desk,
@@ -24,6 +35,9 @@ pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing
 
 /// Keeping the files takes at most so long. After that, the agent begins without it.
 priv const PATIENCE: u64 = 10_000
+
+/// The agent waits for the name of its branch, so it may not take long.
+priv const NAMING: u64 = 20_000
 
 /// What a thread shows then.
 priv const UNKEPT: str = "The files as they were before this turn were not kept."
@@ -61,10 +75,11 @@ pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, pay
 pub fn Hands.work(mut h: Hands, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     for folder in move std.mem.take(mut engine.trash) { let _ = h.desk.add(crucibled.desk.Place { folder }, .Change, .Clear) }
+    for first in move std.mem.take(mut engine.firsts) { if agents.titling(engine, first) is .Some(errand) { h.errands.push(errand) } }
     while (engine.todo.len() > 0 || engine.moments.len() > 0) && !engine.broken {
         for it in move std.mem.take(mut engine.moments) { h.keep(it, engine) }
         for effect in move std.mem.take(mut engine.todo) {
-            if !h.holds(effect, mut engine) { agents.carry_out(effect, mut port, mut engine) }
+            if !h.holds(effect, agents, mut engine) { agents.carry_out(effect, mut port, mut engine) }
         }
     }
 }
@@ -81,13 +96,13 @@ priv fn Hands.keep(mut h: Hands, it: crucibled.engine.Moment, engine: crucibled.
 }
 
 /// Whether an effect waits for the workers, or is done with.
-priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, mut engine: crucibled.engine.Engine) -> bool
+priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> bool
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
     match effect {
-        .Deliver { thread, turn, text, attachments } => h.prepare(thread, turn, text, attachments, engine),
+        .Deliver { thread, turn, text, attachments } => h.prepare(thread, turn, text, attachments, agents, engine),
         .Again { thread, turn } => {
             let (text, attachments) = engine.first_message(thread, turn)
-            h.prepare(thread, turn, text, attachments, engine)
+            h.prepare(thread, turn, text, attachments, agents, engine)
         },
         .Forget { thread, folder } => {
             let _ = h.desk.add(crucibled.desk.Place { folder: folder.clone(), thread: thread.clone() }, .Change, .Forget)
@@ -97,7 +112,7 @@ priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, mut engine: cr
             let .Some(at) = h.preparing.find_index { it => it.thread == thread } else { return false }
             let was = h.preparing.swap_remove(at) catch { std.NotFound { .. } => return false }
             if was.making is .Some(number) { let _ = h.desk.drop(number) }
-            if !h.desk.drop(was.number) { h.stopped.push(was.number) }
+            if !h.desk.drop(was.number) && was.ready is .None { h.stopped.push(was.number) }
             // A new worktree may have something in it by then.
             if was.due is .Some(_) { h.unbegun.push(was.turn) }
             engine.hear(thread, .TurnEnded { how: .Stopped, usage: .None })
@@ -124,19 +139,29 @@ pub fn Hands.read(mut h: Hands, common: crucibled.common.Common, mut agents: cru
 }
 
 /// Makes the folder ready first, if there is something to do in it.
-priv fn Hands.prepare(mut h: Hands, thread: str, turn: str, text: str, attachments: Vec<crucibled.model.Attachment>, engine: crucibled.engine.Engine) -> bool needs { std.sys.Fs, std.sys.Clock } {
+priv fn Hands.prepare(mut h: Hands, thread: str, turn: str, text: str, attachments: Vec<crucibled.model.Attachment>, agents: crucibled.agents.Agents, engine: crucibled.engine.Engine) -> bool needs { std.sys.Fs, std.sys.Clock } {
     let .Some(place) = engine.known_place(thread) else { return false }
     let making: Option<u64> = .None
+    let naming: Option<crucibled.writing.Naming> = .None
     place.tree = engine.tree(thread)
     if place.tree is .Some(tree) && (tree.is_missing() || h.desk.places()) {
         // Nobody can say what will be there while one is being made or removed.
         let again = engine.known_place(thread) ?? place.clone()
         again.tree = .Some(tree.clone())
+        // One that is there already was worked on under its name.
+        if !crucibled.trees.exists(tree.folder) { naming = agents.naming(engine, thread, text, attachments) }
+        if naming is .Some(it) { again.ways = .Some(it.writing.clone()) }
         making = .Some(h.desk.add(again, .Change, .Make))
     } else if !crucibled.git.in_repository(place.folder) { return false }
     let number = h.desk.add(place, if making is .Some(_) { .Change } else { .Keep }, .Prepare { turn: turn.clone() })
     let due: Option<u64> = if making is .None { .Some(crucibled.engine.now() + PATIENCE) } else { .None }
-    h.preparing.push(Preparing { thread: thread.clone(), turn: turn.clone(), text: text.clone(), attachments: attachments.clone(), number, making, due })
+    let preparing = Preparing { thread: thread.clone(), turn: turn.clone(), text: text.clone(), attachments: attachments.clone(), number, making, due }
+    if naming is .Some(it) {
+        preparing.naming = .Some(crucibled.engine.now() + NAMING)
+        preparing.exact = it.writing.naming == "own"
+        h.errands.push(crucibled.errands.Errand { client: 0, id: 0, call: "name_branch", payload: std.bytes.Bytes.new(), known: .Branch { naming: it, number } })
+    }
+    h.preparing.push(preparing)
     true
 }
 
@@ -145,11 +170,23 @@ pub fn Hands.wake(mut h: Hands, mut agents: crucibled.agents.Agents, mut port: c
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let now = crucibled.engine.now()
     let next: Option<u64> = .None
-    while (h.preparing.find_index { it => it.due is .Some(due) && now >= due }) is .Some(at) {
+    for at in 0..h.preparing.len() {
+        if h.preparing[at].naming is .Some(due) && now >= due && h.preparing[at].name is .None && h.preparing[at].renaming is .None {
+            crucibled.log.note(engine.log, "a branch keeps its name: the model takes too long")
+            h.preparing[at].naming = .None
+        }
+    }
+    while (h.preparing.find_index { it => it.naming is .None && it.ready is .Some(_) }) is .Some(at) {
+        let it = h.preparing.swap_remove(at) catch { std.NotFound { .. } => return next }
+        begin(it, it.ready ?? false, mut agents, mut port, mut engine)
+    }
+    while (h.preparing.find_index { it => it.naming is .None && it.due is .Some(due) && now >= due }) is .Some(at) {
         let it = h.preparing.swap_remove(at) catch { std.NotFound { .. } => return next }
         begin(it, false, mut agents, mut port, mut engine)
     }
-    for it in h.preparing { if it.due is .Some(due) { next = .Some(std.num.min(next ?? PATIENCE, due - now)) } }
+    for it in h.preparing {
+        for due in [it.due, it.naming] { if due is .Some(due) && due > now { next = .Some(std.num.min(next ?? NAMING, due - now)) } }
+    }
     next
 }
 
@@ -166,16 +203,32 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
     if !it.goes_on { h.desk.done(it.number) }
     if (h.stopped.find_index { number => number == it.number }) is .Some(at) && !it.goes_on { let _ = h.stopped.swap_remove(at) catch { std.NotFound { .. } => return } }
     if it.said != "" { crucibled.log.note(engine.log, it.said) }
+    if !it.goes_on && (h.preparing.find_index { p => p.renaming == Option.Some(it.number) }) is .Some(at) {
+        h.preparing[at].renaming = .None
+        h.preparing[at].naming = .None
+    }
     match it.then {
         .Nothing => (),
         .Service { it: new, .. } => engine.choices.generators.put(new) catch { crucibled.Refusal { message, .. } => crucibled.log.note(engine.log, "a text generator was not kept: $message") },
         .Registry { said, .. } => { agents.registry = .Some(said.clone()) },
         .Secrets { gone } => h.news.push(gone.clone()),
         .Restored { folder } => engine.restored(folder),
-        .Branched { thread, was, branch } => engine.branched(thread, was, branch),
+        .Branched { thread, was, branch } => {
+            engine.branched(thread, was, branch)
+            h.desk.branched(thread, was, branch)
+        },
+        .Titled { thread, before, title } => engine.titled(thread, before, title),
+        .Worded { .. } => (),
+        .Named { number, name } => if (h.preparing.find_index { p => p.number == number && p.naming is .Some(_) }) is .Some(at) {
+            h.preparing[at].name = name.clone()
+            if name is .None { h.preparing[at].naming = .None }
+            h.rename(at, engine)
+        },
         .RanOn { thread, branch } => engine.ran_on(thread, branch),
         .Nearly { fresh } => if (h.preparing.find_index { p => p.number == it.number }) is .Some(at) {
             h.preparing[at].due = .Some(crucibled.engine.now() + PATIENCE)
+            h.preparing[at].making = .None
+            h.rename(at, engine)
             if fresh { engine.fates.push(.Made { thread: h.preparing[at].thread.clone() }) }
         },
         .Heard(heard) => if (h.preparing.find_index { p => p.number == it.number }) is .Some(at) { engine.hear(h.preparing[at].thread.clone(), heard.clone()) },
@@ -188,10 +241,26 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
         .Ready { kept } => {
             // The user may have stopped the turn meanwhile.
             let .Some(at) = h.preparing.find_index { p => p.number == it.number } else { return }
+            if h.preparing[at].naming is .Some(_) {
+                h.preparing[at].ready = .Some(kept)
+                return
+            }
             let ready = h.preparing.swap_remove(at) catch { std.NotFound { .. } => return }
             begin(ready, kept, mut agents, mut port, mut engine)
         },
     }
+}
+
+/// Has the branch renamed, once there is a worktree and a name for it.
+priv fn Hands.rename(mut h: Hands, at: u64, engine: crucibled.engine.Engine) {
+    let it = h.preparing[at]
+    if it.making is .Some(_) || it.naming is .None { return }
+    let .Some(name) = it.name.clone() else { return }
+    let .Some(place) = engine.known_place(it.thread) else { return }
+    place.tree = engine.tree(it.thread)
+    let number = h.desk.add(place, .Look, .Rename { name, exact: it.exact })
+    h.preparing[at].name = .None
+    h.preparing[at].renaming = .Some(number)
 }
 
 /// Passes on what the terminals want to have done.

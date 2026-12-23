@@ -14,14 +14,20 @@ pub enum Known {
     Registered(Vec<str>),
     /// All services that write, and the ids that none of them may have.
     Services { all: Vec<crucibled.generators.Generator>, taken: Vec<str> },
+    /// What a title is written for, and what it replaces.
+    Title { author: crucibled.writing.Author, about: crucibled.writing.About, attachments: Vec<crucibled.model.Attachment>, thread: str, before: str },
+    /// The branch of a turn that is being made ready.
+    Branch { naming: crucibled.writing.Naming, number: u64 },
+    /// A commit whose message is to be written.
+    Commit { of: crucibled.writing.Describing, folder: str },
     Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
 }
 
 /// So many are done at the same time.
-pub const MOST: u64 = 8
+pub const MOST: u64 = 16
 
 /// Takes in what a client asked, if it is something for them.
-pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand> needs { std.sys.Fs } fails { crucibled.Refusal, std.json.Bad } {
+pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand> needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     let kept = std.bytes.Bytes.new()
     kept.push_bytes(payload)
     let known: Known = match asked.call {
@@ -30,6 +36,14 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
         "spent" | "spent_elsewhere" | "count_elsewhere" => .Costs { sources: agents.sources(), prices: agents.accounts.prices() },
         "acp_agents" | "fetch_acp" => .Registered(agents.registered()),
         "keep_generator" | "look_at_generator" | "try_generator" => .Services { all: engine.choices.generators.all.clone(), taken: agents.names() },
+        "write_title" => agents.retitling(mut engine, crucibled.model.id(asked.message.field("thread")?.as_str()?)?)?,
+        "commit" | "commit_part" => {
+            if !(asked.message.opt_bool("write")? ?? false) || std.text.trim(asked.message.field("message")?.as_str()?) != "" { return .None }
+            let thread = crucibled.model.id(asked.message.field("thread")?.as_str()?)?
+            let place = engine.place_of(thread)?
+            crucibled.answers.allowed(place)?
+            .Commit { of: agents.describing(mut engine, thread)?, folder: place.folder }
+        },
         "add_account" => {
             if asked.message.opt_field("acp")? is .Some(it) && it.field("from")?.as_str()? == "registry" { .Nothing } else { return .None }
         },
@@ -67,6 +81,43 @@ priv fn Errand.run(e: Errand, common: crucibled.common.Common) -> crucibled.desk
     let frame = std.bytes.Bytes.new()
     crucibled.messages.refuse(mut frame, e.id, refused)
     crucibled.desk.Done { number: 0, client: e.client, frame, said: "refused `${e.call}`: ${refused.message}" }
+}
+
+/// Has a model write something.
+priv fn Errand.write(e: Errand, common: crucibled.common.Common, asked: std.json.Cursor, mut out: std.bytes.Bytes) -> crucibled.desk.Then
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
+    match e.known {
+        .Title { author, about, attachments, thread, before } => {
+            let first = e.call == "first_title"
+            let title: Option<str> = if first {
+                author.first_title(common, about, attachments) catch {
+                    crucibled.Refusal { message, .. } => {
+                        crucibled.log.note(common.log, "thread $thread keeps its first title: $message")
+                        .None
+                    },
+                }
+            } else { author.title(common, about, attachments)? }
+            if !first { crucibled.messages.said(mut out, e.id, "done", [])? }
+            if title is .Some(title) && title != before { .Titled { thread: thread.clone(), before: before.clone(), title } } else { .Nothing }
+        },
+        .Branch { naming, number } => {
+            let name: Option<str> = try { .Some(naming.name(common)?) } catch {
+                crucibled.Refusal { message, .. } => {
+                    crucibled.log.note(common.log, "a branch keeps its name: $message")
+                    .None
+                },
+            }
+            .Named { number, name }
+        },
+        .Commit { of, folder } => {
+            let paths: Option<Vec<str>> = if asked.opt_field("paths")? is .Some(some) { .Some(some.decode<Vec<str>>()?) } else { .None }
+            let message = of.commit(common, folder, paths)
+            let more = if paths is .Some(some) { ",\"paths\":${std.json.encode(some)}" } else { "" }
+            let again = "{\"id\":${e.id},\"call\":\"${e.call}\",\"thread\":${std.json.encode(asked.field("thread")?.as_str()?)},\"message\":${std.json.encode(message)},\"apart\":${asked.opt_bool("apart")? ?? false}$more}"
+            .Worded { again: crucibled.bytes_of(again) }
+        },
+        _ => .Nothing,
+    }
 }
 
 /// Asks a service that only writes, to be kept or to be tried.
@@ -167,6 +218,7 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             return .Registry { said: registry, again: .Some(e.payload.clone()) }
         },
         "keep_generator" | "look_at_generator" | "try_generator" => return e.service(common, asked, mut out)?,
+        "write_title" | "first_title" | "name_branch" | "commit" | "commit_part" => return e.write(common, asked, mut out)?,
         "read_secrets" => {
             if e.known is .Secrets(all) { crucibled.secrets.read(common, all) }
             return .Secrets { gone: .None }

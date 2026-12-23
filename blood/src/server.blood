@@ -88,13 +88,14 @@ priv fn Client.answer(mut c: Client, asked: crucibled.messages.Asked, payload: [
     crucibled.messages.refuse(mut c.out, asked.id, refused)
 }
 
-/// Answers what only the agents can say, now that what was missing for it is there.
-priv fn Client.again(mut c: Client, payload: [u8], mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
+/// Goes on with a request, now that what was missing for it is there.
+priv fn Client.again(mut c: Client, payload: [u8], mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut hands: crucibled.hands.Hands, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let id = 0u64
     let refused = try {
         let asked = crucibled.messages.read(payload)?
         id = asked.id
+        if hands.ask(c.pipe.key, asked, payload, agents, mut engine)? { return }
         match agents.answer(asked, mut port, mut engine)? {
             .NotMine => if crucibled.choices.answer(asked, agents, mut engine)? is .Said { name, fields } { crucibled.messages.said(mut c.out, id, name, fields)? },
             .Said { .. } => (),
@@ -238,7 +239,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
                     spread(mut clients, mut engine)
                     if done.goes_on { continue }
                     if (clients.find_index { it => it.pipe.key == done.client }) is .Some(at) {
-                        if done.then.again() is .Some(payload) { clients[at].again(payload.view_of(), mut agents, mut port, mut engine) }
+                        if done.then.again() is .Some(payload) { clients[at].again(payload.view_of(), mut agents, mut port, mut hands, mut engine) }
                         clients[at].out.push_bytes(done.frame.view_of())
                         clients[at].write()
                     }

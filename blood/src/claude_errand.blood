@@ -9,7 +9,7 @@ priv const KEEPS_NOTHING: str = "--no-session-persistence"
 priv const TOOLS: str = "Read,Grep,Glob,Bash"
 priv const ALLOWED: str = "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
 priv const DENIED: str = "Bash(git * --output*),Bash(git * -o *)"
-const NO_HOOKS: str = "{\"disableAllHooks\":true}"
+pub const NO_HOOKS: str = "{\"disableAllHooks\":true}"
 priv const MANAGED: str = "C:\\Program Files\\ClaudeCode\\managed-mcp.json"
 
 /// How it is asked. Not every version and model takes everything.

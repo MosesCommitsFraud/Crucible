@@ -31,14 +31,14 @@ priv fn unused(place: crucibled.desk.Place) -> Kept needs { crucibled.git.Git, s
 @derive(std.Json) priv struct Since { since: Kept }
 @derive(std.Json) priv struct Restore { to: Kept }
 @derive(std.Json) priv struct Discard { since: Option<Kept> = Option.None, paths: Vec<str>, section: Option<crucibled.keep.Section> = Option.None, against: Option<str> = Option.None }
-@derive(std.Json) priv struct Commit { message: str, write: bool = false, paths: Option<Vec<str>> = Option.None, apart: bool = false }
+@derive(std.Json) priv struct Commit { message: str, paths: Option<Vec<str>> = Option.None, apart: bool = false }
 @derive(std.Json) priv struct Search { words: str, how: crucibled.files.Strictly = crucibled.files.Strictly {} }
 
 /// Without a folder there is nothing to say about it.
 priv fn is_there(folder: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(folder) catch { std.sys.IoError { .. } => false } }
 
 /// Fails unless Git may run what the project brings along in there.
-priv fn allowed(place: crucibled.desk.Place) needs { std.sys.Fs } fails { crucibled.Refusal } {
+pub fn allowed(place: crucibled.desk.Place) needs { std.sys.Fs } fails { crucibled.Refusal } {
     if !place.trusted { fail crucibled.Refusal.because(.Untrusted) }
     if !is_there(place.folder) { fail crucibled.Refusal.because(.NoFolder) }
 }
@@ -139,7 +139,6 @@ pub fn answer(call: str, payload: [u8], id: u64, place: crucibled.desk.Place, mu
     } else if call == "commit" || call == "commit_part" {
         let it = std.json.decode_bytes<Commit>(payload)?
         allowed(place)?
-        if it.write && std.text.trim(it.message) == "" { fail crucibled.invalid("the daemon in Blood cannot write a message yet") }
         if it.apart {
             let (was, branch) = crucibled.commit.commit_apart(folder, it.message, it.paths)?
             outgoing(place, id, mut out)?

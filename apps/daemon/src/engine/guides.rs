@@ -13,7 +13,11 @@ use crucible_proto::{
 };
 
 use super::{Answered, Engine, Message, Worker, now};
+use crate::own::MOST_GUIDES;
 use crate::writing::{self, Desk, guide};
+
+/// About how many pull requests the server is asked at the same time.
+const AT_ONCE: usize = 4;
 
 /// What was written, a file for each pull request, and what is being written.
 pub struct Guides {
@@ -103,6 +107,40 @@ impl Engine {
         self.begin_guide(root, guiding, detail).await
     }
 
+    /// The guide through a pull request, for an agent.
+    pub(super) fn told_guide(&self, pull: &Pull) -> String {
+        crate::own::guide(pull.number, &pull.head, &self.guides.known(&pull.url))
+    }
+
+    /// Has the guides written that an agent asks for. That takes minutes, so it only says which began.
+    pub(super) async fn begin_guides(
+        &self,
+        project: ProjectId,
+        arguments: &serde_json::Value,
+    ) -> Result<String, Failure> {
+        let numbers = asked(arguments)?;
+        // What stands in the way of all of them is said once.
+        self.ask(|reply| Message::Guiding { project, reply }).await?;
+        let mut said = Vec::new();
+        for some in numbers.chunks(AT_ONCE) {
+            let begins: Vec<_> = some
+                .iter()
+                .map(|number| {
+                    let (engine, number) = (self.clone(), *number);
+                    tokio::spawn(async move { engine.write_guide(project, number).await })
+                })
+                .collect();
+            for (number, begins) in some.iter().zip(begins) {
+                said.push(match begins.await {
+                    Ok(Ok(_)) => format!("- #{number}: is being written"),
+                    Ok(Err(failure)) => format!("- #{number}: failed, {}", failure.message),
+                    Err(_) => format!("- #{number}: failed"),
+                });
+            }
+        }
+        Ok(said.join("\n"))
+    }
+
     pub(super) async fn begin_guide(&self, root: PathBuf, guiding: Guiding, detail: PullDetail) -> Answered {
         let unknown = || Failure::from(Reason::Unknown);
         let pull = detail.pull.clone().filter(|it| !it.head.is_empty()).ok_or_else(unknown)?;
@@ -142,6 +180,24 @@ impl Guiding {
         let written = guide::write(&self.desk, &study, pull, detail, &self.wishes).await;
         study.clear().await;
         written
+    }
+}
+
+/// The pull requests that an agent names, each once.
+fn asked(arguments: &serde_json::Value) -> Result<Vec<u64>, Failure> {
+    let invalid = |said: String| Failure::new(FailureKind::Invalid, said);
+    let all = arguments.get("numbers").and_then(serde_json::Value::as_array);
+    let all: Option<Vec<u64>> = all.and_then(|it| it.iter().map(serde_json::Value::as_u64).collect());
+    let mut numbers = Vec::new();
+    for number in all.unwrap_or_default() {
+        if !numbers.contains(&number) {
+            numbers.push(number);
+        }
+    }
+    match numbers.len() {
+        0 => Err(invalid("give the numbers of the pull requests".into())),
+        1..=MOST_GUIDES => Ok(numbers),
+        _ => Err(invalid(format!("at most {MOST_GUIDES} at once"))),
     }
 }
 
@@ -212,6 +268,15 @@ mod tests {
             !holds("https://github.com/acme/widget", url) && !holds("https://github.com/me/widgets", url)
         );
         assert!(!holds("/srv/widgets", url));
+    }
+
+    #[test]
+    fn an_agent_names_each_pull_request_once() {
+        let asked = |numbers| asked(&serde_json::json!({ "numbers": numbers })).ok();
+        assert_eq!(asked(serde_json::json!([7, 8, 7])), Some(vec![7, 8]));
+        assert_eq!(asked(serde_json::json!([])), None);
+        assert_eq!(asked(serde_json::json!(["7"])), None);
+        assert_eq!(asked(serde_json::json!((0..=20).collect::<Vec<_>>())), None);
     }
 
     #[test]

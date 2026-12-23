@@ -3,7 +3,9 @@
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, Tone, badge, icon_button};
 use crucible_proto::{BrowserInput, BrowserPage, BrowserSaid};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, Curve, Easing, El, Icon, LoopSpec, Shadow, Tx, col, el, icon, row, text};
+use rune::{
+    Color, Cursor, Curve, Easing, El, Icon, Key, KeyEvent, LoopSpec, Shadow, Tx, col, el, icon, row, text,
+};
 use rune_kit::{Menu, MenuEntry, MenuItem, Placement, TextInput};
 
 use super::{ADDRESS, View};
@@ -129,7 +131,22 @@ fn address(app: &App, page: &BrowserPage, look: &Look) -> El {
         .h(28.0)
         .center_y()
         .hover_group()
-        .child(row().key("written").grow(1.0).min_w(0.0).child(field).children(cover))
+        .child(
+            row()
+                .key("written")
+                .grow(1.0)
+                .min_w(0.0)
+                .on_key(|_: &mut App, key: &KeyEvent, tx: &mut Tx| {
+                    // Left, it shows where the page is again.
+                    let leaves = key.key == Key::Escape;
+                    if leaves {
+                        tx.blur();
+                    }
+                    leaves
+                })
+                .child(field)
+                .children(cover),
+        )
         .children(outside)
 }
 

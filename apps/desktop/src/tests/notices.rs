@@ -259,6 +259,21 @@ fn toasts_go_when_they_are_closed_or_unwanted() {
 }
 
 #[test]
+fn escape_closes_the_toast_that_has_the_keyboard() {
+    let (mut window, work) = elsewhere();
+    window.rt.update(|app, _| work.end(app, TurnState::Finished));
+    window.settle();
+    window.press(Key::Escape);
+    window.settle();
+    assert_eq!(window.rt.state.toasts.entries().len(), 1, "the keyboard is elsewhere");
+    window.rt.update(|_, tx| tx.focus_in("toasts", "close", true));
+    window.settle();
+    window.press(Key::Escape);
+    window.settle();
+    assert!(window.rt.state.toasts.entries().is_empty());
+}
+
+#[test]
 fn asks_before_something_goes_only_as_far_as_wanted() {
     let mut app = scene("conversation");
     let pinned = app.state.threads.values().find(|it| it.pinned).unwrap().id;

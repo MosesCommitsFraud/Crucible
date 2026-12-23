@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::alike::{Kin, Rule};
 use crate::begun::Begun;
 use crate::overview::{Grouping, Order};
+use crate::place::Place;
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
 use crate::stash::Stashed;
@@ -62,6 +63,8 @@ pub struct Kept {
     pub kin: BTreeMap<ProjectId, Kin>,
     pub rules: BTreeMap<ProjectId, Rule>,
     pub narrow: bool,
+    /// Where the window stood.
+    pub window: Option<Place>,
     /// How wide the list is, unless it is as wide as at first.
     pub wide: Option<f32>,
     /// The threads whose infos do not stand beside the chat.
@@ -234,6 +237,16 @@ impl Memory {
         self.saved = kept;
         write(&self.path, &bytes).with_context(|| format!("could not write {}", self.path.display()))
     }
+}
+
+/// Where the last window stood, for one that is about to open and does not have the rest yet.
+pub fn place(folder: &Path) -> Option<Place> {
+    #[derive(Deserialize)]
+    struct Kept {
+        window: Option<Place>,
+    }
+    let bytes = std::fs::read(folder.join(FILE)).ok()?;
+    serde_json::from_slice::<Kept>(&bytes).ok()?.window
 }
 
 /// Replaces the file as a whole, so that a crash leaves the old or the new one.

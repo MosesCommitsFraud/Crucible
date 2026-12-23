@@ -1490,7 +1490,7 @@ const OWN: &[Scene] = &[
     }),
     ("browser-find", |app| {
         browsing(app, 600);
-        app.browser.finds("crucible", 3);
+        app.browser.finds("crucible", 12, 3);
     }),
     ("browser-devices", |app| {
         browsing(app, 390);
@@ -3764,6 +3764,7 @@ fn browsing(app: &mut App, width: u32) {
         id: id.into(),
         url: url.into(),
         title: title.into(),
+        opener: None,
     };
     let tabs = vec![
         tab("1", "http://localhost:5173/", "Writer"),

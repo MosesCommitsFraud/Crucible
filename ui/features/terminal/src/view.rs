@@ -9,10 +9,9 @@ use rune::{
 };
 
 use crate::draw::Marks;
-use crate::keys::{Wish, wish};
+use crate::keys::{Now, System, To, Wish, wish};
 use crate::{Pane, find};
 
-const MAC: bool = cfg!(target_os = "macos");
 /// Around the screen. At the sides, text starts where that of the tabs does.
 const EDGES: (f32, f32) = (4.0, 4.0);
 
@@ -241,7 +240,9 @@ fn key<S: 'static>(
     tx: &mut Tx,
 ) -> bool {
     let Some(pane) = write(state) else { return false };
-    match wish(event, tx.key_base(), MAC) {
+    let full = pane.shared.with(|it| it.is_full()) == Some(true);
+    let now = Now { system: System::HERE, selected: pane.selected().is_some(), full };
+    match wish(event, tx.key_base(), now) {
         Some(Wish::Key(key, held)) => pane.key(key, held),
         Some(Wish::Write(words)) => pane.write(&words),
         Some(Wish::Copy) => {
@@ -249,6 +250,14 @@ fn key<S: 'static>(
                 tx.copy(words);
             }
         }
+        Some(Wish::CopyOnce) => {
+            if let Some(words) = pane.selected() {
+                tx.copy(words);
+            }
+            pane.shared.with(|it| it.select_nothing());
+        }
+        Some(Wish::SelectAll) => drop(pane.shared.with(|it| it.select_all())),
+        Some(Wish::Look(to)) => pane.look(&to),
         Some(Wish::Paste) => paste(write, tx),
         Some(Wish::Find) => pane.find(name, tx),
         None => return false,
@@ -266,6 +275,18 @@ pub(crate) fn paste<S: 'static>(write: fn(&mut S) -> Option<&mut Pane>, tx: &mut
 }
 
 impl Pane {
+    fn look(&mut self, to: &To) {
+        self.shared.with(|it| {
+            let page = i32::from(it.rows());
+            match to {
+                To::PageUp => it.scroll(page),
+                To::PageDown => it.scroll(-page),
+                To::Start => it.scroll(i32::try_from(it.above()).unwrap_or(i32::MAX)),
+                To::End => it.scroll_to_end(),
+            }
+        });
+    }
+
     fn wheel(&mut self, event: &WheelEvent, (column, row, _): (u16, u16, bool), high: f32) {
         self.wheel += event.dy / high;
         let lines = self.wheel.trunc();

@@ -7,7 +7,7 @@ use crucible_proto::{BrowserInput, BrowserPage, BrowserSaid, PointerButton};
 use crucible_theme::{font, icons};
 use rune::{El, KeyEvent, ScrollSpec, SurfaceFit, Tx, col, icon, row, spacer, text};
 
-use super::{Browsing, PAGE, asks, bar, devices, edges, find, lock, pointer, start};
+use super::{Browsing, PAGE, asks, bar, devices, edges, find, lock, pointer, start, zoom};
 use crate::app::App;
 
 pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
@@ -47,6 +47,17 @@ pub fn browser(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(finding)
         .child(body)
         .children(console)
+        .on_button(thumb)
+}
+
+/// The buttons at the side of a mouse. Beside the browser they go through what the window showed.
+fn thumb(app: &mut App, button: rune::PointerButton, _: &mut Tx) -> bool {
+    match button {
+        rune::PointerButton::Back => app.step_in_pages(false),
+        rune::PointerButton::Forward => app.step_in_pages(true),
+        _ => return false,
+    }
+    true
 }
 
 /// What there is to say or to do where no page can be shown.
@@ -70,7 +81,7 @@ pub fn floating(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let title = &live.page.title;
     let name = if title.is_empty() { look.texts.browser_page.to_owned() } else { title.clone() };
     drop(live);
-    place(app, ended, name, true, look, layer).h_full()
+    place(app, ended, name, true, look, layer).h_full().on_button(thumb)
 }
 
 /// What the page asks lies above it, also where it did not come yet.
@@ -94,6 +105,7 @@ fn place(app: &App, ended: Option<El>, name: String, floats: bool, look: &Look, 
         .children(edges)
         .children(choices)
         .children(pointer)
+        .children(zoom::said(app, look).filter(|_| shown && !floats))
         .children(above)
 }
 
@@ -197,11 +209,18 @@ fn picture(browsing: &Browsing, name: String, floats: bool, look: &Look) -> El {
             if down {
                 tx.focus(PAGE, false);
             }
-            app.press_in_page(down, PointerButton::Left);
+            app.press_in_page(down, PointerButton::Left, tx.mods());
         })
-        .on_secondary_press(|app: &mut App, _, _: &mut Tx| {
-            app.press_in_page(true, PointerButton::Right);
-            app.press_in_page(false, PointerButton::Right);
+        .on_secondary_press(|app: &mut App, _, tx: &mut Tx| {
+            app.click_in_page(PointerButton::Right, tx.mods());
+        })
+        .on_button(|app: &mut App, button, tx: &mut Tx| {
+            let middle = button == rune::PointerButton::Middle;
+            if middle {
+                tx.focus(PAGE, false);
+                app.click_in_page(PointerButton::Middle, tx.mods());
+            }
+            middle
         })
         .on_wheel(|app: &mut App, wheel: rune::WheelEvent, _: &mut Tx| {
             let (x, y) = app.in_page(wheel.x, wheel.y);

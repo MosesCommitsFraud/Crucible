@@ -901,6 +901,14 @@ texts! {
     copy_file_path: "Dateipfad kopieren", "Copy file path";
     copy_folder_path: "Ordnerpfad kopieren", "Copy folder path";
     copy_commit: "SHA des Commits kopieren", "Copy commit SHA";
+    page_link_copied: "Adresse der Seite kopiert", "Browser URL copied";
+    pull_link_copied: "Link zum PR kopiert", "PR link copied";
+    issue_link_copied: "Link zum Issue kopiert", "Issue link copied";
+    file_path_copied: "Dateipfad kopiert", "File path copied";
+    folder_path_copied: "Ordnerpfad kopiert", "Folder path copied";
+    commit_copied: "SHA des Commits kopiert", "Commit SHA copied";
+    number_copied: "Nummer kopiert", "Number copied";
+    thread_copied: "Thread kopiert", "Thread copied";
     copy_link: "Link kopieren", "Copy link";
     copied: "Kopiert", "Copied";
     log_name: "Log", "Log";

@@ -377,6 +377,46 @@ fn the_menu_of_a_terminal_selects_and_goes_to_the_end() {
 }
 
 #[test]
+fn keys_copy_and_go_through_what_a_terminal_has_shown() {
+    let mut window = Window::new(|app| {
+        *app = scene("terminal");
+        let output: String = (1..=80).map(|it| format!("line {it}\r\n")).collect();
+        let shown = app.terminals[0].id;
+        *app.seen.pane_mut(shown).unwrap() = Pane::shown(64, 20, &output);
+    });
+    window.settle();
+    let [x, y, ..] = window.rect("the screen", |it| it.path.ends_with("/screen"));
+    window.press_at(x + 60.0, y + 30.0);
+    let clipboard = rune::clipboard::memory();
+    window.rt.use_clipboard(&clipboard);
+    let mac = cfg!(target_os = "macos");
+    let command = Mods { cmd: true, ctrl: !mac, ..Mods::default() };
+    let shift = Mods { shift: true, ..Mods::default() };
+    let both = Mods { shift: true, ..command };
+    let press = |window: &mut Window, key: Key, mods: Mods| {
+        window.rt.key(KeyEvent { key, mods });
+        window.frame();
+    };
+    press(&mut window, Key::Home, both);
+    assert!(on_screen(&window.rt.state, "line 1\n"));
+    press(&mut window, Key::PageDown, shift);
+    assert!(!on_screen(&window.rt.state, "line 1\n") && !on_screen(&window.rt.state, "line 80\n"));
+    press(&mut window, Key::End, both);
+    assert!(on_screen(&window.rt.state, "line 80\n"));
+
+    press(&mut window, Key::Command('a'), if mac { command } else { both });
+    let selected = |window: &Window| pane(&window.rt.state).unwrap().selected();
+    assert!(selected(&window).unwrap().starts_with("line 1\nline 2\n"));
+    press(&mut window, Key::Command('c'), command);
+    assert!(clipboard.text().unwrap().contains("line 80"));
+    assert_eq!(selected(&window).is_some(), mac, "the next press stops the program");
+    // Programs such as tmux begin their keys with it.
+    let sidebar = window.rt.state.sidebar;
+    press(&mut window, Key::Command('b'), command);
+    assert_eq!(window.rt.state.sidebar == sidebar, !mac);
+}
+
+#[test]
 fn a_command_of_an_answer_runs_in_a_terminal() {
     with_thread(|window| {
         let folder = PathBuf::from(&window.rt.state.thread().unwrap().workdir);

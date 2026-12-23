@@ -139,6 +139,7 @@ impl Hands {
         (x, y): (f32, f32),
         button: PointerButton,
         clicks: u8,
+        modifiers: u8,
     ) -> Result<(), Failure> {
         // Which buttons are down after it, as the web counts them.
         let down = if kind == "mouseReleased" { PointerButton::None } else { button };
@@ -154,27 +155,30 @@ impl Hands {
             PointerButton::Middle => "middle",
             PointerButton::Right => "right",
         };
-        let pointer = json!({ "type": kind, "x": x, "y": y, "button": button, "buttons": buttons, "clickCount": clicks });
+        let pointer = json!({
+            "type": kind, "x": x, "y": y, "button": button, "buttons": buttons, "clickCount": clicks,
+            "modifiers": modifiers,
+        });
         self.reach.call("Input.dispatchMouseEvent", pointer).await.map(drop)
     }
 
     async fn take(&mut self, input: BrowserInput) -> Result<(), Failure> {
         match input {
-            BrowserInput::Move { x, y } => self.point("mouseMoved", (x, y), self.held, 0).await?,
-            BrowserInput::Press { x, y, button, clicks } => {
+            BrowserInput::Move { x, y } => self.point("mouseMoved", (x, y), self.held, 0, 0).await?,
+            BrowserInput::Press { x, y, button, clicks, modifiers } => {
                 self.held = button;
                 let left = button == PointerButton::Left;
                 let menu = if left { self.guard(x, y).await } else { None };
                 self.pressed.clone_from(&menu);
-                let pressed = self.point("mousePressed", (x, y), button, clicks).await;
+                let pressed = self.point("mousePressed", (x, y), button, clicks, modifiers).await;
                 if let Some(menu) = menu {
                     self.on(&menu, "function () { this.stop() }", json!([])).await;
                 }
                 pressed?;
             }
-            BrowserInput::Release { x, y, button, clicks } => {
+            BrowserInput::Release { x, y, button, clicks, modifiers } => {
                 self.held = PointerButton::None;
-                self.point("mouseReleased", (x, y), button, clicks).await?;
+                self.point("mouseReleased", (x, y), button, clicks, modifiers).await?;
                 if let Some(menu) = self.pressed.take() {
                     self.offer(menu).await;
                 }
@@ -226,8 +230,12 @@ impl Hands {
                 let find = format!("({FIND})({}, {back}, {on})", json!(words));
                 let find = json!({ "expression": find, "returnByValue": true });
                 let found = self.reach.call("Runtime.evaluate", find).await?;
-                let count = found["result"]["value"].as_u64().unwrap_or_default();
-                self.teller.tell(Some(BrowserSeen::Found(count.try_into().unwrap_or(u32::MAX)))).await;
+                let told = |at: usize| {
+                    let told = found["result"]["value"][at].as_u64().unwrap_or_default();
+                    u32::try_from(told).unwrap_or(u32::MAX)
+                };
+                self.teller.tell(Some(BrowserSeen::Found(told(0)))).await;
+                self.teller.tell(Some(BrowserSeen::FoundAt(told(1)))).await;
             }
             BrowserInput::Answer(_) | BrowserInput::Keep { .. } => {}
         }

@@ -8,8 +8,9 @@ use std::collections::HashMap;
 
 use crucible_core::State;
 use crucible_proto::{
-    Conversation, Failure, FailureKind, ItemKind, LinkedItem, MOST_FIELDS, Mode, OwnTool, Reason,
-    SecretField, SecretWish, ThreadId, ThreadState, is_key_name, question_from, without_quotes,
+    Conversation, Failure, FailureKind, GuideNow, GuideRun, ItemKind, LinkedItem, MOST_FIELDS, Mode, OwnTool,
+    Reason, SecretField, SecretWish, ThreadId, ThreadState, Weighs, is_key_name, question_from,
+    without_quotes,
 };
 use serde_json::json;
 
@@ -25,6 +26,9 @@ pub const TASK_REPORT: &str = "task_report";
 pub const ACCOUNTS: &str = "list_accounts";
 pub const ADVISOR: &str = "advisor_ask";
 pub const SECRET: &str = "request_secret";
+
+/// How many guides an agent may have written at once.
+pub const MOST_GUIDES: usize = 20;
 
 /// How often an agent may ask its advisor before the user writes again.
 pub const MOST_ADVICE: u8 = 3;
@@ -91,6 +95,8 @@ pub const ISSUE: &str = "read_issue";
 pub const PULLS: &str = "list_pull_requests";
 pub const PULL: &str = "read_pull_request";
 pub const CHECK_LOG: &str = "read_check_log";
+pub const GUIDE: &str = "read_pull_request_guide";
+pub const GUIDES_WRITE: &str = "write_pull_request_guides";
 pub const VM_CONTROL: &str = "vm_control";
 pub const STORAGE: &str = "storage_status";
 pub const FIND: &str = "find_tools";
@@ -165,7 +171,7 @@ pub fn group(tool: &str) -> &'static str {
         MODEL_LOAD | MODEL_UNLOAD | LLAMA_START | LLAMA_STOP => "model-control",
         tool if crate::browser::TOOLS.contains(&tool) => "browser",
         tool if crate::machines::agents::ALL.contains(&tool) => "machines",
-        ISSUES | ISSUE | PULLS | PULL | CHECK_LOG => "forge",
+        ISSUES | ISSUE | PULLS | PULL | CHECK_LOG | GUIDE | GUIDES_WRITE => "forge",
         PULL_LINK | PULL_UNLINK | ISSUE_LINK | ISSUE_UNLINK => "forge",
         ISSUE_CREATE | COMMENT | ISSUE_CLOSE => "forge-write",
         _ => "agents",
@@ -350,6 +356,36 @@ pub fn tools() -> Vec<OwnTool> {
                 "type": "object",
                 "properties": { "number": { "type": "integer" } },
                 "required": ["number"],
+            }),
+        },
+        OwnTool {
+            name: GUIDE.into(),
+            description: "Read the guide through the changes of a pull request of this thread's project, if one \
+                          was written, and whether one is being written. Never begins one."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": { "number": { "type": "integer" } },
+                "required": ["number"],
+            }),
+        },
+        OwnTool {
+            name: GUIDES_WRITE.into(),
+            description: "Have an agent write guides that lead a reviewer through pull requests of this thread's \
+                          project. It takes minutes and costs the user's quota, so only do it when asked to. \
+                          read_pull_request_guide says when one is there. Fails if the user has guides off."
+                .into(),
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "numbers": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": MOST_GUIDES,
+                        "items": { "type": "integer" },
+                    },
+                },
+                "required": ["numbers"],
             }),
         },
         linking(
@@ -988,6 +1024,57 @@ pub fn pull(number: u64, found: &crucible_proto::PullDetail) -> String {
     said.join("\n")
 }
 
+/// A guide through a pull request whose last commit is `head`, for an agent.
+pub fn guide(number: u64, head: &str, now: &GuideNow) -> String {
+    let mut said = Vec::new();
+    match &now.run {
+        Some(GuideRun::Running { .. }) => {
+            said.push(format!("A guide through pull request #{number} is being written."));
+        }
+        Some(GuideRun::Failed { said: why, .. }) => {
+            said.push(format!("The last guide through pull request #{number} was not written: {why}"));
+        }
+        None => {}
+    }
+    let Some(guide) = &now.guide else {
+        said.push(format!("Pull request #{number} has no guide."));
+        return said.join("\n");
+    };
+    said.push(format!("Guide through pull request #{number}, written for commit {}.", guide.head));
+    if guide.head != head {
+        said.push("The pull request has other commits since then, so lines may have moved.".into());
+    }
+    for (at, stop) in guide.stops.iter().enumerate() {
+        said.push(format!("\n{}. {}", at + 1, stop.title));
+        if !stop.summary.is_empty() {
+            said.push(stop.summary.clone());
+        }
+        if let Some(it) = &stop.attention {
+            let kind = match it.kind {
+                Weighs::Tradeoff => "tradeoff",
+                Weighs::Contract => "contract",
+                Weighs::Product => "product",
+                Weighs::Accessibility => "accessibility",
+                Weighs::Risk => "risk",
+            };
+            said.push(format!("To judge ({kind}): {}", it.note));
+        }
+        let about = |words: &str| if words.is_empty() { String::new() } else { format!(": {words}") };
+        said.extend(stop.excerpts.iter().map(|it| {
+            let gone = if it.removed { " before the change" } else { "" };
+            format!("- {}:{}-{}{gone}{}", it.path, it.from, it.to, about(&it.caption))
+        }));
+        said.extend(stop.files.iter().map(|it| format!("- {}{}", it.path, about(&it.note))));
+        said.extend(
+            stop.notes
+                .iter()
+                .map(|it| format!("- Note on {}:{}: {}{}", it.path, it.line, it.title, about(&it.body))),
+        );
+        said.extend(stop.questions.iter().map(|it| format!("- Question: {it}")));
+    }
+    said.join("\n")
+}
+
 /// The virtual machines, for an agent.
 pub fn vms(found: &crucible_proto::Vms) -> String {
     let vms = match &found.libvirt {
@@ -1032,6 +1119,39 @@ mod tests {
         assert_eq!(classes_for("hard", Some(Frugal)), [Cheap, Local]);
         assert_eq!(classes_for("search", Some(Thorough)), [Medium]);
         assert!(team_note(Frugal).contains("cheap or local"));
+    }
+
+    #[test]
+    fn a_guide_is_told_with_its_stops_and_how_it_stands() {
+        use crucible_proto::{Attention, Covered, Excerpt, Guide, Note, Stop};
+        let nothing = GuideNow::default();
+        assert_eq!(guide(7, "a1", &nothing), "Pull request #7 has no guide.");
+        let run = |run| GuideNow { run: Some(run), ..GuideNow::default() };
+        let running = run(GuideRun::Running { head: "a1".into(), since: 1 });
+        assert!(guide(7, "a1", &running).contains("is being written"));
+        let failed = run(GuideRun::Failed { head: "a1".into(), at: 1, said: "no quota".into() });
+        assert!(guide(7, "a1", &failed).contains("was not written: no quota"));
+
+        let excerpt = Excerpt { path: "a.rs".into(), from: 2, to: 9, ..Excerpt::default() };
+        let gone = Excerpt { removed: true, caption: "The old way".into(), ..excerpt.clone() };
+        let stop = Stop {
+            title: "Logs".into(),
+            summary: "They are new.".into(),
+            attention: Some(Attention { kind: Weighs::Contract, note: "Others read them.".into() }),
+            excerpts: vec![excerpt, gone],
+            files: vec![Covered { path: "b.rs".into(), note: String::new() }],
+            notes: vec![Note { path: "a.rs".into(), line: 3, title: "Why".into(), body: "So.".into() }],
+            questions: vec!["Who reads them?".into()],
+        };
+        let written = Guide { head: "a1".into(), stops: vec![stop], ..Guide::default() };
+        let now = GuideNow { guide: Some(written), run: None };
+        assert_eq!(
+            guide(7, "a1", &now),
+            "Guide through pull request #7, written for commit a1.\n\n1. Logs\nThey are new.\n\
+             To judge (contract): Others read them.\n- a.rs:2-9\n- a.rs:2-9 before the change: The old way\n\
+             - b.rs\n- Note on a.rs:3: Why: So.\n- Question: Who reads them?"
+        );
+        assert!(guide(7, "b2", &now).contains("other commits since then"));
     }
 
     #[test]

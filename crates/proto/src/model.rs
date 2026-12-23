@@ -378,6 +378,9 @@ pub struct BrowserTab {
     pub id: String,
     pub url: String,
     pub title: String,
+    /// The tab whose page opened it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opener: Option<String>,
 }
 
 /// What is done to the tabs of a browser. Answered with all of them.
@@ -437,12 +440,17 @@ pub enum BrowserInput {
         y: f32,
         button: PointerButton,
         clicks: u8,
+        /// Counted as for a [`Self::Key`].
+        #[serde(default)]
+        modifiers: u8,
     },
     Release {
         x: f32,
         y: f32,
         button: PointerButton,
         clicks: u8,
+        #[serde(default)]
+        modifiers: u8,
     },
     Wheel {
         x: f32,
@@ -544,6 +552,8 @@ pub enum BrowserSeen {
     Opened(String),
     /// How often the words are in the page that [`BrowserInput::Find`] looked for.
     Found(u32),
+    /// At which of them the page is, counted from 1. Told after [`Self::Found`], if it is known.
+    FoundAt(u32),
     /// An agent pointed there.
     Agent(BrowserPointer),
     /// An agent wants the page to look like this.
@@ -591,6 +601,7 @@ impl BrowserSeen {
             Self::Wish(wish) => framed(12, wish),
             Self::Found(count) => framed(13, count),
             Self::Icon(icon) => framed(14, icon),
+            Self::FoundAt(at) => framed(15, at),
         }
     }
 
@@ -616,6 +627,7 @@ impl BrowserSeen {
             (12, wish) => serde_json::from_slice(wish).ok().map(Self::Wish),
             (13, count) => serde_json::from_slice(count).ok().map(Self::Found),
             (14, icon) => serde_json::from_slice(icon).ok().map(Self::Icon),
+            (15, at) => serde_json::from_slice(at).ok().map(Self::FoundAt),
             _ => None,
         }
     }

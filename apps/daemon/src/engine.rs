@@ -2126,6 +2126,8 @@ impl Engine {
             | crate::own::PULLS
             | crate::own::PULL
             | crate::own::CHECK_LOG
+            | crate::own::GUIDE
+            | crate::own::GUIDES_WRITE
             | crate::own::PULL_LINK
             | crate::own::PULL_UNLINK
             | crate::own::ISSUE_LINK
@@ -2311,6 +2313,12 @@ impl Engine {
                 let url = text("url").ok_or_else(|| Failure::new(FailureKind::Invalid, "give the url"))?;
                 crate::forge::log(&root, url).await
             }
+            crate::own::GUIDE => {
+                let number = number()?;
+                let pull = crate::forge::detail(&root, number).await?.pull.ok_or(Reason::Unknown)?;
+                Ok(self.told_guide(&pull))
+            }
+            crate::own::GUIDES_WRITE => self.begin_guides(project, arguments).await,
             crate::own::ISSUE_CREATE => {
                 let title =
                     text("title").ok_or_else(|| Failure::new(FailureKind::Invalid, "give a title"))?;

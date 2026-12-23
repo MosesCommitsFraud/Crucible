@@ -707,6 +707,9 @@ pub struct App {
     /// The threads the system tells of, until the user is back at the window.
     pub unseen: HashSet<ThreadId>,
     pub toasts: crate::toasts::Toasts,
+    pub window_place: Option<crate::place::Place>,
+    /// The thread that is copied by keys or from the palette, which is said once it is done.
+    pub said_when_copied: Option<ThreadId>,
     pub quitting: crate::quitting::Quitting,
     /// How the system writes the time of day. Unknown without a real window.
     pub hour_cycle: Option<rune::HourCycle>,
@@ -997,6 +1000,8 @@ impl App {
             teller: None,
             unseen: HashSet::new(),
             toasts: crate::toasts::Toasts::default(),
+            window_place: None,
+            said_when_copied: None,
             quitting: crate::quitting::Quitting::default(),
             hour_cycle: None,
         };
@@ -1025,6 +1030,7 @@ impl App {
         }
         self.stash.kept = kept.stash;
         self.remember_unsent(kept.unsent, kept.writing);
+        self.window_place = self.window_place.or(kept.window);
         self.list.grouping = kept.grouping;
         self.list.closed = kept.closed.into_iter().collect();
         // Whoever had dragged them before there was a choice keeps that order.
@@ -1103,6 +1109,7 @@ impl App {
             grouping: self.list.grouping,
             closed: self.list.closed.iter().copied().collect(),
             order: Some(self.list.order),
+            window: self.window_place,
             projects: self.list.projects.clone(),
             pins: self.list.pins.clone(),
             snoozed: self.list.snoozed,
@@ -1212,6 +1219,7 @@ impl App {
             | self.keep_toasts(tx)
             | self.keep_quitting(tx)
             | self.keep_recent(now, tx)
+            | self.keep_zoom(tx)
             | self.keep_checkout(now, tx)
             | self.keep_typed(tx)
             | self.keep_previews(tx)
@@ -2025,24 +2033,29 @@ impl App {
     }
 
     /// The conversation of a thread, to be pasted elsewhere. One that is not open is loaded first.
-    pub fn copy_thread(&self, thread: ThreadId, tx: &mut Tx) {
+    pub fn copy_thread(&mut self, thread: ThreadId, tx: &mut Tx) {
         if self.chat.thread() == Some(thread) && !self.chat.items().is_empty() {
-            self.copy_items(thread, self.chat.items(), tx);
+            let items = self.chat.items().to_vec();
+            self.copy_items(thread, &items, tx);
         } else if let Some(link) = &self.link {
             link.load_to_copy(thread);
         }
     }
 
-    fn copy_conversation(&self, thread: ThreadId, conversation: &Conversation, tx: &mut Tx) {
+    fn copy_conversation(&mut self, thread: ThreadId, conversation: &Conversation, tx: &mut Tx) {
         self.copy_items(thread, &conversation.items, tx);
     }
 
-    fn copy_items(&self, thread: ThreadId, items: &[crucible_proto::Item], tx: &mut Tx) {
+    fn copy_items(&mut self, thread: ThreadId, items: &[crucible_proto::Item], tx: &mut Tx) {
         let texts = self.spoken();
         let account = self.state.threads.get(&thread).and_then(|it| self.account_of(it));
         let agent = account.map_or(texts.agents, |it| it.name.as_str());
         if let Some(written) = crucible_chat::written(items, texts.you_said, agent) {
             tx.copy(written);
+            if self.said_when_copied.take() == Some(thread) {
+                let name = self.state.threads.get(&thread).map(|it| it.title.clone());
+                self.say_copied(texts.thread_copied, name.unwrap_or_default());
+            }
         }
     }
 

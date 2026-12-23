@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 use crucible_client::{ScreenBytes, Screening};
 use crucible_proto::{
     BrowserAct, BrowserAsk, BrowserChoices, BrowserColors, BrowserDownload, BrowserInput, BrowserPage,
-    BrowserSaid, BrowserSeen, BrowserTab, BrowserWish, Cookies, FilePiece, PointerButton,
+    BrowserSaid, BrowserSeen, BrowserTab, BrowserWish, Cookies, FilePiece, PointerButton, Time,
 };
-use rune::{ImageCache, Key, KeyEvent, Pixels, TextEdit, Tx, Waker};
+use rune::{ImageCache, Key, KeyEvent, Mods, Pixels, TextEdit, Tx, Waker};
 use rune_kit::MenuState;
 use serde::{Deserialize, Serialize};
 
@@ -32,10 +32,12 @@ pub mod icons;
 mod pages;
 mod pane;
 mod pointer;
+mod servers;
 pub mod size;
 mod start;
 pub mod visits;
 pub mod wishes;
+mod zoom;
 
 pub use devices::{DeviceMenu, device_name, side_field, turn_button};
 pub use pane::{browser, floating};
@@ -107,8 +109,8 @@ pub struct Live {
     pub copied: Option<String>,
     /// The tab the page opened.
     opened: Option<String>,
-    /// How often the words that are looked for are in the page.
-    found: Option<u32>,
+    /// How often the words that are looked for are in the page, and at which of them it is, or 0.
+    found: Option<(u32, u32)>,
     /// How an agent wants the page to look.
     wish: Option<BrowserWish>,
     /// Of a site, until the window takes it.
@@ -179,8 +181,12 @@ pub struct Browsing {
     floats: Option<f32>,
     at: (f32, f32),
     held: PointerButton,
-    /// When and where the last press was, and how many came quickly there.
-    pressed: Option<(Instant, (f32, f32), u8)>,
+    /// When and where the last press was, of which button, and how many came quickly there.
+    pressed: Option<(Instant, (f32, f32), PointerButton, u8)>,
+    /// When the page was made larger or smaller, while that is said.
+    zoomed: Option<Time>,
+    /// The page that had opened the one that was shown and is gone.
+    back_to: Option<String>,
 }
 
 impl Default for Browsing {
@@ -224,6 +230,8 @@ impl Default for Browsing {
             at: (0.0, 0.0),
             held: PointerButton::None,
             pressed: None,
+            zoomed: None,
+            back_to: None,
         }
     }
 }
@@ -413,7 +421,13 @@ pub fn take(bytes: ScreenBytes, live: &Mutex<Live>, show: impl Fn(u32, u32, Vec<
             true
         }
         Some(BrowserSeen::Found(count)) => {
-            lock(live).found = Some(count);
+            lock(live).found = Some((count, 0));
+            true
+        }
+        Some(BrowserSeen::FoundAt(at)) => {
+            if let Some(found) = &mut lock(live).found {
+                found.1 = at;
+            }
             true
         }
         Some(BrowserSeen::Wish(wish)) => {
@@ -554,7 +568,7 @@ impl App {
         let wanted = match (&opened, &browsing.shown) {
             (Some(opened), _) => Some(opened.clone()),
             (None, Some(_)) => None,
-            (None, None) => asked.or(browsing.tabs.last()).map(|it| it.id.clone()),
+            (None, None) => asked.or(browsing.next_page()).map(|it| it.id.clone()),
         };
         if let Some((tab, view)) = opened.zip(browsing.next.take_if(|_| wanted.is_some())) {
             browsing.views.insert(tab, view);
@@ -573,6 +587,7 @@ impl App {
         (browsing.live, browsing.screening, browsing.pixels) =
             (Arc::default(), Arc::default(), Pixels::new());
         (browsing.shown, browsing.editing, browsing.address) = (Some(tab.clone()), false, TextEdit::new(""));
+        (browsing.zoomed, browsing.back_to) = (None, None);
         browsing.view = browsing.views.get(&tab).copied().unwrap_or(self.settings.browsing.view());
         browsing.side = None;
         browsing.size_page(false);
@@ -619,7 +634,7 @@ impl App {
         let url = if page.url == "about:blank" { String::new() } else { page.url };
         if let Some(tabs) = tabs {
             self.browser.take_tabs(tabs);
-            if let Some(tab) = self.browser.tabs.last().filter(|_| self.browser.shown.is_none()) {
+            if let Some(tab) = self.browser.next_page().filter(|_| self.browser.shown.is_none()) {
                 self.show_browser_tab(tab.id.clone());
             }
             self.follow_pages(false);
@@ -707,15 +722,6 @@ impl App {
         }
     }
 
-    /// Larger or smaller, or as large as it is by itself.
-    pub fn zoom_page(&mut self, larger: Option<bool>) {
-        let view = self.browser.view;
-        self.view_browser(match larger {
-            Some(larger) => view.zoomed(larger),
-            None => View { zoom: 100, ..view },
-        });
-    }
-
     /// The place of the picture changed: the page gets the same size.
     fn browser_laid_out(&mut self, width: f32, height: f32, scale: f32) {
         (self.browser.room, self.browser.floats) = ((width, height, scale), None);
@@ -759,28 +765,47 @@ impl App {
         self.browser.send(&BrowserInput::Move { x, y });
     }
 
-    fn press_in_page(&mut self, down: bool, button: PointerButton) {
+    /// Pressed and let go.
+    fn click_in_page(&mut self, button: PointerButton, mods: Mods) {
+        self.press_in_page(true, button, mods);
+        self.press_in_page(false, button, mods);
+    }
+
+    /// The buttons at the side of a mouse go through the pages of a tab.
+    fn step_in_pages(&mut self, forward: bool) {
+        let goes = {
+            let live = lock(&self.browser.live);
+            if forward { live.page.forward } else { live.page.back }
+        };
+        if goes {
+            self.browser.send(if forward { &BrowserInput::Forward } else { &BrowserInput::Back });
+        }
+    }
+
+    fn press_in_page(&mut self, down: bool, button: PointerButton, mods: Mods) {
+        let modifiers = held(mods);
         let browsing = &mut self.browser;
         let (x, y) = browsing.at;
         let clicks = if down {
             let now = Instant::now();
-            let near = |(was, (px, py), _): &(Instant, (f32, f32), u8)| {
-                now.duration_since(*was) < Duration::from_millis(500)
+            let near = |(was, (px, py), last, _): &(Instant, (f32, f32), PointerButton, u8)| {
+                *last == button
+                    && now.duration_since(*was) < Duration::from_millis(500)
                     && (px - x).abs() < 4.0
                     && (py - y).abs() < 4.0
             };
-            let clicks = browsing.pressed.filter(near).map_or(1, |it| it.2 % 3 + 1);
-            browsing.pressed = Some((now, (x, y), clicks));
+            let clicks = browsing.pressed.filter(near).map_or(1, |it| it.3 % 3 + 1);
+            browsing.pressed = Some((now, (x, y), button, clicks));
             browsing.held = button;
             clicks
         } else {
             browsing.held = PointerButton::None;
-            browsing.pressed.map_or(1, |it| it.2)
+            browsing.pressed.map_or(1, |it| it.3)
         };
         let input = if down {
-            BrowserInput::Press { x, y, button, clicks }
+            BrowserInput::Press { x, y, button, clicks, modifiers }
         } else {
-            BrowserInput::Release { x, y, button, clicks }
+            BrowserInput::Release { x, y, button, clicks, modifiers }
         };
         browsing.send(&input);
     }
@@ -808,14 +833,19 @@ impl App {
     }
 }
 
+/// The modifiers as the web counts them.
+fn held(mods: Mods) -> u8 {
+    let meta = mods.logo || (cfg!(target_os = "macos") && mods.cmd);
+    u8::from(mods.alt) | u8::from(mods.ctrl) << 1 | u8::from(meta) << 2 | u8::from(mods.shift) << 3
+}
+
 /// What the page gets for a key: text as it is written, other keys by their names on the web.
 pub fn input_of(event: &KeyEvent) -> Option<BrowserInput> {
     let mods = event.mods;
     let meta = mods.logo || (cfg!(target_os = "macos") && mods.cmd);
     // On Windows, AltGr arrives as Ctrl and Alt together, and writes.
     let shortcut = (mods.ctrl && !mods.alt) || meta;
-    let modifiers =
-        u8::from(mods.alt) | u8::from(mods.ctrl) << 1 | u8::from(meta) << 2 | u8::from(mods.shift) << 3;
+    let modifiers = held(mods);
     let character = |character: char| {
         let upper = character.to_ascii_uppercase();
         let code = match upper {

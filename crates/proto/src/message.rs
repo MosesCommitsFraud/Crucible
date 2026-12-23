@@ -1833,8 +1833,14 @@ mod tests {
         assert_eq!(BrowserSeen::decode(&BrowserSeen::Loaded.encode()), Some(BrowserSeen::Loaded));
         assert_eq!(BrowserSeen::decode(&[]), None);
         assert_eq!(BrowserSeen::decode(&[200, 1]), None);
-        let press = BrowserInput::Press { x: 4.5, y: 8.0, button: PointerButton::Left, clicks: 2 };
+        assert_eq!(BrowserSeen::decode(&BrowserSeen::FoundAt(3).encode()), Some(BrowserSeen::FoundAt(3)));
+        let (x, y, button) = (4.5, 8.0, PointerButton::Left);
+        let press = BrowserInput::Press { x, y, button, clicks: 2, modifiers: 2 };
         assert_eq!(BrowserInput::decode(&press.encode()), Some(press));
+        // As an older window sends it.
+        let old = br#"{"input":"press","x":4.5,"y":8.0,"button":"left","clicks":2}"#;
+        let press = BrowserInput::Press { x, y, button, clicks: 2, modifiers: 0 };
+        assert_eq!(BrowserInput::decode(old), Some(press));
         assert_eq!(BrowserInput::decode(b"{\"input\":\"jump\"}"), None);
     }
     use crate::ids::{ItemId, TurnId};

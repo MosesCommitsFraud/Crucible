@@ -37,6 +37,9 @@ impl Browsing {
     pub(super) fn take_tabs(&mut self, mut tabs: Vec<crucible_proto::BrowserTab>) {
         self.closing.retain(|it| tabs.iter().any(|tab| tab.id == *it));
         tabs.retain(|it| !self.closing.contains(&it.id));
+        if self.shown.as_ref().is_some_and(|shown| tabs.iter().all(|it| it.id != *shown)) {
+            self.back_to = self.opener();
+        }
         self.tabs = tabs;
         if self.fresh.as_ref().is_some_and(|it| self.has(it)) {
             self.fresh = None;
@@ -44,6 +47,25 @@ impl Browsing {
         if self.shown.as_ref().is_some_and(|it| !self.is_there(it)) {
             self.shown = None;
         }
+    }
+}
+
+impl Browsing {
+    #[cfg(test)]
+    pub fn next(&self) -> Option<&str> {
+        self.next_page().map(|it| it.id.as_str())
+    }
+
+    /// The page that opened the one that is shown.
+    fn opener(&self) -> Option<String> {
+        let shown = self.tabs.iter().find(|it| Some(&it.id) == self.shown.as_ref())?;
+        shown.opener.clone()
+    }
+
+    /// The one to show where none is: the one that had opened the last, or else the newest.
+    pub(super) fn next_page(&self) -> Option<&crucible_proto::BrowserTab> {
+        let opener = self.tabs.iter().find(|it| Some(&it.id) == self.back_to.as_ref());
+        opener.or(self.tabs.last())
     }
 }
 
@@ -106,7 +128,10 @@ impl App {
         let left = self.panel.shown.is_browser() && !all.contains(&self.panel.shown);
         if left {
             let shown = self.browser.shown.as_deref().map(|it| Tab::Page(Name::of(it)));
-            let shown = shown.filter(|it| all.contains(it)).or(all.last().copied());
+            // Whoever watched a page another one opened is back there once it closes.
+            let back = self.browser.back_to.as_deref().map(|it| Tab::Page(Name::of(it)));
+            let there = |it: &Tab| all.contains(it);
+            let shown = shown.filter(there).or(back.filter(there)).or(all.last().copied());
             // What a browser had that was started anew since then is gone. The user can still go somewhere.
             if let Some(shown) = shown.or_else(|| begun.then_some(Tab::Browser)) {
                 self.panel.show(shown);
@@ -157,6 +182,9 @@ impl App {
         }
         // Another thread's browser may have been shown last.
         self.open_browser();
+        // Whoever closes a page another one opened is back there.
+        let in_sight = gone.contains(&self.panel.shown).then(|| self.browser.opener()).flatten();
+        let back = in_sight.filter(|it| self.browser.has(it) && !pages.iter().any(|page| page.text() == it));
         for page in pages {
             let id = page.text().to_owned();
             let browsing = &mut self.browser;
@@ -168,6 +196,10 @@ impl App {
                 (browsing.shown, browsing.live, browsing.screening) = (None, Arc::default(), Arc::default());
             }
             self.act_on_browser(BrowserAct::Close { tab: id });
+        }
+        if let Some(back) = back {
+            self.panel.show(Tab::Page(Name::of(&back)));
+            self.show_browser_tab(back);
         }
     }
 }

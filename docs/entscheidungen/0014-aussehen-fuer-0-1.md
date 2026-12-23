@@ -55,6 +55,15 @@ Stand 23.12.2026. Anlass: Vor dem ersten Release soll Crucible an einigen Stelle
 - In den Glas-Themes scheint das Bild auch durch diese Seiten. Die Überschriften der Abschnitte scrollen dort mit, denn oben stehend müssten sie den Text unter sich mit einem Balken verdecken.
 - Wer etwas gemergt oder geschlossen hat und ob ein Review vom Team statt von einem selbst gewünscht ist, sagt der Dienst nicht. Deshalb steht beides nirgends.
 
+## Fenster und Eingabefelder
+
+**Entschieden:** Crucible zeichnet seine Titelleiste selbst, und die Fensterknöpfe stehen darin. Um die Eingabefelder für Nachrichten und Kommentare liegt kein weißer Rand.
+
+**Abgeleitet:**
+
+- Unter Windows und Linux stehen die Knöpfe rechts in der obersten Zeile, unter macOS links. Was die App dort zeigt, hält ihnen auf jeder Seite Platz frei, auch neben einem Pull Request.
+- Ist die Randfarbe eines dunklen Themes durchscheinend, bleibt es auch der Rand des Eingabefelds. Ein Test hält ihn in jedem mitgelieferten Theme leise.
+
 ## Die Seite über Crucible
 
 **Entschieden:** Sie sieht wieder aus wie vor dem Umbau: oben das Zeichen, der Name, ein Satz und die Version zum Kopieren, darunter die Angaben und die Arbeit anderer.

@@ -729,6 +729,17 @@ mod tests {
     }
 
     #[test]
+    fn no_white_line_is_around_the_composer_in_the_dark() {
+        for named in Named::ALL {
+            let wishes = Wishes { scene: Scene::of(named), ..Wishes::default() };
+            let theme = Theme::new(&named.tokens(true), true, wishes);
+            let field = on(theme.t.background, theme.composer);
+            let stands_out = ratio(on(field, theme.t.composer_edge), field);
+            assert!(stands_out < 1.4, "{named:?}: {stands_out}");
+        }
+    }
+
+    #[test]
     fn second_writing_can_be_read_on_the_line_that_is_pointed_at() {
         for named in Named::ALL {
             for dark in [true, false] {

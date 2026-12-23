@@ -208,8 +208,13 @@ impl Afar {
 
     /// Nothing stays of what was shown.
     pub fn clear(&mut self) {
-        let kept = std::mem::take(self.kept.get_mut());
-        self.held.extend(kept.into_values().filter_map(|it| it.file).map(|it| it.0));
+        for (path, it) in std::mem::take(self.kept.get_mut()) {
+            // One may have arrived just now, before the window has heard of it.
+            if let (State::Coming(number, _), Some(folder)) = (&it.state, &self.folder) {
+                self.held.push(folder.join(named(*number, &path)));
+            }
+            self.held.extend(it.file.map(|it| it.0));
+        }
         self.drop_held();
     }
 
@@ -406,6 +411,9 @@ mod tests {
         afar.make_room(5);
         assert!(!second.exists() && matches!(get(&afar, "b", None), Some(Here::At(_))));
 
+        get(&afar, "c.png", None);
+        let State::Coming(number, _) = afar.kept.borrow()["c.png"].state else { panic!("it is asked for") };
+        std::fs::write(data.path().join("fetched").join(named(number, "c.png")), b"late").unwrap();
         afar.clear();
         assert_eq!(data.path().join("fetched").read_dir().unwrap().count(), 0);
         drop(afar);

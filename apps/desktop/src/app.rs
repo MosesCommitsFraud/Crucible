@@ -1759,6 +1759,7 @@ impl App {
             Event::Thread(thread) => self.mind_change(thread.id),
             Event::Defaults(_) => self.defaults_known(),
             Event::Trees(_) => self.trees_known(),
+            Event::ProjectRemoved(it) => self.project_is_gone(*it),
             Event::Project(it) => {
                 self.became(it.id);
                 self.name_known();
@@ -2921,7 +2922,6 @@ impl App {
         self.run(Command::SetTerms { terms });
     }
 
-    /// Nothing in its folder changes. Only a project without threads can go.
     /// Without a project they are those for all projects.
     pub fn set_actions(&mut self, project: Option<ProjectId>, actions: Vec<ProjectAction>) {
         match project {

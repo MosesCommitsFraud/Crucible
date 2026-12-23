@@ -48,7 +48,10 @@ pub fn read(project: &Path) -> Result<Vec<ProjectAction>, ()> {
 
 /// Whether the user sees all of a command as it is: some signs hide others or turn their order around.
 fn is_said(it: &str) -> bool {
-    let hides = |it: char| matches!(it, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
+    let hides = |it: char| {
+        matches!(it, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}')
+            || matches!(it, '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+    };
     it.chars().all(|it| !hides(it) && (!it.is_control() || matches!(it, '\n' | '\t')))
 }
 
@@ -88,6 +91,7 @@ mod tests {
             serde_json::json!({ "actions": [one("a", "")] }).to_string(),
             serde_json::json!({ "actions": [one("a", "b"), one("a", "c")] }).to_string(),
             serde_json::json!({ "actions": [one("a", "echo \u{202e}b")] }).to_string(),
+            serde_json::json!({ "actions": [one("a", "echo \u{e0041}")] }).to_string(),
             serde_json::json!({ "actions": [one("a\nb", "c")] }).to_string(),
             format!("{{ \"actions\": [] }}{}", " ".repeat(LONGEST_FILE as usize)),
         ] {

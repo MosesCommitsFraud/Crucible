@@ -294,7 +294,10 @@ fn offered(app: &App, project: &Project, look: &Look, layer: &mut Vec<El>) -> Op
     let menu = offered.into_iter().enumerate().fold(menu, |menu, (at, it)| {
         let taken = it.clone();
         // A command of several lines is shown in full in the dialog.
-        let command = it.command.lines().next().unwrap_or_default().to_owned();
+        let command = match it.command.trim().split_once('\n') {
+            Some((first, _)) => format!("{} …", first.trim_end()),
+            None => it.command.trim().to_owned(),
+        };
         let sign = icon(glyph(it.sign), size::ICON).color(t.muted_foreground).a11y_hidden();
         let item = MenuItem::new(it.name.clone()).key(format!("offered-{at}")).lead(sign);
         menu.item(item.description(command).on_select_tx(move |app: &mut App, tx: &mut Tx| {

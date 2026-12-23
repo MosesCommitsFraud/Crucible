@@ -101,7 +101,13 @@ impl App {
         !self.state.threads.values().any(used)
     }
 
-    /// Takes a project off the list once the user is sure.
+    /// Another window may have removed it while this one still asks.
+    pub fn project_is_gone(&mut self, project: ProjectId) {
+        self.doubt.take_if(|it| *it == Doubt::Project(project));
+        self.declared.remove(&project);
+    }
+
+    /// Takes a project off the list once the user is sure. Nothing in its folder changes.
     pub fn remove_project(&mut self, project: ProjectId) {
         self.doubt = Some(Doubt::Project(project));
     }

@@ -1,6 +1,7 @@
 //! Projects that are the same repository are one.
 
-use crucible_proto::{Load, ProjectId, Repository};
+use crucible_client::Update;
+use crucible_proto::{Event, Load, ProjectId, Repository};
 use rune::Key;
 
 use super::{Window, scene, texts};
@@ -195,6 +196,12 @@ fn a_checkout_is_removed_in_its_own_row_once_the_user_is_sure() {
     assert!(window.shows(texts().remove_checkout_why));
     window.press(Key::Escape);
     window.settle();
+    assert_eq!(window.rt.state.doubt, None);
+    // Nothing is asked about one that is gone.
+    window.rt.update(move |app, _| {
+        app.remove_project(there);
+        app.hear(Update::Event { seq: 90, event: Event::ProjectRemoved(there) }.into());
+    });
     assert_eq!(window.rt.state.doubt, None);
 }
 

@@ -127,6 +127,14 @@ fn a_profile_is_made_named_used_and_removed() {
     beside(&mut window, Cookies::Named(second));
     let place = |window: &Window| window.rt.state.browser.place.clone().unwrap().1.2;
     assert_eq!(place(&window), Some(Cookies::Named(second)));
+    window.click(&format!("/profile-{id}/profile-{id}-menu-trigger"));
+    window.settle();
+    window.click("/clear");
+    window.settle();
+    window.click("/act");
+    window.rt.update(move |app, _| app.profile_cleared(Cookies::Named(id), true));
+    window.settle();
+    assert!(window.shows(&texts().profile_cleared.replacen("{}", "Work", 1)));
     // It only goes once what it kept is deleted.
     let remove = |window: &mut Window, done: bool| {
         window.click(&format!("/profile-{second}/profile-{second}-menu-trigger"));

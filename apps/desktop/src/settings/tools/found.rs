@@ -5,7 +5,7 @@ use crucible_proto::{McpFound, McpSource};
 use rune::{El, LiveRegion, Tx, row};
 
 use super::super::line;
-use super::super::lines::{List, card, headed};
+use super::super::lines::{List, card, headed, held};
 use super::{head, quiet, server};
 use crate::app::App;
 use crate::mcp::is_set_up;
@@ -39,7 +39,7 @@ pub fn group(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             let said = reason::said(failure, texts);
             (vec![line(look, texts.mcp_unread, Some(&said)).key("unread").child(again)], None)
         }
-        Some(Ok(found)) if found.is_empty() => {
+        Some(Ok(found)) if found.is_empty() && unread(app, found, look).is_empty() => {
             (vec![line(look, texts.mcp_none_found, Some(texts.mcp_none_found_detail)).key("none")], None)
         }
         Some(Ok(found)) => listed(app, found, look, layer),
@@ -73,8 +73,31 @@ fn listed(app: &App, found: &[McpFound], look: &Look, layer: &mut Vec<El>) -> (V
     shown.retain(|(_, it)| from.is_none_or(|from| it.from.iter().any(|it| it.agent == from)));
     // What can still be taken over comes first.
     shown.sort_by_key(|(_, it)| is_set_up(&it.setup, own));
-    let rows = shown.into_iter().map(|(at, it)| one(app, at, it, is_set_up(&it.setup, own), look)).collect();
-    (rows, filter)
+    let rows = shown.into_iter().map(|(at, it)| one(app, at, it, is_set_up(&it.setup, own), look));
+    let gone = if from.is_none() { unread(app, found, look) } else { Vec::new() };
+    (rows.chain(gone).collect(), filter)
+}
+
+/// Those that no agent gets and that stand in no file Crucible reads, such as those of a plugin.
+fn unread(app: &App, found: &[McpFound], look: &Look) -> Vec<El> {
+    let barred = app.set_up.troubles.barred.iter().filter(|it| app.is_barred(it));
+    let gone = barred.filter(|name| !found.iter().any(|it| it.setup.name == **name));
+    let one = |name: &String| {
+        let row = line(look, name, Some(look.texts.server_barred)).key(format!("barred-{name}"));
+        row.child(back(name, look))
+    };
+    gone.map(one).collect()
+}
+
+/// Lets the agents load it again.
+fn back(name: &str, look: &Look) -> El {
+    let (texts, name) = (look.texts, name.to_owned());
+    let button = Button::new(texts.server_back)
+        .said(&texts.server_back_named.replacen("{}", &name, 1))
+        .kind(Kind::Outline)
+        .size(Size::Sm)
+        .build(look, move |app: &mut App| app.bar_server(&name, false));
+    held(look, button.key("back"))
 }
 
 fn one(app: &App, at: usize, found: &McpFound, added: bool, look: &Look) -> El {
@@ -84,7 +107,9 @@ fn one(app: &App, at: usize, found: &McpFound, added: bool, look: &Look) -> El {
         it.project.as_ref().map_or_else(|| name.to_owned(), |project| format!("{name} · {project}"))
     };
     let places: Vec<String> = found.from.iter().map(place).collect();
+    let barred = app.is_barred(&found.setup.name);
     let said = match () {
+        () if barred => texts.server_barred_from,
         () if added => texts.mcp_there,
         () if found.unsupported => texts.mcp_sse,
         () => texts.mcp_from,
@@ -93,7 +118,7 @@ fn one(app: &App, at: usize, found: &McpFound, added: bool, look: &Look) -> El {
     let signs = row().key("signs").h(16.0).gap(4.0).center_y().children(signs).a11y_hidden();
     let said = quiet(look, said.replacen("{}", &places.join(", "), 1)).grow(1.0).w(0.0);
     let note = row().w_full().gap(6.0).items_start().child(signs).child(said);
-    let act = (!added && !found.unsupported).then(|| {
+    let act = (!added && !found.unsupported && !barred).then(|| {
         let server = found.clone();
         Button::new(texts.mcp_take)
             .said(&texts.mcp_take_named.replacen("{}", &found.setup.name, 1))
@@ -103,5 +128,6 @@ fn one(app: &App, at: usize, found: &McpFound, added: bool, look: &Look) -> El {
             .build(look, move |app: &mut App| app.import_mcp(&server))
             .key("take")
     });
-    server(look, &found.setup, Some(note)).key(format!("found-{at}")).children(act)
+    let back = barred.then(|| back(&found.setup.name, look));
+    server(look, &found.setup, Some(note)).key(format!("found-{at}")).children(act).children(back)
 }

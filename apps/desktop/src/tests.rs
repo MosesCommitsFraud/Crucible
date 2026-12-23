@@ -428,6 +428,8 @@ impl Window {
 /// What the windows are written in here: the language of the system, which is not the same everywhere.
 /// Unless a test chose the language itself.
 fn speak(app: &mut App) {
+    // What is said in a toast is written before anything is drawn.
+    app.language = rune::system_languages().into_iter().next();
     if let (Language::System, Some(language)) = (app.settings.language, demo::language()) {
         app.settings.language = language;
     }
@@ -6249,6 +6251,80 @@ fn settings_are_found_by_their_name() {
     window.press(Key::Escape);
     window.press(Key::Escape);
     assert_eq!(window.rt.state.page, None);
+}
+
+#[test]
+fn settings_are_found_by_other_words_and_light_up() {
+    let mut window = Window::sized((1280.0, 700.0), |app| *app = scene("settings"));
+    window.settle();
+    window.click("/search/text/settings-search");
+    let first = |window: &Window| {
+        let hit = window.rt.elements().into_iter().find(|it| it.path.ends_with("/hits/hit-0"));
+        hit.and_then(|it| it.label.map(|it| it.to_string())).unwrap_or_default()
+    };
+    // What has it in its name comes before what is only on the page of that name.
+    window.press(Key::Text(texts().thread_rows.to_lowercase()));
+    window.settle();
+    assert_eq!(first(&window), texts().thread_rows);
+    for (word, name) in [("caffeinate", texts().stays_awake), ("ruhezustand", texts().stays_awake)] {
+        window.press(Key::Escape);
+        window.press(Key::Text(word.into()));
+        window.settle();
+        assert_eq!(first(&window), name, "{word}");
+    }
+    window.press(Key::Enter);
+    window.settle();
+    assert_eq!(window.rt.state.page, Some(Page::Threads));
+    let line = "/background/rows/awake";
+    let focused =
+        |window: &Window| window.rt.elements().iter().any(|it| it.focused && it.path.ends_with(line));
+    let lit =
+        |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with(&format!("{line}/light")));
+    assert!(focused(&window) && lit(&window));
+    // From there Tab goes on to its switch, and the light is gone.
+    window.press(Key::Tab);
+    window.settle();
+    assert!(!lit(&window));
+    let switch = |it: &ElementInfo| it.focused && it.path.contains(&format!("{line}/"));
+    assert!(window.rt.elements().iter().any(switch));
+}
+
+#[test]
+fn restoring_the_settings_names_what_goes_and_asks_the_daemon_too() {
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        window.rt.update(|app, _| {
+            app.show_page(Page::General);
+            app.ask_writing();
+        });
+        window.until(|app| app.writing.is_some());
+        window.settle();
+        let awake = !Terms::default().awake;
+        window.rt.update(|app, _| {
+            app.settings.sure.archive = !app.settings.sure.archive;
+            app.change_terms(|it| it.awake = awake);
+            let short = app.writing.as_ref().unwrap().writer.clone().unwrap_or(Chosen {
+                account: "scripted".into(),
+                model: "small".into(),
+                effort: None,
+                extras: Default::default(),
+            });
+            app.set_writing(|it| it.writer = Some(short));
+        });
+        window.until(|app| app.state.terms.awake == awake);
+        window.settle();
+        window.click("/restore");
+        window.settle();
+        let texts = texts();
+        // The tests may speak a language of their own.
+        let spoken = (window.rt.state.settings.language != Language::System).then_some(texts.any_language);
+        let names = [texts.asks_archive, texts.stays_awake, texts.writer_model];
+        let names = spoken.into_iter().chain(names).collect::<Vec<_>>().join(", ");
+        assert!(window.shows(&texts.restore_settings_why.replacen("{}", &names, 1)));
+        window.click("/buttons/act");
+        window.until(|app| app.state.terms == Terms::default());
+        assert!(!window.rt.state.has_changed_settings());
+    });
 }
 
 #[test]

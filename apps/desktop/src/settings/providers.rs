@@ -209,6 +209,10 @@ fn state(app: &App, account: &Account, look: &Look) -> State {
         Some(_) if account.signed_out => is(texts.signed_out, None, red),
         Some(problem) => is(texts.account_troubled, Some(problem), yellow),
         None if account.same_as.is_some() => is(&same_login(app, account, look), None, yellow),
+        None if account.endpoint.is_some() => {
+            let host = account.endpoint.as_deref().unwrap_or_default();
+            is(&format!("{} · {} ({host})", texts.authenticated, texts.own_endpoint), None, None)
+        }
         None => match &account.plan {
             Some(plan) => is(&format!("{} · {plan}", texts.authenticated), None, None),
             None if account.signs_in => is(texts.authenticated, None, None),

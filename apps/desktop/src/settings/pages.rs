@@ -209,6 +209,7 @@ impl App {
 
     pub fn show_page(&mut self, page: Page) {
         self.page = Some(page);
+        self.jumped = None;
         self.binding = Default::default();
         self.picks.clear();
         self.popped = None;
@@ -248,6 +249,7 @@ impl App {
             Page::Mcp => {
                 self.look_at_mcp();
                 self.find_mcp();
+                self.look_at_troubles();
                 self.ask_machine();
             }
             Page::Browser => {

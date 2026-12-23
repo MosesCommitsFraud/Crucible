@@ -63,6 +63,8 @@ pub struct Fields {
     shadow: TextEdit,
     arguments: TextEdit,
     window: TextEdit,
+    /// What stands there for it was not taken.
+    pub rejected: bool,
     pub variables: Vec<Row>,
     /// Takes what is typed into a row that is gone.
     spare: TextEdit,
@@ -130,6 +132,7 @@ impl Fields {
             shadow: TextEdit::new(setup.shadow),
             arguments: TextEdit::new(setup.arguments),
             window: TextEdit::new(setup.window),
+            rejected: false,
             variables: setup.variables.into_iter().map(row).collect(),
             spare: TextEdit::default(),
         }
@@ -170,6 +173,10 @@ impl Fields {
             .any(|it| it.focused)
     }
 
+    fn window_fits(&self) -> bool {
+        AccountSetup { window: self.window.text.trim().to_owned(), ..Default::default() }.window_fits()
+    }
+
     /// What the daemon is to know. While a variable is wrong, all of them stay what they are.
     fn setup(&self, known: &AccountSetup) -> AccountSetup {
         let said = |it: &TextEdit| it.text.trim().to_owned();
@@ -183,12 +190,13 @@ impl Fields {
             Some(Variable { name, value, secret: it.secret, from: it.from() })
         });
         let wrong = self.variables.iter().any(Row::wrong);
+        let window = if self.window_fits() { said(&self.window) } else { known.window.clone() };
         AccountSetup {
             program: said(&self.program),
             home: said(&self.home),
             shadow: said(&self.shadow),
             arguments: said(&self.arguments),
-            window: said(&self.window),
+            window,
             variables: if wrong { known.variables.clone() } else { named.collect() },
             ..known.clone()
         }
@@ -253,6 +261,9 @@ impl App {
                 new.variables.push(draft.clone());
             }
         }
+        if same && old.rejected {
+            (new.window, new.rejected) = (old.window.clone(), true);
+        }
         self.agents.care.fields = new;
     }
 
@@ -265,7 +276,8 @@ impl App {
 
     /// Sends what was typed, if it says something new.
     pub fn keep_account(&mut self) {
-        let fields = &self.agents.care.fields;
+        let fields = &mut self.agents.care.fields;
+        fields.rejected = !fields.window_fits();
         let Some(account) = self.accounts.iter().find(|it| it.id == fields.account) else { return };
         let id = account.id.clone();
         let name = fields.name.text.trim().to_owned();

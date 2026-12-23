@@ -163,6 +163,8 @@ pub enum News {
     /// The MCP servers set up in Crucible, or why a change of them failed.
     Mcp(Result<Vec<crucible_proto::McpSetup>, Failure>),
     McpFound(Result<Vec<crucible_proto::McpFound>, Failure>),
+    /// The names of those that no agent gets, and those that do not work.
+    McpTroubles(Result<(Vec<String>, Vec<crucible_proto::McpTrouble>), Failure>),
     /// The answer to the call of this number.
     McpSign(u64, Result<Reply, Failure>),
     /// The accounts of a password manager to read from, or why a change of them failed.
@@ -2898,11 +2900,16 @@ async fn serve(
                 Some(Wish::Mcp(call)) => {
                     let (client, report) = (client.clone(), report.clone());
                     let finds = matches!(call, Call::McpFound);
+                    let troubles = matches!(call, Call::McpTroubles | Call::BarServer { .. });
                     tokio::spawn(async move {
                         report(match client.call(call).await {
                             Ok(Reply::McpSetups { servers }) => News::Mcp(Ok(servers)),
                             Ok(Reply::McpFound { servers }) => News::McpFound(Ok(servers)),
+                            Ok(Reply::McpTroubles { barred, troubles }) => {
+                                News::McpTroubles(Ok((barred, troubles)))
+                            }
                             Err(error) if finds => News::McpFound(Err(error.into())),
+                            Err(error) if troubles => News::McpTroubles(Err(error.into())),
                             Ok(_) => News::Mcp(Err(Reason::Unknown.into())),
                             Err(error) => News::Mcp(Err(error.into())),
                         });

@@ -11,7 +11,7 @@ use rune_kit::{
 
 use super::{DAY, HOUR, MINUTE, day_of, local, moment};
 use crate::app::App;
-use crate::settings::Page;
+use crate::settings::{Page, Place};
 use crate::sheet::Sheet;
 
 const WIDTH: f32 = 448.0;
@@ -134,7 +134,8 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
     let edit = Button::new(texts.edit_snooze_options).glyph(&icons::SETTINGS_2).kind(Kind::GhostMuted);
     let edit = edit.build(look, |app: &mut App, tx: &mut Tx| {
         app.snoozing = None;
-        app.go_to_setting(Page::Threads, Some(OPTIONS.to_owned()), tx);
+        let name = texts.snooze_options.to_owned();
+        app.go_to_setting(Place { page: Page::Threads, name, line: Some(OPTIONS.to_owned()) }, tx);
     });
     let buttons = vec![
         edit.key("options"),

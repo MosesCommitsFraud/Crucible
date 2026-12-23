@@ -87,7 +87,9 @@ impl Claude {
     fn look(&self) {
         let _turn = self.program.turn();
         let Some(program) = self.program.path() else { return self.account.gone(MISSING) };
-        let found = install::inspect(&program, &self.environment());
+        let environment = self.environment();
+        let endpoint = install::endpoint(self.folder().as_deref(), &environment);
+        let found = install::inspect(&program, &environment, endpoint.is_some());
         let mut account = self.account.lock();
         account.signs_in = true;
         account.missing = false;
@@ -96,6 +98,7 @@ impl Claude {
         account.who = found.who;
         account.plan = found.plan;
         account.email = found.email;
+        account.endpoint = endpoint;
         tell(&mut account, found.models, found.limits);
     }
 }
@@ -220,6 +223,7 @@ fn undetected(installed: bool) -> Account {
         signed_out: false,
         plan: None,
         email: None,
+        endpoint: None,
         signs_out: false,
         setup: None,
         problem: (!installed).then(|| MISSING.into()),

@@ -12,6 +12,7 @@ use crucible_proto::{
 use super::*;
 
 mod guides;
+mod troubles;
 mod writing;
 
 /// Counts the sessions of the scripted provider and says what the test wants about their background work.

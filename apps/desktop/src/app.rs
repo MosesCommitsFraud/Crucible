@@ -521,6 +521,8 @@ pub struct App {
     pub page_search: TextEdit,
     /// Which of the settings that were found is chosen.
     pub page_hit: usize,
+    /// Where that led.
+    pub jumped: Option<crate::settings::Jump>,
     /// Whether the search covers the page in a narrow window.
     pub page_searching: bool,
     /// Whether to ask before the settings go back to what they were at first.
@@ -882,6 +884,7 @@ impl App {
             contrast: None,
             page_search: TextEdit::new(""),
             page_hit: 0,
+            jumped: None,
             page_searching: false,
             restoring_settings: false,
             arranging: crate::settings::Arranging::default(),
@@ -1243,6 +1246,8 @@ impl App {
             | self.keep_beyond(now, tx)
             | self.keep_toasts(tx)
             | self.keep_quitting(tx)
+            | self.keep_jump(now, tx)
+            | self.keep_uses(now, tx)
             | self.keep_recent(now, tx)
             | self.keep_zoom(tx)
             | self.keep_checkout(now, tx)
@@ -1451,6 +1456,7 @@ impl App {
             }
             News::Mcp(answer) => self.mcp_known(answer),
             News::McpFound(answer) => self.set_up.found = Some(answer),
+            News::McpTroubles(answer) => self.troubles_known(answer),
             News::McpSign(number, answer) => self.mcp_signs_said(number, answer),
             News::SecretStores(answer) => self.secret_stores_known(answer),
             News::SecretChecked(secret, answer) => self.secret_checked(&secret, answer),

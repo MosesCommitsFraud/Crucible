@@ -270,6 +270,7 @@ fn undetected(installed: bool) -> Account {
         signed_out: false,
         plan: None,
         email: None,
+        endpoint: None,
         signs_out: false,
         setup: None,
         problem: (!installed).then(|| MISSING.into()),

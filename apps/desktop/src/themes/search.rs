@@ -362,9 +362,13 @@ impl App {
 
     fn installed_themes(&mut self, fetched: Result<Vec<Theme>, Fault>) {
         let Some(installing) = self.searching().and_then(|it| it.0.installing.take()) else { return };
-        let put = |themes| self.themes.replace(&installing.of.collection(), &installing.before, themes);
+        let put = |themes: Vec<Theme>| {
+            let names: Vec<_> = themes.iter().map(|it| it.name.clone()).collect();
+            self.themes.replace(&installing.of.collection(), &installing.before, themes).map(|()| names)
+        };
         match fetched.and_then(put) {
-            Ok(()) => {
+            Ok(names) => {
+                self.say_themes(&names, !installing.before.is_empty());
                 self.settle_halves();
                 self.themes.adding = None;
             }

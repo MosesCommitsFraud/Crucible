@@ -1,6 +1,6 @@
 //! The page about the MCP servers, with nothing on it and with some of everything.
 
-use crucible_proto::{McpFound, McpSetup, McpSign, McpSource, ToolLeave};
+use crucible_proto::{McpFound, McpSetup, McpSign, McpSource, McpTrouble, ToolLeave};
 
 use super::*;
 use crate::mcp::Which;
@@ -14,6 +14,25 @@ pub const SCENES: &[Scene] = &[
         app.hear(News::McpFound(Ok(Vec::new())));
     }),
     ("mcp", |app| some(app)),
+    ("mcp-troubles", |app| {
+        some(app);
+        let thread = app.open.unwrap_or_else(ThreadId::new);
+        let trouble = |name: &str, account: &str, signs_in: bool| McpTrouble {
+            name: name.into(),
+            account: account.into(),
+            project: None,
+            thread,
+            signs_in,
+            problem: (!signs_in).then(|| "MCP startup failed: program not found".into()),
+            can_go: true,
+        };
+        let troubles = vec![
+            trouble("docs", "codex", false),
+            trouble("linear", "claude", true),
+            trouble("notes", "codex", false),
+        ];
+        app.hear(News::McpTroubles(Ok((vec!["Search".into(), "canvas".into()], troubles))));
+    }),
     ("mcp-edit", |app| {
         some(app);
         app.edit_mcp(&tracker());

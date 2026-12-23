@@ -81,6 +81,11 @@ impl App {
         self.toasts.step(ToastEvent::Shown { key, options, secs: Some(STAYS_SHORT), now });
     }
 
+    /// Something went well that the user may not see where it happened.
+    pub fn say_done(&mut self, title: &str, name: &str) {
+        self.say(title.replacen("{}", name, 1), None, Tone::Good);
+    }
+
     /// Says what came of a guide that the user does not look at.
     pub fn say_of_guide(&mut self, run: Run, tone: Tone) {
         let now = self.seconds();

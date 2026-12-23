@@ -70,7 +70,23 @@ pub fn line(draft: &Draft, role: Role, look: &Look, layer: &mut Vec<El>) -> El {
         .height(30.0)
         .build(&low(look, 9.0, size::SMALL_RADIUS))
         .key("code");
-    let words = text(words).font(font::UI).color(t.muted_foreground).truncate();
+    let (does, help) =
+        if chosen { (texts.hide_uses, texts.hide_uses_why) } else { (texts.show_uses, texts.show_uses_why) };
+    let words = row()
+        .key("uses")
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(size::TARGET)
+        .center_y()
+        .radius(size::SMALL_RADIUS)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(does.replacen("{}", words, 1))
+        .help(help.replacen("{}", words, 1))
+        .focusable(true)
+        .focus_ring(2.0, -2.0, look.focus)
+        .on_press(move |app: &mut App| app.show_uses(role))
+        .child(text(words).font(font::UI).color(t.muted_foreground).truncate());
     let line = row()
         .key(role.name())
         .w_full()
@@ -80,7 +96,7 @@ pub fn line(draft: &Draft, role: Role, look: &Look, layer: &mut Vec<El>) -> El {
         .gap(8.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .child(row().grow(1.0).min_w(0.0).child(words))
+        .child(words)
         .child(popover.build(&look.theme.kit, layer))
         .child(field);
     if chosen { line.fill(t.accent.alpha(t.accent.a * 0.6)).border(1.0, t.ring) } else { line }

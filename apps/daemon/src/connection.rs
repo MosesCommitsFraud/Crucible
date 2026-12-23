@@ -810,6 +810,8 @@ async fn read(
                 continue;
             }
             Call::Skills { account, project } => engine.skills(account, project).await,
+            Call::McpTroubles => engine.mcp_troubles(None).await,
+            Call::BarServer { name, barred } => engine.mcp_troubles(Some((name, barred))).await,
             Call::SwitchServer { account, name, on } => engine.switch_server(account, name, on).await,
             Call::PauseAgents { paused } => engine.pause_agents(paused).await,
             Call::Tasks => engine.task_links().await,

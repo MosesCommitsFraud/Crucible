@@ -16,6 +16,7 @@ mod collections;
 mod draft;
 mod families;
 mod file;
+mod inspect;
 mod mixer;
 mod names;
 mod panel;

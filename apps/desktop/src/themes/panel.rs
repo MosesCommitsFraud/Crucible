@@ -12,7 +12,7 @@ use rune_kit::{FieldMetrics, Kit, Switch, TextInput};
 
 use super::draft::{Draft, Place, TWO};
 use super::families::{Group, fits, name};
-use super::mixer;
+use super::{inspect, mixer};
 use crate::app::App;
 
 /// How far it stays from the edges of the window, and what it needs at least once it was resized.
@@ -70,6 +70,7 @@ impl Place {
 pub fn panel(app: &App, look: &Look, room: (f32, f32), layer: &mut Vec<El>) {
     let Some(draft) = &app.themes.draft else { return };
     let (t, texts) = (&look.theme.t, look.texts);
+    inspect::over(draft, look, layer);
     let place = draft.place;
     let (wide, high) = place.size(room);
     let title = if draft.is_new() { texts.create_theme } else { texts.edit_theme };
@@ -112,7 +113,14 @@ pub fn panel(app: &App, look: &Look, room: (f32, f32), layer: &mut Vec<El>) {
     };
     let dialog = Dialog::new("theme-editor").open(true).modal(false).content_key("theme-editor").label(title);
     // Escape means the editor only while the keyboard is in it, and else what lies below.
-    let dialog = if draft.focused { dialog.on_close(App::close_draft) } else { dialog };
+    let picking = draft.inspect.picking;
+    let dialog = if picking {
+        dialog.on_close(App::pick_from_window)
+    } else if draft.focused {
+        dialog.on_close(App::close_draft)
+    } else {
+        dialog
+    };
     // While it faded in, what is below it would be seen sharp.
     let [around, surface] = [around, surface].map(|it| it.transition(Transition::none()));
     dialog.layer_box(around).content(surface).build(layer);
@@ -122,7 +130,16 @@ pub fn panel(app: &App, look: &Look, room: (f32, f32), layer: &mut Vec<El>) {
 fn head(draft: &Draft, title: &'static str, look: &Look, room: (f32, f32)) -> El {
     let (t, texts, small) = (&look.theme.t, look.texts, draft.place.small);
     let hint = (!small).then(|| {
-        let said = draft.at.map_or(texts.select_color, |it| name(it, texts));
+        let uses = |role| {
+            let count = draft.inspect.uses();
+            let said = if count == 1 { texts.color_used_once } else { texts.color_used };
+            said.replacen("{color}", name(role, texts), 1).replacen("{count}", &count.to_string(), 1)
+        };
+        let said = match draft.at {
+            _ if draft.inspect.picking => texts.select_element.to_owned(),
+            Some(role) => uses(role),
+            None => texts.select_color.to_owned(),
+        };
         text(said).key("hint").font(font::SMALL).color(t.muted_foreground).truncate().shrink()
     });
     let (glyph, said) = if small {
@@ -137,6 +154,15 @@ fn head(draft: &Draft, title: &'static str, look: &Look, room: (f32, f32)) -> El
             (it.mixing, it.typed) = (None, None);
         }
     });
+    let picking = draft.inspect.picking;
+    let (words, said, help) = if picking {
+        (texts.cancel, texts.stop_picking, texts.stop_picking_why)
+    } else {
+        (texts.pick_color, texts.pick_color_named, texts.pick_color_why)
+    };
+    let pick = Button::new(words).glyph(&icons::MOUSE_POINTER_2).said(said).help(help).size(Size::Xs);
+    let pick = pick.kind(if picking { Kind::Secondary } else { Kind::Ghost }).on(picking);
+    let pick = pick.build(look, App::pick_from_window);
     let close = sign(&icons::X, texts.close_editor).build(look, App::close_draft);
     row()
         .key("head")
@@ -162,6 +188,7 @@ fn head(draft: &Draft, title: &'static str, look: &Look, room: (f32, f32)) -> El
                 .child(text(title).key("words").font(font::UI_MEDIUM).color(t.foreground).role("heading"))
                 .children(hint),
         )
+        .child(pick.key("pick"))
         .child(fold.key("fold"))
         .child(close.key("close"))
 }

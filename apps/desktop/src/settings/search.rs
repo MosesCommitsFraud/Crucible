@@ -1,20 +1,36 @@
-//! Finds anything that can be set by its name.
+//! Finds anything that can be set by its name, by other words for it and by the page it is on.
 
-use crucible_kit::Texts;
+use std::cmp::Reverse;
+
+use crucible_kit::{ENGLISH, Texts};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 
 use super::Page;
 use crate::app::App;
 use crate::{overview, shortcuts};
 
+pub mod jump;
+mod terms;
+
 /// The field that looks through all pages.
 pub(super) const SEARCH: &str = "settings-search";
 
-/// Something that can be set, with the page it is on and the key of its line there, if it has one.
+/// Something that can be set, or a whole page, with the page it is on and the key of its line there, if it has one.
+#[derive(Clone)]
 pub struct Place {
     pub page: Page,
     pub name: String,
     pub line: Option<String>,
+}
+
+impl Place {
+    /// Other words for it, in English and in German.
+    pub fn terms(&self) -> [&'static str; 2] {
+        match &self.line {
+            Some(line) => terms::of_line(line),
+            None => terms::of_page(self.page),
+        }
+    }
 }
 
 /// Everything the search knows.
@@ -204,31 +220,53 @@ pub fn leads(app: &App, texts: &Texts) -> Vec<(Page, String)> {
     places(app, texts).into_iter().filter_map(|it| Some((it.page, it.line?))).collect()
 }
 
-/// What fits the words, or nothing while there are none.
+/// How well a name fits, if it does at all.
+fn fits(name: &str, search: &str) -> u8 {
+    match name {
+        _ if name == search => 5,
+        _ if name.starts_with(search) => 4,
+        _ if name.contains(search) => 3,
+        _ if search.split(' ').all(|it| name.contains(it)) => 2,
+        _ => 0,
+    }
+}
+
+/// `english` is how the place is called there, by which it is found in every language.
+fn rank(place: &Place, english: &str, texts: &Texts, search: &str) -> Option<u8> {
+    let names = [place.name.to_lowercase(), english.to_lowercase()];
+    let page = place.page;
+    let pages = [page.name(texts).to_lowercase(), page.name(&ENGLISH).to_lowercase()];
+    let fields = || names.iter().chain(&pages).map(String::as_str).chain(place.terms());
+    if !search.split(' ').all(|word| fields().any(|it| it.contains(word))) {
+        return None;
+    }
+    let whole = u8::from(fields().any(|it| it.contains(search)));
+    names.iter().map(|it| fits(it, search)).max().map(|it| it.max(whole))
+}
+
+/// What fits the words, the best first, or nothing while there are none.
 pub(super) fn found(app: &App, texts: &Texts) -> Vec<Place> {
     let search = app.page_search.text.to_lowercase();
-    let words: Vec<_> = search.split_whitespace().collect();
-    if words.is_empty() {
+    let search = search.split_whitespace().collect::<Vec<_>>().join(" ");
+    if search.is_empty() {
         return Vec::new();
     }
-    let mut places = places(app, texts);
-    places.retain(|it| {
-        let name = it.name.to_lowercase();
-        words.iter().all(|word| name.contains(word))
-    });
-    places
+    let both = places(app, texts).into_iter().zip(places(app, &ENGLISH));
+    let ranked = both.filter_map(|(it, english)| Some((rank(&it, &english.name, texts, &search)?, it)));
+    let mut ranked: Vec<_> = ranked.collect();
+    ranked.sort_by_key(|it| Reverse(it.0));
+    ranked.into_iter().map(|it| it.1).collect()
 }
 
 impl App {
-    pub fn go_to_setting(&mut self, page: Page, line: Option<String>, tx: &mut Tx) {
+    pub fn go_to_setting(&mut self, Place { page, name, line }: Place, tx: &mut Tx) {
         self.stop_searching_settings();
         if page == Page::Projects || page == Page::Storage {
             self.show_scope(None);
         }
         self.show_page(page);
         if let Some(line) = line {
-            self.unfold_setting(&line);
-            tx.scroll_into_view(line);
+            self.jump_to(line, name, tx);
         }
     }
 
@@ -273,7 +311,7 @@ impl App {
             Key::Up => self.page_hit = (at + count - 1) % count,
             Key::Enter => {
                 if let Some(it) = found.into_iter().nth(at) {
-                    self.go_to_setting(it.page, it.line, tx);
+                    self.go_to_setting(it, tx);
                 }
                 return true;
             }

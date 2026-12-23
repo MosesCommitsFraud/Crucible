@@ -37,6 +37,7 @@ mod picture;
 mod projects;
 pub mod providers;
 mod repos;
+mod restore;
 mod scope;
 mod search;
 mod seconds;
@@ -63,6 +64,7 @@ pub use pages::Page;
 pub use picture::{Picturing, dialog as picture_dialog};
 pub use providers::sessions::{Asked as AskedSessions, Sessions, dialog as session_dialog};
 pub use providers::{AskedQuotas, dialogs as provider_dialogs};
+pub use search::jump::Jump;
 #[cfg(test)]
 pub use search::leads;
 pub use search::{Place, places};

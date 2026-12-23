@@ -2,6 +2,7 @@
 //! settings stay as they are; what stands there can be taken over. The page is in the settings.
 
 pub mod signing;
+pub mod troubles;
 
 use std::collections::{HashMap, HashSet};
 
@@ -28,9 +29,12 @@ pub struct Mcp {
     pub from: Option<String>,
     pub menus: HashMap<Which, MenuState>,
     pub removing: Option<Which>,
+    /// Asked to go, and not answered yet.
+    going: Option<String>,
     pub form: Option<Form>,
     pub failed: Option<Failure>,
     pub signs: signing::Signs,
+    pub troubles: troubles::Troubles,
 }
 
 #[derive(Default)]
@@ -315,19 +319,27 @@ impl App {
     }
 
     pub fn mcp_known(&mut self, answer: Result<Vec<McpSetup>, Failure>) {
-        let state = &mut self.set_up;
-        let asked = state.form.as_mut().filter(|it| it.asking);
         match answer {
             Ok(list) => {
-                if asked.is_some() {
-                    state.form = None;
-                }
+                let texts = self.texts(self.language.as_deref());
+                let state = &mut self.set_up;
+                let kept = state.form.take_if(|it| it.asking).map(|it| {
+                    let edited = matches!(it.way, Way::Edit);
+                    (if edited { texts.server_saved } else { texts.server_added }, it.server().name)
+                });
+                let gone = state.going.take().map(|it| (texts.server_removed, it));
                 (state.list, state.failed) = (Some(list), None);
+                for (said, name) in kept.into_iter().chain(gone) {
+                    self.say_done(said, &name);
+                }
                 self.look_at_signs(false);
+                self.look_at_troubles();
                 self.sign_in_wanted();
             }
             Err(failure) => {
-                match asked {
+                let state = &mut self.set_up;
+                state.going = None;
+                match state.form.as_mut().filter(|it| it.asking) {
                     Some(form) => (form.asking, form.failed) = (false, Some(failure)),
                     None => state.failed = Some(failure),
                 }
@@ -431,6 +443,7 @@ impl App {
             list.retain(|it| !(it.name == name && it.project == project));
         }
         if let Some(link) = &self.link {
+            self.set_up.going = Some(name.clone());
             link.mcp(Call::RemoveMcp { name, project });
         }
     }

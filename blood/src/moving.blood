@@ -1,0 +1,204 @@
+/// Threads and projects that go somewhere else, as far as the loop takes part in it.
+namespace crucibled.engine
+
+/// What somebody who moves the files of a thread needs from the loop.
+pub enum Step {
+    /// Carries out a command, such as one that adds a project.
+    Command { body: str },
+    /// Ends the session of a thread that goes on in a worktree of its own on `branch`, or in the folder of the project.
+    Depart { thread: str, branch: Option<str> },
+    /// Its files are there.
+    Arrive { thread: str, workdir: str, branch: Option<str> },
+    /// Lets a thread go on where its new branch is checked out already, if it is anywhere.
+    Join { thread: str, branch: str, home: bool },
+    Branched { thread: str, was: str, branch: str },
+    /// Everything of a thread that goes to another computer.
+    Pack { thread: str },
+    HandOut { thread: str, handover: str },
+    HandBack { thread: str, handover: str },
+    /// Where one from another computer is unpacked.
+    Unpack { project: str, handover: str },
+    TakeOver(crucibled.model.Thread),
+}
+
+pub enum Stepped {
+    Done,
+    /// The number of the last event.
+    Told(u64),
+    /// Whether it goes on somewhere.
+    Joined(bool),
+    Departure { from: str, root: str, tree: Option<crucibled.trees.Tree> },
+    Packing { thread: crucibled.model.Thread, root: str, story: str },
+    /// `known` is the thread that already came with this handover.
+    Unpacking { thread: str, root: str, folder: str, known: Option<str> },
+}
+
+/// Takes one of these steps. `places` says whether a worktree is being made or removed.
+pub fn Engine.move_on(mut e: Engine, step: Step, places: bool) -> Stepped
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    match step {
+        .Command { body } => {
+            e.ids.renew()
+            let written = crucibled.bytes_of(body)
+            return .Told(e.run(e.ids.next(), written.view_of())?)
+        },
+        .Depart { thread, branch } => return e.depart(thread, branch, places)?,
+        .Arrive { thread, workdir, branch } => {
+            let project: Option<str> = if e.state.threads.get_view(thread) is .Some(kept) { kept.it.project.clone() } else { .None }
+            let decision = e.state.move_to(thread, project, workdir, branch)?
+            e.step(.None, decision)?
+        },
+        .Join { thread, branch, home } => return .Joined(e.join(thread, branch, home)?),
+        .Branched { thread, was, branch } => e.branched(thread, was, branch),
+        .Pack { thread } => {
+            let .Some(kept) = e.state.threads.get_view(thread) else { fail crucibled.Refusal.because(.NoThread) }
+            let known = kept.it.clone()
+            let .Some(of) = e.state.projects.get_view(known.project ?? "") else { fail crucibled.Refusal.because(.NoRepository) }
+            let root = of.it.root.clone()
+            let (turns, items) = e.said(thread)
+            return .Packing { thread: known, root, story: story(turns, items) }
+        },
+        .HandOut { thread, handover } => {
+            let decision = e.state.hand_out(thread, handover)?
+            e.step(.None, decision)?
+            // At rest it may still have a session, which must not do anything here any more.
+            e.todo.push(.Close { thread: thread.clone() })
+        },
+        .HandBack { thread, handover } => {
+            let decision = e.state.hand_back(thread, handover)?
+            e.step(.None, decision)?
+        },
+        .Unpack { project, handover } => {
+            let .Some(of) = e.state.projects.get_view(project) else { fail crucibled.Refusal.because(.NoProject) }
+            let root = of.it.root.clone()
+            let known: Option<str> = .None
+            e.state.threads.for_each { id, kept => if kept.it.came is .Some(came) && came.id == handover { known = .Some(id.clone()) } }
+            e.ids.renew()
+            let thread = e.ids.next()
+            let folder = e.place_of_tree(thread, root)
+            return .Unpacking { thread, root, folder, known }
+        },
+        .TakeOver(thread) => {
+            let decision = e.state.taken_over(thread.clone())?
+            e.step(.None, decision)?
+        },
+    }
+    .Done
+}
+
+/// Nobody may work where the files come from or go.
+priv fn Engine.depart(mut e: Engine, thread: str, branch: Option<str>, places: bool) -> Stepped
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let _ = e.place_of(thread)?
+    let .Some(kept) = e.state.threads.get_view(thread) else { fail crucibled.Refusal.because(.NoThread) }
+    let it = kept.it
+    let .Some(of) = e.state.projects.get_view(it.project ?? "") else { fail crucibled.Refusal.because(.NoProject) }
+    if !of.it.trusted { fail crucibled.Refusal.because(.Untrusted) }
+    if (it.branch is .Some(_)) == (branch is .Some(_)) { fail crucibled.conflict("the thread is already there") }
+    let (from, root) = (it.workdir.clone(), of.it.root.clone())
+    let tree: Option<crucibled.trees.Tree> = .None
+    if branch is .Some(branch) {
+        // It goes on with what is here.
+        tree = .Some(crucibled.trees.Tree {
+            repository: root.clone(), folder: e.place_of_tree(it.id, root), branch: branch.clone(), base: .None, origin: .None, remote: false, setup: of.it.setup.clone(), first: [],
+        })
+    }
+    let to = if tree is .Some(tree) { tree.folder.clone() } else { root.clone() }
+    let works = false
+    e.state.threads.for_each { id, other => if (other.it.workdir == from || other.it.workdir == to) && e.state.works(id) { works = true } }
+    if works { fail crucibled.Refusal.because(.Working) }
+    if places { fail crucibled.Refusal.because(.Placing) }
+    e.todo.push(.Close { thread: thread.clone() })
+    .Departure { from, root, tree }
+}
+
+priv fn Engine.join(mut e: Engine, thread: str, branch: str, home: bool) -> bool
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.Malformed } {
+    let .Some(kept) = e.state.threads.get_view(thread) else { fail crucibled.Refusal.because(.NoThread) }
+    let it = kept.it.clone()
+    let places: Vec<str> = []
+    e.state.threads.for_each { _, other => {
+        if other.it.project == it.project && other.it.branch == Option.Some(branch.clone()) && other.it.workdir != it.workdir && other.it.gone is .None { places.push(other.it.workdir.clone()) }
+    } }
+    let there = places.find_index { place => crucibled.trees.exists(place) }
+    let (workdir, own): (str, Option<str>) = ("", .None)
+    if there is .Some(at) {
+        workdir = places[at].clone()
+        own = .Some(branch.clone())
+    } else if home && e.state.projects.get_view(it.project ?? "") is .Some(of) { workdir = of.it.root.clone() } else { return false }
+    if e.state.works(thread) { fail crucibled.Refusal.because(.Running) }
+    e.todo.push(.Close { thread: thread.clone() })
+    let decision = e.state.move_to(thread, it.project, workdir, own)?
+    e.step(.None, decision)?
+    true
+}
+
+/// Lets a thread go on in another project, or in none. Its files stay, even those of a worktree of its own.
+pub fn Engine.move_to(mut e: Engine, thread: str, project: Option<str>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.Malformed } {
+    let .Some(kept) = e.state.threads.get_view(thread) else { fail crucibled.Refusal.because(.NoThread) }
+    let it = kept.it.clone()
+    // It works for another thread, in the folder of that one.
+    if it.side is .Some(_) { fail crucibled.conflict("this thread stays where the other one is") }
+    if e.state.works(thread) { fail crucibled.Refusal.because(.Running) }
+    let there = crucibled.terminals.is_folder(it.workdir)
+    let folder = if project is .Some(project) {
+        let .Some(of) = e.state.projects.get_view(project) else { fail crucibled.Refusal.because(.NoProject) }
+        of.it.root.clone()
+    } else if it.project is .None && there { it.workdir.clone() } else { e.free_folder(thread)? }
+    if it.project == project && folder == it.workdir && there { fail crucibled.conflict("the thread is already there") }
+    e.todo.push(.Close { thread: thread.clone() })
+    let decision = e.state.move_to(thread, project, folder, .None)?
+    e.step(.None, decision)?
+}
+
+/// The folder of a project is at `root` now. All threads that worked in it go along.
+pub fn Engine.move_project(mut e: Engine, project: str, root: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.Malformed } {
+    let .Some(of) = e.state.projects.get_view(project) else { fail crucibled.Refusal.because(.NoProject) }
+    let was = of.it.root.clone()
+    if crucibled.terminals.is_folder(was) { fail crucibled.conflict("the folder of the project is still there") }
+    if !std.path.OsPath.from_str(root).is_absolute() { fail crucibled.Refusal.because(.NoWholePath) }
+    if !crucibled.terminals.is_folder(root) { fail crucibled.Refusal.because(.NoFolder) }
+    let threads: Vec<str> = []
+    e.state.threads.for_each { id, kept => if kept.it.workdir == was && kept.it.project == Option.Some(project.clone()) { threads.push(id.clone()) } }
+    threads.sort()
+    if (threads.find_index { it => e.state.works(it) }) is .Some(_) { fail crucibled.Refusal.because(.Working) }
+    let decision = e.state.root_at(project, root)?
+    e.step(.None, decision)?
+    for thread in threads {
+        e.todo.push(.Close { thread: thread.clone() })
+        // One that went to another computer stays as it was.
+        let decision = e.state.move_to(thread, .Some(project.clone()), root, .None) catch { _ => continue }
+        e.keep(decision)
+    }
+}
+
+/// An empty folder for a thread without a project.
+fn Engine.free_folder(e: Engine, thread: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let folder = "${e.folder}\\folders\\$thread"
+    try { std.sys.Fs.make_dir_all(folder)? } catch {
+        std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "could not make a folder: $kind" },
+    }
+    folder
+}
+
+/// Answers the calls about where threads and projects are that only the loop has to do with. False if it is none.
+pub fn Engine.answer_move(mut e: Engine, asked: crucibled.messages.Asked) -> bool
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    match asked.call {
+        "move_thread_to" => {
+            let project: Option<str> = if asked.message.opt_str("project")? is .Some(it) { .Some(crucibled.model.id(it)?) } else { .None }
+            e.move_to(crucibled.model.id(asked.message.field("thread")?.as_str()?)?, project)?
+        },
+        "move_project" => e.move_project(crucibled.model.id(asked.message.field("project")?.as_str()?)?, asked.message.field("root")?.as_str()?)?,
+        "hand_back" | "handed_over" | "arrived" => {
+            let thread = crucibled.model.id(asked.message.field("thread")?.as_str()?)?
+            let handover = crucibled.model.id(asked.message.field("handover")?.as_str()?)?
+            let decision = if asked.call == "hand_back" { e.state.hand_back(thread, handover)? } else if asked.call == "arrived" { e.state.arrived(thread, handover)? } else {
+                e.state.handed_over(thread, handover, asked.message.field("to")?.as_str()?)?
+            }
+            e.step(.None, decision)?
+        },
+        _ => return false,
+    }
+    true
+}

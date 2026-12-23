@@ -15,6 +15,7 @@ pub enum Known {
     Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
     Dropped(crucibled.storage.Dropped),
     Bygone(crucibled.bygone.Asked),
+    Files(Vec<crucibled.model.Attachment>),
 }
 
 /// So many are done at the same time.
@@ -22,11 +23,19 @@ pub const MOST: u64 = 8
 
 /// Takes in what a client asked, if it is something for them.
 pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand> needs { std.sys.Fs } fails { crucibled.Refusal, std.json.Bad } {
-    let kept = std.bytes.Bytes.new()
-    kept.push_bytes(payload)
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" => .Nothing,
         "storage" | "clear" | "clean_storage" | "remove_leftover" | "last_storage" | "attach" => .Nothing,
+        "run" => {
+            let body = asked.message.field("body")?
+            let command = body.field("command")?.as_str()?
+            if command != "send" && command != "change_queued" { return .None }
+            let .Some(all) = body.opt_field("attachments")? else { return .None }
+            let files = all.decode<Vec<crucibled.model.Attachment>>()?
+            // A large document takes a while, which nothing else should have to wait for.
+            if !crucibled.documents.has_new("${engine.folder}\\attachments", files) { return .None }
+            .Files(files)
+        },
         "known_projects" | "bring_threads" | "agent_sessions" | "bring_session" | "forget_session" => {
             let (project, root) = ("", "")
             if asked.call != "known_projects" {
@@ -45,6 +54,8 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
         },
         _ => return .None,
     }
+    let kept = std.bytes.Bytes.new()
+    kept.push_bytes(payload)
     .Some(Errand { client, id: asked.id, call: asked.call.clone(), payload: kept, known })
 }
 
@@ -134,6 +145,10 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "remove_leftover" => {
             let unsaved = crucibled.storage.remove_leftover(common, asked.field("path")?.as_str()?, asked.opt_bool("discard")? ?? false)?
             crucibled.messages.said(mut out, e.id, "removed_worktree", [("unsaved", std.json.encode(unsaved))])?
+        },
+        "run" => {
+            if e.known is .Files(files) { crucibled.documents.prepare(common, files) }
+            return .Go(e.payload.clone())
         },
         "attach" => {
             let written = asked.field("data")?.as_str()?

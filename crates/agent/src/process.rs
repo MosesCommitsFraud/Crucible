@@ -610,12 +610,24 @@ pub fn end_group(pid: u32) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        /// What it says if there is no such process, or none any more.
+        const GONE: i32 = 128;
+        // A computer with too much to do may fail to start it or to answer it. An agent that lives on would work in
+        // the same folder as the next one.
+        for wait in [100, 400, 0] {
+            let ended = std::process::Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            match ended {
+                Ok(status) if matches!(status.code(), Some(0 | GONE)) => return,
+                Ok(status) => log::warn!("process {pid} could not be ended: {status}"),
+                Err(error) => log::warn!("process {pid} could not be ended: {error}"),
+            }
+            std::thread::sleep(Duration::from_millis(wait));
+        }
     }
 }
 

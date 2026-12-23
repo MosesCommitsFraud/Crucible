@@ -96,17 +96,22 @@ mod tests {
             command.spawn().unwrap()
         };
         let [mine, closed] = [(); 2].map(|()| ThreadId::new());
-        let mut agents = [mine, closed, ThreadId::new()].map(start);
         let mut last = Leftovers::end(&profile);
-        last.add(mine, agents[0].id());
-        last.add(closed, agents[1].id());
+        // Noted at once, as the daemon does it: the time counts too.
+        let mut agents = [mine, closed].map(|thread| {
+            let agent = start(thread);
+            last.add(thread, agent.id());
+            agent
+        });
         // The number was given to somebody else meanwhile.
-        last.add(ThreadId::new(), agents[2].id());
+        let other = start(ThreadId::new());
+        last.add(ThreadId::new(), other.id());
         last.keep(|thread, _| thread != closed);
 
         Leftovers::end(&profile);
         assert!(!agents[0].wait().unwrap().success());
-        for agent in &mut agents[1..] {
+        let [_, closed] = agents;
+        for mut agent in [closed, other] {
             assert!(agent.try_wait().unwrap().is_none());
             agent.kill().unwrap();
             agent.wait().unwrap();

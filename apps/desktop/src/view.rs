@@ -4,7 +4,7 @@ use crucible_chat::{Access, After, Around, GUTTER, find_bar, minimap, transcript
 use crucible_kit::{Look, button};
 use crucible_proto::Project;
 use crucible_theme::{Theme, Tokens, Wishes, font, size};
-use rune::{Color, Cx, Edge, El, SystemContrast, Titlebar, col, el, row, text};
+use rune::{Color, Cx, Edge, El, PointerButton, SystemContrast, Titlebar, col, el, row, text};
 
 use crate::app::App;
 use crate::attach;
@@ -252,6 +252,15 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
             }
         })
         .on_paste_content(|app: &mut App, content, tx| app.paste_on(content, tx))
+        // The buttons at the side of a mouse.
+        .on_button(|app: &mut App, button, _| {
+            match button {
+                PointerButton::Back if app.can_go_to_last() => app.go_to_last(),
+                PointerButton::Forward if app.can_go_to_next() => app.go_to_next(),
+                _ => return false,
+            }
+            true
+        })
 }
 
 /// The open thread or whatever page there is in its place, this wide and high.

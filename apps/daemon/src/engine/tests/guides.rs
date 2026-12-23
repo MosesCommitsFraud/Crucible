@@ -114,6 +114,27 @@ async fn a_project_has_guides_written_as_it_says() {
 }
 
 #[tokio::test]
+async fn an_agent_reads_a_guide_and_has_them_written_only_where_they_are_on() {
+    let place = Place::new(Duration::ZERO, tour).await;
+    let (root, detail) = changed(place.dir.path());
+    let pull = detail.pull.clone().unwrap();
+    let asks = json!({ "numbers": [7, 8] });
+    let refused = place.engine.begin_guides(ProjectId::new(), &asks).await.unwrap_err();
+    assert!(refused.message.contains("are off"));
+    assert_eq!(place.engine.told_guide(&pull), "Pull request #7 has no guide.");
+
+    place.engine.writing(Some(Writing { guides: true, ..Writing::default() })).await.unwrap();
+    // One that cannot be written does not keep the others from it.
+    let said = place.engine.begin_guides(ProjectId::new(), &asks).await.unwrap();
+    assert!(said.starts_with("- #7: failed, ") && said.contains("\n- #8: failed, "), "{said}");
+    begin(&place, &root, &detail).await;
+    ended(&place, &detail).await;
+    let told = place.engine.told_guide(&pull);
+    assert!(told.contains("1. Logs") && told.contains("- log.rs:2-3"), "{told}");
+    assert!(!told.contains("other commits"));
+}
+
+#[tokio::test]
 async fn a_guide_that_fails_leaves_the_one_before() {
     let first = std::sync::atomic::AtomicBool::new(true);
     let place = Place::new(Duration::ZERO, move |it| {

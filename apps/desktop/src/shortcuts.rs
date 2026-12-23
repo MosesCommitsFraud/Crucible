@@ -322,7 +322,7 @@ impl Shortcut {
             Self::Settle => app.can_settle(),
             Self::ReopenClosed => !app.closed_tabs.is_empty() && app.palette.is_none(),
             Self::Undo => app.can_undo() && app.palette.is_none() && app.picker.is_none(),
-            Self::CopyThread => app.reference(app.spoken()).is_some(),
+            Self::CopyThread => app.reference().is_some(),
             Self::NextRecent | Self::PreviousRecent => app.palette.is_none(),
             Self::TurnRead => {
                 let thread = app.thread();
@@ -370,6 +370,27 @@ impl Shortcut {
         }
     }
 
+    /// Whether it is done again and again while its keys are held. Everything else happens once.
+    fn goes_on(self) -> bool {
+        matches!(
+            self,
+            Self::NextArea
+                | Self::PreviousArea
+                | Self::Back
+                | Self::Forward
+                | Self::NextMessage
+                | Self::PreviousMessage
+                | Self::NextRecent
+                | Self::PreviousRecent
+                | Self::NextTerminal
+                | Self::PreviousTerminal
+                | Self::Larger
+                | Self::Smaller
+                | Self::PageLarger
+                | Self::PageSmaller
+        )
+    }
+
     pub fn run(self, app: &mut App, tx: &mut Tx) {
         match self {
             Self::Palette => app.toggle_palette(tx),
@@ -409,7 +430,9 @@ impl Shortcut {
             Self::Forward => app.go_to_next(),
             Self::CopyNumber => {
                 if let Some(number) = app.number_at_hand() {
-                    tx.copy(format!("#{number}"));
+                    let number = format!("#{number}");
+                    tx.copy(number.clone());
+                    app.say_copied(app.spoken().number_copied, number);
                 }
             }
             Self::Host => app.open_places(tx),
@@ -577,8 +600,13 @@ impl App {
             it.keys.matches_tx(key, tx)
                 && it.when.as_ref().is_none_or(|it| it.holds(&|name| self.knows(name, tx)))
                 && it.of.works(self)
+                // Programs such as tmux begin their own keys with it.
+                && !(it.of == Shortcut::Sidebar && key.mods.ctrl && self.in_terminal())
         };
         let Some(found) = self.shortcuts.all().rev().find(fits).map(|it| it.of) else { return false };
+        if tx.key_repeat() && !found.goes_on() {
+            return true;
+        }
         self.recents.held = key.mods.ctrl;
         found.run(self, tx);
         true

@@ -13,9 +13,9 @@ const FIELD: &str = "page-find";
 #[cfg(debug_assertions)]
 impl super::Browsing {
     /// As after these words were looked for.
-    pub fn finds(&mut self, words: &str, count: u32) {
+    pub fn finds(&mut self, words: &str, count: u32, at: u32) {
         self.finding = Some(TextEdit::new(words));
-        super::lock(&self.live).found = Some(count);
+        super::lock(&self.live).found = Some((count, at));
     }
 }
 
@@ -40,11 +40,13 @@ impl App {
 /// The field above the page.
 pub fn bar(app: &App, live: &Live, look: &Look) -> Option<El> {
     let (texts, field) = (look.texts, app.browser.finding.as_ref()?);
-    let count = live.found.filter(|_| !field.text.is_empty());
-    let said = match count {
+    let found = live.found.filter(|_| !field.text.is_empty());
+    let said = match found {
         None => String::new(),
-        Some(0) => texts.nothing_found.to_owned(),
-        Some(count) => count.to_string(),
+        Some((0, _)) => texts.nothing_found.to_owned(),
+        // Older daemons do not say where, and nobody knows it for a hit in a frame.
+        Some((count, 0)) => count.to_string(),
+        Some((count, at)) => format!("{at}/{count}"),
     };
     let bar = FindBar::new(field)
         .appearance(FindBarAppearance::Inline)
@@ -55,7 +57,7 @@ pub fn bar(app: &App, live: &Live, look: &Look) -> Option<El> {
         .previous_label(texts.previous_hit)
         .next_label(texts.next_hit)
         .close_label(texts.close)
-        .matches(None, count.unwrap_or_default() as usize)
+        .matches(None, found.unwrap_or_default().0 as usize)
         .status_text(said)
         .on_edit_opt(|app: &mut App| app.browser.finding.as_mut())
         .on_change(|app: &mut App, _: &mut Tx| app.look_in_page(false, false))

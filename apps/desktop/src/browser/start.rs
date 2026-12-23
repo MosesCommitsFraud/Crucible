@@ -39,12 +39,11 @@ fn empty(app: &App, look: &Look) -> El {
     let texts = look.texts;
     let recent = app.visits.of(app.thread().and_then(|it| it.project)).iter().take(MOST);
     let recent: Vec<_> = recent.enumerate().map(|(at, it)| visited(app, at, it, look)).collect();
-    let servers = app.servers.iter().flat_map(|it| it.ports.iter().map(move |port| (it, *port)));
+    let servers = super::servers::servers(app, texts).into_iter();
     let servers: Vec<_> = servers
-        .map(|(program, port)| {
-            let name = if program.name.is_empty() { texts.browser_listening } else { &program.name };
-            let url = format!("http://localhost:{port}/");
-            place(app, format!("server-{port}"), name, format!("localhost:{port}"), url, look)
+        .map(|it| {
+            let (key, said) = (format!("server-{}", it.port), format!("localhost:{}", it.port));
+            place(app, key, &it.name, said, it.url, look)
         })
         .collect();
     if recent.is_empty() && servers.is_empty() {

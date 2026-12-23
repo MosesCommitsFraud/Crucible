@@ -63,10 +63,12 @@ pub fn links(app: &App, texts: &Texts) -> [Item; 2] {
 pub fn talk(app: &App, thread: &Thread, texts: &'static Texts) -> Vec<Item> {
     let mut items = Vec::new();
     // The keys take what stands beside the chat, if that has an address or a path.
-    let beside = app.reference(texts);
-    if let Some(Reference::Words(name, words)) = &beside {
-        let copied = words.clone();
-        let copy = Item::act("copy-reference", &icons::LINK, *name, move |_, _, tx| tx.copy(copied.clone()));
+    let beside = app.reference();
+    if let Some(Reference::Words(what, words)) = &beside {
+        let (what, copied) = (*what, words.clone());
+        let copy = Item::act("copy-reference", &icons::LINK, what.said(texts).0, move |app, _, tx| {
+            app.copy_words(what, copied.clone(), tx);
+        });
         items.push(copy.about(&**words).keys(Shortcut::CopyThread));
     }
     if !app.chat.items().is_empty() {
@@ -74,6 +76,7 @@ pub fn talk(app: &App, thread: &Thread, texts: &'static Texts) -> Vec<Item> {
             Item::act("find", &icons::TEXT_SEARCH, texts.find_in_current, |app, _, tx| app.chat.find(tx));
         let id = thread.id;
         let copy = Item::act("copy-thread", &icons::LINK, texts.copy_this_thread, move |app, _, tx| {
+            app.said_when_copied = Some(id);
             app.copy_thread(id, tx);
         });
         items.push(find.keys(Shortcut::Find).also(&[texts.find_in_thread]));

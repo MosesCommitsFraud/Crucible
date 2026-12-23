@@ -2328,6 +2328,8 @@ async fn an_agent_uses_crucibles_own_tools_for_its_own_thread() {
             "read_issue",
             "list_pull_requests",
             "read_pull_request",
+            "read_pull_request_guide",
+            "write_pull_request_guides",
             "link_pull_request",
             "unlink_pull_request",
             "link_issue",

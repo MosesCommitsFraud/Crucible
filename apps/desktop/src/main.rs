@@ -95,6 +95,7 @@ mod palette;
 mod pasted;
 mod picker;
 mod picture_menu;
+mod place;
 mod placing;
 mod plan;
 mod preparing;
@@ -229,7 +230,8 @@ fn window() -> Window<App> {
 }
 
 fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
-    if app.shortcut_key(key, tx) {
+    // Held, it closes one thing and not whatever lies below that as well.
+    if app.shortcut_key(key, tx) || key.key == Key::Escape && tx.key_repeat() {
         return true;
     }
     if key.key == Key::Escape && app.page.is_some() && app.palette.is_none() {
@@ -357,7 +359,14 @@ fn main() {
     install();
     rune::set_app_id(ID);
     rune::set_labels(caption);
-    let window = window();
+    let mut window = window();
+    if place::is_kept() {
+        let kept = Profile::from_environment().ok().and_then(|it| memory::place(it.data()));
+        window = window.on_placement(App::window_placed);
+        if let Some(it) = kept {
+            window = window.window_placement(it.opened());
+        }
+    }
     let handle = window.handle();
     hear_clicks(handle.clone());
     window

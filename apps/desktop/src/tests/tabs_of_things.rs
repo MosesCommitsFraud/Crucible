@@ -37,7 +37,7 @@ fn reopen(window: &mut Window) {
 }
 
 fn told(id: &str) -> BrowserTab {
-    BrowserTab { id: id.into(), url: format!("http://localhost:{id}/"), title: String::new() }
+    BrowserTab { id: id.into(), url: format!("http://localhost:{id}/"), title: String::new(), opener: None }
 }
 
 #[test]
@@ -113,6 +113,34 @@ fn every_page_of_the_browser_has_a_tab() {
     window.click("/list/page-1/ends/close");
     window.settle();
     assert!(!panel(&window).open && window.rt.state.float().is_none());
+}
+
+#[test]
+fn a_page_that_closes_leads_back_to_the_one_that_opened_it() {
+    let all = || {
+        let from = |id: &str, opener: &str| BrowserTab { opener: Some(opener.into()), ..told(id) };
+        vec![told("1"), from("2", "1"), told("3")]
+    };
+    // By itself, or because the user closes it.
+    for by_user in [false, true] {
+        let mut window = window("browser");
+        window.rt.update(move |app, _| app.browsed(None, Ok((all(), None))));
+        window.settle();
+        assert_eq!(panel(&window).shown, page("2"));
+        if by_user {
+            window.click("/list/page-2/ends/close");
+        } else {
+            let left = vec![told("1"), told("3")];
+            window.rt.update(move |app, _| {
+                app.browser.live.lock().unwrap().tabs = Some(left);
+                app.browser_seen();
+                assert_eq!(app.browser.next(), Some("1"));
+            });
+        }
+        window.settle();
+        assert_eq!(panel(&window).tabs, [page("1"), page("3")]);
+        assert_eq!(panel(&window).shown, page("1"));
+    }
 }
 
 #[test]

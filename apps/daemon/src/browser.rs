@@ -476,7 +476,12 @@ async fn tabs(browser: &Browser) -> Result<Vec<BrowserTab>, Failure> {
     Ok(all
         .iter()
         .filter(|it| it["type"] == "page" && !it["url"].as_str().is_some_and(|it| it.starts_with(CLOSET)))
-        .map(|it| BrowserTab { id: text(&it["targetId"]), url: text(&it["url"]), title: text(&it["title"]) })
+        .map(|it| BrowserTab {
+            id: text(&it["targetId"]),
+            url: text(&it["url"]),
+            title: text(&it["title"]),
+            opener: text_of(&it["openerId"]),
+        })
         .collect())
 }
 
@@ -636,9 +641,10 @@ mod tests {
         input.send(BrowserInput::Go { url: pressing.into() }.encode()).unwrap();
         seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Ready")).await;
         let (x, y, button, clicks) = (20.0, 20.0, crucible_proto::PointerButton::Left, 1);
+        let modifiers = 0;
         input.send(BrowserInput::Move { x, y }.encode()).unwrap();
-        input.send(BrowserInput::Press { x, y, button, clicks }.encode()).unwrap();
-        input.send(BrowserInput::Release { x, y, button, clicks }.encode()).unwrap();
+        input.send(BrowserInput::Press { x, y, button, clicks, modifiers }.encode()).unwrap();
+        input.send(BrowserInput::Release { x, y, button, clicks, modifiers }.encode()).unwrap();
         seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Pressed")).await;
         // A warning and an error reach the window, and a new page ends them.
         let noisy = "data:text/html,<title>Noisy</title><script>console.warn('slow'); \
@@ -661,8 +667,8 @@ mod tests {
         input.send(BrowserInput::Go { url: asking.into() }.encode()).unwrap();
         seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Asks")).await;
         let press = || {
-            input.send(BrowserInput::Press { x, y, button, clicks }.encode()).unwrap();
-            input.send(BrowserInput::Release { x, y, button, clicks }.encode()).unwrap();
+            input.send(BrowserInput::Press { x, y, button, clicks, modifiers }.encode()).unwrap();
+            input.send(BrowserInput::Release { x, y, button, clicks, modifiers }.encode()).unwrap();
         };
         press();
         let BrowserSeen::Asks(Some(BrowserAsk { id, text, what })) =
@@ -752,8 +758,11 @@ mod tests {
             input.send(BrowserInput::Find { words: words.into(), back, on }.encode()).unwrap();
             seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == title)).await;
         }
-        input.send(BrowserInput::Find { words: "tree".into(), back: false, on: true }.encode()).unwrap();
-        seen(&|it: &BrowserSeen| *it == BrowserSeen::Found(2)).await;
+        for at in [2, 1] {
+            input.send(BrowserInput::Find { words: "tree".into(), back: false, on: true }.encode()).unwrap();
+            seen(&|it: &BrowserSeen| *it == BrowserSeen::Found(2)).await;
+            seen(&|it: &BrowserSeen| *it == BrowserSeen::FoundAt(at)).await;
+        }
         input.send(BrowserInput::Find { words: "house".into(), back: false, on: false }.encode()).unwrap();
         seen(&|it: &BrowserSeen| *it == BrowserSeen::Found(0)).await;
         // A login is asked for, and given.
@@ -792,6 +801,44 @@ mod tests {
         };
         input.send(BrowserInput::Answer(login).encode()).unwrap();
         seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Inside")).await;
+        // With Ctrl, or Cmd on macOS, a link opens in a tab behind this one, and so it does with the middle button.
+        let link = |more: &str| {
+            format!(
+                "data:text/html,<title>Links{more}</title><a {more} style='position:fixed;inset:0' href='about:blank'>on"
+            )
+        };
+        input.send(BrowserInput::Go { url: link("") }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Links")).await;
+        let (left, middle) = (button, crucible_proto::PointerButton::Middle);
+        let new = if cfg!(target_os = "macos") { 4 } else { 2 };
+        let click = |button, modifiers| {
+            input.send(BrowserInput::Press { x, y, button, clicks, modifiers }.encode()).unwrap();
+            input.send(BrowserInput::Release { x, y, button, clicks, modifiers }.encode()).unwrap();
+        };
+        let act = |act| browsers.act(Place::Project(None), act);
+        let Reply::Browser { tabs: before, .. } = act(BrowserAct::List).await.unwrap() else { panic!() };
+        let is_new = |it: &&BrowserTab| before.iter().all(|had| had.id != it.id);
+        for (button, modifiers) in [(left, new), (middle, 0)] {
+            click(button, modifiers);
+            let opened =
+                |it: &BrowserSeen| matches!(it, BrowserSeen::Tabs(all) if all.iter().any(|it| is_new(&it)));
+            let BrowserSeen::Tabs(all) = seen(&opened).await else { panic!() };
+            let new = all.iter().find(is_new).unwrap().id.clone();
+            act(BrowserAct::Close { tab: new }).await.unwrap();
+            seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Tabs(all) if all.len() == before.len())).await;
+        }
+        // One that the page itself opens comes to the front, and says where it is from.
+        input.send(BrowserInput::Go { url: link("target=_blank") }.encode()).unwrap();
+        seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Page(page) if page.title == "Linkstarget=_blank"))
+            .await;
+        click(left, 0);
+        let BrowserSeen::Opened(new) = seen(&|it: &BrowserSeen| matches!(it, BrowserSeen::Opened(_))).await
+        else {
+            panic!()
+        };
+        let Reply::Browser { tabs: all, .. } = act(BrowserAct::List).await.unwrap() else { panic!() };
+        assert_eq!(all.iter().find(|it| it.id == new).unwrap().opener.as_ref(), Some(&tab));
+        act(BrowserAct::Close { tab: new }).await.unwrap();
         // Another tab, such as one an agent opens, is told to whoever watches.
         let other = "data:text/html,<title>Other</title>";
         browsers.act(Place::Project(None), BrowserAct::Open { url: other.into() }).await.unwrap();

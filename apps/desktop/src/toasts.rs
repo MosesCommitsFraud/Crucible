@@ -7,7 +7,8 @@ use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{ProjectId, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, El, Icon, LiveRegion, Shadow, Spring, TextStyle, Transition, Tx, col, el, icon, row, text,
+    Color, El, Icon, Key, KeyEvent, LiveRegion, Shadow, Spring, TextStyle, Transition, Tx, col, el, icon,
+    row, text,
 };
 use rune_kit::headless::{ToastEntry, ToastEvent, ToastPage, ToastStack};
 
@@ -36,6 +37,8 @@ pub enum Tone {
 
 /// How long one stays, in seconds. The time stands still while the pointer is on them or the window is not used.
 const STAYS: f64 = 5.0;
+/// The same for what was copied.
+const STAYS_SHORT: f64 = 2.5;
 /// The same for one that leads to a new project.
 const STAYS_LONG: f64 = 8.0;
 /// How many are seen, the ones behind the first by what they stand out below it.
@@ -69,6 +72,13 @@ impl App {
         let secs = (tone == Tone::Good).then_some(STAYS);
         let options = Toast::Words { title: title.clone(), about, tone };
         self.toasts.step(ToastEvent::Shown { key: title, options, secs, now });
+    }
+
+    /// Says what was copied by keys or from the palette, where nothing else shows it. One takes the place of the other.
+    pub fn say_copied(&mut self, title: &str, about: String) {
+        let options = Toast::Words { title: title.to_owned(), about: Some(about), tone: Tone::Good };
+        let (key, now) = ("copied".to_owned(), self.seconds());
+        self.toasts.step(ToastEvent::Shown { key, options, secs: Some(STAYS_SHORT), now });
     }
 
     /// Says what came of a guide that the user does not look at.
@@ -218,6 +228,13 @@ fn surface(id: u64, look: &Look, (width, high): (f32, f32)) -> El {
         .box_shadow(below(20.0, 25.0, -5.0))
         .box_shadow(below(8.0, 10.0, -6.0))
         .transition(there)
+        .on_key(move |app: &mut App, key: &KeyEvent, _: &mut Tx| {
+            let closes = key.key == Key::Escape;
+            if closes {
+                app.close_toast(id);
+            }
+            closes
+        })
         .child(close)
 }
 

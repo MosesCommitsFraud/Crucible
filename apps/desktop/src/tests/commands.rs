@@ -141,3 +141,36 @@ fn a_server_is_asked_for_a_repository_before_it_is_cloned() {
     answer(&mut window, Ok(()));
     assert_eq!(view(&window), Some(View::Target));
 }
+
+#[test]
+fn held_keys_do_most_things_once() {
+    let mut window = Window::new(|app| {
+        *app = scene("files");
+        app.language = rune::system_languages().first().cloned();
+    });
+    let clipboard = rune::clipboard::memory();
+    window.rt.use_clipboard(&clipboard);
+    window.settle();
+    let mods = Mods { cmd: true, ctrl: cfg!(not(target_os = "macos")), ..Mods::default() };
+    let hold = |window: &mut Window, key: char, mods: Mods| {
+        window.rt.key(KeyEvent { key: Key::Command(key), mods });
+        for _ in 0..3 {
+            window.rt.repeat_key(KeyEvent { key: Key::Command(key), mods });
+        }
+        window.settle();
+    };
+    // Back where it was after an even number of times.
+    let shown = window.rt.state.sidebar;
+    hold(&mut window, 'b', mods);
+    assert_ne!(window.rt.state.sidebar, shown);
+    window.rt.state.settings.size = 125;
+    hold(&mut window, '-', mods);
+    assert_eq!(window.rt.state.settings.size, 90, "the size of text goes on");
+
+    // What the keys copied is said.
+    window.rt.update(|app, _| app.toasts = crate::toasts::Toasts::default());
+    hold(&mut window, 'c', Mods { shift: true, ..mods });
+    assert!(!clipboard.text().unwrap().is_empty());
+    let said = [texts().file_path_copied, texts().folder_path_copied, texts().thread_copied];
+    assert!(said.iter().any(|it| window.shows(it)));
+}

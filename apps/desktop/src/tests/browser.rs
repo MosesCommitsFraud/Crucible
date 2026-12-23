@@ -236,6 +236,9 @@ fn words_are_looked_for_in_the_page() {
     come(&mut window, BrowserSeen::Found(3));
     window.settle();
     assert!(window.shows("3"));
+    come(&mut window, BrowserSeen::FoundAt(2));
+    window.settle();
+    assert!(window.shows("2/3"));
     come(&mut window, BrowserSeen::Found(0));
     window.settle();
     assert!(window.shows(super::texts().nothing_found));
@@ -373,4 +376,69 @@ fn a_page_is_opened_with_the_logins_that_are_chosen() {
     window.settle();
     assert_eq!(window.rt.state.profile_beside(), Cookies::Incognito);
     assert!(matches!(window.rt.state.panel.shown, Tab::Browser | Tab::Page(_)));
+}
+
+#[test]
+fn escape_gives_up_what_was_written_into_the_address() {
+    let mut window = Window::new(|app| *app = scene("browser"));
+    window.settle();
+    let was = window.rt.state.browser.address.text.to_string();
+    let inside = |window: &Window| {
+        window.rt.elements().iter().any(|it| it.focused && it.path.contains(crate::browser::ADDRESS))
+    };
+    window.rt.update(|_, tx| tx.focus(crate::browser::ADDRESS, false));
+    window.settle();
+    window.press(Key::Text("else".into()));
+    assert!(inside(&window) && window.rt.state.browser.address.text != was);
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!inside(&window));
+    assert_eq!(window.rt.state.browser.address.text, was);
+}
+
+#[test]
+fn a_new_zoom_is_said_for_a_moment() {
+    let mut window = Window::new(|app| *app = scene("browser"));
+    window.settle();
+    window.rt.state.clock = || 1_000;
+    window.rt.update(|app, _| app.zoom_page(Some(true)));
+    window.settle();
+    assert!(window.shows("110%"));
+    window.rt.state.clock = || 2_500;
+    window.rt.update(|_, _| ());
+    window.settle();
+    assert!(window.rt.state.browser.zoomed().is_none());
+    window.rt.update(|app, _| app.zoom_page(None));
+    assert!(window.rt.state.browser.zoomed().is_some());
+    // Nothing changes, so nothing is said.
+    window.rt.state.clock = || 9_000;
+    window.rt.update(|app, _| app.zoom_page(None));
+    window.settle();
+    assert!(window.rt.state.browser.zoomed().is_none());
+}
+
+#[test]
+fn the_buttons_at_the_side_of_a_mouse_go_back_and_forward() {
+    let mut window = Window::new(|app| *app = scene("browser"));
+    window.settle();
+    let first = window.rt.state.open;
+    let other = window.rt.state.state.threads.keys().copied().find(|it| Some(*it) != first).unwrap();
+    window.rt.update(move |app, _| app.open(other));
+    window.settle();
+    assert_eq!(window.rt.state.open, Some(other));
+    let [x, y, ..] = window.rect("the chat", |it| it.path.ends_with("/chat"));
+    let press = |window: &mut Window, (x, y): (f32, f32), button| {
+        window.rt.button_down(x, y, button);
+        window.rt.button_up(x, y, button);
+        window.settle();
+    };
+    press(&mut window, (x + 40.0, y + 300.0), rune::PointerButton::Back);
+    assert_eq!(window.rt.state.open, first);
+    // Over the browser they are for its pages.
+    let [x, y, wide, high] = window.rect("the page", |it| it.path.ends_with(crate::browser::PAGE));
+    press(&mut window, (x + wide / 2.0, y + high / 2.0), rune::PointerButton::Forward);
+    assert_eq!(window.rt.state.open, first);
+    let [x, y, ..] = window.rect("the chat", |it| it.path.ends_with("/chat"));
+    press(&mut window, (x + 40.0, y + 300.0), rune::PointerButton::Forward);
+    assert_eq!(window.rt.state.open, Some(other));
 }

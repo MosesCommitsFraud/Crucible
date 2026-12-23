@@ -224,6 +224,11 @@ impl Screen {
         self.grid().display_offset()
     }
 
+    /// Whether a program fills the screen with a page of its own, which has nothing above it.
+    pub fn is_full(&self) -> bool {
+        self.term.mode().contains(TermMode::ALT_SCREEN)
+    }
+
     /// Up if positive.
     pub fn scroll(&mut self, lines: i32) {
         self.term.scroll_display(Scroll::Delta(lines));

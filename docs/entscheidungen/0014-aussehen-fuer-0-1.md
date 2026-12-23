@@ -37,6 +37,7 @@ Stand 23.12.2026. Anlass: Vor dem ersten Release soll Crucible an einigen Stelle
 - Strg+Alt+↓ und Strg+Alt+↑ gehen durch die Leiste, mit „Alle Projekte“ über dem ersten.
 - Kacheln lassen sich ziehen, ein Rechtsklick öffnet das Menü des Projekts. Angeheftete Projekte stehen oben.
 - Die Leiste bleibt, wenn die Liste ausgeblendet ist. Wer sie nicht will, schaltet sie unter „Allgemein“ ab. Dann ist alles wie vorher, mit dem Filter über der Liste.
+- Die Leiste nimmt 60 Punkt. Damit daneben alles bleibt wie bisher, öffnet sich das Fenster 1340 statt 1280 Punkt breit, und das kleinste ist 780 statt 720 Punkt breit.
 - Der Filter über der Liste ist mit der Leiste nur da, wo es mehrere Computer gibt, oder solange die Liste auf mehrere Projekte beschränkt ist.
 
 ## Die Seite über Crucible

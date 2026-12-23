@@ -293,10 +293,6 @@ pub struct Theme {
     pub beside: Ground,
     /// A window over the window.
     pub sheet: Ground,
-    /// Lies over the frame where the projects are, so that the list beside them stands out.
-    pub rail: Color,
-    /// The same as one colour, for what has to cover something there.
-    pub rail_edge: Color,
     pub relief: Relief,
     /// A selected row on the frame.
     pub frame_selected: Color,
@@ -536,8 +532,6 @@ impl Theme {
             beside: scene.map_or(Ground::plain(t.background), |it| it.panel),
             sheet: scene.map_or(Ground::plain(t.background), |it| it.panel),
             scene,
-            rail: Color::TRANSPARENT,
-            rail_edge: t.sidebar,
             relief,
             frame_text: t.sidebar_foreground,
             frame_muted: t.sidebar_muted,

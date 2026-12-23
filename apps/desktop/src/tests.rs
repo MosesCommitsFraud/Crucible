@@ -125,7 +125,7 @@ use crate::tabs::Tab;
 use crate::{demo, window};
 use crucible_theme::{Named, size};
 
-const SIZE: (f32, f32) = (1280.0, 820.0);
+const SIZE: (f32, f32) = (1340.0, 820.0);
 
 struct Window {
     rt: Runtime<App>,
@@ -688,13 +688,14 @@ fn every_scene_fits_the_smallest_window() {
             rt.settle_all();
             rt.frame(1.0);
             let elements = rt.elements();
+            let wide = crate::settings::SMALLEST.0 + 0.5;
             for key in ["/composer-field", "/controls/send", "/controls/stop", "/yes", "/trust-yes"] {
                 for element in elements.iter().filter(|it| it.path.ends_with(key)) {
                     let [x, y, width, height] = element.rect;
                     // The page of a new thread scrolls.
                     let low = y + height > 480.5 && !element.path.contains("/hero/");
                     assert!(
-                        x >= 0.0 && y >= 0.0 && x + width <= 720.5 && !low,
+                        x >= 0.0 && y >= 0.0 && x + width <= wide && !low,
                         "{name} at {size} % in {language:?}: {key} reaches out of the window: {:?}",
                         element.rect
                     );
@@ -705,7 +706,7 @@ fn every_scene_fits_the_smallest_window() {
             for element in elements.iter().filter(|it| it.focusable && !it.inert && it.opacity > 0.0) {
                 let [x, _, width, _] = element.rect;
                 assert!(
-                    (x >= -0.5 && x + width <= 720.5) || scrolls(&element.path),
+                    (x >= -0.5 && x + width <= wide) || scrolls(&element.path),
                     "{name} at {size} % in {language:?}: {} reaches out of the window: {:?}",
                     element.path,
                     element.rect
@@ -766,7 +767,11 @@ fn the_list_hides_and_its_button_stays() {
 
 #[test]
 fn the_list_is_limited_to_projects_that_are_chosen() {
-    let mut window = Window::new(|app| *app = scene("permission"));
+    // Without the bar of the projects, which does this otherwise.
+    let mut window = Window::new(|app| {
+        *app = scene("permission");
+        app.settings.rail = false;
+    });
     let id = |window: &Window, name: &str| {
         overview::projects(&window.rt.state).iter().find(|it| it.name == name).unwrap().id
     };
@@ -1390,7 +1395,10 @@ fn the_messages_of_a_conversation_are_walked_with_the_keyboard() {
 
 #[test]
 fn the_projects_are_walked_with_the_keyboard() {
-    let mut window = Window::new(|app| *app = scene("new"));
+    let mut window = Window::new(|app| {
+        *app = scene("new");
+        app.settings.rail = false;
+    });
     window.settle();
     let projects: Vec<_> = overview::projects(&window.rt.state).iter().map(|it| it.id).collect();
     window.rt.update(|app, _| app.new_thread(Some(overview::projects(app)[0].id)));
@@ -1420,8 +1428,9 @@ fn the_projects_are_walked_with_the_keyboard() {
 
 #[test]
 fn the_list_shows_the_project_the_keyboard_goes_to() {
-    let mut window = Window::sized((720.0, 480.0), |app| {
+    let mut window = Window::sized(crate::settings::SMALLEST, |app| {
         *app = scene("new");
+        app.settings.rail = false;
         let project = app.state.projects.values().next().expect("the scene has projects").clone();
         let thread = app.state.threads.values().find(|it| !it.pinned).expect("and threads").clone();
         for number in 0..24 {
@@ -1455,7 +1464,7 @@ fn the_list_shows_the_project_the_keyboard_goes_to() {
 
 #[test]
 fn the_list_shows_the_thread_that_is_opened_from_elsewhere() {
-    let mut window = Window::sized((720.0, 480.0), |app| {
+    let mut window = Window::sized(crate::settings::SMALLEST, |app| {
         *app = scene("windows");
         // More threads than the list is high.
         let one = app.thread().expect("a thread is open").clone();
@@ -1756,12 +1765,12 @@ fn the_window_follows_the_size_of_text_of_the_system_as_far_as_it_has_room() {
     window.rt.set_viewport(crate::settings::SMALLEST, 1.0);
     window.settle();
     assert_eq!((window.rt.state.drawn.get(), wide(&window)), (1.0, crate::settings::SMALLEST.0));
-    window.rt.set_viewport((1620.0, 1080.0), 1.0);
+    window.rt.set_viewport((1760.0, 1080.0), 1.0);
     window.settle();
     assert_eq!(window.rt.state.drawn.get(), 2.25);
     window.rt.set_system_text_scale(1.0);
     window.settle();
-    assert_eq!((window.rt.state.drawn.get(), wide(&window)), (1.0, 1620.0));
+    assert_eq!((window.rt.state.drawn.get(), wide(&window)), (1.0, 1760.0));
 }
 
 #[test]
@@ -3638,9 +3647,9 @@ fn the_changes_cover_the_chat_if_there_is_no_room_for_both() {
         window.frame();
         (window.rect("chat", |it| it.path.ends_with("/chat"))[2], window)
     };
-    let (beside, _) = chat((1280.0, 820.0));
+    let (beside, _) = chat(SIZE);
     assert!((480.0..490.0).contains(&beside), "{beside}");
-    let (covered, mut window) = chat((980.0, 700.0));
+    let (covered, mut window) = chat((1040.0, 700.0));
     assert!(covered > 650.0, "{covered}");
     // The rest of the chat closes it.
     window.settle();
@@ -3728,8 +3737,8 @@ fn settings_take_effect_at_once_and_are_kept() {
     assert_eq!(window.rt.state.settings.size, 125);
     // The smallest window grew along, so that as much fits into it as before.
     let asked = window.rt.host.window_size_limits.take().expect("the window was told its smallest size");
-    assert_eq!((asked.min, asked.max), ((900.0, 600.0), None));
-    assert_eq!(window.rt.state.settings.smallest(), (900.0, 600.0));
+    assert_eq!((asked.min, asked.max), ((975.0, 600.0), None));
+    assert_eq!(window.rt.state.settings.smallest(), (975.0, 600.0));
     window.rt.state.save();
 
     let mut next = App::new();
@@ -4576,7 +4585,8 @@ fn the_last_answer_can_be_copied() {
 #[test]
 fn nothing_lies_under_the_buttons_of_a_window_on_windows() {
     let scenes = ["windows", "windows-changes", "windows-settings", "windows-new"];
-    for (scene, width) in scenes.into_iter().flat_map(|it| [(it, 1280.0), (it, 720.0)]) {
+    for (scene, width) in scenes.into_iter().flat_map(|it| [(it, 1280.0), (it, crate::settings::SMALLEST.0)])
+    {
         let mut window = Window::sized((width, 820.0), |app| *app = self::scene(scene));
         window.settle();
         let elements = window.rt.elements();
@@ -5479,9 +5489,7 @@ fn projects_are_cloned_and_made_from_the_window() {
                 window.click("/empty/add-project");
             } else {
                 window.settle();
-                window.click("/tools/scope-trigger/scope");
-                window.settle();
-                window.click_named(texts().add_project);
+                window.click("/projects/add-project");
             }
             window.rt.state.state.defaults.folder = dir.path().to_string_lossy().into_owned();
             window.settle();
@@ -6219,7 +6227,7 @@ fn the_computer_says_what_it_brings_along() {
 fn the_smallest_window_shows_every_choice_of_the_settings_whole() {
     let inside = |width: f32, it: [f32; 4]| it[0] >= 0.0 && it[0] + it[2] <= width;
     // The themes: fewer in a row, none over another.
-    for (width, in_a_row) in [(720.0, 2), (1280.0, 3)] {
+    for (width, in_a_row) in [(crate::settings::SMALLEST.0, 2), (1280.0, 3)] {
         let mut window = Window::sized((width, 1500.0), |app| *app = scene("windows-settings"));
         window.settle();
         let tile = |name: &str| window.rect(name, |it| it.path.ends_with(&format!("/cards/row-0/{name}")));

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use crucible_diff::{Review, Source};
 use crucible_proto::{Changes, ThreadId, TurnId, TurnState};
 
-use super::{Tab, place};
+use super::Tab;
 use crate::app::App;
 
 /// From this many files or lines on, a turn is worth it.
@@ -68,7 +68,7 @@ impl App {
         // Whoever closed the panel sees the next one that starts all the same.
         let wanted = !self.eager.acted || before && starts && !self.panel.open;
         let there = self.panel.open && self.panel.tabs.contains(&Tab::Subagents);
-        if !self.settings.opens_changes || !wanted || there || self.wide.get() <= place::NARROW {
+        if !self.settings.opens_changes || !wanted || there || self.panel_covers() {
             return;
         }
         if self.panel.open && matches!(self.panel.shown, Tab::Thread(_)) {
@@ -120,7 +120,7 @@ impl App {
         if self.eager.acted {
             return;
         }
-        let covers = self.wide.get() <= place::NARROW;
+        let covers = self.panel_covers();
         // One that is there already stays where the user left it.
         let opens = self.settings.opens_changes && new && !covers && !self.panel.tabs.contains(&tab);
         if follows || opens {
@@ -139,7 +139,7 @@ impl App {
         let there = self.panel.open && matches!(self.panel.shown, Tab::Changes | Tab::Pull(..) | Tab::Pulls);
         // A pull request shows them, too, and opens by itself.
         let there = there || self.side(None).pull.is_some();
-        let covers = self.wide.get() <= place::NARROW;
+        let covers = self.panel_covers();
         if self.eager.acted || there || covers || !changes.is_some_and(is_worth_it) {
             return;
         }

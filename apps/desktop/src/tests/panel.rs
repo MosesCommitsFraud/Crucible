@@ -287,7 +287,7 @@ fn the_panel_is_as_wide_in_every_thread_where_that_is_wanted() {
 fn the_links_of_the_sidebar_can_go() {
     let mut window = Window::new(|app| *app = scene("settings-notices"));
     let has = |window: &Window, way: &str| {
-        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&format!("/foot/ways/{way}")))
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&format!("/ways/{way}")))
     };
     assert!(has(&window, "issues"));
     window.click("/ways/ways-shown-trigger");

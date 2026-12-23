@@ -76,7 +76,7 @@ pub use writing::{branches, commits};
 /// Every size on offer, in percent.
 const SIZES: [u16; 4] = [90, 100, 110, 125];
 /// The smallest window at the usual size of text. Every view is made to fit into it.
-pub const SMALLEST: (f32, f32) = (720.0, 480.0);
+pub const SMALLEST: (f32, f32) = (780.0, 480.0);
 
 /// The least and the most of them, in percent.
 const CONTRAST: (u16, u16) = (50, 200);

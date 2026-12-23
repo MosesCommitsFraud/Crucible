@@ -224,7 +224,7 @@ fn window() -> Window<App> {
         }),
         #[cfg(debug_assertions)]
         scenes: demo::SCENES,
-        ..AppSpec::new("Crucible", (1280.0, 820.0), App::new, view::view)
+        ..AppSpec::new("Crucible", (1340.0, 820.0), App::new, view::view)
     };
     let window = Window::new(spec).on_ime(App::compose).on_key_capture(App::first_key);
     let window = window.on_key_up_capture(App::key_let_go).on_quit_key(App::quit_menu_key);

@@ -48,7 +48,7 @@ pub fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Option<
     });
     let add = icon(&icons::PLUS, 18.0).color(super::quiet(look)).group_color(t.sidebar_foreground);
     let add = tile(look, texts.add_project, false, Face::Plain, add.a11y_hidden())
-        .key("add")
+        .key("add-project")
         .on_press(|app: &mut App, tx: &mut Tx| app.add_project_from(tx));
     let line = el().key("line").size(24.0, 1.0).fill(t.sidebar_border);
     let active = match scoped.as_slice() {
@@ -132,7 +132,7 @@ fn tile(look: &Look, label: &str, chosen: bool, below: Face, sign: El) -> El {
         .fill(t.sidebar_foreground)
         .a11y_hidden();
     // The ring of the keyboard lies around the face, not around the row, which is as wide as the bar of projects.
-    let face = row().key("face").size(side, side).center().radius(size::RAIL_RADIUS).child(sign);
+    let face = row().key("tile-face").size(side, side).center().radius(size::RAIL_RADIUS).child(sign);
     let face = match (chosen, below) {
         (_, Face::Bare) => face,
         (true, Face::Plain) => lifted(raised(look, face).fill(t.row_active)),
@@ -143,7 +143,6 @@ fn tile(look: &Look, label: &str, chosen: bool, below: Face, sign: El) -> El {
     row()
         .w_full()
         .h(side)
-        .shrink_0()
         .justify_center()
         .hover_group()
         .cursor(Cursor::Pointer)

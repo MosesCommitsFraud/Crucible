@@ -4,7 +4,7 @@ use super::*;
 use crate::sidebar::{RailState, rail_states};
 
 fn harbor() -> Window {
-    let mut window = Window::sized((1280.0, 820.0), |app| {
+    let mut window = Window::sized(SIZE, |app| {
         *app = scene("harbor");
         let id = titled(app, "Sync offline edits on reconnect").id;
         app.open(id);
@@ -126,4 +126,28 @@ fn a_tile_says_what_is_most_important_in_its_project() {
         .find(|it| path.starts_with("/projects") && it.path.ends_with(path.trim_end_matches("/badge")));
     let label = label.and_then(|it| it.label).unwrap_or_default();
     assert_eq!(label, format!("harbor-api, {}", texts().needs_you));
+}
+
+#[test]
+fn the_bar_scrolls_to_the_project_the_keyboard_goes_to() {
+    let mut window = Window::sized(crate::settings::SMALLEST, |app| {
+        *app = scene("harbor");
+        let one = app.state.projects.values().next().unwrap().clone();
+        for number in 0..24 {
+            let id = ProjectId::new();
+            let name = format!("project {number}");
+            app.state.projects.insert(id, crucible_proto::Project { id, name, ..one.clone() });
+        }
+    });
+    window.settle();
+    // Once through all of them, and on from the last to the first.
+    for _ in 0..window.rt.state.state.projects.len() + 2 {
+        window.rt.key(KeyEvent { key: Key::Down, mods: Mods { cmd: true, alt: true, ..Mods::default() } });
+        window.settle();
+        let Some(to) = window.rt.state.railed() else { continue };
+        let room = window.rect("projects", |it| it.path.ends_with("/places/projects"));
+        let tile = window.rect("tile", |it| it.path.ends_with(&format!("/projects/{to}")));
+        let inside = tile[1] >= room[1] - 0.5 && tile[1] + tile[3] <= room[1] + room[3] + 0.5;
+        assert!(inside, "{tile:?} in {room:?}");
+    }
 }

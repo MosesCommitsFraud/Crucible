@@ -2,11 +2,11 @@
 
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, TextStyle, Tx, col, icon, row, text};
+use rune::{Cursor, El, Tx, col, icon, row, text};
 
 use crate::app::App;
 use crate::machine::system;
-use crate::settings::{Pick, group, line, line_with};
+use crate::settings::{Pick, group, line};
 use crate::updates::sign::said;
 use crate::updates::{Stage, Track};
 
@@ -24,19 +24,19 @@ fn written(app: &App) -> String {
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
+    let value = |it: String| text(it).key("value").font(font::UI).color(theme.muted).selectable(true);
+    let daemon = app.daemon.version.clone().unwrap_or_else(|| texts.version_unknown.to_owned());
+    let around = format!("{} {}", system(), std::env::consts::ARCH);
     let open = Button::new(texts.open_page).kind(Kind::Outline).size(Size::Sm).said(texts.welcome_page);
     let open = open.build(look, |app: &mut App| app.start_again_with(false)).key("open");
-    let welcome = line(look, texts.welcome_page, Some(texts.welcome_page_detail)).key("welcome").child(open);
-    let track = app.updates.on().then(|| track(app, look, layer));
-    let own = [version(app, look)].into_iter().chain(track).chain([welcome]);
-    let words = if app.licenses { texts.licenses_hide } else { texts.licenses_show };
-    let show = Button::new(words).size(Size::Sm).build(look, |app: &mut App| app.licenses = !app.licenses);
-    let work = line(look, texts.work_of_others, Some(texts.work_of_others_detail));
-    let own = group(look, "app", Some(texts.about_app), own.collect());
-    let legal = group(look, "legal", Some(texts.legal), vec![work.key("licenses").child(show.key("show"))]);
-    if !app.licenses {
-        return vec![own, legal];
-    }
+    let updates = app.updates.on().then(|| [newer(app, look), track(app, look, layer)]);
+    let own = updates.into_iter().flatten().chain([
+        line(look, texts.daemon, None).key("daemon").child(value(daemon)),
+        line(look, texts.system, None).key("system").child(value(around)),
+        line(look, texts.license, None).key("license").child(value("MIT".into())),
+        line(look, texts.welcome_page, Some(texts.welcome_page_detail)).key("welcome").child(open),
+    ]);
+    let own = group(look, "app", None, own.collect());
     let notices = sections().enumerate().map(|(at, (name, body))| {
         let open = app.notice == Some(at);
         let chevron = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
@@ -59,40 +59,49 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         });
         col().key(format!("notice-{at}")).w_full().child(head).children(body)
     });
-    vec![own, legal, group(look, "notices", None, notices.collect())]
+    vec![head(app, look), own, group(look, "notices", Some(texts.work_of_others), notices.collect())]
 }
 
-/// Which version runs and what there is to do about it. A press on the number copies what a report has to say first.
-fn version(app: &App, look: &Look) -> El {
-    /// Code beside the name of a row.
-    const NUMBER: TextStyle = TextStyle::new(11.0, 500.0).mono().lh(16.0);
-    let (t, texts, updates) = (&look.theme.t, look.texts, &app.updates);
+/// The sign and the name of the program, and which version runs. A press on that copies what a report has to say
+/// first.
+fn head(app: &App, look: &Look) -> El {
+    let (theme, texts) = (&look.theme, look.texts);
     let all = written(app);
-    let copy = texts.version_copy.replace("{version}", VERSION);
-    let number = row()
-        .key("number")
-        .ml(2.0)
-        .min_h(size::TARGET)
-        .my(-4.0)
-        .center_y()
+    let version = row()
+        .key("version")
+        .h(size::ROW)
+        .px(10.0)
+        .gap(6.0)
+        .center()
+        .radius(size::CONTROL_RADIUS)
+        .border(1.0, theme.line)
+        .hover(theme.raised)
         .cursor(Cursor::Pointer)
         .role("button")
-        .label(copy.clone())
+        .label(texts.version_copy.replace("{version}", VERSION))
         .help(all.clone())
         .focusable(true)
         .focus_ring(2.0, 0.0, look.focus)
-        .hover_group()
-        .child(text(VERSION).font(NUMBER).color(t.muted_foreground).group_color(t.foreground))
+        .child(text(format!("{} {VERSION}", texts.version)).font(font::SMALL_MEDIUM).color(theme.muted))
+        .child(icon(&icons::COPY, 13.0).color(theme.muted).a11y_hidden())
         .on_press(move |_: &mut App, tx: &mut Tx| tx.copy(all.clone()));
-    let detail = match (updates.offer(), updates.on()) {
-        (Some(_), _) => texts.newer_there,
-        (None, true) => texts.version_now,
-        (None, false) => texts.newer_off,
-    };
-    let line = line_with(look, texts.version, Some(detail), Some(number)).key("version");
-    if !updates.on() {
-        return line;
-    }
+    col()
+        .key("about")
+        .w_full()
+        .pt(24.0)
+        .pb(40.0)
+        .gap(8.0)
+        .items_center()
+        .child(icon(&icons::CRUCIBLE, 72.0).color(theme.text).a11y_hidden())
+        .child(text("Crucible").key("crucible").font(font::QUESTION).color(theme.text))
+        .child(text(texts.about_detail).key("what").font(font::UI).color(theme.muted).wrap())
+        .child(row().key("which").pt(8.0).child(version))
+}
+
+/// Whether there is a newer version, and what there is to do about it.
+fn newer(app: &App, look: &Look) -> El {
+    let (texts, updates) = (look.texts, &app.updates);
+    let detail = if updates.offer().is_some() { texts.newer_there } else { texts.version_now };
     let words = match &updates.stage {
         Stage::Idle => texts.newer_look_button,
         Stage::Looking => texts.newer_looking_button,
@@ -103,7 +112,8 @@ fn version(app: &App, look: &Look) -> El {
     };
     let said = said(updates, texts);
     let go = Button::new(words).size(Size::Sm).help(&said).enabled(!updates.busy());
-    line.child(go.build(look, App::go_on_updating).key("go"))
+    let go = go.build(look, App::go_on_updating).key("go");
+    line(look, texts.updates, Some(detail)).key("updates").child(go)
 }
 
 fn track(app: &App, look: &Look, layer: &mut Vec<El>) -> El {

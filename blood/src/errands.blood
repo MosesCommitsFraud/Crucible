@@ -1,0 +1,84 @@
+/// What asks other programs, servers or many files, and so may take long. Others do it than those who work in the folders
+/// of the user, so that neither waits for the other.
+namespace crucibled.errands
+
+/// `known` is what the loop knows that is needed for it.
+pub struct Errand { pub client: u64, pub id: u64, pub call: str, pub payload: std.bytes.Bytes, pub known: Known }
+
+pub enum Known { Nothing }
+
+/// So many are done at the same time.
+pub const MOST: u64 = 8
+
+/// Takes in what a client asked, if it is something for them.
+pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8]) -> Option<Errand> {
+    let kept = std.bytes.Bytes.new()
+    kept.push_bytes(payload)
+    let known: Known = match asked.call {
+        "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" => .Nothing,
+        _ => return .None,
+    }
+    .Some(Errand { client, id: asked.id, call: asked.call.clone(), payload: kept, known })
+}
+
+/// One of them. Ends when there is nothing more to be done and nothing will come.
+pub fn work(errands: std.sync.Channel<Errand>, done: std.sync.Channel<crucibled.desk.Done>, bell: crucibled.win.Bell, common: crucibled.common.Common)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    loop {
+        let errand = errands.recv() catch { std.sync.ChannelClosed { .. } => return }
+        done.send(errand.run(common))
+        bell.ring()
+    }
+}
+
+priv fn Errand.run(e: Errand, common: crucibled.common.Common) -> crucibled.desk.Done
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let frame = std.bytes.Bytes.new()
+    let refused = try {
+        let then = e.answer(common, mut frame)?
+        return crucibled.desk.Done { number: 0, client: e.client, frame, then }
+    } catch {
+        crucibled.Refusal { kind, message, reason } => crucibled.Refusal { kind, message, reason },
+        std.json.Bad { expected, .. } => crucibled.invalid("malformed control message: $expected is missing"),
+    }
+    // Of an answer that was begun, nothing may stay.
+    let frame = std.bytes.Bytes.new()
+    crucibled.messages.refuse(mut frame, e.id, refused)
+    crucibled.desk.Done { number: 0, client: e.client, frame, said: "refused `${e.call}`: ${refused.message}" }
+}
+
+/// Writes the answer into `out`, and says what else is to be done.
+priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.bytes.Bytes) -> crucibled.desk.Then
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
+    let asked = std.json.Cursor.new(e.payload.view_of())
+    match e.call {
+        "quotas" | "add_quota" | "remove_quota" => {
+            if e.call == "add_quota" { crucibled.quotas.add(common, asked)? }
+            if e.call == "remove_quota" { crucibled.quotas.remove(common, asked.field("source")?.as_str()?)? }
+            if e.call == "add_quota" || e.call == "quotas" && (asked.opt_bool("read")? ?? false) { crucibled.quotas.read(common, crucibled.engine.now()) }
+            crucibled.messages.said(mut out, e.id, "quotas", [("sources", crucibled.quotas.write(common))])?
+        },
+        "secret_stores" => {
+            let gone: Option<str> = .None
+            if asked.opt_field("change")? is .Some(change) {
+                gone = change.opt_str("Remove")?
+                if gone is .Some(store) { crucibled.quotas.forget_secrets(common, store)? }
+                crucibled.secrets.change(common, change)?
+            }
+            let stores = common.secrets.with { mut it => std.json.encode(it.stores) }
+            crucibled.messages.said(mut out, e.id, "secret_stores", [("stores", stores)])?
+            if asked.opt_field("change")? is .Some(_) { return .Secrets { gone } }
+        },
+        "check_secret" => {
+            let _ = crucibled.secrets.check(common, asked.field("secret")?.decode<crucibled.agents.SecretReference>()?)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
+            return .Secrets { gone: .None }
+        },
+        "keep_key" => {
+            let key = if asked.opt_field("from")? is .Some(from) { crucibled.secrets.check(common, from.decode<crucibled.agents.SecretReference>()?)? } else { asked.opt_str("key")? ?? "" }
+            crucibled.messages.said(mut out, e.id, "key_kept", [("file", std.json.encode(crucibled.keys.keep(common.folder, key)?))])?
+        },
+        _ => fail crucibled.unknown(e.call),
+    }
+    .Nothing
+}

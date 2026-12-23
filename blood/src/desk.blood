@@ -79,6 +79,8 @@ pub enum Then {
     Unready { why: str, failed: bool },
     /// Only the files still have to be kept. With `fresh`, the worktree was made ready just now.
     Nearly { fresh: bool },
+    /// Secrets were read from the password manager, or nothing is read from one place any more.
+    Secrets { gone: Option<str> },
     /// Something to be seen in the turn that waits.
     Heard(crucibled.state.Heard),
 }

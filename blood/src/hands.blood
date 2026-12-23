@@ -11,9 +11,12 @@ pub struct Hands {
     priv unbegun: Vec<str>,
     /// What the workers need not go on with.
     priv stopped: Vec<u64>,
+    /// What waits to be given to those who run errands, and how many they still are at.
+    priv errands: Vec<crucibled.errands.Errand>,
+    priv away: u64,
 }
 
-pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [] } }
+pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [], errands: [], away: 0 } }
 
 /// Keeping the files takes at most so long. After that, the agent begins without it.
 priv const PATIENCE: u64 = 10_000
@@ -24,6 +27,10 @@ priv const UNKEPT: str = "The files as they were before this turn were not kept.
 /// Takes in what a client asked, if it is something for the workers.
 pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, payload: [u8], mut engine: crucibled.engine.Engine) -> bool
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    if crucibled.errands.ask(client, asked, payload) is .Some(errand) {
+        h.errands.push(errand)
+        return true
+    }
     let .Some(way) = crucibled.desk.way_of(asked.call) else { return false }
     let place = if crucibled.desk.is_of_thread(asked.call) {
         let place = engine.place_of(crucibled.model.id(asked.message.field("thread")?.as_str()?)?)?
@@ -135,11 +142,13 @@ priv fn begin(it: Preparing, kept: bool, mut agents: crucibled.agents.Agents, mu
 /// Takes in what a worker did, apart from the answer in it.
 pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    if it.number == 0 && !it.goes_on { h.away -= 1 }
     if !it.goes_on { h.desk.done(it.number) }
     if (h.stopped.find_index { number => number == it.number }) is .Some(at) && !it.goes_on { let _ = h.stopped.swap_remove(at) catch { std.NotFound { .. } => return } }
     if it.said != "" { crucibled.log.note(engine.log, it.said) }
     match it.then {
         .Nothing => (),
+        .Secrets { gone } => (),
         .Restored { folder } => engine.restored(folder),
         .Branched { thread, was, branch } => engine.branched(thread, was, branch),
         .RanOn { thread, branch } => engine.ran_on(thread, branch),
@@ -172,9 +181,13 @@ pub fn Hands.serve(mut h: Hands, mut terminals: crucibled.terminals.Terminals) {
 }
 
 /// Lets the workers begin with what can be done now, and end what nobody waits for.
-pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, stops: std.sync.Mutex<Vec<u64>>) {
+pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, errands: std.sync.Channel<crucibled.errands.Errand>, stops: std.sync.Mutex<Vec<u64>>) {
     stops.with { mut all => if all.len() != h.stopped.len() { all = h.stopped.clone() } }
     for job in move h.desk.next() { let _ = jobs.send(move job) }
+    for it in move std.mem.take(mut h.errands) {
+        h.away += 1
+        let _ = errands.send(move it)
+    }
 }
 
-pub fn Hands.is_busy(h: Hands) -> bool { h.desk.is_busy() }
+pub fn Hands.is_busy(h: Hands) -> bool { h.desk.is_busy() || h.away > 0 }

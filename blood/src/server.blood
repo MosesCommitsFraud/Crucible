@@ -127,6 +127,10 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
     let bell = port.bell()
     let jobs = std.sync.Channel.new<crucibled.desk.Job>(0)
     defer std.sync.Channel.release(move jobs)
+    let errands = std.sync.Channel.new<crucibled.errands.Errand>(0)
+    defer std.sync.Channel.release(move errands)
+    let common = crucibled.common.Common.open(folder, log)
+    defer crucibled.common.Common.close(move common)
     let results = std.sync.Channel.new<crucibled.desk.Done>(0)
     defer std.sync.Channel.release(move results)
     let stops = std.sync.Mutex.new<Vec<u64>>([])
@@ -136,25 +140,29 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
         let b = fork { crucibled.desk.work(jobs, results, bell, stops) }
         let c = fork { crucibled.desk.work(jobs, results, bell, stops) }
         let d = fork { crucibled.desk.work(jobs, results, bell, stops) }
+        let runners: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+        for _ in 0..crucibled.errands.MOST { runners.push(fork { crucibled.errands.work(errands, results, bell, common) }) }
         let failed = try {
             // What Git still does for somebody who has left may take long, and nobody waits for it.
-            if listen(mut port, mut listener, bell, jobs, results, stops, about, hello, folder, log)? { std.sys.Process.exit(0) }
+            if listen(mut port, mut listener, bell, jobs, errands, common, results, stops, about, hello, folder, log)? { std.sys.Process.exit(0) }
             Option.None
         } catch {
             crucibled.win.Refused { what, code } => Option.Some("$what failed with $code"),
             crucibled.store.Trouble { why } => Option.Some("the database cannot be used: $why"),
         }
         jobs.close()
+        errands.close()
         std.tasks.Task.join_ok(move a)
         std.tasks.Task.join_ok(move b)
         std.tasks.Task.join_ok(move c)
         std.tasks.Task.join_ok(move d)
+        for it in move runners { std.tasks.Task.join_ok(move it) }
         failed
     }
 }
 
 /// Whether something is still being done when it ends.
-priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listener, bell: crucibled.win.Bell, jobs: std.sync.Channel<crucibled.desk.Job>, results: std.sync.Channel<crucibled.desk.Done>, stops: std.sync.Mutex<Vec<u64>>, about: crucibled.messages.About, hello: crucibled.hello.Hello, folder: str, log: str) -> bool
+priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listener, bell: crucibled.win.Bell, jobs: std.sync.Channel<crucibled.desk.Job>, errands: std.sync.Channel<crucibled.errands.Errand>, common: crucibled.common.Common, results: std.sync.Channel<crucibled.desk.Done>, stops: std.sync.Mutex<Vec<u64>>, about: crucibled.messages.About, hello: crucibled.hello.Hello, folder: str, log: str) -> bool
     needs { crucibled.win.Sys, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.win.Refused, crucibled.store.Trouble } {
     // Only now, for whoever has the pipe is the only one with this folder.
     let engine = crucibled.engine.Engine.open(folder, log)?
@@ -180,7 +188,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         if terminals.wake(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         show(mut clients, mut terminals, mut port, mut engine)
         hands.serve(mut terminals)
-        hands.give(jobs, stops)
+        hands.give(jobs, errands, stops)
         spread(mut clients, mut engine)
         if engine.broken { return hands.is_busy() }
         let got = port.wait(next)?
@@ -202,7 +210,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
                         clients[at].write()
                     }
                 }
-                hands.give(jobs, stops)
+                hands.give(jobs, errands, stops)
                 continue
             }
             let .Some(at) = clients.find_index { it => it.pipe.key == arrival.key } else {
@@ -215,7 +223,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
             hands.work(mut agents, mut port, mut engine)
             show(mut clients, mut terminals, mut port, mut engine)
             hands.serve(mut terminals)
-            hands.give(jobs, stops)
+            hands.give(jobs, errands, stops)
             if ending is .Some(key) && key == arrival.key && !engine.broken {
                 // Said while somebody may still hear it.
                 agents.end()

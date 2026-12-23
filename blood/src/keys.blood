@@ -1,0 +1,28 @@
+/// Keys for commands of an agent, each in a file that nobody but the user can read. They go after a day.
+namespace crucibled.keys
+
+/// Messages name the files by these.
+priv const FOLDER: str = "secrets\\files"
+priv const LONGEST: u64 = 4096
+priv const DAY: u64 = 86_400_000
+
+/// Returns the path of its file.
+pub fn keep(folder: str, key: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    if std.text.trim(key) == "" || key.len() > LONGEST { fail crucibled.invalid("a key has 1 to 4096 letters") }
+    let ids = crucibled.model.Ids.new()
+    let place = "$folder\\$FOLDER"
+    std.sys.Fs.make_dir_all(place) catch { std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "the key was not kept: $kind" } }
+    let path = "$place\\${std.text.replace(ids.next(), "-", "")}"
+    crucibled.private.write(path, crucibled.bytes_of(key).view_of())?
+    path
+}
+
+/// Removes those that are too old.
+pub fn tidy(folder: str, now: u64) needs { std.sys.Fs } {
+    let place = "$folder\\$FOLDER"
+    for it in std.sys.Fs.list(place) catch { std.sys.IoError { .. } => return } {
+        let file = "$place\\${it.name}"
+        let changed = try { std.sys.Fs.stat(file)?.modified.ns.to_u64() / 1_000_000 } catch { std.sys.IoError { .. } => continue }
+        if now >= changed + DAY { std.sys.Fs.remove(file) catch { std.sys.IoError { .. } => () } }
+    }
+}

@@ -46,6 +46,7 @@ pub shareable extern service Sys {
     fn copy_wide(into: Option<Raw>, @ptr from: [u16], length: std.ffi.CSize) -> Option<Raw> = "memcpy";
     fn copy_words(into: Option<Raw>, @ptr from: [u64], length: std.ffi.CSize) -> Option<Raw> = "memcpy";
     fn open_file(name: Option<Raw>, access: u32, share: u32, security: Option<Raw>, how: u32, flags: u32, like: u64) -> u64 = "CreateFileW";
+    fn create_file(@ptr name: [u16], access: u32, share: u32, @ptr security: Option<[u64]>, how: u32, flags: u32, like: u64) -> u64 = "CreateFileW";
     fn create_job(security: Option<Raw>, name: Option<Raw>) -> u64 = "CreateJobObjectW";
     fn set_job(job: u64, class: u32, info: Option<Raw>, length: u32) -> i32 = "SetInformationJobObject";
     fn assign(job: u64, process: u64) -> i32 = "AssignProcessToJobObject";
@@ -81,7 +82,7 @@ pub struct Refused { pub what: str, pub code: u32 }
 priv const NO_HANDLE: u64 = 0xFFFF_FFFF_FFFF_FFFF
 priv const PENDING: u32 = 997
 priv const ALREADY_CONNECTED: u32 = 535
-priv const TIMED_OUT: u32 = 258
+pub const TIMED_OUT: u32 = 258
 /// Somebody did not want to wait any longer.
 pub const STOPPED: u32 = 1223
 priv const FOREVER: u32 = 0xFFFF_FFFF
@@ -127,6 +128,27 @@ priv fn wide(path: str) -> Vec<u16> {
 
 /// Copies a file with the time it was changed. False if that does not work.
 pub fn copy(from: str, to: str) -> bool needs { Sys } { Sys.copy_file(wide(from), wide(to), 0) != 0 }
+
+/// Writes a new file that belongs to this user alone. Fails if there is one.
+pub fn write_own(path: str, bytes: [u8]) needs { Sys } fails { Refused } {
+    let user = user()?
+    let descriptor: u64 = 0
+    if Sys.descriptor(std.sys.utf8_to_utf16_nul("O:${user}D:P(A;;GA;;;${user})"), 1, mut descriptor, .None) == 0 { fail refused("the rights of a file") }
+    defer { let _ = Sys.local_free(descriptor) }
+    let file = Sys.create_file(wide(path), 0x4000_0000, 0, .Some([24, descriptor, 0]), 1, 0x80, 0)
+    if file == NO_HANDLE { fail refused("CreateFileW") }
+    defer { let _ = Sys.close_handle(file) }
+    let room = Room.new(0, PIECE)?
+    defer room.free()
+    let at = 0u64
+    while at < bytes.len() {
+        let length = std.num.min(bytes.len() - at, PIECE)
+        let _ = Sys.copy_in(raw(room.outgoing()), bytes[at..at + length], std.ffi.CSize.from_u64(length))
+        let count: Option<Count> = .Some(Count { value: 0 })
+        if Sys.write_file(raw(file), raw(room.outgoing()), length.to_u32(), mut count, .None) == 0 { fail refused("WriteFile") }
+        at += length
+    }
+}
 
 /// A name that nothing else has now.
 pub fn unique() -> str needs { Sys } {

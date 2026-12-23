@@ -1,0 +1,20 @@
+/// Files that nobody else on this computer may read, and those that are only small.
+namespace crucibled.private
+
+priv fn unkept(what: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: "could not keep it: $what" } }
+
+/// Whole or not at all.
+pub fn write(file: str, bytes: [u8]) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let new = "$file.new"
+    std.sys.Fs.remove(new) catch { std.sys.IoError { .. } => () }
+    crucibled.win.write_own(new, bytes) catch { crucibled.win.Refused { what, code } => fail unkept("$what failed with $code") }
+    std.sys.Fs.rename(crucibled.win.plain(new), crucibled.win.plain(file)) catch { std.sys.IoError { kind, .. } => fail unkept("$kind") }
+}
+
+/// Reads one, and closes it to everyone else if an older version left it open to them. None if there is none.
+pub fn read(file: str) -> Option<str> needs { crucibled.win.Sys, std.sys.Fs } {
+    let text = std.sys.Fs.read_text(file) catch { _ => return .None }
+    let bytes = std.bytes.of_str(text)
+    write(file, bytes.view_of()) catch { crucibled.Refusal { .. } => () }
+    .Some(text)
+}

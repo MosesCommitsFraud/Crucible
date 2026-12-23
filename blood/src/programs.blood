@@ -1,0 +1,60 @@
+/// Runs a program to its end and hears what it says.
+namespace crucibled.programs
+
+pub struct Said { pub fine: bool, pub out: str, pub errors: str }
+
+/// It is not installed, or it failed before it could say anything.
+pub struct Trouble { pub missing: bool, pub why: str }
+
+/// More than this is no answer.
+priv const MOST: u64 = 268_435_456
+
+/// The program of this name where Windows itself looks for it: only real programs, for what is told a script would be
+/// read by a shell once more.
+pub fn find(places: crucibled.agents.Places, name: str) -> Option<str> needs { std.sys.Fs } {
+    if std.path.OsPath.from_str(name).is_absolute() { return if crucibled.agents.is_file(name) { .Some(name.clone()) } else { .None } }
+    let folders: Vec<str> = []
+    for it in places.environment { if std.text.starts_with(std.text.lower(it), "systemroot=") { folders.push("${it[11..it.len()]}\\System32") } }
+    for it in places.path { folders.push(std.text.trim(it)) }
+    for folder in folders {
+        if !std.path.OsPath.from_str(folder).is_absolute() { continue }
+        let file = "$folder\\$name.exe"
+        if crucibled.agents.is_file(file) { return .Some(file) }
+    }
+    .None
+}
+
+/// What it is told besides what it is asked.
+pub struct Around {
+    pub folder: str,
+    pub input: str = "",
+    /// Besides the usual environment, or instead of it.
+    pub environment: Vec<(str, str)> = [],
+    /// In milliseconds. It may ask a server, which may be slow, but not this slow.
+    pub patience: u64 = 20_000,
+}
+
+/// `name` is one that `find` finds.
+pub fn run(places: crucibled.agents.Places, name: str, arguments: Vec<str>, around: Around) -> Said
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { Trouble } {
+    for it in move run_all(places, name, arguments, [around.input.clone()], around)? { return it }
+    fail Trouble { missing: false, why: "$name did not run" }
+}
+
+/// Runs it once for each of these inputs, all at the same time. The one that takes too long ends all of them.
+pub fn run_all(places: crucibled.agents.Places, name: str, arguments: Vec<str>, inputs: Vec<str>, around: Around) -> Vec<Said>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { Trouble } {
+    let .Some(program) = find(places, name) else { fail Trouble { missing: true, why: "$name is not installed" } }
+    let orders = inputs.map { it => crucibled.win.Order {
+        line: std.sys.win_build_command_line(program, arguments), folder: around.folder.clone(),
+        environment: places.with(around.environment), input: crucibled.bytes_of(it),
+    } }
+    let ran = crucibled.win.run(orders, crucibled.win.Limits { milliseconds: around.patience, bytes: MOST }) catch {
+        crucibled.win.Refused { what, code } => fail Trouble {
+            missing: false,
+            why: if code == crucibled.win.TIMED_OUT { "$name did not answer" } else { "$name: $what failed with $code" },
+        },
+    }
+    if (ran.find_index { it => !it.whole }) is .Some(_) { fail Trouble { missing: false, why: "$name said too much" } }
+    ran.map { it => Said { fine: it.code == 0, out: std.text.from_utf8_lossy(it.out.view_of()), errors: std.text.from_utf8_lossy(it.errors.view_of()) } }
+}

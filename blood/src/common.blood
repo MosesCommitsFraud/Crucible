@@ -1,0 +1,31 @@
+/// What the loop shares with those who run errands. Each part has a lock of its own that is only held for a moment, so the
+/// loop never waits for a program or a server.
+namespace crucibled.common
+
+pub struct Common {
+    /// All data of the daemon.
+    pub folder: str,
+    pub log: str,
+    /// Where programs are.
+    pub places: crucibled.agents.Places,
+    pub secrets: std.sync.Mutex<crucibled.secrets.Secrets>,
+    /// Held as long as the password manager is asked: there must only be one thing to unlock at a time.
+    pub asking: std.sync.Mutex<bool>,
+    pub quotas: std.sync.Mutex<Vec<crucibled.quotas.Kept>>,
+}
+
+pub fn Common.open(folder: str, log: str) -> Common needs { std.sys.Env, std.sys.Fs, crucibled.win.Sys } {
+    Common {
+        folder: folder.clone(), log: log.clone(), places: crucibled.agents.Places.new(),
+        secrets: std.sync.Mutex.new(crucibled.secrets.Secrets.open(folder)),
+        asking: std.sync.Mutex.new(false),
+        quotas: std.sync.Mutex.new(crucibled.quotas.open(folder)),
+    }
+}
+
+pub fn Common.close(move c: Common) {
+    let Common { secrets, asking, quotas, .. } = move c
+    let _ = std.sync.Mutex.into_inner(move secrets)
+    let _ = std.sync.Mutex.into_inner(move asking)
+    let _ = std.sync.Mutex.into_inner(move quotas)
+}

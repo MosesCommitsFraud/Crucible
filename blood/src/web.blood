@@ -1,0 +1,116 @@
+/// Asks a server that has no program of its own to ask it, with `curl`, which every system has.
+namespace crucibled.web
+
+pub struct Asked {
+    pub method: str = "GET",
+    pub url: str,
+    /// Such as `Authorization: token …`.
+    pub headers: Vec<str> = [],
+    pub body: Option<str> = Option.None,
+    /// In seconds. It may be slow, but not this slow.
+    pub patience: u64 = 20,
+}
+
+pub struct Answer {
+    pub status: u64,
+    pub text: str,
+    /// Another server that has it, which was not asked, since it must not see the sign-in.
+    pub leads: Option<str>,
+    /// What it wants to see from someone who has not signed in.
+    pub challenge: Option<str>,
+}
+
+pub fn Answer.went(a: Answer) -> bool { a.status >= 200 && a.status < 300 }
+
+/// A renamed project leads to its new place. More than this is a circle.
+priv const HOPS: u64 = 3
+
+/// Follows only what stays on the same server, since the sign-in goes along.
+pub fn send(places: crucibled.agents.Places, asked: Asked) -> Answer
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.programs.Trouble } {
+    let said = crucibled.programs.run(places, "curl", ARGUMENTS.clone(), around(places, asked))?
+    follow(places, asked, read(said)?)?
+}
+
+/// Asks all of them at the same time. Nothing for one that did not answer.
+pub fn send_all(places: crucibled.agents.Places, all: Vec<Asked>) -> Vec<Option<Answer>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let answers: Vec<Option<Answer>> = []
+    if all.len() == 0 { return answers }
+    let longest = 0u64
+    for it in all { longest = std.num.max(longest, it.patience) }
+    let said = crucibled.programs.run_all(places, "curl", ARGUMENTS.clone(), all.map { it => config(it, it.url) }, crucibled.programs.Around { patience: longest * 1000 + 1000, ..around(places, all[0]) }) catch {
+        crucibled.programs.Trouble { .. } => return all.map { _ => Option<Answer>.None },
+    }
+    for at in 0..all.len() {
+        answers.push(try { .Some(follow(places, all[at], read(said[at])?)?) } catch { crucibled.programs.Trouble { .. } => .None })
+    }
+    answers
+}
+
+/// What is asked comes in on the side, since every program can read the arguments.
+priv const ARGUMENTS: Vec<str> = ["--disable", "--config", "-"]
+
+/// It says itself that it took too long, if it can.
+priv fn around(places: crucibled.agents.Places, asked: Asked) -> crucibled.programs.Around {
+    crucibled.programs.Around { folder: places.home.clone(), input: config(asked, asked.url), patience: asked.patience * 1000 + 1000 }
+}
+
+priv fn follow(places: crucibled.agents.Places, asked: Asked, first: Answer) -> Answer
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.programs.Trouble } {
+    let answer = first.clone()
+    let next = Asked { url: asked.url.clone(), ..asked.clone() }
+    for _ in 0..HOPS {
+        let .Some(leads) = answer.leads.clone() else { return answer }
+        if origin(leads) is .None || origin(leads) != origin(next.url) { return answer }
+        next.url = leads
+        answer = read(crucibled.programs.run(places, "curl", ARGUMENTS.clone(), around(places, next))?)?
+    }
+    answer
+}
+
+fn config(asked: Asked, url: str) -> str {
+    let all = "silent\nshow-error\nproto = \"=http,https\"\nmax-time = ${asked.patience}\n"
+    all.push(set("url", url))
+    all.push(set("request", asked.method))
+    // After the answer, on a line of its own.
+    all.push(set("write-out", "\n%{http_code} %{redirect_url}\n%header{www-authenticate}"))
+    let kind = false
+    for it in asked.headers {
+        all.push(set("header", it))
+        if std.text.starts_with(it, "Content-Type: ") { kind = true }
+    }
+    if asked.body is .Some(body) {
+        if !kind { all.push(set("header", "Content-Type: application/json")) }
+        all.push(set("data-raw", body))
+    }
+    // Otherwise it waits for a body that never comes.
+    if asked.method == "HEAD" { all.push("head\n") }
+    all
+}
+
+priv fn set(name: str, value: str) -> str {
+    let quoted = std.text.replace(std.text.replace(value, "\\", "\\\\"), "\"", "\\\"")
+    "$name = \"${std.text.replace(std.text.replace(std.text.replace(quoted, "\n", "\\n"), "\r", "\\r"), "\t", "\\t")}\"\n"
+}
+
+fn read(said: crucibled.programs.Said) -> Answer fails { crucibled.programs.Trouble } {
+    let failed = std.text.trim(said.errors)
+    if !said.fine { fail crucibled.programs.Trouble { missing: false, why: failed } }
+    let .Some((rest, challenge)) = crucibled.last_cut(said.out, "\n") else { fail crucibled.programs.Trouble { missing: false, why: failed } }
+    let .Some((text, end)) = crucibled.last_cut(rest, "\n") else { fail crucibled.programs.Trouble { missing: false, why: failed } }
+    let (status, next) = crucibled.git.cut(end, " ") ?? (end.clone(), "")
+    let status = std.text.parse_u64(status) catch { std.Malformed { .. } | std.Overflow { .. } => fail crucibled.programs.Trouble { missing: false, why: failed } }
+    let challenge = std.text.trim(challenge)
+    Answer {
+        status, text, leads: if next == "" { .None } else { .Some(next) },
+        // An older `curl` does not know how to say it, and repeats what it was asked.
+        challenge: if challenge == "" || std.text.starts_with(challenge, "%") { .None } else { .Some(challenge) },
+    }
+}
+
+/// The server with its scheme, `https://host`.
+pub fn origin(url: str) -> Option<str> {
+    let .Some((scheme, rest)) = crucibled.git.cut(url, "://") else { return .None }
+    let end = std.text.find_byte_from(rest, 0, { it => it == '/' || it == '?' || it == '#' }) ?? rest.len()
+    .Some("$scheme://${rest[0..end]}")
+}

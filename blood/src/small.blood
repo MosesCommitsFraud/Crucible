@@ -1,0 +1,35 @@
+/// What several parts need of texts.
+namespace crucibled
+
+/// What is before the last `mark` and what is behind it.
+pub fn last_cut(text: str, mark: str) -> Option<(str, str)> {
+    let at = std.text.rfind(text, mark) catch { std.NotFound { .. } => return .None }
+    .Some((text[0..at].clone(), text[at + mark.len()..text.len()].clone()))
+}
+
+pub fn bytes_of(text: str) -> std.bytes.Bytes {
+    let all = std.bytes.Bytes.with_capacity(text.len())
+    all.push_str(text)
+    all
+}
+
+/// Whether it is a letter or digit that every keyboard has.
+pub fn is_plain(it: u8) -> bool { it >= 'a' && it <= 'z' || it >= 'A' && it <= 'Z' || it >= '0' && it <= '9' }
+
+/// Whether there is nothing in it but letters that can be seen, without any space.
+pub fn is_graphic(text: str) -> bool {
+    for i in 0..text.len() { if text.byte(i) < 33 || text.byte(i) > 126 { return false } }
+    true
+}
+
+/// Whether every byte is a letter or digit or one of `more`.
+pub fn has_only(text: str, more: str) -> bool {
+    for i in 0..text.len() {
+        let it = text.byte(i)
+        if is_plain(it) { continue }
+        let known = false
+        for j in 0..more.len() { if more.byte(j) == it { known = true } }
+        if !known { return false }
+    }
+    true
+}

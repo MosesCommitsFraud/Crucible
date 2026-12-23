@@ -528,9 +528,9 @@ fn Accounts.set_prices(mut a: Accounts, prices: Prices) needs { std.sys.Fs } fai
 }
 
 /// Where programs are looked for, and what they find in their environment.
-pub struct Places { environment: Vec<str>, path: Vec<str>, pub home: str, local: str }
+pub struct Places { pub environment: Vec<str>, pub path: Vec<str>, pub home: str, local: str }
 
-fn Places.new() -> Places needs { std.sys.Env } {
+pub fn Places.new() -> Places needs { std.sys.Env } {
     let p = Places { environment: [], path: [], home: "", local: "" }
     for (name, value) in std.sys.Env.vars() {
         // Set if the daemon was started from within Claude Code, which would change how it behaves.
@@ -552,11 +552,11 @@ fn Places.expanded(p: Places, path: str) -> str {
     "${p.home}\\${path[2..path.len()]}"
 }
 
-priv fn is_file(it: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(it)?.kind == .File } catch { std.sys.IoError { .. } => false } }
+pub fn is_file(it: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(it)?.kind == .File } catch { std.sys.IoError { .. } => false } }
 
 /// A program on the search path, or where its installers put it: a daemon started by the desktop often has a shorter
 /// path than a terminal.
-fn Places.find(p: Places, name: str) -> Option<str> needs { std.sys.Fs } {
+pub fn Places.find(p: Places, name: str) -> Option<str> needs { std.sys.Fs } {
     if std.path.OsPath.from_str(name).is_absolute() || std.text.starts_with(name, "~") {
         let path = p.expanded(name)
         for it in ["$path.exe", "$path.cmd", path] { if is_file(it) { return .Some(it.clone()) } }
@@ -580,7 +580,7 @@ fn variable(it: str) -> (str, str) {
 }
 
 /// The usual environment, with `more` instead of what has the same name there.
-fn Places.with(p: Places, more: Vec<(str, str)>) -> Vec<str> {
+pub fn Places.with(p: Places, more: Vec<(str, str)>) -> Vec<str> {
     let all: Vec<str> = []
     for it in p.environment {
         let name = std.text.lower(std.text.split(it, "=")[0])

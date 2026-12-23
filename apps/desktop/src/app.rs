@@ -1042,6 +1042,7 @@ impl App {
         self.list.projects = kept.projects;
         self.list.pins = kept.pins;
         (self.list.snoozed, self.list.settled) = (kept.snoozed, kept.settled);
+        self.list.working = kept.working;
         self.list.pulls.extend(kept.seen_pulls);
         self.list.only.projects = kept.scope;
         self.list.only.without = kept.without.into_iter().map(|it| it.map(Into::into)).collect();
@@ -1115,6 +1116,7 @@ impl App {
             window: self.window_place,
             projects: self.list.projects.clone(),
             pins: self.list.pins.clone(),
+            working: self.list.working,
             snoozed: self.list.snoozed,
             settled: self.list.settled,
             seen_pulls: self.seen_pulls(),

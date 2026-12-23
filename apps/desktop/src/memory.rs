@@ -51,6 +51,7 @@ pub struct Kept {
     pub projects: Vec<ProjectId>,
     pub pins: Vec<ThreadId>,
     /// Whether the snoozed and the settled threads are listed.
+    pub working: bool,
     pub snoozed: bool,
     pub settled: bool,
     /// The pull requests of threads as they were last seen, the newest first.

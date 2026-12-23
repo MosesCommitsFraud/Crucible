@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crucible_proto::{KindCosts, Time};
+use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
+use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
 
 use crate::past::Teller;
 
@@ -232,12 +234,25 @@ impl Conversation {
     /// Reads what was added since. `false` if the file is not a longer version of what was read before.
     pub fn read_on(&mut self, path: &Path) -> io::Result<bool> {
         let mut file = File::open(path)?;
+        if is_packed(path) {
+            // It does not grow, so one that has changed is another one.
+            if self.end > 0 {
+                return Ok(false);
+            }
+            let unpacked = Unpacked { source: BufReader::new(file), frame: FrameDecoder::new() };
+            self.read_lines(BufReader::with_capacity(256 * 1024, unpacked))?;
+            return Ok(true);
+        }
         let mut before = vec![0; self.guard.len()];
         file.seek(SeekFrom::Start(self.end - self.guard.len() as u64))?;
         if file.read_exact(&mut before).is_err() || before != self.guard {
             return Ok(false);
         }
-        let mut file = BufReader::with_capacity(256 * 1024, file);
+        self.read_lines(BufReader::with_capacity(256 * 1024, file))?;
+        Ok(true)
+    }
+
+    fn read_lines(&mut self, mut file: impl BufRead) -> io::Result<()> {
         let mut line = Vec::new();
         loop {
             line.clear();
@@ -254,8 +269,44 @@ impl Conversation {
                 self.reader.read(text, &mut self.found);
             }
         }
-        Ok(true)
+        Ok(())
     }
+}
+
+/// What is in a packed file. Something added to one is a frame of its own, and the library reads only one of them.
+struct Unpacked<R> {
+    source: R,
+    frame: FrameDecoder,
+}
+
+impl<R: BufRead> Read for Unpacked<R> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        while self.frame.can_collect() == 0 {
+            // Also true before the first one.
+            if !self.frame.is_finished() {
+                let some = BlockDecodingStrategy::UptoBlocks(1);
+                self.frame.decode_blocks(&mut self.source, some).map_err(io::Error::other)?;
+                continue;
+            }
+            if self.source.fill_buf()?.is_empty() {
+                return Ok(0);
+            }
+            match self.frame.reset(&mut self.source) {
+                // Not meant for whoever reads the content.
+                Err(FrameDecoderError::ReadFrameHeaderError(ReadFrameHeaderError::SkipFrame {
+                    length,
+                    ..
+                })) => drop(io::copy(&mut (&mut self.source).take(length.into()), &mut io::sink())?),
+                begun => begun.map_err(io::Error::other)?,
+            }
+        }
+        self.frame.read(into)
+    }
+}
+
+/// Codex packs conversations that rest for long.
+pub fn is_packed(path: &Path) -> bool {
+    path.to_string_lossy().ends_with(".jsonl.zst")
 }
 
 #[cfg(test)]
@@ -317,5 +368,24 @@ mod tests {
         assert!(!conversation.read_on(&path).unwrap());
         std::fs::write(&path, "").unwrap();
         assert!(!conversation.read_on(&path).unwrap());
+    }
+
+    #[test]
+    fn a_packed_file_is_read_as_a_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("one.jsonl.zst");
+        let pack = |said: &[u8]| {
+            ruzstd::encoding::compress_to_vec(said, ruzstd::encoding::CompressionLevel::Fastest)
+        };
+        // Two frames with a line across them, and one in between that belongs to somebody else.
+        let skipped = [0x50, 0x2a, 0x4d, 0x18, 3, 0, 0, 0, b'k', b'9', b'\n'];
+        let packed = [pack(b"k1\nnothing\nk"), skipped.to_vec(), pack(b"2\n")].concat();
+        std::fs::write(&path, packed).unwrap();
+        let mut conversation = Conversation::new(Box::new(Keys));
+        assert!(conversation.read_on(&path).unwrap());
+        assert_eq!(conversation.answers().len(), 2);
+        assert!(!conversation.read_on(&path).unwrap(), "it begins anew if it is another one");
+        std::fs::write(&path, "k1\n").unwrap();
+        assert!(Conversation::new(Box::new(Keys)).read_on(&path).is_err());
     }
 }

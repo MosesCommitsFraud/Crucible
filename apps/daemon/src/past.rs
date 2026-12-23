@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use crucible_agent::history::History;
+use crucible_agent::history::{History, is_packed};
 use crucible_agent::past::{self, Past};
 use crucible_proto::{
     Account, AgentSession, Item, ItemId, ItemKind, Mode, ProjectId, Thread, ThreadId, ThreadState, Time,
@@ -49,6 +49,8 @@ pub fn found(sources: &[Source], own: &HashMap<String, Time>, since: Time) -> Ve
         let Some(teller) = of.history.teller else { continue };
         let mut files = Vec::new();
         of.history.folders.iter().for_each(|it| conversations(it, &mut files));
+        // Only what was used is read out of these.
+        files.retain(|(path, _)| !is_packed(path));
         for (path, about) in files {
             let changed = about.modified().ok().and_then(|it| it.duration_since(UNIX_EPOCH).ok());
             let changed = changed.map_or(0, |it| it.as_millis() as Time);

@@ -36,8 +36,9 @@ impl World {
     }
 
     fn step(&mut self, input: Input) {
+        let command = if let Input::Command(it) = &input { Some(it.clone()) } else { None };
         let decision = self.state.decide(Context { now: 5, ..Context::default() }, input).unwrap();
-        self.store.commit(5, None, &decision).unwrap();
+        self.store.commit(5, command.as_ref().map(|it| (CommandId::new(), it)), &decision).unwrap();
         decision.events.iter().for_each(|event| self.state.apply(event));
     }
 
@@ -378,9 +379,11 @@ fn nothing_of_a_deleted_thread_stays_but_what_it_used() {
     let left = world.store.conversation(thread).unwrap();
     assert_eq!((left.turns.len(), left.items.len()), (0, 0));
     assert_eq!(spent(&path, 0).unwrap().len(), 1, "it was paid for");
-    let events = "SELECT count(*) FROM events WHERE data LIKE '%secret%'";
-    let events: u64 = world.store.db.query_row(events, [], |row| row.get(0)).unwrap();
-    assert_eq!(events, 0);
+    for (table, column) in [("events", "data"), ("receipts", "body")] {
+        let left = format!("SELECT count(*) FROM {table} WHERE {column} LIKE '%secret%'");
+        let left: u64 = world.store.db.query_row(&left, [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0, "in {table}");
+    }
 }
 
 #[test]

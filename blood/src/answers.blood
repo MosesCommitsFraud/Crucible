@@ -65,10 +65,10 @@ pub fn answer(call: str, payload: [u8], id: u64, place: crucibled.desk.Place, mu
     } else if call == "tracking" || call == "sync" {
         if call == "sync" { crucibled.commit.sync(folder)? }
         // Asked by itself now and then, so a server that cannot be reached is no failure: what is known stays.
-        if asked.opt_bool("fetch")? ?? false { fetch(folder) }
+        if (asked.opt_bool("fetch")? ?? false) && !crucibled.load.waits(place.chores) { fetch(folder) }
         one(mut out, id, "tracking", "tracking", crucibled.repository.tracking(folder)?)
     } else if call == "outgoing" {
-        if (asked.opt_bool("fetch")? ?? false) && place.trusted { fetch(folder) }
+        if (asked.opt_bool("fetch")? ?? false) && place.trusted && !crucibled.load.waits(place.chores) { fetch(folder) }
         outgoing(place, id, mut out)?
     } else if call == "uncommitted" {
         one(mut out, id, "uncommitted", "files", crucibled.commit.touched(folder)?)

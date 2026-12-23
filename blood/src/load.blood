@@ -1,0 +1,137 @@
+/// How busy this computer is, what it is short of, and the addresses it can be woken by. As in Rust
+/// (`apps/daemon/src/load.rs`, `drives.rs`, `strain.rs`, `chores.rs`).
+namespace crucibled.load
+
+priv const GB: u64 = 1_073_741_824
+/// Whether it was over in between is not known after nobody looked for this long.
+priv const GAP: u64 = 180_000
+/// More drives are not told.
+priv const MOST: u64 = 16
+
+@derive(std.Json)
+pub struct Drive {
+    pub at: str,
+    @std.Json(omit_empty: true) pub label: Option<str>,
+    pub free: u64,
+    pub total: u64,
+    @std.Json(omit_empty: true) pub own: Option<bool>,
+}
+
+/// Windows does not say how much work waits for memory, processors or drives, so only the room on them can be short.
+@derive(std.Eq, std.Show)
+pub struct Strain { pub disk: str = "no", pub since: Option<u64> = Option.None }
+
+/// `free` of `total` bytes. It ends only once there is clearly more room, so that a warning does not flicker. This limit
+/// and when it ends follow T3 Code, see THIRD_PARTY_NOTICES.md.
+priv fn strain(last: Option<(Strain, u64)>, free: u64, total: u64, now: u64) -> Strain {
+    let before = if last is .Some((it, at)) && now.saturating_sub(at) <= GAP { it.clone() } else { Strain {} }
+    let (badly, somewhat) = (std.num.min(5 * GB, total / 20), std.num.min(20 * GB, total / 20 * 3))
+    if total == 0 { return Strain {} }
+    if free < (if before.disk == "badly" { badly / 4 * 5 } else { badly }) { return Strain { disk: "badly", since: .Some(before.since ?? now) } }
+    Strain { disk: if free < (if before.disk != "no" { somewhat / 4 * 5 } else { somewhat }) { "somewhat" } else { "no" } }
+}
+
+/// The drives that stay in the computer. The one that holds `data` comes first.
+priv fn drives(all: Vec<crucibled.win.Volume>, data: str) -> Vec<Drive> {
+    let (own, longest): (Option<u64>, u64) = (.None, 0)
+    let data = "${crucibled.disk.key(data)}/"
+    for i in 0..all.len() {
+        let place = std.text.lower(std.text.replace(all[i].at, "\\", "/"))
+        if std.text.starts_with(data, place) && place.len() > longest {
+            own = .Some(i)
+            longest = place.len()
+        }
+    }
+    let found: Vec<Drive> = []
+    for i in 0..all.len() {
+        let it = all[i]
+        found.push(Drive { at: it.at.clone(), label: if it.label == "" || it.label == it.at { .None } else { .Some(it.label.clone()) }, free: it.free, total: it.total, own: if own == Option.Some(i) { .Some(true) } else { .None } })
+    }
+    found.sort_by_key { it => (it.own is .None, it.at.clone()) }
+    found.truncate(MOST)
+    found
+}
+
+/// The addresses of real cards, once each: not the loopback, not the empty one.
+priv fn wake(cards: Vec<(str, str)>) -> Vec<str> {
+    let all: Vec<str> = []
+    for (name, address) in cards {
+        let address = std.text.lower(address)
+        if std.text.starts_with(name, "lo") || std.text.contains(name, "Loopback") || address == "00:00:00:00:00:00" || all.contains(address) { continue }
+        all.push(address)
+    }
+    all.sort()
+    all
+}
+
+/// Answers with all of it.
+pub fn say(common: crucibled.common.Common, id: u64, mut out: std.bytes.Bytes) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { std.json.Bad } {
+    let (free, total) = crucibled.win.room(common.folder)
+    let data = std.sys.Fs.resolve(common.folder) catch { std.sys.IoError { .. } => common.folder.clone() }
+    let all = drives(crucibled.win.volumes(), data)
+    // The processors are measured over a short while, not at one moment.
+    let cpu = crucibled.win.busy(200)
+    let (used, memory) = crucibled.win.memory()
+    let now = crucibled.engine.now()
+    let short = common.strain.with { mut last =>
+        let it = strain(last, free, total, now)
+        last = .Some((it.clone(), now))
+        it
+    }
+    let fields: Vec<(str, str)> = [
+        ("system", std.json.encode(crucibled.win.system())), ("cpu", "$cpu"), ("memory_used", "$used"), ("memory_total", "$memory"), ("disk_free", "$free"), ("disk_total", "$total"),
+        ("up", "${crucibled.win.up()}"), ("wake", std.json.encode(wake(crucibled.win.cards()))), ("cpus", "${crucibled.win.processors()}"), ("shape", "\"desktop\""),
+    ]
+    if short.disk != "no" {
+        let since = if short.since is .Some(at) { ",\"since\":{\"disk\":$at}" } else { "" }
+        fields.push(("strain", "{\"memory\":\"no\",\"disk\":\"${short.disk}\",\"cpu\":\"no\",\"io\":\"no\"$since}"))
+    }
+    if all.len() > 0 { fields.push(("drives", std.json.encode(all))) }
+    crucibled.messages.said(mut out, id, "load", fields)?
+}
+
+priv fn holds(chores: crucibled.overview.Chores, it: crucibled.win.Power) -> bool { chores.battery && it.battery || chores.saving && it.saves || chores.locked && it.locked }
+
+/// Whether work that nobody asked for has to wait for now. The system is only asked for what matters.
+pub fn waits(chores: crucibled.overview.Chores) -> bool needs { crucibled.win.Sys } {
+    (chores.battery || chores.saving || chores.locked) && holds(chores, crucibled.win.power())
+}
+
+test "only real cards can wake a computer" {
+    let cards: Vec<(str, str)> = [("lo", "00:00:00:00:00:00"), ("eth0", "A8:A1:59:12:34:56"), ("wlan0", "00:00:00:00:00:00"), ("br0", "a8:a1:59:12:34:56")]
+    assert wake(cards) == ["a8:a1:59:12:34:56"]
+}
+
+priv fn volume(at: str, label: str) -> crucibled.win.Volume { crucibled.win.Volume { at: at.clone(), label: label.clone(), free: 1, total: 2 } }
+
+test "the drive with the data comes first" {
+    let said = std.json.encode(drives([volume("D:\\", ""), volume("C:\\", "System"), volume("C:\\mounted\\", "")], "C:\\mounted\\data"))
+    assert said == "[{\"at\":\"C:\\\\mounted\\\\\",\"free\":1,\"total\":2,\"own\":true},{\"at\":\"C:\\\\\",\"label\":\"System\",\"free\":1,\"total\":2},{\"at\":\"D:\\\\\",\"free\":1,\"total\":2}]"
+}
+
+priv fn at(free: u64, last: Option<(Strain, u64)>, now: u64) -> Strain { strain(last, free * GB, 1000 * GB, now) }
+
+test "a full drive is told until there is clearly more room" {
+    assert at(500, .None, 1) == Strain {} && at(15, .None, 1).disk == "somewhat"
+    let full = at(4, .None, 1)
+    assert full == Strain { disk: "badly", since: .Some(1) }
+    // It goes on until there is more room than where it began.
+    assert at(6, .Some((full.clone(), 1)), 1000) == full
+    assert at(7, .Some((full.clone(), 1)), 1000) == Strain { disk: "somewhat" }
+    // Nobody looked for a while.
+    assert at(4, .Some((full, 1)), GAP + 2).since == Option.Some(GAP + 2)
+    // On a small drive less is enough.
+    assert strain(.None, 10 * GB, 40 * GB, 1) == Strain {} && strain(.None, 0, 0, 1) == Strain {}
+}
+
+priv fn held(way: crucibled.overview.Chores) -> [bool; 3] {
+    [holds(way, crucibled.win.Power { battery: true }), holds(way, crucibled.win.Power { saves: true }), holds(way, crucibled.win.Power { locked: true })]
+}
+
+test "work waits only for what the user wants it to" {
+    let usual = crucibled.overview.Chores {}
+    assert held(usual) == [false, true, true]
+    assert held(crucibled.overview.Chores { saving: false, ..usual.clone() }) == [false, false, true]
+    assert held(crucibled.overview.Chores { battery: true, ..usual.clone() }) == [true, true, true]
+    assert !holds(usual, crucibled.win.Power {})
+}

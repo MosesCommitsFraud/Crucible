@@ -34,6 +34,7 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], agents: 
     kept.push_bytes(payload)
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" => .Nothing,
+        "local" | "local_model" | "llama" | "load" => .Nothing,
         "storage" | "clear" | "clean_storage" | "remove_leftover" | "last_storage" => .Nothing,
         "known_projects" | "bring_threads" | "agent_sessions" | "bring_session" | "forget_session" => {
             let (project, root) = ("", "")
@@ -186,6 +187,17 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "keep_key" => {
             let key = if asked.opt_field("from")? is .Some(from) { crucibled.secrets.check(common, from.decode<crucibled.agents.SecretReference>()?)? } else { asked.opt_str("key")? ?? "" }
             crucibled.messages.said(mut out, e.id, "key_kept", [("file", std.json.encode(crucibled.keys.keep(common.folder, key)?))])?
+        },
+        "load" => crucibled.load.say(common, e.id, mut out)?,
+        "local" | "local_model" | "llama" => {
+            if e.call == "local_model" { crucibled.local.act(common, asked.field("model")?.as_str()?, asked.field("act")?.as_str()?)? }
+            if e.call == "llama" {
+                let start: Option<crucibled.llama.Start> = if asked.opt_field("start")? is .Some(it) { .Some(it.decode<crucibled.llama.Start>()?) } else { .None }
+                crucibled.llama.turn(common, start)?
+                // What it writes first comes right away.
+                std.time.sleep(std.time.millis(300))
+            }
+            crucibled.local.say(common, e.id, mut out)?
         },
         "last_storage" => crucibled.storage.said(common, mut out, e.id)?,
         "storage" => {

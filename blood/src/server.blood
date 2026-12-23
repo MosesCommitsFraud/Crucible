@@ -168,6 +168,7 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
         let c = fork { crucibled.desk.work(jobs, results, bell, stops) }
         let d = fork { crucibled.desk.work(jobs, results, bell, stops) }
         let runners: Vec<std.tasks.Task<(), std.tasks.NoError>> = []
+        let llama = fork { crucibled.llama.work(common) }
         for _ in 0..crucibled.errands.MOST { runners.push(fork { crucibled.errands.work(errands, results, bell, common) }) }
         let failed = try {
             // What Git still does for somebody who has left may take long, and nobody waits for it.
@@ -184,6 +185,7 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
         std.tasks.Task.join_ok(move b)
         std.tasks.Task.join_ok(move c)
         std.tasks.Task.join_ok(move d)
+        std.tasks.Task.join_ok(move llama)
         for it in move runners { std.tasks.Task.join_ok(move it) }
         failed
     }
@@ -216,6 +218,8 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         for client in mut clients { client.told_of(mut agents) }
         if hands.wake(mut agents, mut port, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         hands.work(mut agents, mut port, mut engine)
+        // Nobody sees how the agents are without a window, and asking them all takes some power.
+        if clients.len() > 0 { agents.look_after(engine.state.terms.chores, mut port, crucibled.engine.now()) }
         let round = rounds.wake(mut hands, mut agents, mut port, mut engine, common)
         next = .Some(std.num.min(next ?? round, round))
         if agents.soon(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
@@ -227,6 +231,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         spread(mut clients, mut engine)
         if engine.broken { return hands.is_busy() }
         let got = port.wait(next)?
+        agents.local.llama = common.llama.offers()
         for i in 0..got {
             let arrival = port.arrival(i)
             if arrival.key == listener.key() {

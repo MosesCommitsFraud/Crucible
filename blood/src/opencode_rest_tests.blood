@@ -92,3 +92,12 @@ test "an answer comes in parts" {
     assert t.hears(std.bytes.of_str("{\"event\":{\"type\":\"session.execution.succeeded\",\"data\":{\"sessionID\":\"s\"}}}"), 5, mut out) == Option.Some(std.Result.Ok("a\nb"))
     assert t.hears(std.bytes.of_str("{\"event\":{\"type\":\"session.execution.failed\",\"data\":{\"sessionID\":\"s\",\"error\":{\"message\":\"no\"}}}}"), 5, mut out) == Option.Some(std.Result.Err("no"))
 }
+
+test "a running llama-server joins Ollama" {
+    let local = crucibled.speech.Local { address: "127.0.0.1:11434", models: ["llama3.2:latest"], llama: .Some((8081, "C:\\models\\qwen.7b.gguf")) }
+    let said = std.text.strip_prefix(offered(local, "")[0], "$CONTENT=")?
+    assert std.text.contains(crucibled.wire.deep(said, "provider.crucible-llama.models"), "{\"qwen.7b\":{\"name\":\"qwen.7b (llama-server)\"}}")
+    assert crucibled.wire.deep(said, "provider.crucible-llama.options.baseURL") == "http://127.0.0.1:8081/v1"
+    assert crucibled.wire.deep(said, "provider.crucible-ollama.options.baseURL") == "http://127.0.0.1:11434/v1"
+    assert offered(crucibled.speech.Local { models: [], llama: .Some((8081, "qwen")) }, "").len() == 1
+}

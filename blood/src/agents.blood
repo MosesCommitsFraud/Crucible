@@ -135,7 +135,10 @@ pub struct Agents {
     priv parting: Vec<crucibled.win.Pipe>,
     /// At most one.
     priv asking: Vec<Asking>,
-    local: crucibled.speech.Local,
+    pub local: crucibled.speech.Local,
+    /// When the programs were last begun to be looked at, and whether that is over.
+    begun: u64,
+    looked: bool,
     priv later: Vec<Later>,
     /// Something of that may be able to go on.
     priv hurries: bool,
@@ -156,7 +159,7 @@ pub fn Agents.new(folder: str, log: str) -> Agents needs { std.sys.Env, std.sys.
     let places = Places.new()
     let accounts = Accounts.open(folder, log, places)
     Agents {
-        sessions: [], leaving: [], parting: [], asking: [], local: crucibled.speech.Local { models: [] }, later: [], hurries: false, accounts, registry: .None, places,
+        begun: 0, looked: false, sessions: [], leaving: [], parting: [], asking: [], local: crucibled.speech.Local { models: [] }, later: [], hurries: false, accounts, registry: .None, places,
         ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [],
     }
 }
@@ -170,7 +173,15 @@ pub fn Agents.is_looking(a: Agents, account: Option<str>) -> bool {
 
 /// Asks all programs again what they are, apart from those that are not used.
 pub fn Agents.look(mut a: Agents, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    a.begun = now
+    a.looked = false
     for at in 0..a.accounts.all.len() { if !a.accounts.all[at].setup.is_unused() { a.look_once(at, mut port, now) } }
+}
+
+/// The same if the user wants it that often, and nothing speaks against it now.
+pub fn Agents.look_after(mut a: Agents, chores: crucibled.overview.Chores, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let every = a.accounts.upkeep().every * 1000
+    if every > 0 && now.saturating_sub(a.begun) >= every && !crucibled.load.waits(chores) { a.look(mut port, now) }
 }
 
 /// Says what has to be read from a password manager before some of them can be looked at, and looks at those for which
@@ -489,7 +500,7 @@ priv fn Agents.look_around(mut a: Agents, mut port: crucibled.win.Port, now: u64
         if std.text.lower(name) == "ollama_host" { host = value }
     }
     let address = crucibled.opencode.address(host)
-    a.local = crucibled.speech.Local { address: address.clone(), models: [] }
+    a.local = crucibled.speech.Local { address: address.clone(), models: [], llama: a.local.llama.clone() }
     a.hurries = true
     let .Some(to) = crucibled.serving.port_of(address) else { return }
     let request = std.bytes.Bytes.new()
@@ -1202,7 +1213,10 @@ pub fn Agents.wake(mut a: Agents, mut port: crucibled.win.Port, mut engine: cruc
         a.next(at, mut port, now)
     }
     for it in a.probes { next = sooner(next, it.due - now) }
-    if !a.is_looking(.None) && a.accounts.checked is .None { a.accounts.checked = .Some(now) }
+    if !a.looked && !a.is_looking(.None) {
+        a.looked = true
+        a.accounts.checked = .Some(now)
+    }
     if a.soon(now) is .Some(it) { next = sooner(next, it) }
     next
 }

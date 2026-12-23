@@ -19,6 +19,8 @@ pub struct Place {
     pub tree: Option<crucibled.trees.Tree> = Option.None,
     /// Nobody chose the name of its branch, which so gets the prefix that the user wants.
     pub ways: Option<crucibled.writing.Writing> = Option.None,
+    /// When what nobody asked for has to wait.
+    pub chores: crucibled.overview.Chores = crucibled.overview.Chores {},
 }
 
 /// How something gets along with what else happens in a folder.

@@ -64,8 +64,25 @@ Package {
             "connect",
             "WSAPoll",
             "closesocket",
+            "bind",
+            "GetSystemTimes",
+            "GlobalMemoryStatusEx",
+            "GetTickCount64",
+            "GetSystemInfo",
+            "FindFirstVolumeW",
+            "FindNextVolumeW",
+            "FindVolumeClose",
+            "GetVolumePathNamesForVolumeNameW",
+            "GetDriveTypeW",
+            "GetVolumeInformationW",
+            "GetSystemPowerStatus",
+            "WTSQuerySessionInformationW",
+            "WTSFreeMemory",
+            "GetIfTable2",
+            "FreeMibTable",
+            "GetAdaptersAddresses",
         ]
-        windows: Link { libs: ["advapi32", "ws2_32"] }
+        windows: Link { libs: ["advapi32", "ws2_32", "iphlpapi", "wtsapi32"] }
     }
     deps: [Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }]
 }

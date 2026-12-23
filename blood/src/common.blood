@@ -23,6 +23,11 @@ pub struct Common {
     pub stored: std.sync.Mutex<crucibled.storage.Stored>,
     /// Held while Crucible tidies up on its own.
     pub cleaning: std.sync.Mutex<bool>,
+    /// What Ollama downloads now.
+    pub pulling: std.sync.Mutex<Option<crucibled.local.Pulling>>,
+    pub llama: crucibled.llama.Llama,
+    /// What the computer was short of when somebody looked last, and when that was.
+    pub strain: std.sync.Mutex<Option<(crucibled.load.Strain, u64)>>,
     /// What only the loop knows or can do, and its answers.
     pub questions: std.sync.Channel<Question>,
     pub answers: std.sync.Channel<Answer>,
@@ -78,6 +83,9 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
         answers: std.sync.Channel.new<Answer>(0),
         stored: std.sync.Mutex.new(crucibled.storage.Stored.new()),
         cleaning: std.sync.Mutex.new(false),
+        pulling: std.sync.Mutex.new<Option<crucibled.local.Pulling>>(.None),
+        llama: crucibled.llama.Llama.new(),
+        strain: std.sync.Mutex.new<Option<(crucibled.load.Strain, u64)>>(.None),
         granted: std.sync.Mutex.new<Vec<u64>>([]),
         over: std.sync.Mutex.new(false),
         turn: std.sync.Mutex.new(false),
@@ -86,7 +94,7 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
 }
 
 pub fn Common.close(move c: Common) {
-    let Common { secrets, asking, quotas, listed, registry, installing, reading, stored, cleaning, granted, over, questions, answers, turn, .. } = move c
+    let Common { secrets, asking, quotas, listed, registry, installing, reading, stored, cleaning, pulling, llama, strain, granted, over, questions, answers, turn, .. } = move c
     let _ = std.sync.Mutex.into_inner(move secrets)
     let _ = std.sync.Mutex.into_inner(move asking)
     let _ = std.sync.Mutex.into_inner(move quotas)
@@ -97,6 +105,9 @@ pub fn Common.close(move c: Common) {
     let _ = std.sync.Mutex.into_inner(move turn)
     let _ = std.sync.Mutex.into_inner(move stored)
     let _ = std.sync.Mutex.into_inner(move cleaning)
+    let _ = std.sync.Mutex.into_inner(move pulling)
+    let _ = std.sync.Mutex.into_inner(move strain)
+    crucibled.llama.Llama.close(move llama)
     let _ = std.sync.Mutex.into_inner(move granted)
     let _ = std.sync.Mutex.into_inner(move over)
     std.sync.Channel.release(move questions)
@@ -150,8 +161,9 @@ pub fn Common.free(c: Common, number: u64) needs { crucibled.win.Sys } { let _ =
 pub fn Common.grant(c: Common, number: u64) { c.granted.with { mut all => all.push(number) } }
 
 /// Nobody answers any more.
-pub fn Common.ends(c: Common) {
+pub fn Common.ends(c: Common) needs { crucibled.win.Sys } {
     c.over.with { mut it => it = true }
     c.questions.close()
     c.answers.close()
+    c.llama.ends()
 }

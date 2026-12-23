@@ -6,7 +6,7 @@ use crucible_agent::scripted::Scripted;
 use crucible_core::Decision;
 use crucible_proto::{
     Account, AgentSession, AgentSessions, Answer, Clearing, Delivery, Mode, Project, TerminalId, Terms,
-    Thread,
+    Thread, Tool, ToolClass, ToolState,
 };
 
 use super::*;
@@ -896,4 +896,42 @@ fn the_second_account_with_the_same_login_says_so() {
     assert_eq!(same, [Some("claude"), None, None, None, None, None]);
     // Who it is stays here.
     assert!(!serde_json::to_string(&accounts[0]).unwrap().contains("who"));
+}
+
+#[tokio::test]
+async fn images_of_a_tool_are_kept_as_files() {
+    let folder = tempfile::tempdir().unwrap();
+    let (events, reports) = mpsc::channel(8);
+    let (inbox, mut messages) = mpsc::channel(8);
+    let attachments = Attachments::new(folder.path().into());
+    tokio::spawn(collect(ThreadId::new(), 1, reports, inbox, attachments));
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(2, 2).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let png = png.into_inner();
+    let all = vec![crucible_proto::Blob(png.clone()), crucible_proto::Blob(b"none".to_vec())];
+    events.send(ProviderEvent::Pictures { call: "a".into(), all }).await.unwrap();
+    for (call, count) in [("a", 1), ("b", 0), ("a", 1)] {
+        let tool = Tool {
+            call: call.into(),
+            name: "Read".into(),
+            class: ToolClass::Read,
+            title: "a.png".into(),
+            input: Default::default(),
+            output: String::new(),
+            diff: None,
+            state: ToolState::Done,
+            parent: None,
+            images: Vec::new(),
+        };
+        events.send(ProviderEvent::Item { id: ItemId::new(), kind: ItemKind::Tool(tool) }).await.unwrap();
+        let Some(Message::Provider { event: ProviderEvent::Item { kind: ItemKind::Tool(tool), .. }, .. }) =
+            messages.recv().await
+        else {
+            panic!("the tool comes on")
+        };
+        assert_eq!(tool.images.len(), count);
+        for it in tool.images {
+            assert_eq!(std::fs::read(it.path).unwrap(), png);
+        }
+    }
 }

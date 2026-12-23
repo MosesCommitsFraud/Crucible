@@ -1170,6 +1170,27 @@ async fn what_goes_on_in_the_background_can_be_stopped_alone() {
     let [first, second] = &background(&mut app, 2).await[..] else { panic!() };
     assert_eq!(first.title, "npm run dev");
     assert!(first.since > 0);
+    let written = async |app: &App, id: &str| {
+        let call = Call::Written { thread, task: id.to_owned() };
+        match soon(app.client.call(call)).await {
+            Ok(Reply::Written { text }) => text,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(written(&app, &first.id).await, "", "it does not say where it writes to");
+    app.turn(TurnState::Finished).await;
+    let file = profile.data().join("b1.output");
+    std::fs::write(&file, "started\nready\n").unwrap();
+    app.send(&format!("writes {}", file.display())).await;
+    app.until(|update| match update {
+        Update::Event { event: Event::Thread(it), .. } => {
+            it.background.iter().any(|it| it.file.is_some()).then_some(())
+        }
+        _ => None,
+    })
+    .await;
+    assert_eq!(written(&app, &second.id).await, "started\nready");
+    assert_eq!(written(&app, "b9").await, "", "there is no such task");
     // These are only names, nothing listens.
     let Ok(Reply::Listening { programs }) = soon(app.client.call(Call::Listening { thread })).await else {
         panic!("no answer");
@@ -1178,9 +1199,9 @@ async fn what_goes_on_in_the_background_can_be_stopped_alone() {
     let (pid, since) = (std::process::id(), 0);
     let end = soon(app.client.call(Call::EndProgram { thread, pid, since })).await;
     assert!(end.is_err(), "it belongs to nobody here");
-    app.turn(TurnState::Finished).await;
     soon(app.client.run(Command::StopBackground { thread, id: first.id.clone() })).await.unwrap();
-    assert_eq!(background(&mut app, 1).await, std::slice::from_ref(second));
+    let left = Background { file: Some(file.to_string_lossy().into_owned()), ..second.clone() };
+    assert_eq!(background(&mut app, 1).await, [left]);
 
     // Other permissions need a new session, and the old one takes along what it had started.
     let configure = Command::Configure { thread, model: None, effort: None, mode: Mode::Full };

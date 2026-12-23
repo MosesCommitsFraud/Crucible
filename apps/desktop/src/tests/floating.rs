@@ -31,6 +31,7 @@ fn opened(window: &mut Window, call: &str, input: serde_json::Value) {
         diff: None,
         state: ToolState::Done,
         parent: None,
+        images: Vec::new(),
     };
     let kind = ItemKind::Tool(tool);
     let item = Item { id: ItemId::new(), thread, turn: TurnId::new(), started: None, ended: None, kind };

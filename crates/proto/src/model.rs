@@ -1333,6 +1333,9 @@ pub struct Background {
     /// The call that began it, where that is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call: Option<String>,
+    /// The file that a command writes to, where the daemon runs, if its call does not say what it writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
     pub title: String,
     #[serde(default)]
     pub class: ToolClass,
@@ -1968,6 +1971,9 @@ pub struct Tool {
     /// The call of the subagent this ran in.
     #[serde(default)]
     pub parent: Option<String>,
+    /// What it gave back beside its words, such as a picture of a page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<Attachment>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

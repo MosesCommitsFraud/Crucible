@@ -36,6 +36,7 @@ pub fn new(call: &str, name: &str, input: &Value, workdir: &Path) -> Tool {
         diff: None,
         state: ToolState::Running,
         parent: None,
+        images: Vec::new(),
     }
 }
 

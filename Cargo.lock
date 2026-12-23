@@ -573,6 +573,7 @@ dependencies = [
  "crucible-running",
  "crucible-store",
  "crucible-term",
+ "flate2",
  "image",
  "log",
  "serde",

@@ -300,6 +300,7 @@ mod tests {
             diff: None,
             state: ToolState::Done,
             parent: parent.map(str::to_owned),
+            images: Vec::new(),
         }))
     }
 

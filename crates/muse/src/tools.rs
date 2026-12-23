@@ -161,6 +161,7 @@ fn blank(name: &str) -> Tool {
         diff: None,
         state: ToolState::Running,
         parent: None,
+        images: Vec::new(),
     }
 }
 

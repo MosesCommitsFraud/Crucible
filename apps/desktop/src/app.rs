@@ -443,6 +443,8 @@ pub struct App {
     pub commenting: Option<crate::cite::comment::Commenting>,
     /// Whether the dialog about the work in the background is open.
     pub background: bool,
+    /// What each command in it wrote last to its file, by the name of the task.
+    pub written: HashMap<String, String>,
     /// What describes the diagram that is.
     pub enlarged_diagram: Option<String>,
     pub enlarged_page: Option<crate::html::Enlarged>,
@@ -824,6 +826,7 @@ impl App {
             held: None,
             commenting: None,
             background: false,
+            written: HashMap::new(),
             enlarged_diagram: None,
             enlarged_page: None,
             pages: crate::html::Pages::default(),
@@ -1241,7 +1244,7 @@ impl App {
             || self.thread().is_some_and(|it| !it.background.is_empty());
         let pulling = self.pulling();
         let leaves = self.leaving.as_ref().is_some_and(Leaving::busy) || self.beyond.busy();
-        let busy = !self.clones.is_empty() || pulling || leaves || self.installing();
+        let busy = !self.clones.is_empty() || pulling || leaves || self.installing() || self.background;
         let pace = if busy || overview::working(self).next().is_some() {
             1000
         } else if runs {
@@ -1251,6 +1254,9 @@ impl App {
         };
         if runs && now / PROGRAMS != self.now / PROGRAMS {
             self.look_at_programs();
+        }
+        if now / 1000 != self.now / 1000 {
+            self.look_at_written();
         }
         if now / pull::AGAIN != self.now / pull::AGAIN {
             self.look_at_pull();
@@ -1359,6 +1365,7 @@ impl App {
                     self.servers = programs;
                 }
             }
+            News::Written(thread, task, text) => self.saw_written(thread, task, text),
             News::Skills(of, skills, servers, plugins) => {
                 self.mcp.insert(of.clone(), servers);
                 self.plugins.insert(of.clone(), plugins);

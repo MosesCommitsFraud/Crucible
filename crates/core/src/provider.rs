@@ -1,7 +1,8 @@
 //! What a provider's session reports, in the same terms for every provider.
 
 use crucible_proto::{
-    Background, Context, Goal, ItemId, ItemKind, RequestId, RequestKind, Server, Share, Skill, TurnId, Usage,
+    Background, Blob, Context, Goal, ItemId, ItemKind, RequestId, RequestKind, Server, Share, Skill, TurnId,
+    Usage,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +19,12 @@ pub enum ProviderEvent {
     Item {
         id: ItemId,
         kind: ItemKind,
+    },
+    /// The images that this tool call gives back. They come before the item that says so, and the daemon keeps them as
+    /// files and names those there.
+    Pictures {
+        call: String,
+        all: Vec<Blob>,
     },
     Append {
         id: ItemId,

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use crucible_agent::Crucible;
 use crucible_agent::elicit::{self, Elicited};
 use crucible_agent::process::{Dialect, Step};
-use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside};
+use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside, pictures};
 use crucible_proto::{
     Answer, COMPACT, Choice, Context, Extra, Goal, GoalState, GoalWish, ItemId, ItemKind, Limit, Mode,
     NO_GOAL, Question, RequestId, RequestKind, ResetCredits, Retry, Server, Time, Tool, ToolClass, ToolState,
@@ -431,6 +431,10 @@ impl Translator {
                 _ => None,
             });
             self.changes.insert(native.into(), titles.collect::<Vec<_>>().join(", "));
+        }
+        let all = pictures(&item["result"]["content"]);
+        if done && !all.is_empty() {
+            step.events.push(ProviderEvent::Pictures { call: native.into(), all });
         }
         for (index, kind) in kinds.into_iter().enumerate() {
             let key = if index == 0 { native.to_owned() } else { format!("{native}/{index}") };

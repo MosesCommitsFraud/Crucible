@@ -121,13 +121,14 @@ Jeder Schritt endet in einer App, die startet und mit der man arbeiten kann. Gea
 - [x] Eingabefeld: `/`, `@`, `#`, `$`, Anhänge, Warteschlange, Steuern, abgelegte Entwürfe. Unter `@` stehen auch Threads, Rechner, Modelle und Projekte.
 - [x] Wer einen Thread öffnet, schreibt sofort in seine Nachricht, oder in das Terminal, aus dem er ihn verlassen hat. Getipptes und Eingefügtes, das sonst niemand nimmt, landet am Ende der Nachricht, und wer ins Fenster zurückkommt, schreibt dort weiter
 - [x] Die Tastatur bleibt, wo der Nutzer war: Schließt das Panel oder ein Terminal darin, geht sie zurück, und F6 führt in jedem Bereich zu dem Element, das sie dort zuletzt hatte. Jeder Thread behält, welche Änderungen er zeigt, andere beginnen mit der letzten Wahl. Wer ins Fenster zurückkommt, sieht die Änderungen neu gelesen, höchstens alle zehn Sekunden. Escape verlässt die Seiten der Pull Requests und Issues. Strg+B macht nur Markiertes fett, sonst schaltet es die Seitenleiste
+- [x] Hängt ein Dokument an einer Nachricht (Word, Excel, PowerPoint, LibreOffice, EPUB, RTF), bekommt der Agent dazu eine Datei mit seinem Text, denn selbst liest er so etwas nicht. Notebooks sind schon Text, und bei Dateien mit Passwort bleibt es beim Namen
+- [x] Bilder, die ein Werkzeug zurückgibt, stehen im geöffneten Schritt, etwa ein gelesenes Bild oder die Aufnahme einer Webseite. Das gilt für Claude Code, Codex und Agenten über ACP
 - [x] Auswahl von Modell, Aufwand und Rechten, Auswahl von Rechner, Branch und Worktree
 - [x] Unter der Maus nennt die Zeile „Kontext“ die genauen Zahlen und, bei Claude Code, ab wann er von selbst komprimiert. Lange Ausgaben von Befehlen lassen sich in der Höhe ziehen. Fragt Claude Code oder Codex einen Anbieter erneut, der nicht antwortet, steht das im Verlauf, mit Zahl, Grund und Wartezeit
 - [x] Freigaben, Fragen, Subagenten, Seitenchats, Bearbeiten und Abzweigen, Suche im Thread
 - [x] Ziele mit `/goal` bei Codex und Claude Code: Der Thread arbeitet weiter, bis das Ziel erreicht ist, und zeigt am Ende des Verlaufs, wie weit es ist. Ein Stopp hält das Ziel von Codex an, „Fortsetzen“ nimmt es wieder auf. Alle Turns für ein Ziel stehen als einer im Verlauf.
 - [x] Nachrichten anderer Agenten und solche von Crucible selbst sind als solche zu erkennen, im Verlauf und in der Warteschlange. Lange Nachrichten des Nutzers sind gefaltet
-- [ ] Noch offen:
-  - auf der Seite „Details“ zu Hintergrundarbeit die laufende Ausgabe eines Befehls von Claude Code. Es schreibt sie in eine Datei und meldet nur das Ende.
+- [x] „Details“ zu Hintergrundarbeit zeigt, was ein Befehl zuletzt geschrieben hat, auch bei Claude Code. Es schreibt das in eine Datei, die Crucible liest, solange das Fenster offen ist
 
 Bewusst weggelassen:
 

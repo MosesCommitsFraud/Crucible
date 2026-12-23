@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use crucible_agent::process::{self, Dialect, Step};
-use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec};
+use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, pictures};
 use crucible_proto::{
     Answer, Background, COMPACT, COMPACTED, Context, ItemId, ItemKind, Model, Skill, Tool, ToolClass,
     ToolState, TurnId, Usage,
@@ -450,6 +450,7 @@ impl Translator {
             self.beyond.push(Background {
                 id: name.clone(),
                 call: Some(tool.call.clone()),
+                file: None,
                 title: title.clone(),
                 class: tool.class,
                 since: 0,
@@ -681,6 +682,7 @@ impl Translator {
                 diff: None,
                 state: ToolState::Running,
                 parent,
+                images: Vec::new(),
             };
             Call { id: ItemId::new(), tool, touched: Touched::default() }
         });
@@ -695,7 +697,12 @@ impl Translator {
         if self.interrupted && call.tool.state == ToolState::Failed {
             call.tool.state = ToolState::Cancelled;
         }
-        if call.tool != before {
+        let all = pictures(&update["content"]);
+        let more = !all.is_empty();
+        if more {
+            step.events.push(ProviderEvent::Pictures { call: name.into(), all });
+        }
+        if more || call.tool != before {
             step.events.push(ProviderEvent::Item { id: call.id, kind: ItemKind::Tool(call.tool.clone()) });
         }
     }
@@ -936,6 +943,7 @@ pub fn checklist(entries: &Value) -> ItemKind {
         diff: None,
         state: ToolState::Done,
         parent: None,
+        images: Vec::new(),
     })
 }
 

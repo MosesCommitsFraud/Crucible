@@ -313,6 +313,7 @@ mod tests {
             diff: None,
             state: ToolState::Done,
             parent: None,
+            images: Vec::new(),
         };
         let talk = talk(vec![user("one"), ItemKind::Tool(tool), text("two"), user("three"), text("four")]);
         assert_eq!(

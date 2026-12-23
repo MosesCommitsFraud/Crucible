@@ -18,13 +18,24 @@ Das Fenster spricht nur über eine benannte Pipe (Windows) oder einen Socket (ma
 
 ## Stand
 
-Stufe 1 bis 4 sind fertig. **Hier ist der vereinbarte Halt:** Ob es mit Stufe 5 weitergeht, ist zu entscheiden.
+Stufe 1 bis 5 sind fertig. Nach dem vereinbarten Halt bei Stufe 4 ging es weiter, als Nächstes kommt Stufe 6.
 
 Das unveränderte Fenster startet den Daemon in Blood, zeigt Projekte und Threads aus dessen Datenbank und lässt Claude Code darin arbeiten: Text im Entstehen, Werkzeuge mit Diffs, Aufgabenliste, Freigaben, Rückfragen und Pläne, Warteschlange, Lenken, Anhalten, Arbeit im Hintergrund. Neustart und Absturz übersteht alles, was bestätigt war. Eine unterbrochene Arbeit geht danach weiter.
 
 **Mit dem echten Claude Code ist noch nichts davon gelaufen,** nur mit einem nachgestellten, der dieselben Zeilen schreibt. Mit ihm sagen beide Daemons in 676 Antworten und Ereignissen dasselbe (`blood/tests/agent.py`). Dieselben Befehle ohne Agenten vergleicht `blood/tests/state.py`, auch nach einem Abschuss mitten in der Arbeit.
 
-Was der Daemon nicht kennt, lehnt er ab und schreibt es in `crucibled.log`; das Fenster meldet es dann über dem Eingabefeld als Fehler. Das ist zurzeit in jedem Thread zu sehen, weil das Fenster nach den Änderungen im Ordner fragt (Stufe 5).
+Seit Stufe 5 gehen auch Änderungen und Diffs, Committen, Pushen und Holen, Zweige, Worktrees mit ihrer Einrichtung, Checkpoints und Zurücksetzen, Dateien ansehen, suchen und speichern, und Terminals samt den Aktionen eines Projekts. Terminals kommen nach einem Neustart mit ihrem Text wieder. Im echten Fenster angesehen sind Diffs und Terminal.
+
+Beide Daemons bekommen dafür dieselben Aufgaben in echten Repositorys und mit echten Shells, und ihre Antworten sind gleich:
+
+| Skript in `blood/tests/` | Was es vergleicht | Antworten |
+|---|---|---|
+| `files.py` | Dateien, Diffs, Commits, Zweige, Server | 313 |
+| `trees.py` | Worktrees, Einrichtung, Submodule | 217 |
+| `turns.py` | Checkpoints und Zurücksetzen | 40 |
+| `terminals.py` | Terminals und Aktionen | 135 |
+
+Was der Daemon nicht kennt, lehnt er ab und schreibt es in `crucibled.log`. Bei manchem meldet das Fenster es über dem Eingabefeld als Fehler.
 
 ### Gemessen
 
@@ -62,9 +73,44 @@ Ohne Agenten (`blood/tests/boundary.py` dreimal, `state.py`, und einmal mit gef�
 - Der Speicher ist fast gleich. Je Verbindung braucht Blood mehr, wegen zweier fester Puffer zu 64 KB.
 - Übersetzen dauert bei 5.500 Zeilen nach einer kleinen Änderung gut eine Sekunde. Den Release-Daemon in Rust zu bauen dauert von vorn etwa fünf Minuten. Er hat aber mehr als zehnmal so viel Code.
 
+### Gemessen in Stufe 5
+
+Git selbst ist in beiden gleich schnell. Der Unterschied kommt daher, wie oft ein Daemon es aufruft. Zeiten aus `blood/tests/files.py`, in einem kleinen Repository:
+
+| | Blood | Rust |
+|---|---|---|
+| Stand eines Repositorys | 28 ms | 99 ms |
+| Änderungen eines Threads | 19 ms | 89 ms |
+| Was noch nicht gepusht ist | 49 ms | 262 ms |
+| Einen Teil committen | 149 ms | 576 ms |
+| Zweig wechseln | 57–67 ms | 197 ms |
+| Mit dem Server abgleichen | 250–284 ms | 661–676 ms |
+| Was noch nicht committet ist | 66–79 ms | 79–81 ms |
+| Schritte eines Zweigs | 30–40 ms | 27–37 ms |
+| Eine Datei übernehmen | 2,2–2,6 ms | 1,0–1,1 ms |
+
+Terminals, je zwei Läufe mit den Release-Builds:
+
+| | Blood | Rust |
+|---|---|---|
+| Vom Tastendruck bis zum Zeichen, Median | 1,5 ms | 1,5 ms |
+| 7,6 MB Text ausgeben | 4,1 s | 4,1 s |
+| Rechenzeit des Daemons dafür | 0,5 s | 1,9–2,2 s |
+| Last mit einem offenen Terminal, das ruht | 0 % | 0 % |
+
+Die 4,1 s braucht die Konsole von Windows, nicht der Daemon. Bei Rust kommt an Speicher etwas dazu, sobald Terminals liefen (36 statt 8 MB). Blood bleibt bei 16 MB.
+
+Am Ende von Stufe 5 sind es vom Start bis zur Begrüßung 15 ms (Rust 53 ms), 13,4 MB eigener Speicher in Ruhe (Rust 8,2 MB) und 8,2 MB Programmdatei (Rust 35 MB). **In Ruhe braucht Blood jetzt also mehr Speicher als Rust,** in Stufe 4 waren es noch 8,5 MB. Seitdem sind vier feste Arbeiter für Git dazugekommen, und jeder kostet rund 1,2 MB: Mit nur einem sind es 9,9 MB.
+
+### Was in Stufe 5 fehlt
+
+- **Kommt mit Stufe 7:** Pull Requests und alles andere von den Servern, Nachrichten für Commits durch ein Modell, die Terminals zum Anmelden, das Aufräumen alter Worktrees und die Belegung des Speichers.
+- **Fehlt noch in den Teilen von Stufe 5:** mehrere Repositorys in einem Projekt, einen Thread in einen anderen Ordner verschieben oder an einen anderen Rechner geben, eine laufende Einrichtung überspringen, Aktionen aus Dateien des Projekts anbieten, und den Namen eines Hooks zeigen, der gerade läuft.
+- Wird das Fenster in der Größe geändert, bricht ein Terminal lange Zeilen in etwa 6 % der zufälligen Prüfungen anders um als Rust. In den angesehenen Fällen zerriss Rust dabei Zeilen, und Blood behielt den Text. Ohne Größenänderung waren 3.000 von 3.000 gleich.
+
 ### Was in Stufe 4 fehlt
 
-Ziele, Abläufe und Nebenfragen, Eingabedialoge von MCP-Servern (Blood bricht sie ab, Rust fragt), Anhänge und Zitate, Skills, Server und Plugins, die Werkzeuge von Crucible für Agenten, Checkpoints und Zurücksetzen, Abzweigen eines Threads, das Schreiben von Titeln durch ein Modell, An- und Abmelden, eigene Endpunkte, Claude Code als `.cmd`, Weitermachen nach einem Limit und Zusammenfassen im Leerlauf.
+Ziele, Abläufe und Nebenfragen, Eingabedialoge von MCP-Servern (Blood bricht sie ab, Rust fragt), Anhänge und Zitate, Skills, Server und Plugins, die Werkzeuge von Crucible für Agenten, Abzweigen eines Threads, das Schreiben von Titeln durch ein Modell, An- und Abmelden, eigene Endpunkte, Claude Code als `.cmd`, Weitermachen nach einem Limit und Zusammenfassen im Leerlauf.
 
 ## Was wir über Blood wissen
 
@@ -97,18 +143,18 @@ Aus Doku und Repository von Version 0.0.19, auf die sich der Branch festlegt.
 | **2 Grenze** ✅ | Protokoll lesen und schreiben, Pipe nur für den eigenen Nutzer, Begrüßung, Beenden | Das Fenster verbindet sich und zeigt eine leere Liste |
 | **3 Zustand** ✅ | Ereignisse, Projekte, Threads, Datenbank | Projekte und Threads überstehen einen Neustart |
 | **4 Erster Agent** ✅ | Prozesse starten und lesen, Claude Code, Freigaben und Rückfragen | Ein Turn läuft vom Senden bis zum Ende |
-| **5 Git und Dateien** | Status, Diffs, Worktrees, Checkpoints, Dateien, Terminal | Diffs und Terminal gehen im Fenster |
+| **5 Git und Dateien** ✅ | Status, Diffs, Worktrees, Checkpoints, Dateien, Terminal | Diffs und Terminal gehen im Fenster |
 | **6 Übrige Anbieter** | Codex, dann ACP und die anderen | Ihre Tests laufen gegen die nachgestellten Programme |
 | **7 Rest** | Pull Requests, Issues, Nutzung, Browser, Maschinen, Werkzeuge für Agenten | Die Tests über die Pipe sind alle grün |
 
-**Halt nach Stufe 2 und nach Stufe 4:** Dann stehen Messwerte fest, und wir entscheiden, ob es sich lohnt, weiterzumachen.
+**Halt nach Stufe 2 und nach Stufe 4:** Beide sind vorbei, es geht weiter.
 
 ## Was offen ist
 
 - Wie die Threads durchsucht werden, wenn `bsqlite` keine Trigramme kennt.
 - Wie lange der Compiler für ein Programm dieser Größe braucht. Bei 5.500 Zeilen ist es noch kein Thema.
 - Ob das echte Claude Code sich so verhält wie das nachgestellte.
-- Wie die Tests in Rust den Daemon in Blood starten. Dort läuft er meist im selben Prozess. Bis Stufe 4 vergleichen eigene Tests in Python beide Fassungen über die Pipe.
+- Wie die Tests in Rust den Daemon in Blood starten. Dort läuft er meist im selben Prozess. Bis Stufe 5 vergleichen eigene Tests in Python beide Fassungen über die Pipe.
 
 ## Bauen unter Windows
 
@@ -129,6 +175,8 @@ rustc -O tests\stand_in.rs -o C:\nachgestellt\claude.exe
 python tests\agent.py <crucibled.exe in Rust> crucibled.exe C:\nachgestellt C:\dritter\leerer\ordner
 python tests\speed.py <crucibled.exe in Rust> crucibled.exe C:\nachgestellt C:\vierter\leerer\ordner
 ```
+
+`turns.py`, `trees.py` und `terminals.py` nehmen dieselben Angaben wie `agent.py`. Bei `files.py` sind es die von `state.py`.
 
 `bsqlite` holt `blood pkg fetch` aus dem Repository von Blood, festgelegt in `package.lock`. Ausprobiert ist das hier nur mit einer lokalen Kopie. Aus einer flachen Kopie des Repositorys (`git clone --depth`) geht das nicht, `blood pkg` bleibt dann hängen.
 

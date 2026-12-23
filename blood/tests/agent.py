@@ -58,6 +58,7 @@ class Daemon:
     def begin(self):
         self.leaving = False
         self.process, self.client, _ = self.space["start"]()
+        self.seq = 0
         self.watcher = self.space["Client"]()
         found = self.watcher.ask("subscribe")["ok"]
         self.turns = {it["thread"]: it for it in found["overview"]["turns"]}
@@ -73,6 +74,7 @@ class Daemon:
                 if message["message"] == "event" and not self.leaving:
                     with self.changed:
                         self.event(message["event"])
+                        self.seq = message["seq"]
                         self.changed.notify_all()
         except (OSError, ValueError):
             pass
@@ -147,6 +149,8 @@ class Daemon:
         self.client.send({"id": 100000 + self.at, "call": "conversation", "thread": thread})
         while (answer := self.client.next()).get("id") != 100000 + self.at:
             pass
+        # Events come over a pipe of their own.
+        self.until(lambda: self.seq >= answer["ok"]["seq"], "everything before the conversation is there")
         self.told.append(("conversation", {**answer["ok"], "seq": 0}))
 
     def end(self, kills=False):

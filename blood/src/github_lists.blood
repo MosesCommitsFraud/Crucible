@@ -1,0 +1,271 @@
+/// The pull requests of a repository as a list, with what each has to do with whoever is signed in.
+namespace crucibled.github
+
+/// Those that fit, what changed last first, and whether there are more.
+pub fn pulls(common: crucibled.common.Common, repo: crucibled.forge.Repo, query: crucibled.forge.PullQuery, most: u64) -> (Vec<crucibled.forge.Pull>, bool)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let search = pull_search(query)
+    let held = viewer_held(common, repo)
+    // One more tells whether there are more. Without who is signed in, nothing is said about them.
+    let first = [found(search, most + 1)].to_vec()
+    if held is .None { first.push(of(["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", VIEWER.clone()])) }
+    let ran = gh(common, repo, first)
+    let said = listed(json(ran[0])?)
+    let viewer = held ?? (viewer_told(common, repo, ran) ?? Viewer { login: "", private: false })
+    let more = said.len() > most
+    said.truncate(most)
+    let asked: Vec<u64> = []
+    for it in said { if asks(it, viewer.login) && crucibled.read.number(it, "number") is .Some(number) { asked.push(number) } }
+    // Only the server knows who is in a team. And what one wrote or is asked about shows even where the rest is more than
+    // the list takes.
+    let teams = (said.find_index { it => asks_team(it) }) is .Some(_)
+    let reviews = (more || teams) && query.role != Option.Some(crucibled.forge.PullRole.Reviewer)
+    let writes = more && query.role != Option.Some(crucibled.forge.PullRole.Author) && query.traits.author is .None
+    let next: Vec<Asked> = []
+    if reviews { next.push(found("$search review-requested:@me", most)) }
+    if writes { next.push(found("$search author:@me", most)) }
+    let ran = gh(common, repo, next)
+    for i in 0..ran.len() {
+        let theirs = listed(maybe(ran[i]) ?? std.json.Value.Null)
+        if reviews && i == 0 { for it in theirs { if crucibled.read.number(it, "number") is .Some(number) { asked.push(number) } } }
+        add(mut said, theirs)
+    }
+    let pulls: Vec<crucibled.forge.Pull> = []
+    for it in said { if read(it) is .Some(pull) { pulls.push(crucibled.forge.Pull {
+        created: crucibled.read.at_time(it, "createdAt") ?? 0, labels: labels(it, "labels"), mine: viewer.login != "" && author(it) == viewer.login,
+        asked: asked.contains(pull.number), private: viewer.private, ..pull.clone(),
+    }) } }
+    (pulls, more)
+}
+
+/// A name as a value of a qualifier.
+fn quote(name: str) -> str { "\"${std.text.replace(name, "\"", "\\\"")}\"" }
+
+fn by(what: str, login: str) -> str { if crucibled.forge.is_me(login) { "$what:@me" } else { "$what:${quote(login)}" } }
+
+/// What GitHub's own search takes.
+fn pull_search(query: crucibled.forge.PullQuery) -> str {
+    let said: Vec<str> = []
+    if query.which is .Some(it) { said.push(match it { .Open => "is:open", .Ended => "is:closed", .Merged => "is:merged", .Closed => "is:closed is:unmerged" }) }
+    if query.role is .Some(it) { said.push(match it { .Author => "author:@me", .Reviewer => "review-requested:@me" }) }
+    let traits = query.traits.clone()
+    if traits.draft is .Some(it) { said.push("draft:$it") }
+    if traits.review is .Some(it) { said.push(match it { .Approved => "review:approved", .Refused => "review:changes_requested", .Needed => "review:required", .None => "review:none" }) }
+    if traits.passing is .Some(it) { said.push(if it { "status:success" } else { "status:failure" }) }
+    if traits.author is .Some(it) { said.push(by("author", it)) }
+    for it in traits.labels { said.push("label:${std.text.join(it.map { one => quote(one) }, ",")}") }
+    for it in traits.without { said.push("-label:${quote(it)}") }
+    said.push(std.text.trim(query.words))
+    std.text.join(said.filter { it => it != "" }, " ")
+}
+
+/// Asking for both in one go would show only open ones where there are many.
+priv fn found(search: str, most: u64) -> Asked {
+    of(["pr", "list", "--state", "all", "--search", std.text.trim("$search sort:updated-desc"), "--limit", "$most", "--json", "$FIELDS,createdAt,labels,reviewRequests"])
+}
+
+priv fn listed(said: std.json.Value) -> Vec<std.json.Value> { crucibled.read.all(said, "") { it => Option.Some(it.clone()) } }
+
+fn add(mut said: Vec<std.json.Value>, more: Vec<std.json.Value>) {
+    let known: Vec<u64> = []
+    for it in said { if crucibled.read.number(it, "number") is .Some(number) { known.push(number) } }
+    for it in more { if crucibled.read.number(it, "number") is .Some(number) && !known.contains(number) { said.push(it.clone()) } }
+}
+
+fn asks(said: std.json.Value, login: str) -> bool { login != "" && crucibled.read.names(said, "reviewRequests", "login").contains(login) }
+
+/// A team has no login.
+fn asks_team(said: std.json.Value) -> bool { crucibled.read.count(said, "reviewRequests") > crucibled.read.names(said, "reviewRequests", "login").len() }
+
+/// Whoever is signed in, and whether everybody may see the repository.
+priv struct Viewer { login: str, private: bool }
+
+/// Neither changes often, and lists are asked for again and again.
+priv const HOLDS: u64 = 600_000
+
+priv fn viewer_held(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Option<Viewer> needs { std.sys.Clock } {
+    let now = crucibled.engine.now()
+    let held = common.forge.with { mut it => it.viewers.get_cloned(repo.about.folder) }
+    if held is .Some((at, login, private)) && now < at + HOLDS { .Some(Viewer { login: login.clone(), private }) } else { .None }
+}
+
+priv fn viewer_told(common: crucibled.common.Common, repo: crucibled.forge.Repo, ran: Vec<crucibled.forge.Ran>) -> Option<Viewer> needs { std.sys.Clock } {
+    if ran.len() < 2 { return .None }
+    let .Some(said) = maybe(ran[1]) else { return .None }
+    let .Some(login) = crucibled.read.some(said, "data.viewer.login") else { return .None }
+    let private = crucibled.read.is_true(said, "data.repository.isPrivate")
+    common.forge.with { mut it => it.viewers.insert(repo.about.folder.clone(), (crucibled.engine.now(), login.clone(), private)) }
+    .Some(Viewer { login, private })
+}
+
+/// Longer ones are read on the server.
+priv const LONGEST: u64 = 65_536
+
+/// What people and programs put beside a pull request.
+pub fn artifacts(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, page: u64) -> crucibled.forge.PullArtifacts
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let path = "repos/{owner}/{repo}/pulls/$number/artifacts?per_page=5&page=${std.num.max(page, 1)}"
+    if head != "" { path.push("&commit_oid=$head") }
+    let ran = gh(common, repo, [of(["api", "--include", path])])
+    read_artifacts(told(ran[0])?) ?? fail crucibled.read.failed("gh: no list of artifacts")
+}
+
+/// Whether there is another page only stands in the head of the answer.
+fn read_artifacts(said: str) -> Option<crucibled.forge.PullArtifacts> {
+    let .Some((head, body)) = if crucibled.git.cut(said, "\r\n\r\n") is .Some(both) { Option.Some(both) } else { crucibled.git.cut(said, "\n\n") } else { return .None }
+    let more = false
+    for line in std.text.lines(head) {
+        if crucibled.git.cut(line, ":") is .Some((name, value)) && std.text.lower(name) == "link" && std.text.contains(value, "rel=\"next\"") { more = true }
+    }
+    let all = std.json.Value.parse(body) catch { std.json.Bad { .. } => return .None }
+    if !all.is_array() { return .None }
+    .Some(crucibled.forge.PullArtifacts { all: crucibled.read.all(all, "") { it => artifact(it) }, more })
+}
+
+priv fn artifact(said: std.json.Value) -> Option<crucibled.forge.PullArtifact> {
+    let .Some(number) = crucibled.read.number(said, "number") else { return .None }
+    let body: Option<crucibled.forge.ArtifactBody> = .None
+    if crucibled.read.some(said, "body") is .Some(text) && text.len() <= LONGEST {
+        match crucibled.read.text(said, "type") {
+            "generic" => { body = .Some(.Markdown(text)) },
+            "embedded_html" => { body = .Some(.Html(text)) },
+            _ => (),
+        }
+    }
+    .Some(crucibled.forge.PullArtifact { number, name: crucibled.read.text(said, "name"), author: crucibled.read.text(said, "updated_by_actor.login"), commit: crucibled.read.text(said, "commit_oid"), body })
+}
+
+/// More than anybody scrolls through. The rest is on the server.
+const MOST: str = "50"
+
+pub fn releases(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Vec<crucibled.forge.Release> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = ask(common, repo, ["release", "list", "--limit", MOST.clone(), "--json", "tagName,name,isDraft,isPrerelease,isLatest,publishedAt,createdAt"])?
+    crucibled.read.all(said, "") { it => release(it) }
+}
+
+fn release(said: std.json.Value) -> Option<crucibled.forge.Release> {
+    let tag = crucibled.read.text(said, "tagName")
+    if tag == "" { return .None }
+    // A draft is not published, and GitHub writes a moment of long ago for it then.
+    let draft = crucibled.read.is_true(said, "isDraft")
+    .Some(crucibled.forge.Release {
+        tag, name: crucibled.read.text(said, "name"), draft, prerelease: crucibled.read.is_true(said, "isPrerelease"), latest: crucibled.read.is_true(said, "isLatest"),
+        at: crucibled.read.at_time(said, if draft { "createdAt" } else { "publishedAt" }),
+    })
+}
+
+pub fn release_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, tag: str) -> crucibled.forge.ReleaseDetail needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = ask(common, repo, ["release", "view", tag.clone(), "--json", "body,url,author,targetCommitish"])?
+    crucibled.forge.ReleaseDetail { body: crucibled.read.text(said, "body"), url: crucibled.read.text(said, "url"), author: author(said), target: crucibled.read.text(said, "targetCommitish") }
+}
+
+/// Makes it, or changes the one that had the tag `was`.
+pub fn save_release(common: crucibled.common.Common, repo: crucibled.forge.Repo, was: Option<str>, release: crucibled.forge.ReleaseDraft) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let tag = named(release.tag)?
+    let arguments: Vec<str> = if was is .Some(was) { ["release", "edit", named(was)?, "--tag", tag] } else { ["release", "create", tag] }
+    arguments.append_move(["--title", release.name.clone(), "--notes-file", "-", "--draft=${release.draft}", "--prerelease=${release.prerelease}"])
+    if std.text.trim(release.target) != "" { arguments.append_move(["--target", named(release.target)?]) }
+    act(common, repo, arguments, release.body)?
+}
+
+/// A tag or branch, and nothing `gh` would take as an option.
+pub fn named(said: str) -> str fails { crucibled.Refusal } {
+    let said = std.text.trim(said)
+    if said == "" || std.text.starts_with(said, "-") || std.text.find_byte_from(said, 0, { it => it <= ' ' }) is .Some(_) { fail crucibled.read.strange() }
+    said
+}
+
+pub fn runs(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Vec<crucibled.forge.Run> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = ask(common, repo, ["run", "list", "--limit", MOST.clone(), "--json", "databaseId,displayTitle,workflowName,headBranch,event,status,conclusion,createdAt,url"])?
+    crucibled.read.all(said, "") { it => run(it) }
+}
+
+fn run(said: std.json.Value) -> Option<crucibled.forge.Run> {
+    let .Some(id) = crucibled.read.number(said, "databaseId") else { return .None }
+    .Some(crucibled.forge.Run {
+        id, workflow: crucibled.read.text(said, "workflowName"), title: crucibled.read.text(said, "displayTitle"), branch: crucibled.read.text(said, "headBranch"),
+        event: crucibled.read.text(said, "event"), state: run_state(said), at: crucibled.read.at_time(said, "createdAt"), url: crucibled.read.text(said, "url"),
+    })
+}
+
+/// How GitHub says that a run, a job or a step stands.
+fn run_state(said: std.json.Value) -> crucibled.forge.RunState {
+    match crucibled.read.text(said, "status") {
+        "completed" => match crucibled.read.text(said, "conclusion") { "success" | "neutral" => .Passed, "cancelled" => .Cancelled, "skipped" => .Skipped, _ => .Failed },
+        "in_progress" => .Running,
+        _ => .Waiting,
+    }
+}
+
+pub fn run_detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, run: u64) -> crucibled.forge.RunDetail needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    jobs(ask(common, repo, ["run", "view", "$run", "--json", "jobs"])?)
+}
+
+fn jobs(said: std.json.Value) -> crucibled.forge.RunDetail {
+    crucibled.forge.RunDetail { jobs: crucibled.read.all(said, "jobs") { it => Option.Some(crucibled.forge.Job {
+        name: crucibled.read.text(it, "name"), state: run_state(it), url: crucibled.read.link(it, "url") ?? "", steps: crucibled.forge.steps(run_steps(it)),
+    }) } }
+}
+
+priv fn run_steps(job: std.json.Value) -> Vec<(str, crucibled.forge.RunState)> { crucibled.read.all(job, "steps") { it => Option.Some((crucibled.read.text(it, "name"), run_state(it))) } }
+
+pub fn act_on_run(common: crucibled.common.Common, repo: crucibled.forge.Repo, run: u64, how: crucibled.forge.RunAct) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    act(common, repo, match how { .RerunFailed => ["run", "rerun", "$run", "--failed"], .Rerun => ["run", "rerun", "$run"], .Cancel => ["run", "cancel", "$run"] }, "")?
+}
+
+fn json_of(text: str) -> std.json.Value { std.json.Value.parse(text) catch { std.json.Bad { .. } => std.json.Value.Null } }
+
+test "who is asked for a review is told from teams" {
+    let said = json_of("{\"reviewRequests\":[{\"__typename\":\"User\",\"login\":\"ana\"}]}")
+    assert asks(said, "ana") && !asks(said, "bob") && !asks(said, "") && !asks_team(said)
+    let said = json_of("{\"reviewRequests\":[{\"__typename\":\"Team\",\"name\":\"core\",\"slug\":\"o/core\"}]}")
+    assert asks_team(said) && !asks(said, "core") && !asks_team(json_of("{}"))
+}
+
+test "the search for pull requests is written for GitHub" {
+    let query = crucibled.forge.PullQuery.new(.Open)
+    query.words = " csv "
+    query.traits = crucibled.forge.PullTraits { draft: .Some(false), review: .Some(.Refused), passing: .Some(true), author: .Some("me"), labels: [["good first issue", "bug"], ["say \"no\""]], without: ["old"] }
+    assert pull_search(query) == r#"is:open draft:false review:changes_requested status:success author:@me label:"good first issue","bug" label:"say \"no\"" -label:"old" csv"#
+    assert pull_search(crucibled.forge.PullQuery { which: .Some(.Closed), role: .Some(.Reviewer) }) == "is:closed is:unmerged review-requested:@me"
+    assert pull_search(crucibled.forge.PullQuery {}) == ""
+}
+
+test "what was asked for apart is added once" {
+    let said = listed(json_of("[{\"number\":3},{\"number\":2}]"))
+    add(mut said, listed(json_of("[{\"number\":2},{\"number\":1},{}]")))
+    assert std.text.join(said.map { it => "${crucibled.read.number(it, "number") ?? 0}" }, " ") == "3 2 1"
+}
+
+priv fn artifact_of(number: u64, kind: str, body: str) -> str { "{\"number\":$number,\"name\":\"Report\",\"type\":\"$kind\",\"body\":\"$body\",\"commit_oid\":\"c0ffee\",\"updated_by_actor\":{\"login\":\"mia\"}}" }
+
+test "an artifact that is too long or of another kind is read on the server" {
+    let all = "[${artifact_of(1, "generic", "# Fine")},${artifact_of(2, "embedded_html", "<b>Fine</b>")},${artifact_of(3, "generic", std.text.repeat("a", LONGEST + 1))},${artifact_of(4, "archive", "no")}]"
+    let .Some(page) = read_artifacts("HTTP/2.0 200 OK\r\nLink: <https://api.github.com/next>; rel=\"next\"\r\n\r\n$all") else { assert false; return }
+    assert page.all.len() == 4 && page.more && page.all[0].body == Option.Some(crucibled.forge.ArtifactBody.Markdown("# Fine")) && page.all[1].body == Option.Some(crucibled.forge.ArtifactBody.Html("<b>Fine</b>"))
+    assert page.all[2].body is .None && page.all[3].body is .None && page.all[0].author == "mia" && page.all[0].commit == "c0ffee"
+    assert read_artifacts("HTTP/2.0 200 OK\nContent-Type: application/json\n\n[]") is .Some(last) && last.all.len() == 0 && !last.more
+    assert read_artifacts("HTTP/2.0 200 OK\n\n{}") is .None
+}
+
+test "a release is read as GitHub lists it" {
+    let said = json_of("[{\"tagName\":\"v2\",\"name\":\"Two\",\"isDraft\":true,\"createdAt\":\"2026-12-20T09:00:00Z\",\"publishedAt\":\"0001-01-01T00:00:00Z\"},{\"tagName\":\"v1\",\"isPrerelease\":true,\"isLatest\":true,\"createdAt\":\"2026-12-01T09:00:00Z\",\"publishedAt\":\"2026-12-02T09:00:00Z\"},{\"tagName\":\"\"}]")
+    let read = crucibled.read.all(said, "") { it => release(it) }
+    assert read.len() == 2 && read[0].draft && read[0].at == crucibled.read.instant("2026-12-20T09:00:00Z")
+    assert read[1].prerelease && read[1].latest && read[1].at == crucibled.read.instant("2026-12-02T09:00:00Z")
+}
+
+test "nothing is taken as an option" {
+    for said in ["", " ", "--repo=other/one", "-R", "two words"] { assert try { named(said)? == "" } catch { crucibled.Refusal { .. } => true } }
+    assert try { named(" v1.2.0 ")? } catch { crucibled.Refusal { .. } => "" } == "v1.2.0"
+}
+
+priv fn stands(status: str, end: str) -> crucibled.forge.RunState { run_state(json_of("{\"status\":\"$status\",\"conclusion\":\"$end\"}")) }
+
+test "a run and its jobs are read with how they stand" {
+    assert stands("completed", "failure") == crucibled.forge.RunState.Failed && stands("completed", "success") == crucibled.forge.RunState.Passed && stands("in_progress", "") == crucibled.forge.RunState.Running
+    assert stands("queued", "") == crucibled.forge.RunState.Waiting && stands("completed", "cancelled") == crucibled.forge.RunState.Cancelled && stands("completed", "timed_out") == crucibled.forge.RunState.Failed
+    assert run(json_of("{\"workflowName\":\"no id\"}")) is .None
+    let detail = jobs(json_of("{\"jobs\":[{\"name\":\"Tests\",\"status\":\"completed\",\"conclusion\":\"failure\",\"url\":\"https://github.com/o/r/actions/runs/1/job/2\",\"steps\":[{\"name\":\"Checkout\",\"status\":\"completed\",\"conclusion\":\"success\"},{\"name\":\"Upload\",\"status\":\"completed\",\"conclusion\":\"skipped\"}]},{\"name\":\"Rules\",\"status\":\"in_progress\",\"url\":\"javascript:alert(1)\"}]}"))
+    assert detail.jobs.len() == 2 && detail.jobs[0].steps == "[[\"Checkout\",\"Passed\"],[\"Upload\",\"Skipped\"]]" && detail.jobs[1].url == ""
+}

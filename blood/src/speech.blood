@@ -397,6 +397,25 @@ pub fn strings(n: std.json.DocNode, key: str) -> Vec<str> {
     all
 }
 
+/// The images among what a tool gave back, as base64.
+pub fn pictures(content: Option<std.json.DocNode>) -> Vec<str> {
+    let all: Vec<str> = []
+    let .Some(content) = content else { return all }
+    if !content.is_array() { return all }
+    for i in 0..content.len() {
+        // More than these are seldom looked at.
+        if all.len() == 8 { break }
+        let .Some(it) = content.at(i) else { continue }
+        // The protocol of Zed puts each of them into another one.
+        if text(it, "type") == "content" && it.get("content") is .Some(inner) { it = inner }
+        if text(it, "type") != "image" { continue }
+        let data = text(it, "data")
+        if data == "" { data = some(it.get("source"), "data") }
+        if data != "" { all.push(data) }
+    }
+    all
+}
+
 /// A value as it is written.
 pub fn written(n: std.json.DocNode) -> str { std.text.from_utf8_lossy(n.raw_bytes()) }
 

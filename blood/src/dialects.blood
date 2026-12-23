@@ -166,9 +166,14 @@ enum Dialect {
     Pi(crucibled.pi.Pi),
 }
 
-fn Dialect.new(k: crucibled.speech.Kind, spec: crucibled.speech.Spec) -> Dialect {
+/// `limits` are what the account has told before.
+fn Dialect.new(k: crucibled.speech.Kind, spec: crucibled.speech.Spec, limits: Vec<crucibled.model.Limit>) -> Dialect {
     match k {
-        .Claude => .Claude(crucibled.claude.Claude.new(spec)),
+        .Claude => {
+            let it = crucibled.claude.Claude.new(spec)
+            it.knows(limits)
+            .Claude(it)
+        },
         .Codex => .Codex(crucibled.codex.Codex.new(spec)),
         .Opencode => .Opencode(crucibled.opencode.OpenCode.new(spec)),
         .Muse => .Muse(crucibled.muse.Muse.new(spec)),
@@ -327,11 +332,11 @@ fn Dialect.stop_background(mut d: Dialect, mut ids: crucibled.model.Ids, mut out
     }
 }
 
-fn Dialect.answer(mut d: Dialect, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) {
+fn Dialect.answer(mut d: Dialect, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) {
     d = match move std.mem.replace(mut d, .None) {
         .None => .None,
         .Claude(it) => {
-            it.answer(mut ids, mut out, native, answer)
+            it.answer(now, mut ids, mut out, native, answer)
             .Claude(it)
         },
         .Codex(it) => {

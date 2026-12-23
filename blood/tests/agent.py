@@ -80,6 +80,10 @@ class Daemon:
     def event(self, event):
         self.last = time.perf_counter()
         kind, it = event["event"], event["data"]
+        # When Git has said which branch a turn runs on differs from run to run.
+        if kind == "thread" and (known := self.threads.get(it["id"])) and {**known, "ran_on": 0} == {**it, "ran_on": 0} and known != it:
+            self.threads[it["id"]] = it
+            return
         if kind == "turn":
             self.turns[it["thread"]] = it
         elif kind == "thread":
@@ -157,7 +161,7 @@ class Daemon:
     def even(self, it, key=""):
         """Without what has to differ: when it was, ids, and folders."""
         if isinstance(it, dict):
-            return {name: self.even(value, name) for name, value in sorted(it.items()) if value not in USUAL or isinstance(value, bool) and value}
+            return {name: self.even(value, name) for name, value in sorted(it.items()) if name != "ran_on" and value not in USUAL or isinstance(value, bool) and value}
         if isinstance(it, list):
             return [self.even(value) for value in it]
         if key in TIMES and it or key == "folder" and it:
@@ -165,7 +169,8 @@ class Daemon:
         if isinstance(it, str):
             for folder in (self.work, json.dumps(self.work)[1:-1], self.data):
                 it = it.replace(folder, "<folder>")
-            it = re.sub(r"session-\d+", "session", it)
+            # Rust says besides why a file cannot be read.
+            it = re.sub(r"(the image .* is gone): .*", r"\1", re.sub(r"session-\d+", "session", it))
             return ID.sub(lambda found: self.names.setdefault(found[0], "#%d" % len(self.names)), it)
         return it
 
@@ -320,7 +325,7 @@ def story(d):
                 d.told.append(("arguments", plain(json.loads(line))))
 
 
-def main():
+def main(story=story):
     if os.path.exists(ROOT) and os.listdir(ROOT):
         sys.exit("%s is not empty" % ROOT)
     both = [Daemon("rust", RUST), Daemon("blood", BLOOD)]

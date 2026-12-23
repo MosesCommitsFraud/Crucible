@@ -160,10 +160,119 @@ def background():
     result()
 
 
+def request(**what):
+    """Asks for something of its own, and says what was answered."""
+    id = new("request")
+    say(type="control_request", request_id=id, request=what)
+    while (line := hear())["type"] != "control_response":
+        if interrupts(line):
+            return None
+    return line["response"]["response"]
+
+
+def echo(answer):
+    if answer is not None:
+        speak(json.dumps(answer, sort_keys=True))
+        result()
+
+
+def itself(text):
+    say(type="assistant", uuid=new("place"), parent_tool_use_id=None, message={"id": new("message"), "model": "<synthetic>", "content": [{"type": "text", "text": text}]})
+
+
+goal = None
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAIAAAUAAeIhvDMAAAAASUVORK5CYII="
+
+
+def pursue(wish):
+    """What `/goal` does: sets it, clears it, or tells it."""
+    global goal
+    if wish == "clear":
+        itself("Goal cleared: " + goal if goal else "No goal set")
+        goal = None
+    elif wish:
+        goal = wish
+        itself("Goal set: " + wish)
+        speak("I begin.")
+        say(type="user", isSynthetic=True, parent_tool_use_id=None, message={"role": "user", "content": "Stop hook feedback:\n[%s]: not yet" % wish})
+        speak("I go on.")
+        if "capped" in wish:
+            say(type="system", subtype="notification", key="stop-hook-block-cap")
+    elif goal:
+        itself("Goal active: %s (2 turns)" % goal)
+    else:
+        itself("No goal set")
+    result()
+
+
+def flow(how):
+    message = begin()
+    end(message, [call(0, "w1", "Workflow", {"name": "review", "script": "agent('x')"})])
+    say(type="system", subtype="background_tasks_changed", tasks=[{"task_id": "f1", "task_type": "local_workflow", "description": "Reviews all"}])
+    say(type="system", subtype="task_started", task_id="f1", tool_use_id="w1", task_type="local_workflow", workflow_name="review", description="Reviews all")
+    answered("w1", "Workflow launched in background.")
+
+    def goes(kind="task_progress", more=(), **line):
+        say(type="system", subtype=kind, task_id="f1", workflow_progress=list(more), **line)
+
+    one = {"type": "workflow_agent", "index": 1, "label": " Reads ", "phaseIndex": 1}
+    two = {**one, "index": 2, "label": "Checks"}
+    goes(more=[{"type": "workflow_phase", "index": 2, "title": "Check"}, {"type": "workflow_phase", "index": 1, "title": "Read"},
+               {**one, "state": "queued", "promptPreview": "Read it"}, {**two, "state": "start"}])
+    goes(more=[{**one, "state": "start", "startedAt": 1000, "model": "small"}])
+    goes(more=[{**one, "state": "start", "startedAt": 1000}])
+    speak("It works on it.")
+    goes(more=[{**one, "state": "done", "lastProgressAt": 5000, "resultPreview": "Fine"}])
+    goes(more=[{**one, "state": "progress"}, {**two, "state": "error", "startedAt": 2000, "lastProgressAt": 3000, "error": "Broken"}])
+    goes(more=[{**two, "state": "start", "attempt": 2, "startedAt": 6000}])
+    result()
+    time.sleep(0.2)
+    if how == "stopped":
+        goes("task_updated", patch={"status": "killed"}, more=[{**two, "state": "error", "attempt": 2}])
+    else:
+        goes("task_notification", status="completed", more=[{**two, "state": "done", "attempt": 2, "lastProgressAt": 9000, "resultPreview": "Good"}])
+    say(type="system", subtype="background_tasks_changed", tasks=[])
+    speak("The workflow is over.")
+    result()
+
+
+def aside():
+    """A long command, a message meanwhile, and what the daemon asks then."""
+    message = begin()
+    end(message, [call(0, "l1", "Read", {"file_path": "a"}), call(1, "l2", "Bash", {"command": "sleep 100"})])
+    answered("l1", "read")
+    more = hear()
+    while more["type"] != "user":
+        more = hear()
+    asked = []
+    for known in (False, True):
+        line = hear()
+        asked.append(line["request"])
+        say(type="control_response", response={"subtype": "success", "request_id": line["request_id"], "response": {"backgrounded": known}})
+    answered("l2", "Moved to the background.")
+    replay(more)
+    speak(json.dumps(asked, sort_keys=True) + told(more))
+    result()
+
+
+FORM = {"type": "object", "required": ["name"], "properties": {
+    "name": {"type": "string", "title": "Name", "enum": ["One", "Two"]}, "sure": {"type": "boolean", "description": "Are you sure?"}}}
+
+
+def told(line):
+    """What a message says. Images are named by their length."""
+    parts = line["message"]["content"]
+    return " ".join(it["text"] if it["type"] == "text" else "<%s of %d>" % (it["source"]["media_type"], len(it["source"]["data"])) for it in parts)
+
+
 def message(line):
-    text = line["message"]["content"][0]["text"]
+    text = told(line)
     first = text.split("\n")[0]
-    say(type="system", subtype="init", session_id=SESSION)
+    more = {}
+    if first == "brings":
+        more = {"skills": ["deploy"], "tools": ["Read", "mcp__docs__find"], "mcp_servers": [{"name": "docs", "status": "connected"}, {"name": "web", "status": "failed", "error": "no"}],
+                "plugins": [{"name": "notes", "path": "C:\\x\\cache\\market\\notes\\1"}]}
+    say(type="system", subtype="init", session_id=SESSION, **more)
     if first == "tools":
         tools()
     elif first == "ask":
@@ -186,6 +295,28 @@ def message(line):
         if said:
             speak(json.dumps(said["response"], sort_keys=True))
             result()
+    elif first.startswith("/goal"):
+        pursue(first[5:].strip())
+    elif first.startswith("flow"):
+        flow(first[5:])
+    elif first == "aside":
+        aside()
+    elif first == "form":
+        echo(request(subtype="elicitation", mcp_server_name="docs", mode="form", message="Who is it?", requested_schema=FORM))
+    elif first == "leave":
+        echo(request(subtype="elicitation", mcp_server_name="docs", display_name="Docs", message="May I?", requested_schema={"type": "object", "properties": {}}))
+    elif first == "page":
+        echo(request(subtype="elicitation", mcp_server_name="docs", mode="url", message="Open it", requested_schema=None))
+    elif first == "return":
+        said = request(subtype="request_user_dialog", dialog_kind="resume_return", payload={"sessionAgeMinutes": 125.5, "estimatedTokens": 1234567})
+        if said and said.get("result") == "compact":
+            say(type="system", subtype="compact_boundary")
+        echo(said)
+    elif first == "picture":
+        message = begin()
+        end(message, [call(0, "p1", "Read", {"file_path": "a.png"})])
+        answered("p1", [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG}}])
+        result()
     elif first == "withdraw":
         say(type="control_request", request_id="w1", request={"subtype": "can_use_tool", "tool_name": "mcp__a__b", "input": {}})
         time.sleep(0.2)
@@ -212,7 +343,7 @@ def message(line):
         while more["type"] != "user":
             more = hear()
         replay(more)
-        speak("You said: " + more["message"]["content"][0]["text"])
+        speak("You said: " + told(more))
         result()
     elif first == "hang":
         speak("Working.")
@@ -286,7 +417,7 @@ def main():
                 models = [{"value": "default", "displayName": "Default"},
                           {"value": "best", "displayName": "Best", "supportsEffort": True, "supportedEffortLevels": ["low", "high"], "supportsFastMode": True},
                           {"value": "claude-opus-4-6", "displayName": "Opus", "supportsThinkingOff": True}]
-                answer = {"models": models, "commands": []}
+                answer = {"models": models, "commands": [{"name": "deploy", "description": "Ships it (project)"}, {"name": "review", "description": "Looks (bundled)"}]}
             elif request == "get_usage":
                 windows = {"five_hour": {"utilization": 25, "resets_at": "2033-05-18T03:33:20Z"}, "seven_day": {"utilization": 100.0},
                            "other": {"utilization": 1}, "model_scoped": [{"display_name": "Best", "utilization": 50}]}

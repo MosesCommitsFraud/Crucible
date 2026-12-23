@@ -1,0 +1,78 @@
+/// Forms as MCP servers write them, and what the user's answers make of them.
+namespace crucibled.forms
+
+priv fn shown(form: Form) -> Vec<(str, str)> { form.questions.map { it => (it.header.clone(), it.text.clone()) } }
+
+priv fn is(said: Option<str>, wanted: str) -> bool {
+    let .Some(said) = said else { return false }
+    crucibled.speech.same(said, wanted)
+}
+
+test "a form becomes questions and the answers a form" {
+    let doc = std.json.Doc.parse(r#"{"message":"Release","requestedSchema":{"type":"object","required":["how"],"properties":{
+        "how":{"type":"string","title":"How","description":"Which way?","oneOf":[{"const":"a","title":"The short way","description":"Fast"},{"const":"b","title":"b"}]},
+        "often":{"type":"integer"},"sure":{"type":"boolean","title":"Sure?"},"what":{"type":"array","items":{"type":"string","enum":["x","y"]}},
+        "who_other":{"type":"string"},"who":{"type":"string","enum":["me","you"]}}}}"#)?
+    let .Some(form) = questions(doc.root()) else { assert false; return }
+    assert shown(form) == [("How", "Which way?"), ("often", "Release"), ("Sure?", "Release"), ("what", "Release"), ("who", "Release")]
+    assert form.questions[0].options[0].label == "The short way" && form.questions[3].multiple
+
+    let answer = reply(form.fields, [["The short way"], ["3"], ["No"], ["x", "y"], ["the others"]])
+    assert is(answer, r#"{"how":"a","often":3,"sure":false,"what":["x","y"],"who_other":"the others"}"#)
+    assert is(reply(form.fields, [["b"], ["often"], [], ["z"], ["me"]]), r#"{"how":"b","who":"me"}"#)
+    // It has to be one of the two.
+    assert reply(form.fields, [["neither"]]) is .None
+}
+
+test "numbered questions keep their order and take own words" {
+    let doc = std.json.Doc.parse(r#"{"message":"3 questions","requestedSchema":{"properties":{
+        "q1":{"type":"array","title":"Colours?","items":{"anyOf":[{"const":"1","title":"Red"},{"const":"2","title":"Blue"}]}},
+        "q1_other":{"type":"string","title":"Other"},
+        "q10":{"type":"array","title":"Last?","items":{"anyOf":[{"const":"1","title":"Red"},{"const":"2","title":"Blue"}]}},
+        "q2":{"type":"array","title":"Next?","items":{"anyOf":[{"const":"1","title":"Red"},{"const":"2","title":"Blue"}]}}}}}"#)?
+    let .Some(form) = questions(doc.root()) else { assert false; return }
+    assert shown(form) == [("", "Colours?"), ("", "Next?"), ("", "Last?")]
+    assert is(reply(form.fields, [["Blue", "Green"], ["Red"], []]), r#"{"q1":["2"],"q1_other":"Green","q2":["1"]}"#)
+}
+
+test "options that look the same show what they stand for" {
+    let doc = std.json.Doc.parse(r#"[{"const":"a","title":"One"},{"const":"b","title":"One"},"c"]"#)?
+    let .Some(all) = choices(.Some(doc.root())) else { assert false; return }
+    assert all.map { it => it.label.clone() } == ["\"a\"", "\"b\"", "c"]
+    let odd = std.json.Doc.parse(r#"{"requestedSchema":{"properties":{"a":{"type":"object"}}}}"#)?
+    assert questions(odd.root()) is .None
+}
+
+test "a form without fields asks for leave" {
+    let doc = std.json.Doc.parse(r#"{"mode":"form","message":"Allow docs to run search?","requestedSchema":{"type":"object","properties":{}},
+        "_meta":{"persist":["session","always"],"tool_params":{"query":"x"}}}"#)?
+    let .Some((kind, asked)) = request("docs", doc.root()) else { assert false; return }
+    let .Permission { tool, title, input, lasting, .. } = kind else { assert false; return }
+    assert tool == "docs" && title == "Allow docs to run search?" && lasting && input == "{\"query\":\"x\"}"
+    assert asked.reply(.Allow) == "{\"action\":\"accept\",\"content\":{}}"
+    assert asked.reply(.AllowSession) == "{\"action\":\"accept\",\"content\":{},\"_meta\":{\"persist\":\"session\"}}"
+    assert asked.reply(.Deny { reason: "" }) == "{\"action\":\"decline\"}"
+    let plain = std.json.Doc.parse(r#"{"message":"Sure?"}"#)?
+    let .Some((kind, _)) = request("docs", plain.root()) else { assert false; return }
+    assert kind is .Permission { lasting: false, .. }
+}
+
+test "a form with fields is a question" {
+    let doc = std.json.Doc.parse(r#"{"message":"Use Safari?","_meta":{"persist":"session"},"requestedSchema":{"type":"object","required":["approval"],"properties":{
+        "approval":{"type":"string","title":"Access","description":"How long?","oneOf":[{"const":"once","title":"Allow once"},{"const":"session","title":"For this session"}]}}}}"#)?
+    let .Some((kind, asked)) = request("computer", doc.root()) else { assert false; return }
+    let .Question { questions: all } = kind else { assert false; return }
+    assert all[0].text == "Use Safari?\n\nHow long?"
+    assert asked.reply(.Choices { choices: [["For this session"]] }) == "{\"action\":\"accept\",\"content\":{\"approval\":\"session\"},\"_meta\":{\"persist\":\"session\"}}"
+    assert asked.reply(.Choices { choices: [["Allow once"]] }) == "{\"action\":\"accept\",\"content\":{\"approval\":\"once\"}}"
+    assert asked.reply(.Choices { choices: [["else"]] }) == unseen()
+    // A yes without the answers would be a lie.
+    assert asked.reply(.Allow) == "{\"action\":\"decline\"}"
+}
+
+test "a page to open cannot be asked" {
+    let page = std.json.Doc.parse(r#"{"mode":"url","message":"Sign in","url":"https://x"}"#)?
+    assert request("docs", page.root()) is .None
+    let odd = std.json.Doc.parse(r#"{"message":"?","requestedSchema":{"type":"object","properties":{"it":{"type":"object"}}}}"#)?
+    assert request("docs", odd.root()) is .None
+}

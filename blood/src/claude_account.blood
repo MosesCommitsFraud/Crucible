@@ -1,0 +1,249 @@
+/// What Claude Code says of itself: its version, its login, its models and its limits.
+namespace crucibled.claude
+
+/// The models in the answer to the first request.
+fn models(response: std.json.DocNode) -> Option<Vec<crucibled.speech.Model>> {
+    let .Some(listed) = response.get("models") else { return .None }
+    if !listed.is_array() { return .None }
+    // Why nobody with this login gets the fast mode.
+    let never: Vec<str> = ["free", "extra_usage_disabled", "not_first_party", "disabled_by_env", "model_not_allowed"]
+    let fast = !never.contains(crucibled.speech.text(response, "fast_mode_disabled_reason"))
+    // Older versions do not say which models can be told.
+    let told = false
+    for i in 0..listed.len() { if listed.at(i) is .Some(it) && crucibled.speech.is_true(it, "supportsEffort") { told = true } }
+    let usual: Vec<str> = ["low", "medium", "high", "xhigh", "max"]
+    let all: Vec<crucibled.speech.Model> = []
+    for i in 0..listed.len() {
+        let .Some(it) = listed.at(i) else { continue }
+        // "default" is what no choice means.
+        let id = crucibled.speech.text(it, "value")
+        if id == "" || id == "default" { continue }
+        let name = crucibled.speech.text(it, "displayName")
+        let model = crucibled.speech.Model.new(id, if name == "" { id } else { name })
+        model.steady = told && !crucibled.speech.is_true(it, "supportsEffort")
+        let efforts = crucibled.speech.strings(it, "supportedEffortLevels")
+        if efforts != usual { model.efforts = efforts }
+        let real = crucibled.speech.text(it, "resolvedModel")
+        if real == "" { real = id.clone() }
+        if fast && crucibled.speech.is_true(it, "supportsFastMode") { model.offers.push(offer("speed", "fast", "Fast")) }
+        if crucibled.speech.is_true(it, "supportsThinkingOff") { model.offers.push(offer("thinking", "off", "Off")) }
+        // Only these come in two sizes. Claude Code does not say so.
+        let two = std.text.starts_with(real, "claude-opus-4-6") || std.text.starts_with(real, "claude-sonnet-4-6")
+        if two && !std.text.ends_with(id, "[1m]") { model.offers.push(offer("window", "1m", "1M")) }
+        all.push(model)
+    }
+    if all.len() == 0 { .None } else { .Some(all) }
+}
+
+priv fn offer(extra: str, id: str, name: str) -> crucibled.speech.Offer { crucibled.speech.Offer { extra: extra.clone(), choices: [crucibled.speech.Pick { id: id.clone(), name: name.clone() }] } }
+
+priv fn is_window(name: str) -> bool { name == "five_hour" || std.text.starts_with(name, "seven_day") }
+
+/// The place of the window called `name`, which is new if it was not known yet.
+priv fn named(name: str, mut into: Vec<crucibled.model.Limit>) -> u64 {
+    if (into.find_index { it => it.window == name }) is .Some(at) { return at }
+    let lasts: u64 = if name == "five_hour" { 18_000_000 } else { 604_800_000 }
+    into.push(crucibled.model.Limit { window: name.clone(), lasts: .Some(lasts), used: .None, resets: .None })
+    into.len() - 1
+}
+
+priv fn put(name: str, info: std.json.DocNode, mut into: Vec<crucibled.model.Limit>) {
+    let used: Option<f64> = .None
+    if info.get("utilization") is .Some(it) && it.as_f64() is .Some(it) && it >= 0.0 { used = .Some(it) }
+    let resets: Option<u64> = .None
+    if info.get("resetsAt") is .Some(it) && it.as_f64() is .Some(it) && it > 0.0 { resets = .Some((it * 1000.0).to_u64()) }
+    let status = crucibled.speech.text(info, "status")
+    if used is .None && resets is .None && status == "" { return }
+    let at = named(name, mut into)
+    if used is .Some(_) { into[at].used = used }
+    if resets is .Some(_) { into[at].resets = resets }
+    if status != "" {
+        into[at].warned = status == "allowed_warning"
+        into[at].reached = status == "rejected"
+    }
+}
+
+/// The window for one model alone, during a turn.
+const SCOPED: str = "seven_day_overage_included"
+
+/// Takes in what is said during a turn. A window keeps what was not said again.
+fn reported(info: std.json.DocNode, scope: Option<str>, mut into: Vec<crucibled.model.Limit>) {
+    let name = crucibled.speech.text(info, "rateLimitType")
+    if is_window(name) { put(if name == SCOPED && scope is .Some(it) { it } else { name }, info, mut into) }
+    under(info, 3, mut into)
+}
+
+priv fn under(info: std.json.DocNode, depth: u64, mut into: Vec<crucibled.model.Limit>) {
+    if depth == 0 || !info.is_object() { return }
+    let fields = info.fields()
+    while fields.next(info) is .Some(field) {
+        let name = field.key_str()
+        if is_window(name) && field.value.is_object() { put(name, field.value, mut into) } else { under(field.value, depth - 1, mut into) }
+    }
+}
+
+/// What it is asked about itself, one after the other. The last one gets no message, so nothing reaches a model, and it
+/// runs no hook, starts no server and leaves nothing behind.
+pub fn ask(stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> {
+    if stage == 0 { return .Some(crucibled.speech.Question.of(["--version"])) }
+    if found.problem is .Some(_) { return .None }
+    if stage == 1 { return .Some(crucibled.speech.Question.of(["auth", "status"])) }
+    if stage != 2 && stage != crucibled.speech.LIMITS { return .None }
+    let input = std.bytes.Bytes.new()
+    begin(mut input, false)
+    ask_usage(mut input)
+    .Some(crucibled.speech.Question {
+        arguments: [
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+            "--strict-mcp-config", "--settings", "{\"disableAllHooks\":true}",
+        ],
+        environment: ["ENABLE_CLAUDEAI_MCP_SERVERS=false", "CLAUDE_CODE_AUTO_CONNECT_IDE=0"],
+        input, talks: true, patience: 25_000,
+    })
+}
+
+/// All it said to one of the first two.
+pub fn told(stage: u64, said: str, mut found: crucibled.speech.Found) {
+    if stage == 0 {
+        let words = std.text.split_whitespace(said)
+        found.version = if words.len() > 0 { .Some(words[0].clone()) } else { .None }
+        found.problem = if words.len() > 0 { .None } else { .Some("$NAME does not start") }
+        return
+    }
+    // Fails when signed out but still answers. Older versions cannot tell.
+    if found.endpoint is .Some(_) { return }
+    let login = login(said)
+    if login.signed_out { found.problem = .Some("$NAME is not signed in") }
+    found.plan = login.plan
+    found.email = login.email
+    if login.who != "" { found.who = .Some(login.who) }
+}
+
+/// A line of the session that is only asked for its models and limits. True once all is known.
+pub fn hear(stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool {
+    let doc = try { std.json.Doc.parse_bytes(line)? } catch { std.json.Bad { .. } => return false }
+    let line = doc.root()
+    let .Some(answer) = line.get("response") else { return false }
+    let id = crucibled.speech.text(answer, "request_id")
+    let last = id == USAGE
+    // An older version knows no limits, and says so.
+    let .Some(said) = answer.get("response") else { return last }
+    if id == INITIALIZE && models(said) is .Some(models) { found.models = models }
+    if !last { return false }
+    let .Some(windows) = said.get("rate_limits") else { return true }
+    if !windows.is_object() { return true }
+    let limits: Vec<crucibled.model.Limit> = []
+    let fields = windows.fields()
+    while fields.next(windows) is .Some(field) {
+        if is_window(field.key_str()) { percent(field.key_str(), field.value, mut limits) }
+    }
+    if windows.get("model_scoped") is .Some(all) && all.is_array() {
+        for i in 0..all.len() {
+            let .Some(it) = all.at(i) else { continue }
+            let name = std.text.lower(std.text.trim(crucibled.speech.text(it, "display_name")))
+            if name != "" { percent("seven_day_$name", it, mut limits) }
+        }
+    }
+    if limits.len() > 0 { found.limits = limits }
+    true
+}
+
+/// What is known of it before it was asked.
+pub fn undetected() -> crucibled.speech.Found {
+    let found = crucibled.speech.Found.new()
+    found.steer = true
+    found.reads = true
+    found.fork = true
+    found.writes = true
+    found.studies = true
+    found.modes = [.ReadOnly, .Supervised, .AcceptEdits, .Automatic, .Full]
+    found.efforts = ["low", "medium", "high", "xhigh", "max"]
+    // Names every version knows, until it has said the real ones.
+    found.models = [crucibled.speech.Model.new("opus", "Opus"), crucibled.speech.Model.new("sonnet", "Sonnet"), crucibled.speech.Model.new("haiku", "Haiku")]
+    found
+}
+
+priv fn percent(name: str, info: std.json.DocNode, mut into: Vec<crucibled.model.Limit>) {
+    let said = info.get("utilization_precise")
+    if said is .None { said = info.get("utilization") }
+    let .Some(said) = said else { return }
+    let .Some(percent) = said.as_f64() else { return }
+    if percent < 0.0 { return }
+    let at = named(name, mut into)
+    into[at].used = .Some(percent / 100.0)
+    into[at].reached = percent >= 100.0
+    into[at].resets = try { .Some(std.time.parse_rfc3339(crucibled.speech.text(info, "resets_at"))?.ns.to_u64() / 1_000_000) } catch { std.Malformed { .. } => .None }
+}
+
+/// Who is signed in, as far as it says so.
+priv struct Login { pub signed_out: bool, pub plan: Option<str>, pub email: Option<str>, pub who: str = "" }
+
+priv fn login(said: str) -> Login {
+    let nobody = Login { signed_out: false, plan: .None, email: .None }
+    let doc = try { std.json.Doc.parse(said)? } catch { std.json.Bad { .. } => return nobody }
+    let it = doc.root()
+    if !it.is_object() { return nobody }
+    if it.get("loggedIn") is .Some(signed) && signed.as_bool() == Option.Some(false) { return Login { signed_out: true, plan: .None, email: .None } }
+    let kind = crucibled.speech.text(it, "subscriptionType")
+    // What a subscription is called where it is sold.
+    let name = match kind {
+        "max20" => "Ultra",
+        "max" | "max5" => "Max",
+        "pro" => "Pro",
+        "team" => "Team",
+        "enterprise" => "Enterprise",
+        "free" => "Free",
+        other => other.clone(),
+    }
+    let email = crucibled.speech.text(it, "email")
+    Login { signed_out: false, plan: if kind == "" { .None } else { .Some("Claude $name Subscription") }, email: if email == "" { .None } else { .Some(email.clone()) },
+        // One person may belong to several organizations, each with limits of its own.
+        who: if email == "" { "" } else { std.text.lower("$email ${crucibled.speech.text(it, "orgId")}") } }
+}
+
+/// What it is started with in a terminal to sign the user in.
+pub fn sign_in(found: crucibled.speech.Found) -> Option<Vec<str>> { .Some(["auth", "login"]) }
+
+/// How it is asked to forget the login, if there is one.
+pub fn leave(found: crucibled.speech.Found) -> Option<crucibled.speech.Question> {
+    if found.email is .None { return .None }
+    .Some(crucibled.speech.Question { patience: 30_000, ..crucibled.speech.Question.of(["auth", "logout"]) })
+}
+
+priv const BASE: str = "ANTHROPIC_BASE_URL"
+
+/// Where it is in a text, or its end.
+priv fn place_of(text: str, what: str) -> u64 { std.text.find(text, what) catch { std.NotFound { .. } => text.len() } }
+
+/// The host that is asked instead of Anthropic's, from its settings or its environment. Nothing else of the address
+/// leaves this place, since it may hold a password.
+priv fn host(address: str) -> Option<str> {
+    let address = std.text.trim(address)
+    let at = std.text.find(address, "://") catch { std.NotFound { .. } => return .None }
+    let kind = std.text.lower(address[0..at])
+    if kind != "http" && kind != "https" { return .None }
+    let host = std.text.lower(address[at + 3..address.len()])
+    for end in ["/", "?", "#", "\\"] { host = host[0..place_of(host, end)].clone() }
+    while std.text.contains(host, "@") { host = host[place_of(host, "@") + 1..host.len()].clone() }
+    if std.text.starts_with(host, "[") { host = host[1..std.num.max(place_of(host, "]"), 1)].clone() } else { host = host[0..place_of(host, ":")].clone() }
+    if host == "" || host == "api.anthropic.com" { .None } else { .Some(host) }
+}
+
+/// Its own folder.
+fn home(place: crucibled.speech.Place) -> str { place.folder.clone() ?? place.variable("CLAUDE_CONFIG_DIR") ?? "${place.home}\\.claude" }
+
+/// What its files say before it is asked.
+pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } {
+    found.signs_in = true
+    let set = try { std.sys.Fs.read_text("${home(place)}\\settings.json")? } catch { _ => "" }
+    let address = place.variable(BASE) ?? ""
+    let doc: Option<std.json.Doc> = try { Option.Some(std.json.Doc.parse(set)?) } catch { std.json.Bad { .. } => .None }
+    if doc is .Some(doc) && doc.root().get("env") is .Some(env) && env.get(BASE) is .Some(it) && it.as_str() is .Some(it) { address = it.clone() }
+    found.endpoint = host(address)
+}
+
+test "only the host of another server is told" {
+    assert host("https://me:secret@Example.com:8443/path?key=1") == Option.Some("example.com")
+    assert host("http://[::1]:80/") == Option.Some("::1")
+    assert host("https://api.anthropic.com") is .None && host("example.com") is .None && host("ftp://example.com") is .None && host("") is .None
+}

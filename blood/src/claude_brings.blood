@@ -1,0 +1,125 @@
+/// What a session of Claude Code brings along: skills, commands, MCP servers and plugins.
+namespace crucibled.claude
+
+priv fn skill(name: str) -> crucibled.model.Skill { crucibled.model.Skill { name: name.clone(), text: "/$name", source: .None } }
+
+/// Claude Code writes behind a description where the skill comes from. Those of a plugin begin with its name.
+priv fn whose(name: str, detail: str) -> (str, crucibled.model.SkillSource) {
+    let marks: Vec<(str, crucibled.model.SkillSource)> = [(" (user)", .Personal), (" (project)", .Project), (" (project, gitignored)", .Project), (" (bundled)", .System)]
+    for (mark, source) in marks { if std.text.ends_with(detail, mark) { return (detail[0..detail.len() - mark.len()].clone(), source) } }
+    (detail.clone(), if std.text.contains(name, ":") { .App } else { .Other })
+}
+
+/// Everything that a slash can start, as the answer to the first request says.
+fn commands(response: std.json.DocNode) -> Vec<crucibled.model.Skill> {
+    let all: Vec<crucibled.model.Skill> = []
+    let .Some(listed) = response.get("commands") else { return all }
+    if !listed.is_array() { return all }
+    for i in 0..listed.len() {
+        let .Some(it) = listed.at(i) else { continue }
+        let name = crucibled.speech.text(it, "name")
+        if name == "" { continue }
+        let (detail, source) = whose(name, crucibled.speech.text(it, "description"))
+        all.push(crucibled.model.Skill { detail, source: .Some(source), ..skill(name) })
+    }
+    all
+}
+
+/// The commands with the ones among them that are `skills`. Crucible has its own for what would change a session without
+/// its knowledge.
+fn tell_apart(commands: Vec<crucibled.model.Skill>, skills: Vec<str>) -> Vec<crucibled.model.Skill> {
+    let all: Vec<crucibled.model.Skill> = []
+    for it in commands {
+        if skills.contains(it.name) { all.push(it.clone()) } else if it.name != "clear" && it.name != "compact" && it.name != "fork" {
+            all.push(crucibled.model.Skill { source: .None, ..it.clone() })
+        }
+    }
+    all
+}
+
+/// The MCP servers that the first line of a turn names, with the tools that belong to each.
+fn servers(init: std.json.DocNode) -> Vec<crucibled.model.McpServer> {
+    let all: Vec<crucibled.model.McpServer> = []
+    let tools = crucibled.speech.strings(init, "tools")
+    let .Some(listed) = init.get("mcp_servers") else { return all }
+    if !listed.is_array() { return all }
+    for i in 0..listed.len() {
+        let .Some(it) = listed.at(i) else { continue }
+        let name = crucibled.speech.text(it, "name")
+        if name == "" { continue }
+        let state: crucibled.model.ServerState = match crucibled.speech.text(it, "status") {
+            "connected" => .Ready, "pending" => .Starting, "needs-auth" => .SignIn, "failed" => .Failed, "disabled" => .Off, _ => .Unknown,
+        }
+        let prefix = "mcp__${name}__"
+        let own: Vec<str> = []
+        for tool in tools { if std.text.starts_with(tool, prefix) { own.push(tool[prefix.len()..tool.len()].clone()) } }
+        let problem: Option<str> = .None
+        if it.get("error") is .Some(error) { problem = error.as_str() }
+        all.push(crucibled.model.McpServer { name, state, tools: own, problem })
+    }
+    all
+}
+
+/// The plugins that the first line of a turn names. Their id comes from where Claude Code keeps them, in a folder of
+/// their marketplace: `…/plugins/cache/<marketplace>/<plugin>/…`.
+fn plugins(init: std.json.DocNode) -> Vec<crucibled.model.Plugin> {
+    let all: Vec<crucibled.model.Plugin> = []
+    let .Some(listed) = init.get("plugins") else { return all }
+    if !listed.is_array() { return all }
+    for i in 0..listed.len() {
+        let .Some(it) = listed.at(i) else { continue }
+        let name = crucibled.speech.text(it, "name")
+        if name == "" { continue }
+        let id = name.clone()
+        let parts = std.text.split(std.text.replace(crucibled.speech.text(it, "path"), "\\", "/"), "/")
+        for at in 2..parts.len() {
+            if parts[at - 2] == "cache" && parts[at] == name {
+                id = "$name@${parts[at - 1]}"
+                break
+            }
+        }
+        all.push(crucibled.model.Plugin { name, id })
+    }
+    all
+}
+
+/// The skills that lie in its folders, for the time before a session has said which ones it has.
+pub fn skills(place: crucibled.speech.Place, root: Option<str>) -> Vec<crucibled.model.Skill> needs { std.sys.Fs } {
+    let folders: Vec<(str, crucibled.model.SkillSource)> = [("${home(place)}\\skills", .Personal)]
+    if root is .Some(root) { folders.push(("$root\\.claude\\skills", .Project)) }
+    let all: Vec<crucibled.model.Skill> = []
+    for (folder, source) in folders {
+        for it in crucibled.skills.read(folder) { all.push(crucibled.model.Skill { detail: it.detail.clone(), source: .Some(source), ..skill(it.folder) }) }
+    }
+    all
+}
+
+/// The folders it was opened in.
+pub fn projects(place: crucibled.speech.Place) -> Vec<str> needs { std.sys.Fs } {
+    let folder = place.folder.clone() ?? place.variable("CLAUDE_CONFIG_DIR") ?? place.home.clone()
+    projects_in(try { std.sys.Fs.read_text("$folder\\.claude.json")? } catch { _ => return [] })
+}
+
+priv fn projects_in(settings: str) -> Vec<str> {
+    let all: Vec<str> = []
+    let doc = std.json.Doc.parse(settings) catch { std.json.Bad { .. } => return all }
+    let .Some(listed) = doc.root().get("projects") else { return all }
+    if !listed.is_object() { return all }
+    let fields = listed.fields()
+    while fields.next(listed) is .Some(field) { all.push(field.key_str()) }
+    all.sort()
+    all
+}
+
+test "what a session brings along is told apart" {
+    let doc = std.json.Doc.parse("{\"commands\":[{\"name\":\"deploy\",\"description\":\"Ships it (project)\"},{\"name\":\"review\",\"description\":\"Looks\"},{\"name\":\"clear\",\"description\":\"\"},{\"name\":\"notes:write\",\"description\":\"Writes\"}]}")?
+    let all = tell_apart(commands(doc.root()), ["deploy", "notes:write"])
+    assert all.map { it => it.name.clone() } == ["deploy", "review", "notes:write"]
+    assert all[0].detail == "Ships it" && all[0].source == Option.Some(crucibled.model.SkillSource.Project) && all[1].source is .None && all[2].source == Option.Some(crucibled.model.SkillSource.App)
+    let init = std.json.Doc.parse("{\"tools\":[\"Read\",\"mcp__docs__find\"],\"mcp_servers\":[{\"name\":\"docs\",\"status\":\"connected\"},{\"name\":\"web\",\"status\":\"needs-auth\"}],\"plugins\":[{\"name\":\"notes\",\"path\":\"C:\\\\x\\\\plugins\\\\cache\\\\market\\\\notes\\\\1\"},{\"name\":\"own\",\"path\":\"/x/own\"}]}")?
+    let servers = servers(init.root())
+    assert servers.len() == 2 && servers[0].tools == ["find"] && servers[1].state == .SignIn
+    let plugins = plugins(init.root())
+    assert plugins[0].id == "notes@market" && plugins[1].id == "own"
+    assert projects_in("{\"projects\":{\"C:/b\":{},\"C:/a\":{}}}") == ["C:/a", "C:/b"] && projects_in("no").len() == 0
+}

@@ -1,0 +1,129 @@
+/// One question to Claude Code apart from every session: without hooks and MCP servers, without tools that could change
+/// something, and without leaving a conversation behind.
+namespace crucibled.claude
+
+/// Versions before 2.0.63 do not know it and keep the conversation.
+priv const KEEPS_NOTHING: str = "--no-session-persistence"
+/// All it may use to study a folder. Whatever is not in the second one is refused, and the third wins over that: Git
+/// could write its output anywhere.
+priv const TOOLS: str = "Read,Grep,Glob,Bash"
+priv const ALLOWED: str = "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
+priv const DENIED: str = "Bash(git * --output*),Bash(git * -o *)"
+const NO_HOOKS: str = "{\"disableAllHooks\":true}"
+priv const MANAGED: str = "C:\\Program Files\\ClaudeCode\\managed-mcp.json"
+
+/// How it is asked. Not every version and model takes everything.
+pub struct Way {
+    keeps_nothing: bool,
+    /// Images only come in with messages of JSON.
+    images: bool,
+    /// The administrator chose the MCP servers. It then has no others, and refuses to be told so.
+    managed: bool,
+}
+
+pub fn Way.of(e: crucibled.speech.Errand) -> Way needs { std.sys.Fs } {
+    Way { keeps_nothing: true, images: e.prompt.images.len() > 0, managed: std.sys.Fs.exists(MANAGED) catch { std.sys.IoError { .. } => false } }
+}
+
+/// Another way to ask after it did not work, if there is one.
+pub fn Way.again(mut w: Way, errors: str) -> bool {
+    if w.keeps_nothing && std.text.contains(errors, "unknown option '$KEEPS_NOTHING'") { w.keeps_nothing = false } else if w.images {
+        // A model behind another address may not take them.
+        w.images = false
+    } else { return false }
+    true
+}
+
+/// The user's own settings, which say how to reach the model. Of their rules only those stay that forbid something: the
+/// others would allow more than there is to do. The folder it studies may come from anybody, so none are read there.
+/// They may hold secrets, which everybody could read among the arguments, so they belong into a file.
+pub fn own_settings(place: crucibled.speech.Place) -> str needs { std.sys.Fs } {
+    settings_from(try { std.sys.Fs.read_text("${home(place)}\\settings.json")? } catch { _ => "{}" })
+}
+
+priv fn settings_from(read: str) -> str {
+    let doc = std.json.Doc.parse(read) catch { std.json.Bad { .. } => return NO_HOOKS }
+    if !doc.root().is_object() { return NO_HOOKS }
+    let settings = without(read, ["permissions", "disableAllHooks"]) catch { std.json.Bad { .. } => return NO_HOOKS }
+    if doc.root().get("permissions") is .Some(rules) && rules.get("deny") is .Some(denied) && denied.is_array() {
+        settings = with_field(settings, "permissions", "{\"deny\":${crucibled.speech.written(denied)}}")
+    }
+    with_field(settings, "disableAllHooks", "true")
+}
+
+/// `settings` are the ones above, or the file with them.
+pub fn errand(e: crucibled.speech.Errand, way: Way, settings: str, id: str) -> crucibled.speech.Launch {
+    let all: Vec<str> = ["-p"]
+    all.append_move(if way.images { ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] } else { ["--output-format", "json"] })
+    all.append_move(["--json-schema", e.shape.clone(), "--model", e.model.clone()])
+    if e.effort is .Some(effort) { all.append_move(["--effort", effort.clone()]) }
+    all.append_move(["--settings", settings.clone()])
+    all.append_move(if e.purpose.studies() {
+        ["--tools", TOOLS, "--allowedTools", ALLOWED, "--disallowedTools", DENIED, "--setting-sources", ""]
+    } else { ["--tools", ""] })
+    all.push("--disable-slash-commands")
+    if way.keeps_nothing { all.push(KEEPS_NOTHING.clone()) }
+    if !way.managed { all.push("--strict-mcp-config") }
+    all.append_move(["--permission-mode", "dontAsk"])
+    let input = e.prompt.text.clone()
+    if way.images {
+        let out = std.bytes.Bytes.new()
+        user(mut out, id, e.prompt, false)
+        input = std.text.from_utf8_lossy(out.view_of())
+    }
+    crucibled.speech.Launch { arguments: all, environment: [], input, file: .None }
+}
+
+priv const NO_ANSWER: str = "Claude Code gave no answer"
+
+/// It says on its output what went wrong. The errors may hold no more than a notice.
+priv fn problem(message: std.json.DocNode) -> Option<str> {
+    if !crucibled.speech.is_true(message, "is_error") { return .None }
+    let said = ""
+    if message.get("result") is .Some(result) && result.as_str() is .Some(it) { said = it } else {
+        let errors = crucibled.speech.strings(message, "errors").filter { it => !std.text.starts_with(it, DIAGNOSIS) }
+        said = std.text.join(errors, "\n")
+    }
+    said = std.text.trim(said)
+    .Some(if said == "" { NO_ANSWER } else { said })
+}
+
+/// The last one counts.
+priv fn hears(it: std.json.DocNode, mut wrong: Option<str>, mut answer: Option<str>) {
+    if problem(it) is .Some(it) { wrong = .Some(it) }
+    if it.get("structured_output") is .Some(it) && !it.is_null() { answer = .Some(crucibled.speech.written(it)) }
+}
+
+/// Its answer, or why there is none. It prints one object, a list of all messages, or a line for each of them.
+pub fn errand_answer(printed: str, errors: str, worked: bool) -> std.Result<str, str> {
+    let (wrong, answer): (Option<str>, Option<str>) = (.None, .None)
+    let whole: Option<std.json.Doc> = try { Option.Some(std.json.Doc.parse(printed)?) } catch { std.json.Bad { .. } => .None }
+    if whole is .Some(doc) {
+        let root = doc.root()
+        if root.is_array() { for i in 0..root.len() { if root.at(i) is .Some(it) { hears(it, mut wrong, mut answer) } } } else { hears(root, mut wrong, mut answer) }
+    } else {
+        for line in std.text.lines(printed) {
+            let doc = std.json.Doc.parse(line) catch { std.json.Bad { .. } => continue }
+            hears(doc.root(), mut wrong, mut answer)
+        }
+    }
+    if wrong is .Some(it) { return .Err(it) }
+    let told = std.text.trim(errors)
+    if !worked { return .Err(if told == "" { NO_ANSWER } else { told }) }
+    if answer is .Some(it) { .Ok(it) } else { .Err(NO_ANSWER) }
+}
+
+test "an answer is found however it is printed" {
+    assert errand_answer("{\"structured_output\":{\"title\":\"One\"}}", "", true) == std.Result.Ok("{\"title\":\"One\"}")
+    assert errand_answer("[{\"type\":\"system\"},{\"structured_output\":{\"a\":1}}]", "", true) == std.Result.Ok("{\"a\":1}")
+    assert errand_answer("{\"type\":\"system\"}\n{\"structured_output\":{\"a\":2}}\n", "", true) == std.Result.Ok("{\"a\":2}")
+    assert errand_answer("{\"is_error\":true,\"result\":\"Not signed in\"}", "a notice", false) == std.Result.Err("Not signed in")
+    assert errand_answer("{\"is_error\":true,\"errors\":[\"[ede_diagnostic] x\",\"Too much\"]}", "", true) == std.Result.Err("Too much")
+    assert errand_answer("", "bad option\n", false) == std.Result.Err("bad option") && errand_answer("{}", "", true) == std.Result.Err(NO_ANSWER)
+}
+
+test "of the settings only what forbids stays" {
+    assert crucibled.speech.same(settings_from("{\"env\":{\"A\":\"b\"},\"permissions\":{\"allow\":[\"Bash\"],\"deny\":[\"Read(x)\"]},\"disableAllHooks\":false}"),
+        "{\"env\":{\"A\":\"b\"},\"permissions\":{\"deny\":[\"Read(x)\"]},\"disableAllHooks\":true}")
+    assert settings_from("no") == NO_HOOKS && crucibled.speech.same(settings_from("{}"), NO_HOOKS)
+}

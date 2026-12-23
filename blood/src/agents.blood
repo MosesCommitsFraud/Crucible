@@ -482,7 +482,7 @@ pub fn Agents.members(a: Agents) -> Vec<crucibled.engine.Member> {
 priv fn Session.carry_out(mut s: Session, effect: crucibled.state.Effect, prompt: crucibled.speech.Prompt, mut ids: crucibled.model.Ids, now: u64) needs { crucibled.win.Sys } {
     match effect {
         .Steer { .. } => s.dialect.steer(mut ids, mut s.talk.out, prompt),
-        .Answer { native, answer, .. } => s.dialect.answer(mut ids, mut s.talk.out, native, answer),
+        .Answer { native, answer, .. } => s.dialect.answer(now, mut ids, mut s.talk.out, native, answer),
         .Interrupt { turn, .. } => {
             s.stopping = .Some(Stopping { turn: turn.clone(), due: now + STOP })
             s.dialect.interrupt(mut ids, mut s.talk.out)
@@ -525,7 +525,7 @@ priv fn spec_of(t: crucibled.model.Thread) -> crucibled.speech.Spec {
     crucibled.speech.Spec {
         thread: t.id.clone(), workdir: t.workdir.clone(), native: if t.lost { .None } else { t.native.clone() }, from: if t.lost { .None } else { t.from.clone() },
         model: t.model.clone(), effort: t.effort.clone(), extras, mode: t.mode, off: [], crucible: .None, servers: [], asks_to_compact: true, goal: t.goal.clone(),
-        unsigned: false, note: NOTE,
+        unsigned: true, note: NOTE,
     }
 }
 
@@ -550,7 +550,7 @@ priv fn Agents.open(mut a: Agents, record: crucibled.model.Thread, mut port: cru
     if !process.output.read() { process.output.close() }
     if !process.errors.read() { process.errors.close() }
     let talk = Talk.new()
-    let dialect = Dialect.new(account.kind, spec)
+    let dialect = Dialect.new(account.kind, spec, account.found.limits)
     dialect.start(mut a.ids, mut talk.out)
     a.sessions.push(Session {
         thread: record.id.clone(), account: account.id.clone(), kind: account.kind, dialect, spec, process, talk, errors: std.bytes.Bytes.new(), code: .None,

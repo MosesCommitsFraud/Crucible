@@ -4,6 +4,7 @@ use crucible_kit::Look;
 use crucible_theme::size;
 use rune::{Cursor, Drag, El, Phase, Tx, el};
 
+use super::rail;
 use crate::app::App;
 
 const LEAST: f32 = 208.0;
@@ -40,10 +41,15 @@ pub fn width(app: &App) -> f32 {
     if shown(app) { wide(app) } else { 0.0 }
 }
 
+/// What the bar of the projects takes with it.
+pub fn taken(app: &App) -> f32 {
+    rail::width(app) + width(app)
+}
+
 /// How much it takes while it is there.
 pub fn wide(app: &App) -> f32 {
     let edge = &app.list.edge;
-    let most = (app.wide.get().floor() - REST).max(LEAST);
+    let most = (app.wide.get().floor() - rail::width(app) - REST).max(LEAST);
     edge.dragged.or(edge.wide).unwrap_or(size::SIDEBAR).clamp(LEAST, most)
 }
 
@@ -71,7 +77,7 @@ pub fn edge(app: &App, look: &Look, high: f32) -> El {
     let line = |wide: f32| el().key("line").h_full().w(wide).fill(t.sidebar_border).group_opacity(0.0, 1.0);
     // The one that is dragged stays until it is let go.
     if app.sidebar {
-        let at = width(app) - HIT / 2.0;
+        let at = taken(app) - HIT / 2.0;
         return el()
             .key("edge-of-list")
             .absolute(at, 0.0)
@@ -87,7 +93,7 @@ pub fn edge(app: &App, look: &Look, high: f32) -> El {
     }
     let tall = 64.0;
     el().key("bring-back")
-        .absolute(8.0, (high - tall) / 2.0)
+        .absolute(rail::width(app) + 8.0, (high - tall) / 2.0)
         .size(size::TARGET, tall)
         .hover_group()
         .cursor(Cursor::ResizeColumn)

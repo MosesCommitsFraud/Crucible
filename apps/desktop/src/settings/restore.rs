@@ -66,6 +66,7 @@ fn name(part: &str, texts: &Texts) -> Option<&'static str> {
         "shows_used" => texts.shows_used,
         "same_panel" => texts.same_panel,
         "ways" => texts.ways_shown,
+        "rail" => texts.rail,
         "title_says" => texts.title_says,
         "hides_space" => texts.usual_space,
         "folds_files" => texts.diff_files,

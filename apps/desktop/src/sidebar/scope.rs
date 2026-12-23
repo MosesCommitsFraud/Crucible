@@ -110,8 +110,13 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .px(size::INSET)
         .center_y()
         .child(search)
-        .children(any.then(|| menu(app, look, layer)))
+        .children((any && asks_where(app)).then(|| menu(app, look, layer)))
         .child(new)
+}
+
+/// Whether the menu of the projects has something to say that the bar of the projects does not.
+fn asks_where(app: &App) -> bool {
+    !app.settings.rail || app.scoped().len() > 1 || app.homes().len() > 1
 }
 
 /// What the button does, and what it does with Shift where that is something else.

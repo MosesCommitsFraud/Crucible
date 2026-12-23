@@ -29,6 +29,15 @@ fn at_page(app: &mut App, page: Page) {
 
 pub const SCENES: &[Scene] = &[
     ("harbor", |app| show(app, "Sync offline edits on reconnect")),
+    ("harbor-rail", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.go_in_rail(app.project());
+    }),
+    ("harbor-rail-alone", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.go_in_rail(app.project());
+        app.sidebar = false;
+    }),
     ("harbor-work", |app| {
         show(app, "Sync offline edits on reconnect");
         app.chat.open_all();

@@ -108,22 +108,69 @@ pub fn foot(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(daemon::outdated(app, look))
         .children(warned)
         .children(hosts::changing(app, look))
-        .child(ways(app, look, layer))
+        .children(ways(app, look, layer))
 }
 
-fn ways(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+fn ways(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    // Such a page leads back to where the user was.
+    if app.board.is_some() {
+        let back = back(look).on_press(App::leave_board);
+        let notice = app.list.notice.as_ref().map(|it| notice(it, app, look));
+        return Some(row().key("ways").w_full().gap(4.0).center_y().child(back).children(notice));
+    }
+    let strained = strain::sign(app, look, layer);
+    // They stand below the projects then.
+    if app.settings.rail {
+        let notice = app.list.notice.as_ref().map(|it| notice(it, app, look));
+        let room = super::edge::wide(app) - 2.0 * size::INSET - if strained.is_some() { SIDE } else { 0.0 };
+        let update = sign(app, if notice.is_some() { 0.0 } else { room }, look, layer);
+        if notice.is_none() && update.is_none() && strained.is_none() {
+            return None;
+        }
+        let space = notice.is_none().then(rune::spacer);
+        let line = row().key("ways").w_full().center_y().children(notice).children(space);
+        return Some(line.children(update).children(strained));
+    }
+    let ways = all(app, look, layer);
+    let others = ways.len() + usize::from(strained.is_some());
+    let wide = super::edge::wide(app) - 2.0 * size::INSET;
+    // All have room beside each other in a sidebar as wide as it is at first.
+    let gap = ((wide - (others + 1) as f32 * SIDE) / others as f32).clamp(0.0, 4.0);
+    // What is said about something that was put away needs it first.
+    let room = match app.list.notice {
+        Some(_) => 0.0,
+        None => wide - others as f32 * (SIDE + gap),
+    };
+    let update = sign(app, room, look, layer);
+    let line = row()
+        .key("ways")
+        .w_full()
+        .gap(gap)
+        .center_y()
+        .children(ways)
+        .children(app.list.notice.as_ref().map(|it| notice(it, app, look)))
+        .children(app.list.notice.is_none().then(rune::spacer))
+        .children(update)
+        .children(strained);
+    Some(line)
+}
+
+/// The same ways below each other, at the foot of the bar with the projects.
+pub fn beside(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    // The settings stand in the corner.
+    let mut ways = all(app, look, layer);
+    ways.rotate_left(1);
+    col().key("ways").w_full().pt(6.0).pb(size::INSET).gap(2.0).items_center().children(ways)
+}
+
+/// Every way that is there now, the settings first.
+fn all(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     let way = |glyph, label, key: &str| button(glyph, label, look, SIDE, size::ICON).key(key.to_owned());
     let mark = |button: El, color| {
         let dot = el().key("dot").absolute(SIDE - 11.0, 6.0).size(6.0, 6.0).radius(3.0);
         button.child(dot.fill(color).a11y_hidden())
     };
-    // Such a page leads back to where the user was.
-    if app.board.is_some() {
-        let back = back(look).on_press(App::leave_board);
-        let notice = app.list.notice.as_ref().map(|it| notice(it, app, look));
-        return row().key("ways").w_full().gap(4.0).center_y().child(back).children(notice);
-    }
     let connected = app.others.all.iter().any(|it| it.reach == Reach::Connected);
     let hosts = app.hosts_on().map(|on| {
         let way = way(&icons::HARD_DRIVE, texts.machines, "hosts");
@@ -137,40 +184,16 @@ fn ways(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     // It is there while there is something to read. The palette always leads to it.
     let inbox = (app.unread_notices() > 0 || app.inbox.shown)
         .then(|| mark(way(&icons::INBOX, texts.inbox, "inbox"), t.info).on_press(App::toggle_inbox));
-    let strained = strain::sign(app, look, layer);
-    let shown = Way::ALL.into_iter().filter(|it| app.settings.ways.has(*it));
-    let more = [hosts.is_some(), environments.is_some(), inbox.is_some(), strained.is_some()];
-    let others = 1 + shown.clone().count() + more.into_iter().filter(|it| *it).count();
-    let wide = super::edge::wide(app) - 2.0 * size::INSET;
-    // All have room beside each other in a sidebar as wide as it is at first.
-    let gap = ((wide - (others + 1) as f32 * SIDE) / others as f32).clamp(0.0, 4.0);
-    // What is said about something that was put away needs it first.
-    let room = match app.list.notice {
-        Some(_) => 0.0,
-        None => wide - others as f32 * (SIDE + gap),
-    };
-    let update = sign(app, room, look, layer);
-    row()
-        .key("ways")
-        .w_full()
-        .gap(gap)
-        .center_y()
-        .child(way(&icons::SETTINGS, texts.settings, "settings").on_press(App::toggle_settings))
-        .children(shown.map(|it| {
-            let button = way(it.glyph(), it.name(texts), it.key());
-            match it {
-                Way::Pulls => button.on_press(App::go_to_pulls),
-                Way::Issues => button.on_press(App::go_to_issues),
-                Way::Usage => button.on_press(|app: &mut App| app.show_page(Page::Usage)),
-            }
-        }))
-        .children(hosts)
-        .children(environments)
-        .children(inbox)
-        .children(app.list.notice.as_ref().map(|it| notice(it, app, look)))
-        .children(app.list.notice.is_none().then(rune::spacer))
-        .children(update)
-        .children(strained)
+    let shown = Way::ALL.into_iter().filter(|it| app.settings.ways.has(*it)).map(|it| {
+        let button = way(it.glyph(), it.name(texts), it.key());
+        match it {
+            Way::Pulls => button.on_press(App::go_to_pulls),
+            Way::Issues => button.on_press(App::go_to_issues),
+            Way::Usage => button.on_press(|app: &mut App| app.show_page(Page::Usage)),
+        }
+    });
+    let settings = way(&icons::SETTINGS, texts.settings, "settings").on_press(App::toggle_settings);
+    std::iter::once(settings).chain(shown).chain(hosts).chain(environments).chain(inbox).collect()
 }
 
 fn back(look: &Look) -> El {

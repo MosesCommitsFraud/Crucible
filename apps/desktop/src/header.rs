@@ -75,7 +75,7 @@ impl App {
 
 /// `lights` and `buttons` is what the window's own buttons take at the left and at the right.
 pub fn header(app: &App, look: &Look, lights: f32, buttons: f32, layer: &mut Vec<El>) -> El {
-    let start = if sidebar::shown(app) { 20.0 } else { sidebar::signs(lights) };
+    let start = if sidebar::shown(app) { 20.0 } else { sidebar::signs(app, lights) };
     // Beside the chat stands the panel then, with the other buttons and those of the window.
     let beside = app.beside();
     let end = if beside || app.beside_list().is_some() { INSET } else { inset(buttons) };

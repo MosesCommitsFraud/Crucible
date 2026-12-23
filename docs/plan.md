@@ -1138,14 +1138,14 @@ Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Wer
 - **Tastatur:** Liste der Threads und Seiten der Einstellungen sind für Tab je ein einziger Halt; darin gehen die Pfeiltasten weiter, und die Menütaste oder Umschalt+F10 öffnet das Menü dessen, worauf man steht. Aus dem Text einer Datei führt Esc, dann Tab. So kostet der Weg durch das Fenster gleich viele Drucke, wie viele Projekte und Threads es auch sind. Wo die Tastatur steht, ist immer zu sehen: Eine Zeile einer Liste bekommt den Ring innen an ihrem Rand, auch die gewählte.
 - **Lesbarkeit:** Text hält 4,5:1, auch Nebentext in Feldern und Menüs und die blasseste Schrift des Kits. Verlangt das System mehr Kontrast, werden Nebentext, Linien und die blasseste Schrift stärker, die Farben des Themes bleiben. Bringt das System ein Kontrast-Theme mit eigenen Farben mit (Windows), zeichnet Crucible mit diesen.
 - **Treffbar:** Was sich drücken lässt, misst mindestens 24 × 24 Punkt. Ausgenommen ist, was in einer Codezeile steht.
-- **Kleines Fenster:** Dialoge, Popups und Menüs bleiben auch im kleinsten Fenster (720 × 480) unter der Kopfzeile, weil die Knöpfe des Fensters unter Windows und Linux über allem liegen. Was nicht hineinpasst, rollt in seinem Kasten, und die Knöpfe eines Dialogs bleiben stehen.
+- **Kleines Fenster:** Dialoge, Popups und Menüs bleiben auch im kleinsten Fenster (780 × 480) unter der Kopfzeile, weil die Knöpfe des Fensters unter Windows und Linux über allem liegen. Was nicht hineinpasst, rollt in seinem Kasten, und die Knöpfe eines Dialogs bleiben stehen.
 - **Erledigen:** Ein erledigter Thread verschwindet aus der Liste, der nächste öffnet sich, und ein Hinweis nimmt es zurück.
 - **Anheften:** Ein Thread wird angeheftet, indem man ihn über alle anderen zieht, auch wenn nur ein Projekt zu sehen ist.
 - **Tiefe:** Was sich drücken lässt, hebt sich aus der Fläche. Die Oberfläche ist nicht mehr völlig flach. Das gilt unter Windows, Linux und macOS gleich.
 - **Nutzung:** eine Seite mit Summe, Verlauf, Arten der Tokens und Aufteilung nach Agent, Modell, Aufwand, Projekt und Thread. Jede Anfrage hält fest, mit welchem Modell und welchem Aufwand sie gestellt war. Die Seite erfindet weder Preise noch Limits. Siehe [0006](entscheidungen/0006-nutzung.md).
 - **Einstellungen:** nach Art geordnet, mit eigenen Seiten für Anbieter, Versionsverwaltung und Umgebungen. Siehe [0007](entscheidungen/0007-einstellungen.md). Die Sprache ist dort wählbar.
 - **Textgröße des Systems:** Das Fenster zeichnet in der eingestellten Größe mal der Textgröße des Systems, höchstens aber so groß, dass es noch fasst, was das kleinste Fenster fasst.
-- **Kleinstes Fenster:** 720 × 480 Punkt bei üblicher Schriftgröße, und es wächst mit ihr. Jede Ansicht passt hinein; ein Test prüft das für jede Szene und jede Schriftgröße.
+- **Kleinstes Fenster:** 780 × 480 Punkt bei üblicher Schriftgröße, und es wächst mit ihr. Jede Ansicht passt hinein; ein Test prüft das für jede Szene und jede Schriftgröße.
 
 **Entschieden am 22.12.2026**
 

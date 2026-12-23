@@ -155,7 +155,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let slide = app.slide(drawn(app, cx.window_size()));
     app.wide.set(cx.window_size().0);
     app.tall.set(cx.window_size().1);
-    let room = cx.window_size().0 - sidebar::width(app);
+    let room = cx.window_size().0 - sidebar::taken(app);
     let stands = tabs::place(app, cx.window_size().0, room);
     // The panel in its place leaves nothing of the chat to be seen.
     let width =
@@ -229,6 +229,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     toasts::stack(app, &look, cx.window_size().0, &mut layer);
     quitting::hint(app, &look, cx.window_size(), &mut layer);
     let (wide, high) = cx.window_size();
+    let rail = sidebar::rail(app, &look, lights, &mut layer);
     let sidebar = sidebar::sidebar(app, &look, lights, &mut layer);
     let below = el().key(BELOW_BAR).absolute(0.0, look.bar).size(wide, (high - look.bar).max(0.0));
     let window = row()
@@ -239,6 +240,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         .motion(app.settings.motion())
         .children(crate::scene::behind(app, &look, (wide, high), cx.env().scale))
         .child(below)
+        .children(rail)
         .children(slide.beside("sidebar-place", Edge::Leading, sidebar::width(app), sidebar))
         .child(card)
         // Above both, as they stay where they are when the sidebar goes.

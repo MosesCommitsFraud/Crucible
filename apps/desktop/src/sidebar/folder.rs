@@ -3,7 +3,7 @@
 use std::f32::consts::FRAC_PI_2;
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{Project, ProjectId};
+use crucible_proto::{Project, ProjectId, Thread};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Key, KeyEvent, Tx, col, el, icon, row, text};
 
@@ -24,18 +24,24 @@ pub fn folder(app: &App, project: &Project, look: &Look) -> El {
         let said = look.texts.no_threads_in.replacen("{}", &app.title_of(project), 1);
         super::hint(&said, look).key("none").pl(36.0)
     });
-    let threads = list::on_demand(folder.shown, (thread::high(app), 0.0), look, |app, it, look| {
-        list::movable(app, it, thread::nested(app, it, look), look)
-    });
+    let here = list::pin_among(app, &folder.shown, look);
+    let threads = rows(app, folder.shown, look);
     let group = col()
         .key(id.to_string())
         .w_full()
         .gap(1.0)
         .child(heading)
         .children(empty)
+        .children(here)
         .children(threads)
         .children(more);
     sortable(app, Row::Project(id), group, look)
+}
+
+pub fn rows(app: &App, threads: Vec<&Thread>, look: &Look) -> Option<El> {
+    list::on_demand(threads, (thread::high(app), 0.0), look, |app, it, look| {
+        list::movable(app, it, thread::nested(app, it, look), look)
+    })
 }
 
 fn heading(app: &App, project: &Project, folder: &Folder, look: &Look) -> El {

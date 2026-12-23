@@ -279,8 +279,13 @@ fn a_project_is_pinned_and_set_from_the_filter() {
     let has = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
     // The one that is also on another computer says so.
     let all = window.rt.elements();
-    let line =
-        all.iter().find_map(|it| it.path.strip_suffix("/badge")?.rsplit('/').next()).unwrap().to_owned();
+    let line = all
+        .iter()
+        .find_map(|it| {
+            it.path.strip_suffix("/badge")?.rsplit('/').next().filter(|it| it.starts_with("scope-"))
+        })
+        .unwrap()
+        .to_owned();
     let at: usize = line.strip_prefix("scope-").unwrap().parse().unwrap();
     let act = |act: &str| format!("/{line}/acts/{act}");
     assert!(!has(&window, &act("pin")) && !has(&window, &act("settings")));

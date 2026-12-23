@@ -13,6 +13,15 @@ use crate::sidebar::{Way, Ways};
 pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (texts, now, usual) = (look.texts, app.settings, Settings::default());
     let switch = [texts.off, texts.on];
+    let rail = setting(
+        look,
+        "rail",
+        texts.rail,
+        Some(texts.rail_detail),
+        &switch,
+        (Some(now.rail.into()), Some(usual.rail.into())),
+        |app, at, _| app.settings.rail = at == 1,
+    );
     let folders = app.list.grouping == Grouping::Project;
     let boring = setting(
         look,
@@ -66,7 +75,7 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         (Some(now.folds_working.into()), Some(usual.folds_working.into())),
         |app, at, _| app.settings.folds_working = at == 1,
     );
-    vec![links(app, look, layer), boring, joined, order, working]
+    vec![rail, links(app, look, layer), boring, joined, order, working]
 }
 
 /// Which of the links at the foot of the sidebar are there.

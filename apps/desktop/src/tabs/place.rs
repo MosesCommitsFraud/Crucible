@@ -18,7 +18,7 @@ const LEAST: f32 = 360.0;
 /// How much of the window it gets at most.
 const PART: f32 = 0.7;
 /// In a window up to this wide it lies over the chat, and up to `SMALL` it takes most of it.
-pub(super) const NARROW: f32 = 980.0;
+const NARROW: f32 = 980.0;
 const SMALL: f32 = 760.0;
 /// At its left edge, to make it wider.
 const EDGE: f32 = 4.0;
@@ -34,20 +34,31 @@ pub enum Place {
 
 /// `window` is how wide the window is, and `room` what the sidebar leaves of it.
 pub fn place(app: &App, window: f32, room: f32) -> Place {
+    let left = beside_rail(app, window);
     if !app.beside() {
         Place::Nowhere
     } else if app.panel.maximized {
         Place::Alone
-    } else if window <= SMALL {
-        Place::Over((window * 0.88).min(384.0))
-    } else if window <= NARROW {
-        Place::Over((window * 0.42).clamp(320.0, 448.0))
+    } else if left <= SMALL {
+        Place::Over((left * 0.88).min(384.0))
+    } else if left <= NARROW {
+        Place::Over((left * 0.42).clamp(320.0, 448.0))
     } else {
         Place::Beside(app.panel_wide().unwrap_or(WIDE).clamp(LEAST, widest(window, room)))
     }
 }
 
+/// What the bar of the projects leaves of the window. It is always there, so only this counts.
+fn beside_rail(app: &App, window: f32) -> f32 {
+    window - (sidebar::taken(app) - sidebar::width(app))
+}
+
 impl App {
+    /// Whether the panel lies over the chat, as there is no room for both.
+    pub(super) fn panel_covers(&self) -> bool {
+        beside_rail(self, self.wide.get()) <= NARROW
+    }
+
     /// How wide the user made it, here or in every thread.
     pub fn panel_wide(&self) -> Option<f32> {
         if self.settings.same_panel { self.panels_wide } else { self.panel.wide }
@@ -58,7 +69,7 @@ impl App {
     }
 
     pub fn panel_width(&self) -> f32 {
-        let room = self.wide.get() - sidebar::width(self);
+        let room = self.wide.get() - sidebar::taken(self);
         match place(self, self.wide.get(), room) {
             Place::Nowhere | Place::Alone => room,
             Place::Beside(wide) | Place::Over(wide) => wide,

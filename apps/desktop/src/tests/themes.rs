@@ -68,7 +68,12 @@ fn light_and_dark_have_themes_of_their_own() {
     assert_eq!((theme.light, theme.dark), (Choice::Named(Named::Ocean), Choice::Named(Named::Iris)));
     // A sign on the ball says so.
     window.settle();
-    let signs: Vec<_> = window.rt.elements().into_iter().filter(|it| it.path.ends_with("/badge")).collect();
+    let signs: Vec<_> = window
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|it| it.path.contains("/balls/") && it.path.ends_with("/badge"))
+        .collect();
     let on = |ball: &str| signs.iter().any(|it| it.path.ends_with(&format!("{ball}/badge")));
     assert!(signs.len() == 2 && on("/Ocean/balls/light") && on("/Iris/balls/dark"));
     // The card itself is for both.

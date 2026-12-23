@@ -10,7 +10,7 @@ use crate::link::News;
 use crate::screen::{Screen, Shown};
 
 fn page(name: &'static str) -> Window {
-    let mut window = Window::sized((1280.0, 1600.0), move |app| *app = scene(name));
+    let mut window = Window::sized((1340.0, 1600.0), move |app| *app = scene(name));
     window.settle();
     window
 }

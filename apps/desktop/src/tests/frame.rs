@@ -8,7 +8,7 @@ fn has(window: &Window, end: &str) -> bool {
 
 fn open(title: &str) -> Window {
     let title = title.to_owned();
-    let mut window = Window::sized((1280.0, 820.0), move |app| {
+    let mut window = Window::sized(SIZE, move |app| {
         *app = scene("harbor");
         let id = titled(app, &title).id;
         app.open(id);
@@ -130,13 +130,13 @@ fn the_edge_of_the_list_makes_it_wider_and_closes_it() {
 
 #[test]
 fn a_window_that_gets_narrow_takes_from_the_list_first() {
-    let mut window = Window::sized((860.0, 700.0), |app| {
+    let mut window = Window::sized((920.0, 700.0), |app| {
         *app = scene("harbor");
         app.list.edge.wide = Some(400.0);
     });
     window.settle();
     assert_eq!(list(&window), Some(220.0));
-    let mut window = Window::sized((1280.0, 700.0), |app| {
+    let mut window = Window::sized((1340.0, 700.0), |app| {
         *app = scene("harbor");
         app.list.edge.wide = Some(400.0);
     });

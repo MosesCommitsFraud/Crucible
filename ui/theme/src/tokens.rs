@@ -7,99 +7,117 @@ use crate::css::Tone;
 use crate::palette::{BLACK, CLEAR, Rgb, WHITE, rgb};
 use crate::roles::{Colors, Role};
 
-/// The colours of one theme in its light or dark version.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Tokens {
-    /// The window below everything, and what is written on it.
-    pub background: Color,
-    pub foreground: Color,
-    pub card: Color,
-    /// Lies on a card and is told apart from it.
-    pub surface_raised: Color,
-    /// Menus, dialogs and everything else that opens above the window.
-    pub popover: Color,
-    /// The row above the chat, and the buttons in it.
-    pub toolbar: Color,
-    pub toolbar_foreground: Color,
-    pub toolbar_border: Color,
-    pub toolbar_control: Color,
-    pub toolbar_control_foreground: Color,
-    pub toolbar_control_hover: Color,
-    pub primary: Color,
-    pub primary_foreground: Color,
-    pub primary_hover: Color,
-    pub secondary: Color,
-    pub secondary_foreground: Color,
-    pub muted: Color,
-    pub muted_foreground: Color,
-    pub placeholder: Color,
-    /// What is said about something, below its name.
-    pub secondary_label: Color,
-    pub icon_muted: Color,
-    /// What the pointer is on.
-    pub accent: Color,
-    pub accent_foreground: Color,
-    /// Behind a message of the user.
-    pub message: Color,
-    /// What the agent writes: a little quieter than the text around it.
-    pub prose: Color,
-    /// A file or a folder that is named in a text.
-    pub mention: Color,
-    /// A skill that is named in a text.
-    pub skill: Color,
-    /// Where a message is written, which covers the window as much as the user wants.
-    pub composer: Color,
-    pub composer_edge: Color,
-    pub message_foreground: Color,
-    pub border: Color,
-    pub input: Color,
-    pub ring: Color,
-    pub destructive: Color,
-    pub destructive_foreground: Color,
-    pub destructive_surface: Color,
-    pub info: Color,
-    pub info_foreground: Color,
-    pub success: Color,
-    pub success_foreground: Color,
-    pub warning: Color,
-    pub warning_foreground: Color,
-    pub warning_surface: Color,
-    /// A question for the user, apart from a permission.
-    pub question_foreground: Color,
-    /// A new version of Crucible.
-    pub update: Color,
-    pub update_foreground: Color,
-    pub update_surface: Color,
-    pub code: Color,
-    pub code_foreground: Color,
-    /// What a search found, and the one of them it stands at.
-    pub found: Color,
-    pub found_foreground: Color,
-    pub found_now: Color,
-    pub found_now_foreground: Color,
-    pub sidebar: Color,
-    pub sidebar_foreground: Color,
-    pub sidebar_muted: Color,
-    pub sidebar_accent: Color,
-    pub sidebar_control: Color,
-    pub sidebar_border: Color,
-    pub sidebar_input: Color,
-    pub row_hover: Color,
-    pub row_active: Color,
-    pub row_selected: Color,
-    /// Behind a list of pages in a window of its own, and the page in it that is shown.
-    pub nav: Color,
-    pub nav_selected: Color,
-    pub terminal: Color,
-    pub terminal_foreground: Color,
-    pub terminal_cursor: Color,
-    pub terminal_selection: Color,
-    pub terminal_scrollbar: Color,
-    pub terminal_scrollbar_hover: Color,
-    pub scrollbar: Color,
-    pub scrollbar_hover: Color,
-    /// Dims the window behind a dialog.
-    pub backdrop: Color,
+macro_rules! tokens {
+    ($(#[$about:meta])* pub struct Tokens { $($(#[$doc:meta])* pub $name:ident: Color,)* }) => {
+        $(#[$about])*
+        pub struct Tokens {
+            $($(#[$doc])* pub $name: Color,)*
+        }
+
+        impl Tokens {
+            /// Each of them, always in the same order.
+            pub fn all(&self) -> Vec<Color> {
+                vec![$(self.$name),*]
+            }
+        }
+    };
+}
+
+tokens! {
+    /// The colours of one theme in its light or dark version.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Tokens {
+        /// The window below everything, and what is written on it.
+        pub background: Color,
+        pub foreground: Color,
+        pub card: Color,
+        /// Lies on a card and is told apart from it.
+        pub surface_raised: Color,
+        /// Menus, dialogs and everything else that opens above the window.
+        pub popover: Color,
+        /// The row above the chat, and the buttons in it.
+        pub toolbar: Color,
+        pub toolbar_foreground: Color,
+        pub toolbar_border: Color,
+        pub toolbar_control: Color,
+        pub toolbar_control_foreground: Color,
+        pub toolbar_control_hover: Color,
+        pub primary: Color,
+        pub primary_foreground: Color,
+        pub primary_hover: Color,
+        pub secondary: Color,
+        pub secondary_foreground: Color,
+        pub muted: Color,
+        pub muted_foreground: Color,
+        pub placeholder: Color,
+        /// What is said about something, below its name.
+        pub secondary_label: Color,
+        pub icon_muted: Color,
+        /// What the pointer is on.
+        pub accent: Color,
+        pub accent_foreground: Color,
+        /// Behind a message of the user.
+        pub message: Color,
+        /// What the agent writes: a little quieter than the text around it.
+        pub prose: Color,
+        /// A file or a folder that is named in a text.
+        pub mention: Color,
+        /// A skill that is named in a text.
+        pub skill: Color,
+        /// Where a message is written, which covers the window as much as the user wants.
+        pub composer: Color,
+        pub composer_edge: Color,
+        pub message_foreground: Color,
+        pub border: Color,
+        pub input: Color,
+        pub ring: Color,
+        pub destructive: Color,
+        pub destructive_foreground: Color,
+        pub destructive_surface: Color,
+        pub info: Color,
+        pub info_foreground: Color,
+        pub success: Color,
+        pub success_foreground: Color,
+        pub warning: Color,
+        pub warning_foreground: Color,
+        pub warning_surface: Color,
+        /// A question for the user, apart from a permission.
+        pub question_foreground: Color,
+        /// A new version of Crucible.
+        pub update: Color,
+        pub update_foreground: Color,
+        pub update_surface: Color,
+        pub code: Color,
+        pub code_foreground: Color,
+        /// What a search found, and the one of them it stands at.
+        pub found: Color,
+        pub found_foreground: Color,
+        pub found_now: Color,
+        pub found_now_foreground: Color,
+        pub sidebar: Color,
+        pub sidebar_foreground: Color,
+        pub sidebar_muted: Color,
+        pub sidebar_accent: Color,
+        pub sidebar_control: Color,
+        pub sidebar_border: Color,
+        pub sidebar_input: Color,
+        pub row_hover: Color,
+        pub row_active: Color,
+        pub row_selected: Color,
+        /// Behind a list of pages in a window of its own, and the page in it that is shown.
+        pub nav: Color,
+        pub nav_selected: Color,
+        pub terminal: Color,
+        pub terminal_foreground: Color,
+        pub terminal_cursor: Color,
+        pub terminal_selection: Color,
+        pub terminal_scrollbar: Color,
+        pub terminal_scrollbar_hover: Color,
+        pub scrollbar: Color,
+        pub scrollbar_hover: Color,
+        /// Dims the window behind a dialog.
+        pub backdrop: Color,
+    }
 }
 
 /// What no theme changes.
@@ -139,6 +157,15 @@ impl Fixed {
 }
 
 impl Tokens {
+    /// Which of [`Self::all`] come from one of the roles in this theme.
+    pub fn from_roles(p: &Colors, dark: bool, roles: &[Role]) -> Vec<bool> {
+        // As little another colour as can be, so that nothing chosen by how it can be read changes its side.
+        let other = |it: Tone| Tone { rgb: it.rgb.bytes().map(|it| it ^ 1).into(), ..it };
+        let changed = p.with(roles.iter().map(|it| (*it, other(p.get(*it)))));
+        let (now, then) = (Self::of(p, dark).all(), Self::of(&changed, dark).all());
+        now.iter().zip(&then).map(|(now, then)| now != then).collect()
+    }
+
     /// Those of a theme with a colour for every role.
     pub fn of(p: &Colors, dark: bool) -> Self {
         let of = |role: Role| p.get(role).color();

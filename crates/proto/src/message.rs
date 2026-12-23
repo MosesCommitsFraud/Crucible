@@ -18,13 +18,13 @@ use crate::model::{
     Account, AccountSetup, AgentSession, AgentSessions, Attachment, Blamed, Broken, Changes, ClassModel,
     Cloning, Command, Compared, Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found,
     FoundSetup, Install, Issue, IssueAct, IssueDetail, IssuePlace, IssueTemplate, Kept, KnownProject,
-    LimitReset, LineRemark, Listening, Load, Local, Logged, McpFound, McpSetup, McpState, Measured, MergeAct,
-    Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel, Plugin, Prices,
-    Program, ProjectFolder, Pull, PullAct, PullArtifacts, PullDetail, PullEdit, PullOptions, QuotaSource,
-    Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section, Server, Service,
-    ServiceKey, SignedIn, Skill, Span, Spent, Step, Strictly, Suggest, Suggested, TaskLink, Team,
-    TeamTemplate, Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder, Tracking, Underway, Upkeep,
-    Verdict, VmAct, Vms, WorktreeSetup,
+    LimitReset, LineRemark, Listening, Load, Local, Logged, McpFound, McpSetup, McpState, McpTrouble,
+    Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel,
+    Plugin, Prices, Program, ProjectFolder, Pull, PullAct, PullArtifacts, PullDetail, PullEdit, PullOptions,
+    QuotaSource, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section,
+    Server, Service, ServiceKey, SignedIn, Skill, Span, Spent, Step, Strictly, Suggest, Suggested, TaskLink,
+    Team, TeamTemplate, Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder, Tracking, Underway,
+    Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{ForgeHost, Publish, Published};
@@ -734,6 +734,14 @@ pub enum Call {
     },
     /// The MCP servers that the agents have in their own settings. Answered with [`Reply::McpFound`].
     McpFound,
+    /// The MCP servers that do not work for an agent. Answered with [`Reply::McpTroubles`].
+    McpTroubles,
+    /// Keeps a server of the agents' own settings from every session that starts from now on, or lets it in again.
+    /// Answered with [`Reply::McpTroubles`].
+    BarServer {
+        name: String,
+        barred: bool,
+    },
     /// Adds the server, or replaces the one of the same name for the same project.
     SetUpMcp {
         server: McpSetup,
@@ -1513,6 +1521,11 @@ pub enum Reply {
     McpFound {
         servers: Vec<McpFound>,
     },
+    McpTroubles {
+        /// The names of those that no agent gets.
+        barred: Vec<String>,
+        troubles: Vec<McpTrouble>,
+    },
     McpStates {
         states: Vec<McpState>,
     },
@@ -1944,6 +1957,8 @@ mod tests {
             Call::WriteGuide { project: ProjectId::new(), number: 7 },
             Call::McpSetups,
             Call::McpFound,
+            Call::McpTroubles,
+            Call::BarServer { name: "docs".into(), barred: true },
             Call::McpStates { fresh: true },
             Call::McpSignIn { name: "docs".into(), project: None },
             Call::McpSignedIn { name: "docs".into(), project: None, address: "127.0.0.1/?code=1".into() },

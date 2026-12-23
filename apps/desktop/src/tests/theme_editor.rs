@@ -290,3 +290,64 @@ fn the_editor_can_be_moved_resized_and_made_small() {
     window.settle();
     assert_eq!(place(&window), [x, y, wide + 100.0, high + 50.0]);
 }
+
+#[test]
+fn the_editor_shows_where_a_colour_is_used() {
+    let mut window = page();
+    window.rt.update(|app, _| app.copy_theme(Choice::Named(Named::Grove), true, texts()));
+    window.settle();
+    let frames = |window: &Window| {
+        let framed = |it: &&rune::ElementInfo| it.path.contains("/theme-uses/");
+        window.rt.elements().iter().filter(framed).map(|it| it.rect).collect::<Vec<_>>()
+    };
+    assert!(frames(&window).is_empty());
+    // It is further down in the editor.
+    window.rt.update(|_, tx| tx.scroll_into_view("sidebar/uses"));
+    window.settle();
+    window.click("/sidebar/uses");
+    window.settle();
+    window.settle();
+    let framed = frames(&window);
+    assert!(!framed.is_empty());
+    let draft = window.rt.state.themes.draft.as_ref().unwrap();
+    assert_eq!((draft.at, draft.inspect.uses()), (Some(Role::Sidebar), framed.len()));
+    // The list of threads is one of them, the editor is not.
+    assert!(framed.iter().any(|it| it[0] < 10.0 && it[3] > 500.0), "{framed:?}");
+    // The frames are only seen: what lies below can be pressed. A second time they are gone.
+    window.click("/sidebar/uses");
+    window.settle();
+    window.settle();
+    assert!(frames(&window).is_empty() && window.shows(texts().select_color));
+}
+
+#[test]
+fn a_colour_is_taken_from_the_window() {
+    let mut window = page();
+    window.rt.update(|app, _| {
+        app.copy_theme(Choice::Named(Named::Crucible), true, texts());
+        app.page = None;
+    });
+    window.settle();
+    let at = |window: &Window| window.rt.state.themes.draft.as_ref().unwrap().at;
+    window.click("/head/pick");
+    window.settle();
+    assert!(window.shows(texts().select_element));
+    // Escape ends only that.
+    window.press(Key::Escape);
+    window.settle();
+    assert!(open(&window) && !window.shows(texts().select_element));
+
+    window.click("/head/pick");
+    window.settle();
+    let words = window.rt.elements().into_iter().find(|it| it.path.contains("/sidebar") && it.text.is_some());
+    let [x, y, wide, high] = words.unwrap().rect;
+    let (x, y) = (x + wide / 2.0, y + high / 2.0);
+    window.rt.pointer_move(x, y);
+    window.settle();
+    assert!(window.rt.elements().iter().any(|it| it.path.contains("/theme-pick-frame")));
+    window.rt.pointer_down(x, y);
+    window.rt.pointer_up(x, y);
+    window.settle();
+    assert!(at(&window).is_some() && !window.shows(texts().select_element));
+    assert!(open(&window));
+}

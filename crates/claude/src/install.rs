@@ -44,13 +44,40 @@ pub struct Found {
     pub limits: Vec<Limit>,
 }
 
-pub fn inspect(program: &Path, environment: &Environment) -> Found {
+const BASE: &str = "ANTHROPIC_BASE_URL";
+
+/// The host that is asked instead of Anthropic's, from its settings or its environment. Nothing else of the address
+/// leaves this place, since it may hold a password.
+pub fn endpoint(folder: Option<&Path>, environment: &Environment) -> Option<String> {
+    let settings = folder.and_then(|it| std::fs::read(it.join("settings.json")).ok());
+    let settings: Value = settings.and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
+    let set = environment.iter().rev().find(|it| it.0 == BASE).map(|it| it.1.clone());
+    let set = set.or_else(|| std::env::var_os(BASE)).map(|it| it.to_string_lossy().into_owned());
+    host(&settings["env"][BASE].as_str().map(str::to_owned).or(set)?)
+}
+
+fn host(address: &str) -> Option<String> {
+    let (kind, rest) = address.trim().split_once("://")?;
+    let known = ["http", "https"].iter().any(|it| kind.eq_ignore_ascii_case(it));
+    let place = rest.split(['/', '?', '#', '\\']).next()?;
+    let place = place.rsplit('@').next()?;
+    let host = match place.strip_prefix('[') {
+        Some(it) => it.split(']').next()?,
+        None => place.split(':').next()?,
+    };
+    let host = host.to_ascii_lowercase();
+    (known && !host.is_empty() && host != "api.anthropic.com").then_some(host)
+}
+
+/// With an `elsewhere` its own login says nothing about whether it works.
+pub fn inspect(program: &Path, environment: &Environment, elsewhere: bool) -> Found {
     let Some(version) = ask(program, &["--version"], environment) else {
         return Found { problem: Some("Claude Code does not start".into()), ..Found::default() };
     };
     // Fails when signed out but still answers. Older versions cannot tell; then the first turn shows whether the login works.
     let login: Option<Value> =
         ask(program, &["auth", "status"], environment).and_then(|answer| serde_json::from_str(&answer).ok());
+    let login = login.filter(|_| !elsewhere);
     let signed_out = login.as_ref().is_some_and(|it| it["loggedIn"] == false);
     let plan = login.as_ref().and_then(|it| it["subscriptionType"].as_str()).map(plan);
     // One person may belong to several organizations, each with limits of its own.
@@ -115,6 +142,28 @@ pub fn question(program: &Path, environment: &Environment) -> (Vec<Model>, Vec<L
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_host_of_an_own_endpoint_is_told() {
+        let host = |it: &str| host(it).unwrap_or_default();
+        assert_eq!(host("https://user:secret@Proxy.example:8443/v1?key=secret"), "proxy.example");
+        assert_eq!(host("http://[::1]:4000/"), "::1");
+        for none in ["https://api.anthropic.com/v1", "proxy.example", "file:///tmp/a", "https://", ""] {
+            assert_eq!(host(none), "", "{none}");
+        }
+    }
+
+    #[test]
+    fn its_settings_say_more_than_the_environment() {
+        let folder = tempfile::tempdir().unwrap();
+        let environment = vec![(BASE.into(), "https://one.example".into())];
+        let endpoint = || endpoint(Some(folder.path()), &environment);
+        assert_eq!(endpoint().as_deref(), Some("one.example"));
+        let settings =
+            r#"{"env": {"ANTHROPIC_BASE_URL": "https://two.example/x", "ANTHROPIC_AUTH_TOKEN": "t"}}"#;
+        std::fs::write(folder.path().join("settings.json"), settings).unwrap();
+        assert_eq!(endpoint().as_deref(), Some("two.example"));
+    }
 
     #[test]
     fn only_the_folders_are_taken_from_the_settings() {

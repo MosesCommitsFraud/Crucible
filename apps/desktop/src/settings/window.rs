@@ -9,10 +9,9 @@ use rune_kit::headless::Dialog;
 
 use super::lines::sign;
 use super::pages::Group;
-use super::search::{Place, SEARCH, found};
-use super::{Page, Settings};
+use super::search::{SEARCH, found, jump};
+use super::{Page, restore};
 use crate::app::App;
-use crate::confirm::Confirm;
 use crate::usage;
 
 const LARGEST: (f32, f32) = (1280.0, 960.0);
@@ -26,8 +25,9 @@ const RAIL: f32 = 56.0;
 const ROWS: f32 = 848.0;
 const BESIDE: f32 = 24.0;
 
-/// `room` is the size of the window, and `bar` how high its own buttons reach where it has any.
-pub fn window(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Vec<El>) {
+/// `room` is the size of the window, and `bar` how high its own buttons reach where it has any. With `calm` nothing
+/// moves.
+pub fn window(app: &App, look: &Look, room: (f32, f32), (bar, calm): (f32, bool), layer: &mut Vec<El>) {
     let Some(page) = app.page else { return };
     let t = &look.theme.t;
     let around = if room.0 >= ROOMY { 40.0 } else { 24.0 };
@@ -44,7 +44,9 @@ pub fn window(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Ve
     let mut above_all = Vec::new();
     let widest = if alone { usage::WIDE } else { ROWS };
     let rows = (wide - 2.0 - navigation - 2.0 * BESIDE).min(widest);
-    let content = col().key("content").w(rows).children(page.rows(app, look, (rows, room.1), &mut above_all));
+    let mut content =
+        col().key("content").w(rows).children(page.rows(app, look, (rows, room.1), &mut above_all));
+    jump::light_up(app, look, &mut content, calm);
     let scrolled = col()
         .key("page")
         .w_full()
@@ -95,18 +97,7 @@ pub fn window(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut Ve
         .content(surface.child(inside.children(list).child(main).children(over)))
         .build(layer);
     layer.append(&mut above_all);
-    if app.restoring_settings {
-        Confirm {
-            key: "restore-settings",
-            title: look.texts.restore_settings,
-            why: look.texts.restore_settings_why,
-            lines: Vec::new(),
-            cancel: (look.texts.cancel, |app: &mut App| app.restoring_settings = false),
-            act: Some((look.texts.reset, App::restore_settings)),
-            harmless: false,
-        }
-        .show(look, layer);
-    }
+    restore::question(app, look, layer);
 }
 
 impl App {
@@ -115,13 +106,6 @@ impl App {
         if self.agents.coloring.take().is_none() && self.popped.take().is_none() {
             self.close_settings();
         }
-    }
-
-    fn restore_settings(&mut self) {
-        self.settings = Settings::default();
-        (self.list.grouping, self.list.order, self.list.layout) = Default::default();
-        self.details.order = Default::default();
-        self.restoring_settings = false;
     }
 }
 
@@ -137,16 +121,12 @@ fn header(app: &App, page: Page, look: &Look, wide: f32, layer: &mut Vec<El>) ->
     // The one of the usage holds its choices too.
     let (said, gap) =
         if page == Page::Usage { (vec![usage::header(app, look, wide, layer)], 4.0) } else { (way(), 12.0) };
-    let list = (app.list.grouping, app.list.order) != Default::default()
-        || !app.list.layout.is_usual()
-        || !app.details.order.is_usual();
-    let changed = list || app.settings != Settings::default();
     let restore = (page == Page::General).then(|| {
         Button::new(texts.restore_settings)
             .kind(Kind::Ghost)
             .size(Size::Xs)
             .glyph(&icons::ROTATE_CCW)
-            .enabled(changed)
+            .enabled(app.has_changed_settings())
             .build(look, |app: &mut App| app.restoring_settings = true)
             .key("restore")
     });
@@ -206,8 +186,10 @@ fn list(app: &App, page: Page, narrow: bool, look: &Look) -> El {
         let line = line.map(|it| row().w_full().pb(12.0).child(it));
         let pages = Page::ALL.into_iter().filter(|it| it.group() == group).map(|it| {
             let shown = entry(it.sign(), it.name(texts), it == page);
-            // The keyboard starts there, unless it is in the search, whose hits just made room for the pages.
-            let shown = if it == page && !app.page_searching { shown.autofocus() } else { shown };
+            // The keyboard starts there, unless it is in the search, whose hits just made room for the pages, or
+            // went on to what was found.
+            let starts = it == page && !app.page_searching && app.jumped.is_none();
+            let shown = if starts { shown.autofocus() } else { shown };
             shown.key(format!("{it:?}")).on_press(move |app: &mut App| app.show_page(it))
         });
         col()
@@ -319,7 +301,7 @@ fn hits(app: &App, look: &Look) -> El {
     let shown = app.page_hit.min(found.len() - 1);
     let faint = t.sidebar_muted.alpha(t.sidebar_muted.a * 0.8);
     let hits = found.into_iter().enumerate().map(|(at, it)| {
-        let Place { page, name, line } = it;
+        let (page, name, place) = (it.page, it.name.clone(), it);
         let words = col()
             .grow(1.0)
             .min_w(0.0)
@@ -338,7 +320,7 @@ fn hits(app: &App, look: &Look) -> El {
             .label(name)
             .child(row().h(20.0).center_y().child(sign(page.sign(), faint)))
             .child(words)
-            .on_press(move |app: &mut App, tx: &mut Tx| app.go_to_setting(page, line.clone(), tx));
+            .on_press(move |app: &mut App, tx: &mut Tx| app.go_to_setting(place.clone(), tx));
         if at == shown { it.fill(look.theme.t.nav_selected).a11y_selected(true) } else { it }
     });
     col().key("hits").w_full().gap(4.0).role("listbox").label(texts.search_settings).children(hits)

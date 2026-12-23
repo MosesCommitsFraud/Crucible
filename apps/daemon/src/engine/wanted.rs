@@ -7,7 +7,7 @@ use crucible_agent::ProviderEvent;
 use crucible_proto::{ItemId, ItemKind, Server, ServerState, ThreadId, sign_in_wanted};
 
 /// Connections of the user's account at Claude. Each one they never connected wants a sign-in, too.
-const OF_CLAUDE: &str = "claude.ai ";
+pub const OF_CLAUDE: &str = "claude.ai ";
 
 /// The servers each thread was told about.
 #[derive(Default)]

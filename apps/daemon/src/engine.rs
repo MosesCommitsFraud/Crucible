@@ -22,9 +22,9 @@ use crucible_proto::{
     ItemKind, Keep, Kept, LargeFile, LineRemark, LinkKey, LinkedItem, Listening, Logged, McpSetup, McpState,
     Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices, Project, ProjectAction, ProjectId,
     PullQuery, PullState, Reason, ReleaseDraft, Reply, Repos, Repository, RequestId, RequestKind,
-    SecretReference, SecretWish, Section, Server, Skill, Span, Submodules, TerminalPlace, ThreadId,
-    ThreadState, Tidied, Time, ToolLeave, TrackedFolder, Trees, Turn, TurnId, TurnState, Upkeep, Verdict,
-    WorktreeSetup, told_quotes,
+    SecretReference, SecretWish, Section, Skill, Span, Submodules, TerminalPlace, ThreadId, ThreadState,
+    Tidied, Time, ToolLeave, TrackedFolder, Trees, Turn, TurnId, TurnState, Upkeep, Verdict, WorktreeSetup,
+    told_quotes,
 };
 use crucible_store::{Store, StoreError};
 use tokio::sync::{Mutex, Notify, OwnedMutexGuard, broadcast, mpsc, oneshot};
@@ -591,6 +591,11 @@ enum Message {
     SkillsInFolders {
         of: (String, Option<ProjectId>),
         skills: Vec<Skill>,
+    },
+    McpTroubles {
+        /// A server that no agent gets from now on, or gets again.
+        bar: Option<(String, bool)>,
+        reply: oneshot::Sender<Answered>,
     },
     SwitchServer {
         account: String,
@@ -1949,6 +1954,10 @@ impl Engine {
         self.ask(|reply| Message::SwitchServer { account, name, on, reply }).await
     }
 
+    pub async fn mcp_troubles(&self, bar: Option<(String, bool)>) -> Answered {
+        self.ask(|reply| Message::McpTroubles { bar, reply }).await
+    }
+
     pub async fn own_tools(&self, token: String) -> Answered {
         let thread = self.ask(|reply| Message::Holder { token, reply }).await?;
         let off = self.groups_off_for(thread).await?;
@@ -2735,7 +2744,7 @@ struct Worker {
     skills: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
     /// Those that were found without a session, until one says more.
     skills_in_folders: HashMap<(String, Option<ProjectId>), Vec<Skill>>,
-    servers: HashMap<(String, Option<ProjectId>), Vec<Server>>,
+    servers: HashMap<(String, Option<ProjectId>), troubles::Heard>,
     wanted: wanted::Told,
     plugins: HashMap<(String, Option<ProjectId>), Vec<crucible_proto::Plugin>>,
     /// The MCP servers the user switched off, by account. Kept in a file of the profile.
@@ -3242,10 +3251,10 @@ impl Worker {
                 let Some(it) = self.state.threads.get(&thread) else { return };
                 let of = (it.account.clone(), it.project);
                 if self.state.turns.get(&thread).is_some_and(|it| it.state.is_active()) {
-                    let known = self.off.mark(&of.0, servers.clone());
+                    let known = self.marked(&of, servers.clone());
                     self.wanted.news(thread, &known).into_iter().for_each(|it| self.report(thread, it));
                 }
-                self.servers.insert(of, servers);
+                self.servers.insert(of, troubles::Heard { thread, servers });
             }
             Message::Provider { thread, instance, event } => self.provider(thread, instance, event),
             Message::SkillsInFolders { of, skills } => {
@@ -3253,14 +3262,21 @@ impl Worker {
             }
             Message::Skills { of, reply } => {
                 let skills = self.off.mark_skills(&of.0, self.known_skills(&of).to_vec());
-                let servers = self.servers.get(&of).cloned().unwrap_or_default();
-                let servers = self.off.mark(&of.0, servers);
+                let servers = self.servers.get(&of).map(|it| it.servers.clone()).unwrap_or_default();
+                let servers = self.marked(&of, servers);
                 let plugins =
                     self.off.mark_plugins(&of.0, self.plugins.get(&of).cloned().unwrap_or_default());
                 let _ = reply.send(Ok(Reply::Skills { skills, servers, plugins }));
             }
             Message::SwitchServer { account, name, on, reply } => {
-                let _ = reply.send(self.off.switch(&account, &name, on).map(|()| Reply::Done));
+                let all: Vec<String> = self.providers.keys().cloned().collect();
+                let _ = reply.send(self.off.switch(&account, &name, on, &all).map(|()| Reply::Done));
+            }
+            Message::McpTroubles { bar, reply } => {
+                let _ = reply.send(match bar {
+                    Some((name, barred)) => self.bar_server(&name, barred),
+                    None => Ok(self.mcp_troubles()),
+                });
             }
             Message::Show { thread, kind, reply } => {
                 let works = self.state.turns.get(&thread).is_some_and(|it| it.state.is_active());
@@ -3338,13 +3354,17 @@ impl Worker {
                 let _ = reply.send(self.leaves.revoke(&leaves).map(|()| self.tool_groups()));
             }
             Message::McpSetups { change, reply } => {
-                let changes = change.is_some();
+                let changed = change.as_ref().map(|it| match it {
+                    McpChange::Set(server) => server.name.clone(),
+                    McpChange::Remove(name, _) => name.clone(),
+                });
                 let done = match change {
                     Some(McpChange::Set(server)) => self.setups.set(*server),
                     Some(McpChange::Remove(name, project)) => self.setups.remove(&name, project),
                     None => Ok(()),
                 };
-                if changes && done.is_ok() {
+                if let Some(name) = changed.filter(|_| done.is_ok()) {
+                    self.forget_server(&name);
                     self.signing.keep_only(self.setups.all());
                 }
                 let servers = self.setups.told();
@@ -5176,7 +5196,7 @@ impl Worker {
             effort: thread.effort.clone(),
             extras: thread.extras.clone(),
             mode: thread.mode,
-            off: self.off.of(&thread.account),
+            off: self.servers_off(&thread.account, thread.project, Path::new(&thread.workdir)),
             crucible,
             servers: self.signing.fill(self.setups.ready(thread.project)),
             asks_to_compact: self.tuning.idle(&thread.account).unwrap_or(self.state.terms.idle)
@@ -5686,6 +5706,7 @@ mod publish;
 mod scripts;
 mod secrets;
 mod threads;
+mod troubles;
 mod underway;
 mod wanted;
 mod wishes;

@@ -11,6 +11,7 @@ use super::super::lines::held;
 use crate::agents::{care, guide};
 use crate::app::App;
 use crate::confirm::Confirm;
+use crate::toasts::Tone;
 
 /// The program, if it could be another one than now.
 fn due<'a>(app: &'a App, account: &Account) -> Option<&'a Install> {
@@ -92,7 +93,7 @@ pub fn sign(app: &App, account: &Account, list: bool, look: &Look, layer: &mut V
             let words = text(texts.update_by_hand).font(font::TINY_MEDIUM).color(t.muted_foreground);
             row().key("or").w_full().gap(8.0).center_y().child(rule()).child(words).child(rule())
         });
-        let line = line.map(|it| command(it, look));
+        let line = line.map(|it| command(it, name, look));
         popover =
             popover.child(col().w_full().gap(12.0).child(about).children(act).children(or).children(line));
     }
@@ -100,15 +101,20 @@ pub fn sign(app: &App, account: &Account, list: bool, look: &Look, layer: &mut V
 }
 
 /// A command to run by hand, with a button that copies it.
-fn command(line: &str, look: &Look) -> El {
+fn command(line: &str, provider: &str, look: &Look) -> El {
     const COMMAND: TextStyle = TextStyle { size: 11.0, line_height: 16.0, ..font::CODE };
     let t = &look.theme.t;
     let copied = line.to_owned();
+    let title = look.texts.update_line_copied.replacen("{}", provider, 1);
+    let about = look.texts.update_line_copied_detail;
     let copy = Button::sign(&icons::COPY, look.texts.copy_command)
         .kind(Kind::GhostMuted)
         .size(Size::Xs)
         .sign_size(12.0)
-        .build(look, move |_: &mut App, tx: &mut Tx| tx.copy(copied.clone()))
+        .build(look, move |app: &mut App, tx: &mut Tx| {
+            tx.copy(copied.clone());
+            app.say(title.clone(), Some(about.to_owned()), Tone::Good);
+        })
         .key("copy");
     let words = text(line.to_owned()).key("line").font(COMMAND).color(t.foreground).truncate();
     row()

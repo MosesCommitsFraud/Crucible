@@ -111,6 +111,7 @@ fn the_daemon_keeps_the_secret_of_a_server() {
         window.until(|app| app.set_up.form.is_none());
         let web = servers(&window)[0].clone();
         assert_eq!(web.headers, [("Authorization".to_owned(), String::new())]);
+        window.until_shown(&texts().server_added.replacen("{}", "web", 1));
         // Changed without typing it again, it stays.
         window.rt.update(|app, _| app.edit_mcp(&("web".into(), None)));
         fill(&mut window, |form| form.url = TextEdit::new("https://mcp.example.com/v2"));
@@ -119,7 +120,54 @@ fn the_daemon_keeps_the_secret_of_a_server() {
         assert_eq!(servers(&window)[0].url.as_deref(), Some("https://mcp.example.com/v2"));
         let kept = std::fs::read_to_string(profile.data().join("mcp-servers.json")).unwrap();
         assert!(kept.contains("Bearer s3cret"));
+        window.until_shown(&texts().server_saved.replacen("{}", "web", 1));
+        window.rt.update(|app, _| {
+            app.set_up.removing = Some(("web".into(), None));
+            app.remove_mcp();
+        });
+        window.until_shown(&texts().server_removed.replacen("{}", "web", 1));
         assert!(window.rt.state.page != Some(Page::Mcp));
+    });
+}
+
+#[test]
+fn a_server_that_does_not_start_is_kept_from_the_agents_and_let_in_again() {
+    let texts = texts();
+    let mut window = Window::sized(TALL, |app| *app = scene("mcp-troubles"));
+    window.settle();
+    assert!(window.shows(texts.mcp_troubles));
+    assert!(window.shows(&texts.server_did_not_start.replacen("{}", "Codex", 1)));
+    assert!(window.shows(&texts.server_wants_you.replacen("{}", "Claude Code", 1)));
+    // One of the agent's own is only left out, its settings stay.
+    window.click("/trouble-2/act/remove");
+    window.settle();
+    assert!(window.shows(texts.server_bar_why));
+    window.click("/buttons/cancel");
+    window.settle();
+    assert!(!window.shows(texts.server_bar_why));
+    // One set up in Crucible goes there.
+    window.click("/trouble-0/act/remove");
+    window.settle();
+    assert!(window.shows(texts.mcp_remove_why));
+    window.click("/buttons/act");
+    window.settle();
+    assert!(servers(&window).iter().all(|it| it.name != "docs"));
+    assert!(window.shows(texts.server_barred_from.split("{}").next().unwrap().trim_end()));
+    assert!(window.shows(texts.server_barred));
+}
+
+#[test]
+fn the_daemon_keeps_a_server_from_all_agents() {
+    with_daemon(|profile| {
+        let mut window = Window::connected(profile);
+        window.rt.update(|app, _| {
+            app.look_at_mcp();
+            app.bar_server("notes", true);
+        });
+        window.until(|app| app.is_barred("notes"));
+        window.until_shown(&texts().server_removed.replacen("{}", "notes", 1));
+        window.rt.update(|app, _| app.bar_server("notes", false));
+        window.until(|app| !app.is_barred("notes"));
     });
 }
 

@@ -177,7 +177,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     crate::cite::tools(app, &look, cx, &mut layer);
     crate::cite::comment::view(app, &look, cx, &mut layer);
     tabs::sheet(app, &look, stands, bar, &mut layer);
-    settings::window(app, &look, cx.window_size(), bar, &mut layer);
+    settings::window(app, &look, cx.window_size(), (bar, cx.is_reduced_motion()), &mut layer);
     sidebar::menus(app, &look, &mut layer);
     crate::terminals::menus(app, &look, &mut layer);
     crate::choice::menu(app, &look, &mut layer);

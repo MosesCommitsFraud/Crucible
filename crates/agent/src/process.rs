@@ -44,7 +44,7 @@ impl SharedAccount {
         let mut account = self.lock();
         (account.missing, account.signs_in) = (true, false);
         (account.version, account.who) = (None, None);
-        (account.plan, account.email) = (None, None);
+        (account.plan, account.email, account.endpoint) = (None, None, None);
         account.problem = Some(problem.to_owned());
     }
 }

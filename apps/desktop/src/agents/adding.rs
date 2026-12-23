@@ -4,6 +4,8 @@ use crucible_proto::{ACP, Account, AccountSetup, AcpListed, AcpSource, Call, Fai
 use rune::{TextEdit, Tx};
 
 use crate::app::App;
+use crate::toasts::Tone;
+use crate::usage::known_name;
 
 /// Which one it is, who it is, and how it starts.
 pub const LAST: usize = 2;
@@ -416,6 +418,7 @@ impl App {
                 let id = draft.said(Field::Id);
                 self.agents.draft = None;
                 self.accounts_known(accounts);
+                self.say_added(&id);
                 // What is left to do stands on its page.
                 self.list_account(&id);
                 let known = self.accounts.iter().find(|it| it.id == id);
@@ -426,6 +429,16 @@ impl App {
                 }
             }
         }
+    }
+}
+
+impl App {
+    fn say_added(&mut self, id: &str) {
+        let Some(account) = self.accounts.iter().find(|it| it.id == id) else { return };
+        let provider = known_name(&account.provider).unwrap_or(&account.name);
+        let texts = self.texts(self.language.as_deref());
+        let about = texts.account_added_detail.replacen("{provider}", provider, 1).replacen("{name}", id, 1);
+        self.say(texts.account_added.to_owned(), Some(about), Tone::Good);
     }
 }
 

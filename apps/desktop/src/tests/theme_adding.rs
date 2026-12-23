@@ -67,6 +67,8 @@ fn a_pasted_theme_is_in_use_at_once() {
     window.click("/files/buttons/add");
     window.settle();
     assert!(!open(&window) && names(&window) == ["Quiet Dark"]);
+    assert!(window.shows(&texts().theme_added.replacen("{}", "Quiet Dark", 1)));
+    assert!(window.shows(texts().theme_is_dark));
     // It has no light version, so that stays as it was.
     let theme = window.rt.state.settings.theme;
     assert_eq!((theme.dark, theme.light), (Choice::Own(1), Choice::Named(Named::Crucible)));

@@ -175,12 +175,12 @@ pub fn settings_of_project(app: &App, texts: &Texts) -> Vec<Item> {
 pub fn settings(app: &App, texts: &Texts) -> Vec<Item> {
     let places = settings::places(app, texts).into_iter().enumerate();
     let item = |(at, it): (usize, settings::Place)| {
-        let settings::Place { page, name, line } = it;
-        let about = if line.is_some() { page.name(texts) } else { "" };
+        let (page, name, [english, own]) = (it.page, it.name.clone(), it.terms());
+        let about = if it.line.is_some() { page.name(texts) } else { "" };
         let item = Item::act(format!("setting-{at}"), page.sign(), name, move |app, _, tx| {
-            app.go_to_setting(page, line.clone(), tx);
+            app.go_to_setting(it.clone(), tx);
         });
-        item.about(about).also(&[page.name(texts)])
+        item.about(about).also(&[page.name(texts), english, own])
     };
     places.map(item).collect()
 }

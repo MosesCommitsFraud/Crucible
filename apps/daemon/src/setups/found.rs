@@ -83,6 +83,16 @@ pub fn found(homes: &Homes) -> Vec<McpFound> {
     all
 }
 
+/// The names of those that Codex has settings of in a session there, wherever these are.
+pub fn of_codex(home: Option<PathBuf>, workdir: &Path) -> Vec<String> {
+    let set = || std::env::var_os("CODEX_HOME").filter(|it| !it.is_empty()).map(PathBuf::from);
+    let usual = || Some(std::env::home_dir()?.join(".codex"));
+    let own = home.or_else(set).or_else(usual).map(|it| it.join("config.toml"));
+    let of_projects = workdir.ancestors().map(|it| it.join(".codex/config.toml"));
+    let said = own.into_iter().chain(of_projects).filter_map(|it| std::fs::read_to_string(it).ok());
+    said.flat_map(|it| codex(&it)).map(|it| it.setup.name).collect()
+}
+
 /// A name that stands for a value of the environment, alone or behind how it signs in. Anything else beside it may
 /// be the secret itself, as in `${TOKEN:-abc}`.
 fn refers(value: &str) -> bool {

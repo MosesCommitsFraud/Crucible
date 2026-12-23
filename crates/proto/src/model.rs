@@ -2478,6 +2478,9 @@ pub struct Account {
     /// What the login or its subscription is called, where the agent's program says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<String>,
+    /// The host it asks instead of the maker's own. What is said about the login does not count for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
     /// How the user set it up. `None` from a daemon that cannot do that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<Box<AccountSetup>>,
@@ -4405,6 +4408,26 @@ pub struct McpFound {
     #[serde(default)]
     pub dropped: Vec<String>,
     pub from: Vec<McpSource>,
+}
+
+/// An MCP server that does not work for an agent, as the last session of it said.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpTrouble {
+    pub name: String,
+    pub account: String,
+    #[serde(default)]
+    pub project: Option<ProjectId>,
+    /// Where the agent said so.
+    pub thread: ThreadId,
+    /// Somebody has to sign in first. Otherwise it did not start.
+    #[serde(default)]
+    pub signs_in: bool,
+    /// What went wrong, in the agent's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    /// Whether the agent goes without it when it is told to.
+    #[serde(default)]
+    pub can_go: bool,
 }
 
 /// Where a server is named.

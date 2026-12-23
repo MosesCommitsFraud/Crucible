@@ -6,6 +6,7 @@ use rune::TextEdit;
 use rune_kit::Hsv;
 
 use super::file::{self, Fault, Theme};
+use super::inspect::Inspect;
 use super::{Choice, Own, Themes};
 use crate::app::App;
 
@@ -33,6 +34,7 @@ pub struct Draft {
     pub place: Place,
     /// The keyboard is in the editor.
     pub focused: bool,
+    pub inspect: Inspect,
 }
 
 /// The picker that is open.
@@ -76,6 +78,7 @@ impl Draft {
             typed: None,
             place: Place::default(),
             focused: false,
+            inspect: Inspect::default(),
         }
     }
 

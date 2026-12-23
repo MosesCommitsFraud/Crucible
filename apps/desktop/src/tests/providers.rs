@@ -5,6 +5,7 @@ use crucible_proto::{AccountSetup, Variable};
 use rune::Key;
 
 use super::{Window, scene, texts, with_daemon};
+use crate::agents::care::Part;
 use crate::link::Link;
 use crate::settings::Page;
 
@@ -408,6 +409,7 @@ fn an_agent_of_ones_own_is_added_step_by_step() {
         let boat = app.accounts.iter().find(|it| it.id == "boat").unwrap();
         assert_eq!((boat.name.as_str(), boat.missing, boat.own), ("Little boat", true, true));
         assert!(app.agents.draft.is_none() && app.agents.listed.as_deref() == Some("boat"));
+        assert!(window.shows(texts.account_added));
     });
 }
 
@@ -448,6 +450,46 @@ fn an_installation_that_lacks_a_part_is_installed_again() {
     window.settle();
     let asked = texts.reinstall_asked.replacen("{}", "Codex", 1);
     assert!(window.shows(&asked) && window.shows("npm install -g @openai/codex@latest"));
+}
+
+#[test]
+fn a_value_that_is_refused_stays_in_its_field() {
+    let mut window = Window::sized((1280.0, 2400.0), |app| *app = scene("providers-claude"));
+    window.settle();
+    let claude = |window: &Window| {
+        let accounts = &window.rt.state.accounts;
+        accounts.iter().find(|it| it.id == "claude").unwrap().setup.as_deref().unwrap().window.clone()
+    };
+    let write = |window: &mut Window, words: &str| {
+        window.click("/account-window");
+        window.settle();
+        window.command('a');
+        window.press(Key::Text(words.into()));
+        window.press(Key::Enter);
+        window.settle();
+    };
+    write(&mut window, "a lot");
+    assert!(window.shows(texts().value_not_saved));
+    assert_eq!(claude(&window), "400000");
+    // Not even what the daemon says next takes it away.
+    window.press(Key::Tab);
+    window.rt.update(|app, _| app.fields_known());
+    window.settle();
+    assert_eq!(window.rt.state.account_field(Part::Window).text, "a lot");
+    write(&mut window, "500000");
+    assert!(!window.shows(texts().value_not_saved));
+    assert_eq!(claude(&window), "500000");
+}
+
+#[test]
+fn an_endpoint_of_ones_own_is_named() {
+    let mut window = Window::new(|app| {
+        *app = scene("providers-claude");
+        let claude = app.accounts.iter_mut().find(|it| it.id == "claude").unwrap();
+        (claude.endpoint, claude.problem) = (Some("proxy.example".into()), None);
+    });
+    window.settle();
+    assert!(window.shows(&format!("{} (proxy.example)", texts().own_endpoint)));
 }
 
 #[test]

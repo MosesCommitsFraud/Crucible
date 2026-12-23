@@ -5,6 +5,7 @@ mod dialog;
 mod found;
 mod own;
 mod signing;
+mod troubles;
 
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{McpSetup, McpSign};
@@ -20,8 +21,9 @@ use crate::mcp::{Which, reached};
 use crate::reason;
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    let mut page =
-        vec![scope::sentence(app, look, layer), servers(app, look, layer), found::group(app, look, layer)];
+    let mut page = vec![scope::sentence(app, look, layer)];
+    page.extend(troubles::group(app, look));
+    page.extend([servers(app, look, layer), found::group(app, look, layer)]);
     page.extend(own::switches(app, look));
     page.extend(own::allowed(app, look));
     page
@@ -30,6 +32,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
 pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     dialog::dialog(app, look, layer);
     signing::dialog(app, look, layer);
+    troubles::question(app, look, layer);
     let texts = look.texts;
     let Some((name, _)) = &app.set_up.removing else { return };
     Confirm {
@@ -45,12 +48,14 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
 }
 
 /// What a group is about, and what can be done with all of it.
-fn head(look: &Look, title: &str, detail: &str, end: Option<El>) -> El {
+fn head<'a>(look: &Look, title: &str, detail: impl Into<Option<&'a str>>, end: Option<El>) -> El {
     let t = &look.theme.t;
     let title = text(title.to_owned()).key("title").font(font::SECTION).color(t.foreground).role("heading");
     let top = row().key("top").w_full().min_h(28.0).gap(8.0).center_y().child(title).child(spacer());
-    let detail = text(detail.to_owned()).key("detail").font(font::SMALL).color(t.muted_foreground).wrap();
-    col().key("head").w_full().px(16.0).gap(4.0).child(top.children(end)).child(detail)
+    let detail = detail
+        .into()
+        .map(|it| text(it.to_owned()).key("detail").font(font::SMALL).color(t.muted_foreground).wrap());
+    col().key("head").w_full().px(16.0).gap(4.0).child(top.children(end)).children(detail)
 }
 
 /// A server with how it is reached, and what else there is to say about it.

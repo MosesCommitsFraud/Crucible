@@ -285,9 +285,12 @@ impl App {
             return;
         }
         let Clearing { asked, failed, .. } = clearing.remove(at);
+        let texts = self.texts(self.language.as_deref());
+        if !failed && !asked.removes {
+            self.say_done(texts.profile_cleared, &self.profile_name(profile, texts));
+        }
         if failed {
-            let said = self.texts(self.language.as_deref()).browser_profile_not_cleared;
-            self.problem = Some(crate::reason::own(&said));
+            self.problem = Some(crate::reason::own(&texts.browser_profile_not_cleared));
         } else if let (true, Cookies::Named(id)) = (asked.removes, profile) {
             self.set_defaults(|it| {
                 it.profiles.retain(|it| it.id != id);

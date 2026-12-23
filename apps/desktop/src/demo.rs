@@ -3327,6 +3327,7 @@ fn overview(app: &mut App) {
         signed_out: false,
         plan: None,
         email: None,
+        endpoint: None,
         signs_out: false,
         setup: None,
         same_as: None,

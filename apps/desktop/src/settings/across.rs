@@ -22,7 +22,7 @@ fn key(home: Option<&Home>) -> String {
 }
 
 impl App {
-    fn ruled(&self) -> Vec<Home> {
+    pub(super) fn ruled(&self) -> Vec<Home> {
         let homes = self.homes().into_iter();
         homes.filter(|it| it.is_none() || self.reach_of(it) == Reach::Connected).collect()
     }
@@ -39,7 +39,7 @@ impl App {
         self.popped = None;
     }
 
-    fn terms_of(&self, home: &Home) -> Terms {
+    pub(super) fn terms_of(&self, home: &Home) -> Terms {
         let there = |it: &std::sync::Arc<str>| self.others.get(it).and_then(|it| it.terms);
         home.as_ref().and_then(there).unwrap_or(self.state.terms)
     }

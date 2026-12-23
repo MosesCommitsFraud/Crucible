@@ -9,6 +9,7 @@ use super::file::{Fault, LARGEST, Theme, key};
 use super::search::Search;
 use super::{Choice, names, vscode};
 use crate::app::App;
+use crate::toasts::Tone;
 
 mod json;
 mod view;
@@ -81,14 +82,16 @@ impl App {
                         Err(fault) => adding.faults.push((Some(name(file)), fault)),
                     }
                 }
-                let mut twins = Vec::new();
+                let (mut twins, mut added) = (Vec::new(), Vec::new());
                 for theme in names::paired(names::told_apart(read), |_, _, name| key(name)) {
                     if self.themes.has(&theme.key) {
                         twins.push(theme);
                     } else {
+                        added.push(theme.name.clone());
                         self.themes.add(None, theme);
                     }
                 }
+                self.say_themes(&added, false);
                 if twins.is_empty() && adding.faults.is_empty() {
                     return;
                 }
@@ -109,8 +112,10 @@ impl App {
         adding.faults.clear();
         match read {
             Ok(theme) if !self.themes.has(&theme.key) => {
-                let id = self.themes.add(None, theme);
-                return self.choose_theme(Choice::Own(id));
+                let name = theme.name.clone();
+                let choice = Choice::Own(self.themes.add(None, theme));
+                self.choose_theme(choice);
+                return self.say_active(choice, &name);
             }
             Ok(theme) => {
                 adding.twins = Some(Twins { themes: vec![theme], file: adding.file.clone() });
@@ -124,20 +129,50 @@ impl App {
     fn settle_twins(&mut self, replace: bool) {
         let Some(mut adding) = self.themes.adding.take() else { return };
         let Some(twins) = adding.twins.take() else { return };
+        let mut done = Vec::new();
         for theme in twins.themes {
             if replace {
+                done.push(theme.name.clone());
                 if let Some(it) = self.themes.own.iter_mut().find(|it| it.theme.key == theme.key) {
                     it.theme = Theme { collection: it.theme.collection.take(), ..theme };
                 }
                 continue;
             }
             match names::copy(&theme, twins.file.as_deref(), |key| self.themes.has(key)) {
-                Some(theme) => drop(self.themes.add(None, theme)),
+                Some(theme) => {
+                    done.push(theme.name.clone());
+                    self.themes.add(None, theme);
+                }
                 None => adding.faults.push((None, Fault::Copies(theme.name))),
             }
         }
+        self.say_themes(&done, replace);
         if !adding.faults.is_empty() {
             self.themes.adding = Some(adding);
         }
+    }
+
+    fn say_active(&mut self, choice: Choice, name: &str) {
+        let texts = self.texts(self.language.as_deref());
+        let about = match [false, true].map(|it| self.themes.half(choice, it).is_some()) {
+            [true, false] => texts.theme_is_light,
+            [false, true] => texts.theme_is_dark,
+            _ => texts.theme_active,
+        };
+        self.say(texts.theme_added.replacen("{}", name, 1), Some(about.to_owned()), Tone::Good);
+    }
+
+    pub(super) fn say_themes(&mut self, names: &[String], updated: bool) {
+        let texts = self.texts(self.language.as_deref());
+        let (one, many) = match updated {
+            true => (texts.theme_updated, texts.themes_updated),
+            false => (texts.theme_added, texts.themes_added),
+        };
+        let title = match names {
+            [] => return,
+            [name] => one.replacen("{}", name, 1),
+            names => many.replacen("{}", &names.len().to_string(), 1),
+        };
+        self.say(title, Some(names.join(", ")), Tone::Good);
     }
 }

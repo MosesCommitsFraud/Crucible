@@ -45,6 +45,7 @@ fn an_extension_is_found_installed_and_updated() {
     window.until(|app| app.themes.adding.is_none());
     window.settle();
     assert_eq!(names(&window), ["Quiet", "Quiet Storm"]);
+    assert!(window.shows(&texts().themes_added.replacen("{}", "2", 1)) && window.shows("Quiet, Quiet Storm"));
     assert_eq!(window.rt.state.settings.theme, both(Named::Crucible), "none is chosen yet");
     window.click("/collection-1/foot");
     window.settle();
@@ -73,6 +74,7 @@ fn an_extension_is_found_installed_and_updated() {
     window.until(|app| app.themes.adding.is_none());
     window.settle();
     assert_eq!(names(&window), ["Quiet", "Quiet Storm"]);
+    assert!(window.shows(&texts().themes_updated.replacen("{}", "2", 1)));
     assert_eq!(window.rt.state.settings.theme.dark, Choice::Own(1), "it stays in use");
 }
 

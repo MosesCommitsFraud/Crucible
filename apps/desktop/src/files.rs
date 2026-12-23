@@ -11,7 +11,7 @@ use rune::{El, FileDialogOptions, Tx};
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
-use crate::attach::is_image;
+use crate::attach::can_show;
 use crate::enlarged::Enlarged;
 use crate::field::chips;
 use crate::info::place::program;
@@ -49,7 +49,7 @@ const FILES: Access<App> = Access {
             return None;
         }
         let path = Path::new(&app.thread()?.workdir).join(path);
-        if is_image(&path) { app.pictures.large(&path, version) } else { None }
+        if can_show(&path) { app.pictures.large(&path, version) } else { None }
     },
     offer_picture: Some(App::offer_opened_picture),
     inline: |app, name, bytes| app.pictures.part(name, bytes),

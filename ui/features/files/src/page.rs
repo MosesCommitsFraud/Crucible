@@ -34,6 +34,9 @@ pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, ac
             }
             Some(Reads::Page) => (access.preview)(state, look, path, &page.version, room)
                 .unwrap_or_else(|| code(path, page, browser, look, access)),
+            // A picture that cannot be shown still has its text.
+            Some(Reads::Picture) => image::picture(state, look, access, path, &page.version)
+                .unwrap_or_else(|| code(path, page, browser, look, access)),
             _ => rendered(path, page, look),
         },
         (Some(page), _) => code(path, page, browser, look, access),

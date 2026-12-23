@@ -14,7 +14,7 @@ pub struct Habits {
     pub wide: Option<f32>,
     /// Markdown is shown as it reads, and not as text.
     pub rendered: bool,
-    /// Tables, diagrams, pages and notebooks are shown as the text they are written in.
+    /// Tables, diagrams, pages, notebooks and drawings are shown as the text they are written in.
     pub as_text: bool,
 }
 
@@ -31,7 +31,7 @@ impl Browser {
     pub(crate) fn is_rendered(&self) -> bool {
         let chosen = match self.reads() {
             Some(Reads::Markdown) => self.habits.rendered,
-            Some(Reads::Table(_) | Reads::Diagram | Reads::Page | Reads::Notebook) => !self.habits.as_text,
+            Some(_) => !self.habits.as_text,
             None => false,
         };
         chosen && !self.at_line
@@ -61,6 +61,8 @@ pub(crate) enum Reads {
     Page,
     /// Of Jupyter.
     Notebook,
+    /// SVG, which is written as text.
+    Picture,
     /// What stands between two of its fields, unless the file says otherwise.
     Table(char),
 }
@@ -73,6 +75,7 @@ impl Reads {
             "mmd" | "mermaid" => Self::Diagram,
             "html" | "htm" => Self::Page,
             "ipynb" => Self::Notebook,
+            "svg" => Self::Picture,
             "csv" => Self::Table(','),
             "tsv" => Self::Table('\t'),
             _ => return None,

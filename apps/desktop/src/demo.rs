@@ -928,6 +928,7 @@ const OWN: &[Scene] = &[
         let content = Content::Binary { bytes: 1, version: "1".into() };
         app.hear(News::File(app.open.expect("just opened"), image, 0, Ok(content)));
     }),
+    ("file-drawing", previews::drawing),
     ("file-gone", |app| {
         files(app, None);
         app.open_file("docs/gone.md", None, &mut Tx::default());

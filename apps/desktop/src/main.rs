@@ -43,6 +43,7 @@ mod deleting;
 #[cfg(debug_assertions)]
 mod demo;
 mod desk;
+mod drawings;
 mod drifted;
 mod emblem;
 mod enlarged;

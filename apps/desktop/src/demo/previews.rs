@@ -16,6 +16,26 @@ pub fn open(app: &mut App, name: &str, bytes: &[u8]) {
     app.hear(News::File(app.open.expect("just opened"), path, 0, Ok(content)));
 }
 
+/// A drawing that is written as text.
+pub fn drawing(app: &mut App) {
+    const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160" viewBox="0 0 320 160">
+  <rect x="10" y="50" width="110" height="60" rx="10" fill="#2563eb"/>
+  <rect x="200" y="50" width="110" height="60" rx="10" fill="#16a34a"/>
+  <path d="M120 80 H190 M180 72 L190 80 L180 88" fill="none" stroke="#888" stroke-width="3"/>
+  <text x="65" y="85" fill="white" font-size="16" text-anchor="middle">Writer</text>
+  <text x="255" y="85" fill="white" font-size="16" text-anchor="middle">Server</text>
+</svg>
+"##;
+    super::files(app, None);
+    let path = kept("parts.svg", SVG.as_bytes());
+    app.pictures.start(std::sync::Arc::new(|| {}));
+    let _ = app.pictures.large(&path, "1").map(|it| it.wait().is_ok());
+    let path = path.to_string_lossy().replace('\\', "/");
+    app.open_file(&path, None, &mut Tx::default());
+    let content = Content::Text { text: SVG.into(), version: "1".into() };
+    app.hear(News::File(app.open.expect("just opened"), path, 0, Ok(content)));
+}
+
 /// The film of the demo, a few seconds of slowly moving color.
 pub const FILM: &[u8] = include_bytes!("film.mp4");
 

@@ -2031,6 +2031,7 @@ texts! {
     notebook_outputs: "Eine Notebook-Zelle hat zu viele Ausgaben für die Vorschau.", "A notebook cell has too many outputs to preview.";
     page_unloaded: "Dateivorschau kann nicht geladen werden.", "Unable to load file preview.";
     show_table: "Tabelle anzeigen", "Show table";
+    show_picture: "Bild anzeigen", "Show image";
     show_source: "Quelltext anzeigen", "Show source";
     no_diagram: "Dieses Diagramm lässt sich nicht zeichnen. Sieh dir den Mermaid-Quelltext an.", "This diagram cannot be drawn. Show Mermaid source to inspect it.";
     show_diagram_source: "Mermaid-Quelltext anzeigen", "Show Mermaid source";

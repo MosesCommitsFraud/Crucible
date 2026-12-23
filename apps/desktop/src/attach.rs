@@ -15,6 +15,7 @@ use rune::{
 use rune_kit::Dialog;
 
 use crate::app::App;
+use crate::drawings;
 use crate::link::Given;
 use crate::others::Thing;
 use crate::picker::current;
@@ -69,7 +70,7 @@ impl Pictures {
     pub fn get(&self, path: &str) -> Option<Image> {
         let cache = self.cache.as_ref()?;
         let mut shown = self.shown.borrow_mut();
-        let load = || cache.file_scaled(path, KEPT.0, KEPT.1);
+        let load = || drawings::from_file(cache, Path::new(path), KEPT);
         Some(shown.entry(path.to_owned()).or_insert_with(load).clone())
     }
 
@@ -78,7 +79,7 @@ impl Pictures {
         let mut large = self.large.borrow_mut();
         // The cache only reads a file again once nobody has the old image any more.
         large.take_if(|it| it.0 != path || it.1 != version);
-        let load = || (path.to_owned(), version.to_owned(), cache.file_scaled(path, LARGE.0, LARGE.1));
+        let load = || (path.to_owned(), version.to_owned(), drawings::from_file(cache, path, LARGE));
         Some(large.get_or_insert_with(load).2.clone())
     }
 
@@ -87,7 +88,7 @@ impl Pictures {
         let cache = self.cache.as_ref()?;
         let mut held = self.held.borrow_mut();
         held.take_if(|it| it.0 != key);
-        let load = || (key.to_owned(), cache.load_scaled(bytes.clone(), LARGE.0, LARGE.1));
+        let load = || (key.to_owned(), drawings::from_bytes(cache, key, bytes, LARGE));
         Some(held.get_or_insert_with(load).1.clone())
     }
 
@@ -117,7 +118,7 @@ impl Pictures {
         let cache = self.cache.as_ref()?;
         let mut enlarged = self.enlarged.borrow_mut();
         enlarged.take_if(|it| it.0 != path);
-        let load = || (path.to_owned(), cache.file_scaled(path, LARGE.0, LARGE.1));
+        let load = || (path.to_owned(), drawings::from_file(cache, Path::new(path), LARGE));
         Some(enlarged.get_or_insert_with(load).1.clone())
     }
 
@@ -145,6 +146,12 @@ impl Pictures {
 pub fn is_image(path: &Path) -> bool {
     let end = path.extension().and_then(|it| it.to_str()).map(str::to_lowercase);
     end.is_some_and(|it| ["png", "jpg", "jpeg", "gif", "webp"].contains(&it.as_str()))
+}
+
+/// Whether it can be shown as an image, which is more than agents take.
+pub fn can_show(path: &Path) -> bool {
+    let end = path.extension().and_then(|it| it.to_str()).map(str::to_lowercase);
+    is_image(path) || end.is_some_and(|it| ["svg", "avif", "bmp", "ico"].contains(&it.as_str()))
 }
 
 /// A file as it is, by its place.

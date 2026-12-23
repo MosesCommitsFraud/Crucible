@@ -5,6 +5,8 @@ mod marks;
 mod paint;
 mod view;
 
+use std::path::Path;
+
 use crucible_proto::{Attachment, Failure, ItemKind, ThreadId};
 use rune::Tx;
 
@@ -13,6 +15,7 @@ pub use paint::{Layer, paint};
 pub use view::dialog;
 
 use crate::app::App;
+use crate::attach::is_image;
 
 const CLOSEST: f32 = 8.0;
 
@@ -141,7 +144,10 @@ impl App {
 
     fn attach_enlarged(&mut self, tx: &mut Tx) {
         let Some(it) = self.enlarged.take() else { return };
-        self.add(self.open, it.image().clone());
+        let image = it.image().clone();
+        // Agents get a kind of image that they do not take as any other file.
+        let image = Attachment { image: is_image(Path::new(&image.path)), ..image };
+        self.add(self.open, image);
         self.save();
         tx.focus_when_shown_in("composer", "input", false);
     }

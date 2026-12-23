@@ -10,7 +10,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, text};
 
 use crate::app::App;
-use crate::attach::is_image;
+use crate::attach::can_show;
 use crate::field::chips;
 use crate::project::{Listed, hint};
 use crate::reason::said;
@@ -53,7 +53,7 @@ const FILES: Access<App> = Access {
     picture: |app, path, _| {
         let (shown, bytes) = app.stand.data.as_ref()?;
         let commit = app.stand.commit.as_ref()?.as_ref().ok()?.as_ref()?;
-        (shown == path && is_image(Path::new(path)))
+        (shown == path && can_show(Path::new(path)))
             .then(|| app.pictures.held(&format!("{commit}:{path}"), bytes))
             .flatten()
     },

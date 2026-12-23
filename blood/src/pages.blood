@@ -1,0 +1,231 @@
+/// Pages of HTML that agents draw for their conversation: charts, diagrams, mock-ups. Each is kept as a file, and drawn as
+/// wide and in the colours that the window has. As in Rust (`apps/daemon/src/html.rs`).
+namespace crucibled.browser
+
+/// How wide the conversation usually is.
+priv const COLUMN: u64 = 728
+priv const NARROWEST: u64 = 240
+priv const WIDEST: u64 = 1600
+priv const LONGEST_TITLE: u64 = 200
+priv const LARGEST: u64 = 5_242_880
+priv const TOO_LARGE: str = "the page is larger than 5 MiB"
+
+priv const SANS: str = "-apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif"
+priv const MONO: str = "\"SF Mono\", SFMono-Regular, Menlo, Consolas, \"Liberation Mono\", monospace"
+
+/// The colours agents see in a preview, by name, light and dark.
+priv const COLORS: [(str, str, str); 41] = [
+    ("background", "#fcfcfc", "#0a0a0a"),
+    ("foreground", "#27272a", "#f5f5f5"),
+    ("muted", "#fafafa", "#111111"),
+    ("muted-foreground", "#71717b", "#818181"),
+    ("card", "#ffffff", "#111111"),
+    ("card-foreground", "#27272a", "#f5f5f5"),
+    ("popover", "#ffffff", "#111111"),
+    ("popover-foreground", "#27272a", "#f5f5f5"),
+    ("secondary", "#fafafa", "#111111"),
+    ("secondary-foreground", "#27272a", "#f5f5f5"),
+    ("border", "#e4e4e7", "#191919"),
+    ("input", "#d4d4d8", "#1e1e1e"),
+    ("ring", "#1b4ed8", "#346bf1"),
+    ("primary", "#1b4ed8", "#346bf1"),
+    ("primary-foreground", "#ffffff", "#ffffff"),
+    ("accent", "#1b4ed8", "#346bf1"),
+    ("accent-foreground", "#ffffff", "#ffffff"),
+    ("accent-surface", "#f4f4f5", "#141414"),
+    ("accent-surface-foreground", "#18181b", "#f5f5f5"),
+    ("destructive", "#fb2c36", "#fb414a"),
+    ("destructive-foreground", "#c10007", "#ff6467"),
+    ("destructive-surface", "#fcebec", "#301214"),
+    ("warning", "#fe9a00", "#fe9a00"),
+    ("warning-foreground", "#bb4d00", "#ffb900"),
+    ("warning-surface", "#fcf4e8", "#312108"),
+    ("success", "#10b981", "#10b981"),
+    ("success-foreground", "#047857", "#34d399"),
+    ("info", "#3b82f6", "#3b82f6"),
+    ("info-foreground", "#1d4ed8", "#60a5fa"),
+    ("code-background", "#ffffff", "#111111"),
+    ("code-foreground", "#27272a", "#f5f5f5"),
+    ("chart-1", "#1b4ed8", "#346bf1"),
+    ("chart-2", "#0d9488", "#2dd4bf"),
+    ("chart-3", "#d97706", "#fbbf24"),
+    ("chart-4", "#9333ea", "#c084fc"),
+    ("chart-5", "#e11d48", "#fb7185"),
+    ("chart-6", "#65a30d", "#a3e635"),
+    ("radius", "0.625rem", "0.625rem"),
+    ("font-sans", SANS, SANS),
+    ("font-mono", MONO, MONO),
+    ("color-scheme", "light", "dark"),
+]
+
+/// The page a tool is about, from what it was given or from a file in `folder`.
+priv fn given(arguments: std.json.Value, folder: str) -> str needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let (html, path) = (crucibled.read.text(arguments, "html"), crucibled.read.text(arguments, "path"))
+    let (has_html, has_path) = (std.text.trim(html) != "", std.text.trim(path) != "")
+    if has_html == has_path { fail crucibled.invalid("give either html or path") }
+    if has_path { html = read_page(folder, path)? }
+    if html.len() > LARGEST { fail crucibled.invalid(TOO_LARGE) }
+    if window_height(html) is .Some(found) { fail crucibled.invalid("the page sizes itself by the window ($found), but its frame is as high as its content. Use pixels.") }
+    html
+}
+
+priv fn read_page(folder: str, path: str) -> str needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let named = if std.path.OsPath.from_str(path).is_absolute() { path.clone() } else { std.path.join(folder, path) }
+    let Option.Some(found) = crucibled.win.real(named) else { fail crucibled.invalid("there is no $path") }
+    if !crucibled.files.is_below(crucibled.win.real(folder) ?? folder.clone(), found) || !is_page(found) { fail crucibled.invalid("path must be an .html file in the folder of this thread") }
+    let about = std.sys.Fs.stat(found) catch { std.sys.IoError { kind, .. } => fail crucibled.invalid("$path: $kind") }
+    if about.len > LARGEST { fail crucibled.invalid(TOO_LARGE) }
+    std.sys.Fs.read_text(found) catch {
+        std.sys.IoError { kind, .. } => fail crucibled.invalid("$path: $kind"),
+        _ => fail crucibled.invalid("$path: stream did not contain valid UTF-8"),
+    }
+}
+
+priv fn is_page(path: str) -> bool {
+    let low = std.text.lower(path)
+    std.text.ends_with(low, ".html") || std.text.ends_with(low, ".htm")
+}
+
+/// Only what is of ASCII, so that the places stay the same.
+priv fn low(text: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    for i in 0..text.len() {
+        let it = text.byte(i)
+        out.push_byte(if it >= 'A' && it <= 'Z' { it + 32 } else { it })
+    }
+    out
+}
+
+/// The first height in the styles of a page that depends on the window, such as `100vh`.
+priv fn window_height(html: str) -> Option<str> {
+    let kept = low(html)
+    let all = kept.view_of()
+    for (begins, ends) in [("<style", "</style"), ("style=\"", "\""), ("style='", "'")] {
+        let from = 0u64
+        loop {
+            let at = std.bytes.find(all, from, all.len(), begins)
+            if at >= all.len() { break }
+            at += begins.len()
+            let end = std.bytes.find(all, at, all.len(), ends)
+            if by_window(all, at, end) is .Some((start, over)) { return .Some(html[start..over].clone()) }
+            from = end
+        }
+    }
+    .None
+}
+
+priv fn is_digit(it: u8) -> bool { it >= '0' && it <= '9' }
+priv fn is_word(it: u8) -> bool { is_digit(it) || it >= 'a' && it <= 'z' || it == '-' || it == '_' }
+
+/// Where the first number with a unit of the window's height is between two places.
+priv fn by_window(css: [u8], from: u64, to: u64) -> Option<(u64, u64)> {
+    let at = from
+    while at < to {
+        if !is_digit(css[at]) {
+            at += 1
+            continue
+        }
+        let start = at
+        while at < to && (is_digit(css[at]) || css[at] == '.') { at += 1 }
+        // A number that stands by itself, and ends with a digit.
+        if start > from && css[start - 1] != '-' && is_word(css[start - 1]) || css[at - 1] == '.' { continue }
+        let unit = at
+        if unit < to && (css[unit] == 's' || css[unit] == 'l' || css[unit] == 'd') { unit += 1 }
+        for name in ["vmax", "vh", "vb"] {
+            let end = unit + name.len()
+            if end > to || !std.bytes.eq(css[unit..end], name) { continue }
+            if end == to || !is_word(css[end]) { return .Some((start, end)) }
+            break
+        }
+    }
+    .None
+}
+
+/// The page with what stands before every one. `colors` are those of the window, by the names of [[COLORS]].
+fn dressed(html: str, colors: std.Map<str, str>, dark: bool) -> str {
+    let out = std.text.Builder.new()
+    out.push_str("<!doctype html><meta charset=\"utf-8\"><style>:root{")
+    for (name, light, night) in COLORS {
+        let value = if dark { night.clone() } else { light.clone() }
+        if colors.get_cloned(name) is .Some(it) {
+            let fits = true
+            for sign in [";", "{", "}", "<", ">", "\\"] { if std.text.contains(it, sign) { fits = false } }
+            if fits { value = it }
+        }
+        out.push_str("${if name == "color-scheme" { "" } else { "--" }}$name:$value;")
+    }
+    out.push_str("}")
+    out.push_str(BASE)
+    out.push_str("</style>")
+    let rest = html.clone()
+    while std.text.starts_with(rest, "\u{feff}") { rest = rest[3..rest.len()].clone() }
+    out.push_str(rest)
+    out.finish()
+}
+
+priv fn complaints(it: Drawn) -> str { if it.said.len() == 0 { "" } else { "\nProblems:\n${std.text.join(it.said, "\n")}" } }
+
+/// Draws a page for the agent alone, or shows it in the conversation. Then the page comes with it.
+fn Flow.page_tool(mut f: Flow, common: crucibled.common.Common, name: str, arguments: std.json.Value, folder: str) -> (str, Option<crucibled.model.Page>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let html = given(arguments, folder)?
+    if name == "html_preview" {
+        let width = std.num.clamp(crucibled.read.number(arguments, "width") ?? COLUMN, NARROWEST, WIDEST)
+        // Agents look at it without the window behind it.
+        let page = "${dressed(html, std.Map.new(), !crucibled.read.says(arguments, "appearance", "light"))}<style>html{background:var(--background)}</style>"
+        let drawn = f.draw(common, .Text(page), width)?
+        let (shots, id, pictures): (str, str, Vec<str>) = (common.browser.shots.clone(), new_id(), [])
+        make(shots)?
+        for at in 0..drawn.parts.len() {
+            let path = "$shots\\$id-$at.png"
+            write_file(path, std.enc.base64_decode_vec(drawn.parts[at], .Standard) catch { std.Malformed { at } => fail internal("Invalid symbol at $at") })?
+            pictures.push(path)
+        }
+        let said = "The page is ${drawn.height} px high at a width of $width. Look at it with your tool for images, from the top down:\n${std.text.join(pictures, "\n")}"
+        return ("$said${complaints(drawn)}", .None)
+    }
+    let title = std.text.trim(crucibled.read.text(arguments, "title"))
+    if title == "" { fail crucibled.invalid("give the page a title") }
+    title = crucibled.read.first(title, LONGEST_TITLE)
+    let drawn = f.draw(common, .Text(dressed(html, std.Map.new(), true)), COLUMN)?
+    let kept = "${common.folder}\\attachments"
+    make(kept)?
+    let path = "$kept\\${new_id()}.html"
+    write_file(path, html)?
+    ("The user sees \"$title\" now, ${drawn.height} px high.${complaints(drawn)}", .Some(crucibled.model.Page { title, path, height: drawn.height.to_u32() }))
+}
+
+/// Draws a page of a conversation for the window, or a file of the user with everything beside it that it uses.
+fn Flow.draw_page(mut f: Flow, common: crucibled.common.Common, asked: std.json.Cursor) -> Drawn needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
+    let (path, width) = (asked.field("path")?.as_str()?, std.num.clamp(asked.field("width")?.as_u64()?, NARROWEST, WIDEST))
+    if asked.opt_bool("file")? ?? false {
+        if !std.path.OsPath.from_str(path).is_absolute() || !crucibled.agents.is_file(path) || !is_page(path) { fail missing("this is no page") }
+        return f.draw(common, .File(path), width)?
+    }
+    let colors: std.Map<str, str> = if asked.opt_field("colors")? is .Some(it) { it.decode<std.Map<str, str>>()? } else { std.Map.new() }
+    let plain = std.text.replace(path, "/", "\\")
+    let kept = "${std.text.replace(common.folder, "/", "\\")}\\attachments\\"
+    if !std.text.starts_with(plain, kept) || std.text.contains(plain[kept.len()..plain.len()], "\\") || !std.text.ends_with(plain, ".html") { fail missing("this is no page of a conversation") }
+    let html = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, .. } => fail missing(if kind == .NotFound { crucibled.win.told(2) } else { "$kind" }),
+        _ => fail missing("stream did not contain valid UTF-8"),
+    }
+    f.draw(common, .Text(dressed(html, colors, asked.opt_bool("dark")? ?? false)), width)?
+}
+
+test "a page may not be as high as the window" {
+    assert window_height("<style>.a { height: 100vh }</style>") == Option.Some("100vh")
+    assert window_height("<STYLE>a{min-height:calc(50.5dvh - 2px)}</STYLE>") == Option.Some("50.5dvh")
+    assert window_height("<p style='height:10vmax'>") == Option.Some("10vmax")
+    assert window_height("<style>a{width:100vw;height:20px}</style><p>100vh is a unit</p>") == Option.None
+    assert window_height("<style>.x1vh{color:red}</style>") == Option.None
+}
+
+test "a page has the colours of the window" {
+    let colors: std.Map<str, str> = std.Map.new()
+    colors.insert("card", "#123456")
+    let page = dressed("<p>Hi</p>", colors, true)
+    assert std.text.contains(page, "--card:#123456;") && std.text.contains(page, "--background:#0a0a0a;")
+    assert std.text.contains(page, "color-scheme:dark;") && std.text.ends_with(page, "<p>Hi</p>")
+    colors.insert("card", "red;} </style><script>")
+    assert std.text.contains(dressed("", colors, false), "--card:#ffffff;")
+}

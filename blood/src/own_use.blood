@@ -90,6 +90,8 @@ fn carry_out(thread: str, name: str, given: Given, agreed: bool, agents: crucibl
         "list_projects" => projects(engine.state, thread),
         "mcp_servers" => return servers(mut engine, thread, given, agreed)?,
         "change_project" => return change_project(mut engine, thread, given, agreed)?,
+        "html_preview" | "html_render" => return .Errand { extra: engine.place_of(thread)?.folder.clone() },
+        _ if group(name) == "browser" => return .Errand { extra: crucibled.browser.place_of(engine, project_of(engine, thread), .Some(thread.clone()), .None).write() },
         _ if is_forging(name) => return forge(mut engine, thread, name, given, agreed)?,
         _ if crucibled.machines.is_tool(name) => {
             if !crucibled.machines.only_looks(name) { engine.own.only_reads(thread)? }

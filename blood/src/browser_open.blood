@@ -1,0 +1,301 @@
+/// Browsers that run: how one is found, started, ended and cleared.
+namespace crucibled.browser
+
+/// A Chromium that is installed here: the one named in `CRUCIBLE_CHROMIUM`, else one in its usual place or on the path.
+/// Crucible downloads one only when the user asks, see [[fetch]].
+fn find(places: crucibled.agents.Places) -> Option<str> needs { std.sys.Fs } {
+    if places.variable("CRUCIBLE_CHROMIUM") is .Some(named) { return if crucibled.agents.is_file(named) { .Some(named) } else { .None } }
+    let all: Vec<str> = [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ]
+    for folder in places.path {
+        for name in ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome", "msedge"] { all.push(std.path.join(folder, "$name.exe")) }
+    }
+    if (all.find_index { it => crucibled.agents.is_file(it) }) is .Some(at) { .Some(all[at].clone()) } else { .None }
+}
+
+/// Whether there is a Chromium to start.
+pub fn is_there(places: crucibled.agents.Places, data: str) -> bool needs { std.sys.Fs } { found(places, "$data\\browser\\$PROGRAM") is .Some(_) }
+
+priv fn found(places: crucibled.agents.Places, installs: str) -> Option<str> needs { std.sys.Fs } {
+    let here = find(places)
+    if here is .Some(_) { return here }
+    installed(installs)
+}
+
+/// Where the profiles the user made are, beside those of the projects.
+const PROFILES: str = "profiles"
+/// Where a Chromium that Crucible downloaded is.
+priv const PROGRAM: str = "program"
+/// Files that pages gave, and files for pages from another computer. They go after a day.
+const DOWNLOADS: str = "downloads"
+const GIVEN: str = "given"
+
+fn Browsers.program(b: Browsers) -> str { "${b.folder}\\$PROGRAM" }
+
+/// Pictures are drawn at this many pixels a point and made smaller for a window that needs fewer. Chromium only draws sharp
+/// at the scale it was started with.
+const DRAWN: str = "2"
+
+/// The browser of this place, started if it does not run.
+fn Flow.of(mut f: Flow, common: crucibled.common.Common, place: Place) -> u64 needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    common.browser.launching.with_try { mut _ => f.started(common.browser, common, place)? }
+}
+
+priv fn Flow.started(mut f: Flow, b: Browsers, common: crucibled.common.Common, place: Place) -> u64 needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    b.use_at(place, 0)
+    let before = b.running(place)
+    if before is .Some(conn) {
+        if b.is_alive(conn) { return conn }
+        b.order(.Kill { conn })
+    }
+    let program = found(common.places, b.program()) ?? fail missing("no Chromium, Chrome or Edge is installed on this computer")
+    // The others get a folder that goes with them.
+    let folder: Option<str> = match place {
+        .Project(project) => .Some("${b.folder}\\${project ?? "none"}"),
+        .Named(id) => .Some("${b.folder}\\$PROFILES\\$id"),
+        _ => .None,
+    }
+    let conn = f.launch(b, common, program, folder)?
+    errdefer b.order(.Kill { conn })
+    // So that a new title or address is told, also when only a script changed it.
+    let _ = f.ask(b, root(conn), "Target.setDiscoverTargets", "{\"discover\":true}", PATIENCE)?
+    let downloads = "${b.folder}\\$DOWNLOADS"
+    std.sys.Fs.make_dir_all(downloads) catch { std.sys.IoError { kind, path } => fail trouble(std.sys.IoError { kind, path }) }
+    // Under a name of their own, so that no page chooses where a file goes.
+    let _ = f.ask(b, root(conn), "Browser.setDownloadBehavior", "{\"behavior\":\"allowAndName\",\"downloadPath\":${std.json.encode(downloads)},\"eventsEnabled\":true}", PATIENCE)?
+    b.kept.with { mut it =>
+        it.running.retain { r => r.0 != place }
+        it.running.push((place.clone(), conn))
+    }
+    conn
+}
+
+fn Browsers.running(b: Browsers, place: Place) -> Option<u64> {
+    b.kept.with { mut it => it.running_at(place) }
+}
+
+/// Starts `program` without a window, with the profile in `folder`, where it stays for the next time. Without one, it goes
+/// with the browser.
+priv fn Flow.launch(mut f: Flow, b: Browsers, common: crucibled.common.Common, program: str, folder: Option<str>) -> u64 needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let temporary: Option<str> = if folder is .None { .Some("${crucibled.forge.nowhere(common)}\\crucible-browser-${crucibled.win.unique()}") } else { .None }
+    let profile = if folder is .Some(it) { it.clone() } else { temporary.clone() ?? "" }
+    std.sys.Fs.make_dir_all(profile) catch { std.sys.IoError { kind, path } => fail trouble(std.sys.IoError { kind, path }) }
+    // The port of the last time would be read before the new one is written.
+    let written = "$profile\\DevToolsActivePort"
+    std.sys.Fs.remove(written) catch { std.sys.IoError { .. } => () }
+    let line = crucibled.speech.line(program, [
+        "--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
+        "--disable-sync", "--mute-audio", "--user-data-dir=$profile", "--force-device-scale-factor=$DRAWN", "about:blank",
+    ])
+    let conn = b.number()
+    b.order(.Start { conn, to: f.number, line, folder: common.folder.clone(), environment: common.places.with([]), temporary })
+    if f.begun() is .Some(code) { fail internal("could not start $program: ${crucibled.win.told(std.num.parse_u32(code) catch { _ => 0 })}") }
+    errdefer b.order(.Kill { conn })
+    // Chromium writes the port it took and the path of the browser into this file once it listens.
+    let until = std.sys.Clock.now() + PATIENCE
+    let (port, path): (u16, str) = loop {
+        let text = std.sys.Fs.read_text(written) catch { _ => "" }
+        let lines = std.text.lines(text)
+        let named = if lines.len() >= 2 { std.num.parse_u16(lines[0]) catch { _ => 0 } } else { 0u16 }
+        if named != 0 { break (named, lines[1].clone()) }
+        if std.sys.Clock.now() > until { fail internal("$program did not open its port for the DevTools") }
+        std.time.sleep(std.time.millis(50))
+    }
+    b.order(.Join { conn, to: f.number, port, path })
+    if f.begun() is .Some(why) { fail internal(why) }
+    conn
+}
+
+/// Why it did not begin, if so.
+priv fn Flow.begun(mut f: Flow) -> Option<str> needs { std.sys.Clock } {
+    let said = f.wait(PATIENCE) { it => if it is .Begun { why } { Option.Some(why.clone()) } else { .None } }
+    said ?? .Some("the DevTools do not answer")
+}
+
+/// Ends a browser and waits for it.
+fn Flow.close(mut f: Flow, b: Browsers, conn: u64) needs { crucibled.win.Sys, std.sys.Clock } {
+    f.tell(b, root(conn), "Browser.close", "{}")
+    b.order(.Reap { conn, to: f.number })
+    let over = f.wait(5 * SECOND) { it => if it is .Ended { conn: of } && of == conn { Option.Some(true) } else { .None } }
+    if over is .None { b.order(.Kill { conn }) }
+}
+
+/// Ends the browsers with `profile` and deletes everything they kept.
+fn Flow.clear(mut f: Flow, b: Browsers, profile: Cookies) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    // Held to the end, so that none of them starts again before.
+    b.launching.with_try { mut _ =>
+        for (place, conn) in b.kept.with({ mut it => it.running.filter { r => r.0.has(profile) } }) {
+            b.kept.with { mut it => it.running.retain { r => r.0 != place } }
+            f.close(b, conn)
+            b.kept.with { mut it =>
+                it.last.retain { l => l.0 != place }
+                it.held.retain { h => h != place }
+            }
+        }
+        let folders: Vec<str> = []
+        match profile {
+            .Incognito => (),
+            .Named(id) => folders.push("${b.folder}\\$PROFILES\\$id"),
+            .Usual => { for it in crucibled.win.entries(b.folder) { if it.name != PROFILES && it.name != PROGRAM && it.name != DOWNLOADS && it.name != GIVEN { folders.push("${b.folder}\\${it.name}") } } },
+        }
+        for folder in folders { empty(folder)? }
+    }
+}
+
+/// Deletes a folder, also if a program that just ended still holds a file in it for a moment.
+fn empty(folder: str) needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let left = 30u64
+    loop {
+        let failed: Option<std.sys.IoKind> = try {
+            std.sys.Fs.remove_tree(folder)?
+            .None
+        } catch { std.sys.IoError { kind, .. } => .Some(kind) }
+        let .Some(kind) = failed else { return }
+        if kind == .NotFound { return }
+        if left == 0 { fail internal("$kind") }
+        left -= 1
+        std.time.sleep(std.time.millis(100))
+    }
+}
+
+/// A browser that nobody watched or used this long stops. It starts again, with its logins, when it is needed.
+const IDLE: u64 = 15 * 60 * SECOND
+/// In milliseconds.
+const DAY: u64 = 86_400_000
+
+/// Deletes what is in `folder` for longer than `kept`.
+priv fn sweep(folder: str, today: u64, kept: u64) needs { crucibled.win.Sys, std.sys.Fs } {
+    for it in crucibled.win.entries(folder) {
+        if today.saturating_sub(it.changed) < kept { continue }
+        let path = "$folder\\${it.name}"
+        try { if it.kind == .Folder { std.sys.Fs.remove_tree(path)? } else { std.sys.Fs.remove(path)? } } catch { std.sys.IoError { .. } => () }
+    }
+}
+
+/// Stops browsers nobody uses, and deletes old pictures.
+fn Flow.tidy(mut f: Flow, b: Browsers, now: u64, today: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let idle = b.kept.with { mut it => it.idle(now) }
+    for place in idle {
+        let stopped = b.launching.with { mut _ =>
+            let stopped = b.running(place)
+            b.kept.with { mut it =>
+                it.running.retain { r => r.0 != place }
+                it.used.retain { u => u.place != place }
+                it.last.retain { l => l.0 != place }
+            }
+            stopped
+        }
+        if stopped is .Some(conn) { f.close(b, conn) }
+    }
+    b.kept.with { mut it =>
+        let alive = it.alive.clone()
+        it.stays.retain { s => alive.contains(s.1.conn) }
+    }
+    for folder in [DOWNLOADS, GIVEN] { sweep("${b.folder}\\$folder", today, DAY) }
+    let days = b.kept.with { mut it => it.shots }
+    if days > 0 { sweep(b.shots, today, DAY * days.to_u64()) }
+}
+
+/// How the addresses of pages start that are no tabs of the user's.
+const CLOSET: str = "about:blank#crucible-"
+
+fn Flow.tabs(mut f: Flow, b: Browsers, conn: u64) -> Vec<Tab> needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let found = f.call(b, root(conn), "Target.getTargets", "{}")?
+    crucibled.read.all(found, "targetInfos") { it =>
+        let url = crucibled.read.text(it, "url")
+        if !crucibled.read.says(it, "type", "page") || std.text.starts_with(url, CLOSET) { .None } else {
+            let opener = crucibled.read.text(it, "openerId")
+            .Some(Tab { id: crucibled.read.text(it, "targetId"), url, title: crucibled.read.text(it, "title"), opener: if opener == "" { .None } else { .Some(opener) } })
+        }
+    }
+}
+
+fn Flow.attach(mut f: Flow, b: Browsers, conn: u64, tab: str) -> str needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
+    let attached = f.call(b, root(conn), "Target.attachToTarget", "{\"targetId\":${std.json.encode(tab)},\"flatten\":true}")?
+    crucibled.read.some(attached, "sessionId") ?? fail internal("no session for the tab")
+}
+
+/// What a client does with a browser. Gives its tabs, and the one that was opened.
+fn Flow.act(mut f: Flow, common: crucibled.common.Common, place: Place, act: Act) -> (Vec<Tab>, Option<str>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    if act == .Install {
+        // One at a time: a second asks after the first is done, and finds it there.
+        common.browser.installing.with_try { mut _ => fetch(common)? }
+    }
+    let conn = f.of(common, place)?
+    let (opened, closed): (Option<str>, str) = (.None, "")
+    match act {
+        .List | .Install => (),
+        .Open(url) => opened = crucibled.read.some(f.call(common.browser, root(conn), "Target.createTarget", "{\"url\":${std.json.encode(address(url))}}")?, "targetId"),
+        .Hold(held) => common.browser.kept.with { mut it =>
+            it.held.retain { h => h != place }
+            if held { it.held.push(place.clone()) }
+        },
+        .Close(tab) => {
+            let _ = f.ask(common.browser, root(conn), "Target.closeTarget", "{\"targetId\":${std.json.encode(tab)}}", PATIENCE)?
+            closed = tab.clone()
+        },
+    }
+    let all = f.tabs(common.browser, conn)?
+    // Chromium may still name it for a moment.
+    all.retain { it => it.id != closed }
+    f.forget_films(common.browser, place, all)
+    if all.len() == 0 {
+        // A browser without a page is of no use to anyone.
+        let _ = f.ask(common.browser, root(conn), "Target.createTarget", "{\"url\":\"about:blank\"}", PATIENCE)?
+        all = f.tabs(common.browser, conn)?
+    }
+    (all, opened)
+}
+
+@derive(std.Eq)
+enum Act { List, Open(str), Close(str), Install, Hold(bool) }
+
+fn Act.read(it: std.json.Cursor) -> Act fails { std.json.Bad, std.Malformed } {
+    match it.field("act")?.as_str()? {
+        "list" => .List,
+        "open" => .Open(it.field("url")?.as_str()?),
+        "close" => .Close(it.field("tab")?.as_str()?),
+        "install" => .Install,
+        "hold" => .Hold(it.field("held")?.as_bool()?),
+        _ => fail std.Malformed { at: 0 },
+    }
+}
+
+/// What the user wrote into the address bar, as an address: without a scheme, local ones are plain HTTP. The full path of a
+/// file is one too.
+fn address(written: str) -> str {
+    let written = std.text.trim(written)
+    if std.path.OsPath.from_str(written).is_absolute() { return file_address(written) }
+    if std.text.contains(written, "://") || std.text.starts_with(written, "about:") || std.text.starts_with(written, "data:") { return written }
+    let end = std.text.find_byte_from(written, 0, { it => it == '/' || it == '?' || it == '#' }) ?? written.len()
+    let host = written[0..end]
+    let colon = std.text.rfind(host, ":") catch { std.NotFound { .. } => host.len() }
+    let name = host[0..colon].clone()
+    let local = name == "localhost" || name == "127.0.0.1" || name == "[::1]" || name == "0.0.0.0" || std.text.ends_with(name, ".localhost")
+    "${if local { "http" } else { "https" }}://$written"
+}
+
+priv fn file_address(path: str) -> str {
+    // Windows writes full paths in a longer way too.
+    let path = std.text.replace(if std.text.starts_with(path, r"\\?\") { path[4..path.len()].clone() } else { path.clone() }, "\\", "/")
+    let out = std.text.Builder.new()
+    out.push_str(if std.text.starts_with(path, "/") { "file://" } else { "file:///" })
+    for i in 0..path.len() {
+        let it = path.byte(i)
+        let plain = it >= '0' && it <= '9' || it >= 'A' && it <= 'Z' || it >= 'a' && it <= 'z' || it == '/' || it == ':' || it == '-' || it == '.' || it == '_' || it == '~'
+        if plain { out.push_byte(it) } else { out.push_str("%${std.text.upper(std.enc.hex_str([it]))}") }
+    }
+    out.finish()
+}
+
+test "a written address gets a scheme" {
+    for (written, meant) in [
+        ("localhost:3000", "http://localhost:3000"), (" 127.0.0.1:8080/api?x=1 ", "http://127.0.0.1:8080/api?x=1"),
+        ("app.localhost/", "http://app.localhost/"), ("example.com", "https://example.com"), ("http://example.com", "http://example.com"),
+        ("about:blank", "about:blank"), (r"C:\my site\ä#1.html", "file:///C:/my%20site/%C3%A4%231.html"),
+    ] { assert address(written) == meant }
+}

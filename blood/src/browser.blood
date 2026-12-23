@@ -1,0 +1,258 @@
+/// A browser per project, without a window: Chromium, driven over the DevTools protocol. A window watches one of its tabs
+/// as pictures and sends back what the user does there, so `localhost` always means this computer. As in Rust
+/// (`apps/daemon/src/browser.rs`).
+///
+/// One thread, the hub, has all connections to browsers and never waits for anything else. Each thing to be done is a flow
+/// of its own: it asks through the hub and only ever waits at its mailbox. The loop of the daemon passes on what they say.
+namespace crucibled.browser
+
+/// Whose browser it is: the project's, with the user's logins there, or one thread's own, which starts empty and is gone
+/// once it stops.
+@derive(std.Eq)
+pub enum Place {
+    Project(Option<str>),
+    Own(str),
+    /// The same for all projects.
+    Named(str),
+    Incognito,
+    /// For pages that agents wrote. Nobody sees it.
+    Pages,
+}
+
+/// Whose browser `thread` of `project` uses: its own if another agent gave it its task, unless the user shares the logins.
+pub fn Place.of(project: Option<str>, thread: str, given: bool, shared: bool) -> Place { if given && !shared { .Own(thread.clone()) } else { .Project(project.clone()) } }
+
+/// The same with another profile. A browser of a thread's own has none to change.
+pub fn Place.with(p: Place, profile: Cookies) -> Place {
+    if p is .Project(_) {
+        if profile is .Named(id) { return .Named(id.clone()) }
+        if profile == .Incognito { return .Incognito }
+    }
+    p.clone()
+}
+
+fn Place.has(p: Place, profile: Cookies) -> bool {
+    match profile {
+        .Usual => p is .Project(_),
+        .Incognito => p == .Incognito,
+        .Named(id) => p == Place.Named(id.clone()),
+    }
+}
+
+/// As text, and back.
+pub fn Place.write(p: Place) -> str {
+    match p {
+        .Project(id) => "project:${id ?? ""}",
+        .Own(id) => "own:$id",
+        .Named(id) => "named:$id",
+        .Incognito => "incognito:",
+        .Pages => "pages:",
+    }
+}
+
+pub fn Place.read(text: str) -> Place {
+    let at = std.text.find(text, ":") catch { std.NotFound { .. } => return .Project(.None) }
+    let id = text[at + 1..text.len()].clone()
+    match text[0..at] {
+        "own" => .Own(id),
+        "named" => .Named(id),
+        "incognito" => .Incognito,
+        "pages" => .Pages,
+        _ => .Project(if id == "" { .None } else { .Some(id) }),
+    }
+}
+
+/// A page as Chromium can be asked about it. Without a session it is the browser itself.
+@derive(std.Eq)
+pub struct Reach {
+    conn: u64,
+    session: str = "",
+    /// Whoever asks gives up once a dialog opens in this tab, for Chromium only answers after that is closed.
+    tab: str = "",
+}
+
+fn root(conn: u64) -> Reach { Reach { conn } }
+
+/// A dialog that holds a page. Who heard of it can answer it.
+struct Dialog { tab: str, reach: Reach, text: str, what: Asking }
+
+/// When a browser was last used, and how many of its tabs windows watch.
+struct Used { place: Place, at: u64, watched: u64 }
+
+/// A recording, and the flow that makes it. The user ends it, or an agent.
+struct Film { place: Place, tab: str, by_user: bool, conn: u64, flow: u64 }
+
+/// What all flows know. The lock is only held for a moment.
+struct Kept {
+    running: Vec<(Place, u64)>,
+    /// The connections that are not gone.
+    alive: Vec<u64>,
+    /// The tab the agents of a project used last.
+    last: Vec<(Place, str)>,
+    /// The browsers the user controls now, which agents wait for.
+    held: Vec<Place>,
+    used: Vec<Used>,
+    /// The tabs agents used, which Crucible stays attached to.
+    stays: Vec<(str, Reach)>,
+    /// The dialogs that are open now, whoever heard of them.
+    dialogs: Vec<Dialog>,
+    films: Vec<Film>,
+    /// How videos look that begin from now on.
+    videos: crucibled.overview.Videos,
+    /// For how many days pictures for agents stay. Zero is forever.
+    shots: u32,
+    /// How agents want tabs to look that no window shows yet.
+    wishes: Vec<(str, Wish)>,
+    /// The tabs that windows show now, each as often as it is.
+    seen: Vec<str>,
+}
+
+fn Kept.new() -> Kept {
+    Kept {
+        running: [], alive: [], last: [], held: [], used: [], stays: [], dialogs: [], films: [], videos: crucibled.overview.Videos {}, shots: 1, wishes: [], seen: [],
+    }
+}
+
+pub struct Browsers {
+    folder: str,
+    /// Where pictures for agents go.
+    shots: str,
+    kept: std.sync.Mutex<Kept>,
+    /// Held while a browser starts, or is cleared.
+    launching: std.sync.Mutex<bool>,
+    staying: std.sync.Mutex<bool>,
+    filming: std.sync.Mutex<bool>,
+    installing: std.sync.Mutex<bool>,
+    /// So many pages are drawn at once.
+    drawing: std.sync.Semaphore,
+    numbers: std.sync.Atomic<u64>,
+    orders: std.sync.Channel<Order>,
+    /// The hub waits at a port as soon as there is something to do.
+    hub: std.sync.Mutex<Option<crucibled.win.Bell>>,
+    posts: std.sync.Channel<Post>,
+    /// Says that all browsers have ended.
+    gone: std.sync.Channel<bool>,
+    bell: crucibled.win.Bell,
+}
+
+/// Something for a window, which the loop passes on.
+pub struct Post {
+    pub client: u64,
+    pub channel: u32,
+    pub payload: std.bytes.Bytes,
+    /// Chromium draws the next picture once it hears that this one was passed on.
+    ack: Option<Ack> = Option.None,
+    /// A flow that goes on once the window took this.
+    room: u64 = 0,
+}
+
+struct Ack { conn: u64, session: str, number: i64 }
+
+pub fn Browsers.open(data: str, bell: crucibled.win.Bell) -> Browsers {
+    Browsers {
+        folder: "$data\\browser", shots: "$data\\browser-pictures",
+        kept: std.sync.Mutex.new(Kept.new()),
+        launching: std.sync.Mutex.new(false),
+        staying: std.sync.Mutex.new(false),
+        filming: std.sync.Mutex.new(false),
+        installing: std.sync.Mutex.new(false),
+        drawing: std.sync.Semaphore.new(2),
+        numbers: std.sync.Atomic.new(0u64),
+        orders: std.sync.Channel.new<Order>(0),
+        hub: std.sync.Mutex.new<Option<crucibled.win.Bell>>(.None),
+        posts: std.sync.Channel.new<Post>(0),
+        gone: std.sync.Channel.new<bool>(0),
+        bell,
+    }
+}
+
+pub fn Browsers.close(move b: Browsers) {
+    let Browsers { kept, launching, staying, filming, installing, orders, hub, posts, gone, .. } = move b
+    let _ = std.sync.Mutex.into_inner(move kept)
+    let _ = std.sync.Mutex.into_inner(move launching)
+    let _ = std.sync.Mutex.into_inner(move staying)
+    let _ = std.sync.Mutex.into_inner(move filming)
+    let _ = std.sync.Mutex.into_inner(move installing)
+    let _ = std.sync.Mutex.into_inner(move hub)
+    std.sync.Channel.release(move orders)
+    std.sync.Channel.release(move posts)
+    std.sync.Channel.release(move gone)
+}
+
+/// A number that nothing else has: a flow, a connection or a question to a browser.
+fn Browsers.number(b: Browsers) -> u64 { b.numbers.fetch_add(1, .Relaxed) + 1 }
+
+fn Browsers.order(b: Browsers, move it: Order) needs { crucibled.win.Sys } {
+    let _ = b.orders.send(move it)
+    // Until there is a bell, the hub waits for orders themselves.
+    if (b.hub.with { mut bell => bell }) is .Some(bell) { bell.ring() }
+}
+
+/// Begins to do something, and says which flow does it.
+fn Browsers.begin(b: Browsers, move job: Job) -> u64 needs { crucibled.win.Sys } {
+    let number = b.number()
+    b.order(.Do { number, job })
+    number
+}
+
+fn Browsers.post(b: Browsers, move it: Post) needs { crucibled.win.Sys } {
+    let _ = b.posts.send(move it)
+    b.bell.ring()
+}
+
+/// Whether there was ever something to do. Then its programs have to be ended too.
+pub fn Browsers.is_busy(b: Browsers) -> bool { b.hub.with { mut bell => bell is .Some(_) } }
+
+/// Ends all browsers, but does not wait long for that.
+pub fn Browsers.end(b: Browsers) needs { crucibled.win.Sys } {
+    if !b.is_busy() { return b.orders.close() }
+    b.order(.End)
+    let _ = b.gone.recv_timeout(2_000_000_000)
+}
+
+/// How videos look and how long pictures stay from now on.
+pub fn Browsers.set(b: Browsers, videos: crucibled.overview.Videos, shots: Option<u32>) {
+    b.kept.with { mut it =>
+        it.videos = videos
+        it.shots = shots ?? 0
+    }
+}
+
+pub fn Browsers.tidy(b: Browsers) needs { crucibled.win.Sys } { let _ = b.begin(.Tidy) }
+
+/// Has what a client or an agent asked done.
+pub fn Browsers.run(b: Browsers, move errand: crucibled.errands.Errand) needs { crucibled.win.Sys } { let _ = b.begin(.Errand(errand)) }
+
+fn Browsers.is_alive(b: Browsers, conn: u64) -> bool { b.kept.with { mut it => it.alive.contains(conn) } }
+
+fn Browsers.dialog(b: Browsers, tab: str) -> Option<Dialog> {
+    b.kept.with { mut it => it.dialog(tab) }
+}
+
+/// The dialog of this tab is closed.
+fn Browsers.over(b: Browsers, tab: str) { b.kept.with { mut it => it.dialogs.retain { d => d.tab != tab } } }
+
+/// A browser is used now, and by so many windows more.
+fn Browsers.use_at(b: Browsers, place: Place, watched: i64) needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    b.kept.with { mut it => it.use_at(place, watched, now) }
+}
+
+fn internal(said: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: said.clone() } }
+fn missing(said: str) -> crucibled.Refusal { crucibled.Refusal { kind: "not_found", message: said.clone() } }
+
+/// What goes wrong with files, in words.
+fn trouble(it: std.sys.IoError) -> crucibled.Refusal { internal("${it.kind}") }
+
+test "a thread that another agent started has a browser of its own unless logins are shared" {
+    let project: Option<str> = .Some("p")
+    assert Place.of(project, "t", false, false) == Place.Project(project.clone()) && Place.of(project, "t", true, false) == Place.Own("t")
+    assert Place.of(project, "t", true, true) == Place.Project(project.clone())
+}
+
+test "a profile is the same in all projects" {
+    let (one, all): (Place, Place) = (.Project(.Some("p")), .Project(.None))
+    assert one.with(.Usual) == one && one.with(.Named("n")) == all.with(.Named("n")) && one.with(.Incognito) == Place.Incognito
+    assert Place.Own("t").with(.Named("n")) == Place.Own("t")
+    for it in [one, all, Place.Own("t"), Place.Named("n"), Place.Incognito, Place.Pages] { assert Place.read(it.write()) == it }
+}

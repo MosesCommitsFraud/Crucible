@@ -46,6 +46,7 @@ pub struct Common {
     pub adding: std.sync.Mutex<bool>,
     /// What is known of the programs of the agents.
     pub installs: std.sync.Mutex<crucibled.installs.Installs>,
+    pub browser: crucibled.browser.Browsers,
     /// What only the loop knows or can do, and its answers.
     pub questions: std.sync.Channel<Question>,
     pub answers: std.sync.Channel<Answer>,
@@ -89,6 +90,8 @@ pub enum Question {
     Write(crucibled.guides.Work),
     /// Has a command carried out.
     Run { body: str },
+    /// Shows a page in the conversation of a thread that works.
+    Show { thread: str, page: crucibled.model.Page },
     /// What a request for a secret asks for.
     Wish { request: str },
     /// The threads that the agent of one may read, and what is being said right now.
@@ -152,6 +155,7 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
         clones: std.sync.Mutex.new<Vec<crucibled.clones.Running>>([]),
         adding: std.sync.Mutex.new(false),
         installs: std.sync.Mutex.new(crucibled.installs.Installs.new()),
+        browser: crucibled.browser.Browsers.open(folder, bell),
         granted: std.sync.Mutex.new<Vec<u64>>([]),
         over: std.sync.Mutex.new(false),
         turn: std.sync.Mutex.new(false),
@@ -160,9 +164,10 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
 }
 
 pub fn Common.close(move c: Common) {
-    let Common { machines, afar, secrets, asking, quotas, services, forge, listed, registry, installing, reading, signing, stored, cleaning, pulling, llama, strain, guides, clones, adding, installs, granted, over, questions, answers, turn, .. } = move c
+    let Common { machines, afar, secrets, asking, quotas, services, forge, listed, registry, installing, reading, signing, stored, cleaning, pulling, llama, strain, guides, clones, adding, installs, browser, granted, over, questions, answers, turn, .. } = move c
     let _ = std.sync.Mutex.into_inner(move machines)
     std.sync.Channel.release(move afar)
+    crucibled.browser.Browsers.close(move browser)
     let _ = std.sync.Mutex.into_inner(move secrets)
     let _ = std.sync.Mutex.into_inner(move asking)
     let _ = std.sync.Mutex.into_inner(move quotas)

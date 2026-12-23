@@ -36,9 +36,11 @@ pub struct Hands {
     priv asking: bool,
     /// The pull requests that are asked about now and then.
     priv rounds: crucibled.watch.Rounds,
+    /// Where clients watch tabs of browsers.
+    pub screens: crucibled.browser.Screens,
 }
 
-pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [], errands: [], away: 0, guides: [], guiding: 0, news: [], asking: false, rounds: crucibled.watch.Rounds.new() } }
+pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [], errands: [], away: 0, guides: [], guiding: 0, news: [], asking: false, rounds: crucibled.watch.Rounds.new(), screens: crucibled.browser.Screens.new() } }
 
 /// Keeping the files takes at most so long. After that, the agent begins without it.
 priv const PATIENCE: u64 = 10_000
@@ -51,7 +53,7 @@ priv const UNKEPT: str = "The files as they were before this turn were not kept.
 
 /// Takes in what a client asked, if it is something for the workers.
 pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, payload: [u8], common: crucibled.common.Common, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> bool
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     if asked.call != "within" { return h.take(client, asked, payload, .None, common, agents, mut engine)? }
     let ask = asked.message.field("ask")?
     let call = ask.field("call")?.as_str()?
@@ -61,9 +63,10 @@ pub fn Hands.ask(mut h: Hands, client: u64, asked: crucibled.messages.Asked, pay
 
 /// With `within`, another repository of the thread's project is meant.
 priv fn Hands.take(mut h: Hands, client: u64, asked: crucibled.messages.Asked, payload: [u8], within: Option<str>, common: crucibled.common.Common, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> bool
-    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
     if crucibled.errands.ask(client, asked, payload, within, common, agents, mut engine)? is .Some(errand) {
-        h.errands.push(errand)
+        // At once, so that nothing overtakes it that is about the same tab.
+        if crucibled.browser.is_about(errand) { h.browse(errand, common) } else { h.errands.push(errand) }
         return true
     }
     let .Some(way) = crucibled.desk.way_of(asked.call) else { return false }
@@ -326,7 +329,7 @@ pub fn Hands.serve(mut h: Hands, mut terminals: crucibled.terminals.Terminals) {
 }
 
 /// Lets the workers begin with what can be done now, and end what nobody waits for.
-pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, errands: std.sync.Channel<crucibled.errands.Errand>, stops: std.sync.Mutex<Vec<u64>>, common: crucibled.common.Common) {
+pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, errands: std.sync.Channel<crucibled.errands.Errand>, stops: std.sync.Mutex<Vec<u64>>, common: crucibled.common.Common) needs { crucibled.win.Sys } {
     stops.with { mut all => if all.len() != h.stopped.len() { all = h.stopped.clone() } }
     for job in move h.desk.next() { if job.work is .Hold { common.grant(job.number) } else { let _ = jobs.send(move job) } }
     while h.guides.len() > 0 && h.guiding < crucibled.guides.AT_ONCE {
@@ -335,6 +338,10 @@ pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, erra
         h.errands.push(next)
     }
     for it in move std.mem.take(mut h.errands) {
+        if crucibled.browser.is_about(it) {
+            h.browse(it, common)
+            continue
+        }
         // One waits here for the other, and not where somebody could do something else.
         if it.call == "install" && !crucibled.installs.take(common) {
             h.errands.push(it)
@@ -348,6 +355,11 @@ pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, erra
         h.away += 1
         let _ = common.afar.send(crucibled.errands.Errand { client: 0, id: 0, call: "look_at_machine", payload: std.bytes.Bytes.new(), known: .Machine(it.clone()) })
     }
+}
+
+priv fn Hands.browse(mut h: Hands, move errand: crucibled.errands.Errand, common: crucibled.common.Common) needs { crucibled.win.Sys } {
+    h.away += 1
+    common.browser.run(errand)
 }
 
 pub fn Hands.is_busy(h: Hands) -> bool { h.desk.is_busy() || h.away > 0 }
@@ -388,6 +400,12 @@ pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals
             .Hold(uses) => .Number(h.desk.hold(uses.map { it => it.again() })),
             .Free(number) => {
                 h.desk.done(number)
+                .Done
+            },
+            .Show { thread, page } => {
+                if !engine.state.works(thread) { fail crucibled.conflict("this belongs to a running turn") }
+                engine.ids.renew()
+                engine.hear(thread, .Item { id: engine.ids.next(), kind: .Page(page.clone()) })
                 .Done
             },
             .Describing { thread } => .Describing(agents.describing(mut engine, crucibled.model.id(thread)?)?),

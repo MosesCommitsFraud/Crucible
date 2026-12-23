@@ -62,6 +62,9 @@ priv fn frame(channel: u32, payload: [u8], mut out: std.bytes.Bytes) {
     out.push_bytes(payload)
 }
 
+/// Whether a screen is shown on this channel, or was until its server ended.
+pub fn Screens.shows(s: Screens, client: u64, channel: u32) -> bool { s.at(client, channel) is .Some(_) }
+
 /// Takes a channel for something that is shown there. None if it is in use.
 pub fn Screens.reserve(mut s: Screens, client: u64, channel: u32, spot: Option<crucibled.machines.Spot>, terminals: crucibled.terminals.Terminals) -> Option<u64> {
     if channel == crucibled.frame.CONTROL || s.at(client, channel) is .Some(_) || terminals.shows(client, channel) { return .None }
@@ -80,7 +83,9 @@ pub fn Screens.ask(mut s: Screens, client: u64, asked: crucibled.messages.Asked,
                 .Some(crucibled.machines.Spot { machine: asked.message.field("machine")?.as_str()?, vm: asked.message.opt_str("vm")? })
             }
             let vm = if asked.call == "watch_screen" { asked.message.field("vm")?.as_str()? } else { "" }
-            let number = s.reserve(client, asked.message.field("channel")?.as_u64()?.to_u32(), spot, terminals) ?? fail crucibled.invalid("this channel is taken")
+            let channel = asked.message.field("channel")?.as_u64()?.to_u32()
+            if hands.screens.shows(client, channel) { fail crucibled.invalid("this channel is taken") }
+            let number = s.reserve(client, channel, spot, terminals) ?? fail crucibled.invalid("this channel is taken")
             hands.send(crucibled.errands.Errand { client, id: asked.id, call: asked.call.clone(), payload: std.bytes.Bytes.new(), known: .Screen { number, vm, spot } })
         },
         "unwatch_screen" => {

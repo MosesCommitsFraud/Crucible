@@ -57,6 +57,7 @@ pub shareable extern service Sys {
     fn attribute(list: Option<Raw>, flags: u32, which: u64, value: Option<Raw>, size: u64, before: Option<Raw>, after: Option<Raw>) -> i32 = "UpdateProcThreadAttribute";
     fn forget_attributes(list: Option<Raw>) = "DeleteProcThreadAttributeList";
     fn real_name(file: u64, @ptr mut into: [u16], most: u32, how: u32) -> u32 = "GetFinalPathNameByHandleW";
+    fn message(how: u32, source: Option<Raw>, code: u32, language: u32, @ptr mut into: [u16], most: u32, words: Option<Raw>) -> u32 = "FormatMessageW";
     fn connections(@ptr mut into: [u32], mut size: u32, sorted: i32, family: u32, which: u32, reserved: u32) -> u32 = "GetExtendedTcpTable";
     fn open_process(access: u32, inherits: i32, pid: u32) -> u64 = "OpenProcess";
     fn about_process(process: u64, what: i32, @ptr mut into: [u64], length: u32, wrote: Option<Raw>) -> i32 = "NtQueryInformationProcess";
@@ -253,6 +254,13 @@ pub fn is_locked(path: str) -> bool needs { Sys } {
     let free = Sys.lock_file(file, 3, 0, 0xFFFF_FFFF, 0xFFFF_FFFF, mut at) != 0
     let _ = Sys.close_handle(file)
     !free
+}
+
+/// What Windows says to a number of its own, in the language of the user, as the daemon in Rust passes it on.
+pub fn told(code: u32) -> str needs { Sys } {
+    let into: Vec<u16> = Vec.filled(2048, 0u16)
+    let length = Sys.message(0x1200, .None, code, 0, mut into, 2048, .None).to_u64()
+    "${std.text.trim(std.utf16.utf16_to_utf8_lossy(into[0..std.num.min(length, 2048)]))} (os error $code)"
 }
 
 /// Where a file or folder really is, once all links are followed.

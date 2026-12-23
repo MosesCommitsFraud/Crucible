@@ -39,6 +39,7 @@ Package {
             "DeleteProcThreadAttributeList",
             "PostQueuedCompletionStatus",
             "GetFinalPathNameByHandleW",
+            "FormatMessageW",
             "GetExtendedTcpTable",
             "OpenProcess",
             "NtQueryInformationProcess",

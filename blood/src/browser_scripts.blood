@@ -1,0 +1,544 @@
+/// What runs in the pages of a browser. The same as in Rust (`apps/daemon/src/browser/*.js`).
+namespace crucibled.browser
+
+/// Keeps the press on a menu from opening it: Chromium draws the menu beside the page, where no picture shows it.
+const GUARD: str = r#"(x, y, optionLimit) => {
+  let element = document.elementFromPoint(x, y);
+  while (element && element.shadowRoot) {
+    const inner = element.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === element) break;
+    element = inner;
+  }
+  if (element && element.tagName === "OPTION") element = element.closest("select");
+  if (!element || element.tagName !== "SELECT") return null;
+  if (element.multiple || element.size > 1 || element.matches(":disabled")) return null;
+  // A customizable select draws its picker in the page, where the stream already shows it.
+  if (
+    getComputedStyle(element).appearance === "base-select" &&
+    getComputedStyle(element, "::picker(select)").appearance === "base-select"
+  )
+    return null;
+  if (element.options.length > optionLimit) return null;
+  const state = { select: element, pressed: false, cancelled: false };
+  let settled = false;
+  const settle = (event) => {
+    if (settled || !event.composedPath().includes(element)) return;
+    settled = true;
+    state.pressed = !event.defaultPrevented;
+    Event.prototype.preventDefault.call(event);
+    if (state.pressed) element.focus({ preventScroll: true });
+  };
+  // A page that stops the press keeps it from the bubbling guard, so stopping it settles it;
+  // the page may still cancel it afterwards, which cancelled records.
+  const watch = (event) => {
+    event.preventDefault = function () {
+      if (this.composedPath().includes(element)) state.cancelled = true;
+      return Event.prototype.preventDefault.call(this);
+    };
+    for (const name of ["stopPropagation", "stopImmediatePropagation"]) {
+      const stop = event[name];
+      event[name] = function () {
+        settle(this);
+        return stop.call(this);
+      };
+    }
+  };
+  addEventListener("mousedown", watch, true);
+  addEventListener("mousedown", settle);
+  state.stop = () => {
+    removeEventListener("mousedown", watch, true);
+    removeEventListener("mousedown", settle);
+  };
+  return state;
+}
+"#
+
+/// The options of the menu that was pressed.
+const OFFER: str = r#"function (labelLimit, optionLimit) {
+  const select = this.select;
+  // Page handlers ran in between: they may have added options or removed the select.
+  if (!this.pressed || this.cancelled || !select.isConnected || !select.ownerDocument.defaultView) return null;
+  if (select.options.length > optionLimit) return null;
+  const { left, top, width, height } = select.getBoundingClientRect();
+  const view = select.ownerDocument.defaultView;
+  const shown = (element) => !element.hidden && view.getComputedStyle(element).display !== "none";
+  this.offered = Array.from(select.options).filter(
+    (option) => shown(option) && (option.parentElement.tagName !== "OPTGROUP" || shown(option.parentElement)),
+  );
+  return {
+    options: this.offered.map((option) => ({
+      label: Array.from(option.label).slice(0, labelLimit).join(""),
+      disabled: option.matches(":disabled"),
+    })),
+    selectedIndex: this.offered.indexOf(select.options[select.selectedIndex]),
+    x: left,
+    y: top,
+    width,
+    height,
+  };
+}
+"#
+
+/// Chooses one of them.
+const CHOOSE: str = r#"function (index) {
+  const { select, offered } = this;
+  const option = offered && offered[index];
+  if (!option || !option.isConnected || !select.ownerDocument.defaultView || option.closest("select") !== select) return;
+  if (option.matches(":disabled") || select.matches(":disabled") || option.selected) return;
+  option.selected = true;
+  select.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+"#
+
+/// Notes what the user copies, where the page cannot see it: the clipboard here is not the user's.
+const COPIES: str = r#"(() => {
+  let keying = false;
+  // One entry per copy or cut key, oldest first, so a later key cannot overwrite an unread copy.
+  const copies = [];
+  // The same Ctrl or Cmd + C or X that editingCommand sends as copy or cut.
+  addEventListener("keydown", (event) => {
+    if (!event.isTrusted || event.altKey || event.ctrlKey === event.metaKey) return;
+    const key = event.key.toLowerCase();
+    if (key !== "c" && key !== "x") return;
+    keying = true;
+    copies.push({ at: Date.now(), text: "" });
+    setTimeout(() => { keying = false; });
+  }, true);
+  const selection = () => {
+    let field = document.activeElement;
+    while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
+    if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.selectionStart !== null)
+      return field.value.slice(field.selectionStart, field.selectionEnd ?? field.selectionStart);
+    return String(document.getSelection() ?? "");
+  };
+  const record = (text) => {
+    const copy = copies.at(-1);
+    if (copy) copy.text = String(text ?? "").slice(0, 1048576);
+  };
+  // Capturing at window runs before page handlers can stop the event, and
+  // before cut removes the selection.
+  const snapshot = (event) => {
+    if (keying && event.isTrusted) record(selection());
+  };
+  // Bubbling back to window picks up text a page handler set instead.
+  const replace = (event) => {
+    if (keying && event.isTrusted && event.defaultPrevented) record(event.clipboardData?.getData("text/plain"));
+  };
+  for (const type of ["copy", "cut"]) {
+    addEventListener(type, snapshot, true);
+    addEventListener(type, replace);
+  }
+  // A key's copy was keyed between its dispatch and acknowledgement; older copies are stale.
+  globalThis.takeCopy = (since, until) => {
+    while (copies.length > 0 && copies[0].at < since) copies.shift();
+    return copies[0] && copies[0].at <= until ? copies.shift().text : "";
+  };
+})();
+"#
+
+/// Marks the next place with the words, and tells how many there are.
+const FIND: str = r#"(words, back, on) => {
+  const chosen = getSelection();
+  if (!words) {
+    chosen?.removeAllRanges();
+    return [0, 0];
+  }
+  if (!on && chosen?.rangeCount) chosen.collapseToStart();
+  // Around the end, and also in frames.
+  if (!window.find(words, false, back, true, false, true, false)) return [0, 0];
+
+  // The text as one reads it, and where in it the hit begins.
+  const flat = (text) => text.toLowerCase().replace(/\s+/g, " ");
+  const found = getSelection();
+  const hit = found?.rangeCount ? found.getRangeAt(0) : null;
+  let said = "";
+  let place = -1;
+  let follows = false;
+  let last = null;
+  const texts = document.createTreeWalker(document.body ?? document, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const node = texts.currentNode;
+    const inside = node.parentElement;
+    if (!inside?.checkVisibility({ visibilityProperty: true })) continue;
+    let block = inside;
+    while (block && getComputedStyle(block).display.startsWith("inline")) block = block.parentElement;
+    if (block !== last) said += "\n";
+    last = block;
+    if (follows) place = said.length;
+    follows = false;
+    if (node === hit?.startContainer) {
+      if (hit.startOffset < node.data.length) {
+        place = said.length + flat(node.data.slice(0, hit.startOffset)).length;
+      } else {
+        follows = true;
+      }
+    }
+    said += flat(node.data);
+  }
+
+  const wanted = flat(words);
+  let count = 0;
+  let active = 0;
+  for (let at = said.indexOf(wanted); at >= 0; at = said.indexOf(wanted, at + wanted.length)) {
+    count += 1;
+    if (at <= place) active = count;
+  }
+  // What is only in a frame is not counted.
+  return [Math.max(count, 1), active];
+}
+"#
+
+/// Draws a picture as a PNG of 32 by 32.
+const DRAW_ICON: str = r"(async (address, kind, data) => {
+  const SIDE = 32;
+  if (address.startsWith('data:')) {
+    const comma = address.indexOf(',');
+    const head = address.slice(5, comma).split(';');
+    const body = decodeURIComponent(address.slice(comma + 1));
+    kind = head[0];
+    data = head.at(-1).trim() === 'base64' ? body : btoa(String.fromCharCode(...new TextEncoder().encode(body)));
+  }
+  const bytes = Uint8Array.from(atob(data), it => it.charCodeAt(0));
+  const file = new Blob([bytes], { type: kind || (bytes[0] === 0x3c ? 'image/svg+xml' : 'image/x-icon') });
+  let picture;
+  try {
+    picture = await createImageBitmap(file);
+  } catch {
+    // Only an image element reads a drawing.
+    const at = URL.createObjectURL(file);
+    picture = new Image(SIDE, SIDE);
+    picture.src = at;
+    try {
+      await picture.decode();
+    } finally {
+      URL.revokeObjectURL(at);
+    }
+  }
+  const [wide, high] = [picture.width, picture.height];
+  const times = Math.min(SIDE / wide, SIDE / high);
+  const canvas = new OffscreenCanvas(SIDE, SIDE);
+  const pen = canvas.getContext('2d');
+  pen.imageSmoothingQuality = 'high';
+  pen.drawImage(picture, (SIDE - wide * times) / 2, (SIDE - high * times) / 2, wide * times, high * times);
+  const drawn = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+  return btoa(String.fromCharCode(...drawn));
+})
+"
+
+/// Tells what is pressed in a page, from a world of its own that the page does not see.
+const INPUT: str = r"(mac => {
+  if (window !== top || window.crucibleTellsInput) return;
+  window.crucibleTellsInput = true;
+  const tell = said => window.crucibleInput?.(JSON.stringify(said));
+  const SIGNS = {
+    Enter: '↵', Tab: '⇥', Backspace: '⌫', Delete: '⌦', Escape: 'Esc',
+    ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ' ': 'Space',
+  };
+  const NAMES = [
+    ['ctrlKey', 'Control', '⌃', 'Ctrl'], ['altKey', 'Alt', '⌥', 'Alt'],
+    ['shiftKey', 'Shift', '⇧', 'Shift'], ['metaKey', 'Meta', '⌘', 'Win'],
+  ];
+  // Where the kind of the field cannot be seen, it counts as one for a password.
+  const secret = () => {
+    let at = document.activeElement;
+    while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+    return at?.tagName === 'IFRAME' || at?.tagName.includes('-') || at?.getAttribute('type')?.toLowerCase() === 'password';
+  };
+  addEventListener('keydown', event => {
+    if (secret() || ['Dead', 'Process', 'Unidentified', ''].includes(event.key)) return tell({ key: null });
+    const held = NAMES.filter(([on, key]) => event[on] || event.key === key).map(it => mac ? it[2] : it[3]);
+    if (!NAMES.some(it => it[1] === event.key)) {
+      held.push(SIGNS[event.key] ?? (event.key.length === 1 ? event.key.toUpperCase() : event.key));
+    }
+    tell({ key: held.join(mac ? '' : ' + ') });
+  }, true);
+  addEventListener('keyup', () => tell({ up: true }), true);
+  addEventListener('blur', () => { tell({ up: true }); tell({ released: true }); });
+  let down = false;
+  const at = (event, more) => tell({ x: event.clientX, y: event.clientY, ...more });
+  addEventListener('pointerdown', event => { down = true; at(event); }, true);
+  addEventListener('pointermove', event => { if (down) at(event); }, true);
+  for (const over of ['pointerup', 'pointercancel']) {
+    addEventListener(over, event => { if (down) { down = false; at(event, { released: true }); } }, true);
+  }
+})
+"
+
+/// What the page names as its icons, and where one is if it names none.
+const NAMED: str = r#"JSON.stringify([...document.querySelectorAll('link[rel~="icon" i]')].map(it => it.href)
+    .concat(/^https?:$/.test(location.protocol) ? location.origin + '/favicon.ico' : []).slice(0, 8))"#
+
+/// Calls `crucibleTitleTold` for every change of the title.
+const TELL_TITLE: str = r"(() => {
+    if (window.crucibleTellsTitle) return;
+    window.crucibleTellsTitle = true;
+    let told = document.title;
+    const tell = () => {
+        if (document.title !== told && window.crucibleTitleTold) {
+            told = document.title;
+            window.crucibleTitleTold(told);
+        }
+    };
+    new MutationObserver(tell).observe(document, { subtree: true, childList: true, characterData: true });
+})()"
+
+/// The name of the error on Chromium's own page about it.
+const ERROR_CODE: str = r"document.querySelector('.error-code')?.textContent ?? ''"
+
+/// Numbers what can be pressed or written into, and tells the page in lines.
+const OUTLINE: str = r#"(() => {
+  document.querySelectorAll('[data-crucible]').forEach(it => it.removeAttribute('data-crucible'));
+  const found = document.querySelectorAll('a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[contenteditable=""],[contenteditable=true],[onclick]');
+  const lines = [];
+  let number = 0;
+  for (const it of found) {
+    const place = it.getBoundingClientRect();
+    const look = getComputedStyle(it);
+    if (place.width === 0 || place.height === 0 || look.visibility === 'hidden' || look.display === 'none') continue;
+    number += 1;
+    it.setAttribute('data-crucible', number);
+    const tag = it.tagName.toLowerCase();
+    const kind = it.getAttribute('role') || (tag === 'input' ? 'input ' + (it.type || 'text') : tag);
+    const name = (it.getAttribute('aria-label') || it.innerText || it.value || it.placeholder || it.title || it.getAttribute('href') || '')
+      .trim().replace(/\s+/g, ' ').slice(0, 80);
+    lines.push('[' + number + '] ' + kind + (name ? ' "' + name + '"' : ''));
+  }
+  const text = (document.body ? document.body.innerText : '').replace(/\n{3,}/g, '\n\n');
+  return JSON.stringify({ title: document.title, url: location.href, text, elements: lines });
+})()"#
+
+/// A new tab first shows an empty page, which is not the one that was asked for.
+const EMPTY: str = r"location.href === 'about:blank' && performance.now() < 3000"
+
+/// Chooses options of a `<select>` by value or label. Gives the labels that are chosen then, or null.
+const SELECT: str = r"function (wanted) {
+  if (!(this instanceof HTMLSelectElement) || this.disabled) return null;
+  const fits = option => !option.disabled && (wanted.includes(option.value) || wanted.includes(option.label.trim()));
+  const found = [...this.options].filter(fits);
+  if (found.length === 0) return null;
+  if (this.multiple) for (const it of this.options) it.selected = found.includes(it);
+  else found[0].selected = true;
+  this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  this.dispatchEvent(new Event('change', { bubbles: true }));
+  return [...this.selectedOptions].map(it => it.label);
+}"
+
+/// Nobody is there to answer these, and the page would wait.
+const NOBODY: str = r"window.alert = window.confirm = window.prompt = window.print = window.open = () => null"
+
+/// The height of the page once it has loaded and no longer changes.
+const HEIGHT: str = r"(async () => {
+    const wait = (time) => new Promise((done) => setTimeout(done, time));
+    if (document.readyState !== 'complete')
+        await Promise.race([new Promise((done) => addEventListener('load', done)), wait(4000)]);
+    await Promise.race([document.fonts.ready, wait(1000)]);
+    const height = () => Math.ceil(document.documentElement.getBoundingClientRect().height);
+    let last = height();
+    for (let round = 0; round < 8; round++) {
+        await wait(150);
+        const now = height();
+        if (now === last && round > 0) break;
+        last = now;
+    }
+    return height();
+})()"
+
+/// Turns pictures into a video, in a page that nobody sees.
+const RECORDER: str = r"(rate, most) => {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  const chunks = [];
+  const ARROW = new Path2D('M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z');
+  const RING = 400, PRESS = 600, KEY = 900;
+  const BLUE = '#2563eb';
+  let recorder = null, started = null, stopped = null;
+  let bytes = 0, full = false;
+  let frame = null, cursor = null, ring = null, timer = null;
+  let press = null, key = null;
+
+  const drawPress = (left, top, scale) => {
+    const over = press.released ? Math.min(1, (performance.now() - press.released) / PRESS) : 0;
+    if (over === 1) return void (press = null);
+    context.save();
+    context.strokeStyle = context.fillStyle = BLUE;
+    context.lineWidth = 2 * scale;
+    context.beginPath();
+    context.arc(left + press.x * scale, top + press.y * scale, 20 * scale * (1 + over / 2), 0, Math.PI * 2);
+    context.globalAlpha = 0.9 * (1 - over) * 0.15;
+    context.fill();
+    context.globalAlpha = 0.9 * (1 - over);
+    context.stroke();
+    context.restore();
+  };
+
+  const drawKey = (middle, bottom, room, scale) => {
+    if (key.until && performance.now() > key.until) return void (key = null);
+    context.save();
+    context.font = `500 ${26 * scale}px system-ui, sans-serif`;
+    const wide = Math.min(room - 32 * scale, context.measureText(key.label).width + 36 * scale);
+    const high = 54 * scale, top = bottom - 24 * scale - high;
+    context.fillStyle = 'rgba(32,32,34,.86)';
+    context.beginPath();
+    context.roundRect(middle - wide / 2, top, wide, high, 14 * scale);
+    context.fill();
+    context.fillStyle = 'white';
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(key.label, middle, top + high / 2, wide - 24 * scale);
+    context.restore();
+  };
+
+  const paint = () => {
+    if (!frame) return;
+    const fit = Math.min(canvas.width / frame.width, canvas.height / frame.height);
+    const wide = frame.width * fit, high = frame.height * fit;
+    const left = (canvas.width - wide) / 2, top = (canvas.height - high) / 2;
+    context.fillStyle = '#000';
+    if (left > 0 || top > 0) context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(frame, left, top, wide, high);
+    const scale = wide / frame.points;
+    const age = ring ? (performance.now() - ring.at) / RING : 1;
+    if (age < 1) {
+      context.beginPath();
+      context.arc(left + ring.x * scale, top + ring.y * scale, (8 + 18 * age) * scale, 0, Math.PI * 2);
+      context.strokeStyle = `rgba(59,130,246,${0.9 * (1 - age)})`;
+      context.lineWidth = 3 * scale;
+      context.stroke();
+    }
+    if (press) drawPress(left, top, scale);
+    if (key) drawKey(left + wide / 2, top + high, wide, scale);
+    if (!cursor) return;
+    context.save();
+    context.translate(left + (cursor.x - 2) * scale, top + (cursor.y - 2) * scale);
+    context.scale(20 / 24 * scale, 20 / 24 * scale);
+    context.lineWidth = 2;
+    context.lineJoin = context.lineCap = 'round';
+    context.fillStyle = '#fff';
+    context.strokeStyle = BLUE;
+    context.shadowColor = 'rgba(0,0,0,0.25)';
+    context.shadowBlur = 2;
+    context.fill(ARROW);
+    context.shadowColor = 'transparent';
+    context.stroke(ARROW);
+    context.restore();
+  };
+
+  const start = () => {
+    const kinds = ['video/mp4;codecs=avc1.640033', 'video/webm;codecs=vp9', 'video/webm'];
+    const mimeType = kinds.find(it => MediaRecorder.isTypeSupported(it));
+    const videoBitsPerSecond = Math.min(50e6, Math.max(2.5e6, canvas.width * canvas.height * rate * 0.05));
+    recorder = new MediaRecorder(canvas.captureStream(rate), { mimeType, videoBitsPerSecond });
+    started = new Promise((resolve, reject) => {
+      recorder.onstart = resolve;
+      recorder.onerror = event => reject(event.error);
+    });
+    stopped = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.ondataavailable = ({ data }) => {
+      if (full || data.size === 0) return;
+      // What came before still plays.
+      if (bytes + data.size > most) {
+        full = true;
+        clearInterval(timer);
+        if (recorder.state !== 'inactive') recorder.stop();
+        return;
+      }
+      bytes += data.size;
+      chunks.push(data);
+    };
+    recorder.start(1000);
+    // The stream only goes on with what is painted, also while the page stands still.
+    timer = setInterval(paint, 1000 / rate);
+  };
+
+  window.crucible = {
+    async frame(jpeg, points) {
+      if (full) return false;
+      const picture = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + jpeg)).blob());
+      if (!recorder) [canvas.width, canvas.height] = [picture.width, picture.height];
+      picture.points = points;
+      frame?.close();
+      frame = picture;
+      paint();
+      if (!recorder) start();
+      await started;
+      return true;
+    },
+    cursor(x, y, click) {
+      cursor = { x, y };
+      if (click) ring = { x, y, at: performance.now() };
+    },
+    // What `input.js` tells.
+    input(said) {
+      const now = performance.now();
+      if ('key' in said) key = said.key ? { label: said.key } : null;
+      if (said.up && key) key.until ??= now + KEY;
+      if ('x' in said) press = { x: said.x, y: said.y };
+      if (said.released && press) press.released ??= now;
+    },
+    async stop() {
+      if (!recorder) return { count: 0 };
+      if (recorder.state !== 'inactive') {
+        // The last picture has to reach the stream first.
+        const video = document.createElement('video');
+        video.muted = true;
+        video.srcObject = recorder.stream;
+        const next = () => Promise.race([
+          new Promise(resolve => video.requestVideoFrameCallback(resolve)),
+          new Promise(resolve => setTimeout(resolve, 1000)),
+          stopped,
+        ]);
+        const first = next();
+        video.play().catch(() => {});
+        await first;
+        const last = next();
+        paint();
+        await last;
+        video.pause();
+        video.srcObject = null;
+        if (recorder.state !== 'inactive') recorder.stop();
+      }
+      clearInterval(timer);
+      await stopped;
+      return { mime: recorder.mimeType, count: chunks.length, full };
+    },
+    async chunk(at) {
+      const url = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(chunks[at]);
+      });
+      return url.slice(url.indexOf(',') + 1);
+    },
+  };
+}
+"
+
+/// What a page looks like that says nothing itself.
+const BASE: str = r"/* Follows packages/shared/src/htmlRender/base.css of T3 Code. The ground stays clear, so that the window shows. */
+html {
+  box-sizing: border-box;
+  padding: 8px;
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+html::-webkit-scrollbar {
+  display: none;
+}
+
+body {
+  margin: 0;
+}
+
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--font-mono);
+}
+"

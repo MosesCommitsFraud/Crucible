@@ -17,9 +17,8 @@ priv const RARE: [str; 9] = [
 
 /// The groups whose tools this daemon has. The others are neither listed nor found, and a call is told that there is no
 /// such tool. Whoever adds one of them names it here, sees to it in [[group]] and [[carry_out]], and that is all.
-/// GAP: `browser`.
-priv const THERE: [str; 14] = [
-    "threads", "storage", "thread-control", "projects", "mcp-control", "agents", "machine", "machines", "vms", "vm-control", "models", "model-control", "forge", "forge-write",
+priv const THERE: [str; 15] = [
+    "browser", "threads", "storage", "thread-control", "projects", "mcp-control", "agents", "machine", "machines", "vms", "vm-control", "models", "model-control", "forge", "forge-write",
 ]
 
 priv fn is_there(tool: str) -> bool { among(THERE, group(tool)) }
@@ -32,7 +31,7 @@ priv fn among(all: [str], it: str) -> bool {
 /// The group a tool belongs to.
 fn group(tool: str) -> str {
     match tool {
-        "rename_thread" | "about_thread" | "list_threads" | "find_tools" | "request_secret" | "tell_user" => "threads",
+        "rename_thread" | "about_thread" | "list_threads" | "find_tools" | "request_secret" | "tell_user" | "html_preview" | "html_render" => "threads",
         "list_projects" | "change_project" => "projects",
         "mcp_servers" => "mcp-control",
         "thread_worktree" | "thread_start" | "thread_change" | "thread_queue" => "thread-control",
@@ -186,6 +185,9 @@ fn Own.holder(o: Own, token: str) -> str fails { crucibled.Refusal } {
 
 fn project_in(state: crucibled.state.State, thread: str) -> Option<str> { if state.threads.get_view(thread) is .Some(it) { it.it.project.clone() } else { .None } }
 fn project_of(engine: crucibled.engine.Engine, thread: str) -> Option<str> { project_in(engine.state, thread) }
+
+/// Whether another agent gave the thread its task.
+pub fn is_given(engine: crucibled.engine.Engine, thread: str) -> bool { engine.own.tasks.parent_of(thread) is .Some(_) }
 
 /// The tools that a thread's agent sees now.
 fn seen(engine: crucibled.engine.Engine, thread: str) -> Vec<Tool> {

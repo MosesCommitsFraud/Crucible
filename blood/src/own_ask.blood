@@ -17,7 +17,9 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, agents: crucibled.agent
         },
         "own_tools" => {
             let thread = engine.own.holder(m.field("token")?.as_str()?)?
-            let all = seen(engine, thread).map { it => "{\"name\":${std.json.encode(it.name)},\"description\":${std.json.encode(it.about)},\"schema\":${it.takes}}" }
+            let tools = seen(engine, thread)
+            if crucibled.browser.is_there(agents.places, engine.folder) && !groups_off(engine, project_of(engine, thread)).contains("threads") { for it in move page_tools() { tools.push(it) } }
+            let all = tools.map { it => "{\"name\":${std.json.encode(it.name)},\"description\":${std.json.encode(it.about)},\"schema\":${it.takes}}" }
             crucibled.messages.said(mut out, asked.id, "own_tools", [("tools", crucibled.wire.list(all))])?
         },
         "use_tool" => {

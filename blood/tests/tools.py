@@ -14,8 +14,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 base = {"__name__": "agent", "__file__": os.path.join(HERE, "agent.py")}
 exec(compile(open(base["__file__"], encoding="utf-8").read(), "agent.py", "exec"), base)
 P, number = base["P"], base["number"]
-# The tools that only the daemon in Rust has so far.
-GAP = re.compile("browser_|html_")
 
 
 class Daemon(base["Daemon"]):
@@ -59,7 +57,7 @@ class Daemon(base["Daemon"]):
 
     def lists(self, thread, why):
         said = self.ask("own_tools", token=self.token(thread))["ok"]["tools"]
-        self.note("the tools " + why, [it for it in said if not GAP.match(it["name"])])
+        self.note("the tools " + why, said)
 
     def use(self, holder, tool, client=None, **arguments):
         said = self.ask("use_tool", client, token=self.token(holder), name=tool, arguments=arguments)

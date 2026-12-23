@@ -1,0 +1,55 @@
+/// A Chromium for a computer that has none: Google's Chrome for Testing in its form without a window, of one version and
+/// checked against its hash before it is unpacked. Only when the user asks for it. As in Rust (`crates/browser/src/fetch.rs`).
+namespace crucibled.browser
+
+/// The version all computers get. A newer one comes with a new version of Crucible.
+priv const VERSION: str = "159.0.8154.112"
+priv const PLATFORM: str = "win64"
+priv const EXPECTED: str = "7ad3b156ffc0c19e6cb6ecb2767c00b4d97496425d1792688e1a98bed58e8ccd"
+priv const ADDRESS: str = "https://storage.googleapis.com/chrome-for-testing-public/$VERSION/$PLATFORM/chrome-headless-shell-$PLATFORM.zip"
+/// Where the program is in the archive.
+priv const INSIDE: str = "chrome-headless-shell-$PLATFORM\\chrome-headless-shell.exe"
+
+/// The one downloaded into `folder` before, if it is there.
+fn installed(folder: str) -> Option<str> needs { std.sys.Fs } {
+    let program = "$folder\\$VERSION\\$INSIDE"
+    if crucibled.agents.is_file(program) { .Some(program) } else { .None }
+}
+
+/// Downloads, checks and unpacks it, unless it is there already.
+fn fetch(common: crucibled.common.Common) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let folder = common.browser.program()
+    if installed(folder) is .Some(_) { return }
+    // Half a download or half an archive never looks like the program.
+    let part = "$folder\\part-${crucibled.win.unique()}"
+    make(part)?
+    defer { std.sys.Fs.remove_tree(part) catch { std.sys.IoError { .. } => () } }
+    let archive = "$part\\chromium.zip"
+    let around = crucibled.programs.Around { folder: common.folder.clone(), patience: 3_600_000 }
+    let fetched = crucibled.programs.run(common.places, "curl", ["--fail", "--location", "--silent", "--show-error", "--retry", "2", "--output", archive.clone(), ADDRESS], around) catch {
+        crucibled.programs.Trouble { missing, why } => fail internal("curl is needed to download Chromium: ${if missing { "program not found" } else { why }}"),
+    }
+    if !fetched.fine { fail internal("the download failed: ${std.text.trim(fetched.errors)}") }
+    let checked = crucibled.registry.Archive { url: ADDRESS, file: archive.clone(), sha256: .Some(EXPECTED) }
+    checked.check(archive)?
+    let unpacked = "$part\\unpacked"
+    make(unpacked)?
+    let done = crucibled.programs.run(common.places, "tar", ["-xf", archive.clone(), "-C", unpacked.clone()], around) catch {
+        crucibled.programs.Trouble { missing, why } => fail internal("the archive could not be unpacked (tar: ${if missing { "program not found" } else { why }})"),
+    }
+    if !done.fine { fail internal("the archive could not be unpacked (tar: ${std.text.trim(done.errors)})") }
+    if !crucibled.agents.is_file("$unpacked\\$INSIDE") { fail internal("the archive holds no $unpacked\\$INSIDE") }
+    try {
+        if std.sys.Fs.exists("$folder\\$VERSION")? { std.sys.Fs.remove_tree("$folder\\$VERSION")? }
+        std.sys.Fs.rename(unpacked, "$folder\\$VERSION")?
+    } catch { std.sys.IoError { kind, path } => fail trouble(std.sys.IoError { kind, path }) }
+    if installed(folder) is .None { fail internal("Chromium is not where it was unpacked") }
+}
+
+fn make(folder: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    std.sys.Fs.make_dir_all(folder) catch { std.sys.IoError { kind, path } => fail trouble(std.sys.IoError { kind, path }) }
+}
+
+fn write_file(path: str, bytes: [u8]) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    std.sys.Fs.write_atomic(path, bytes) catch { std.sys.IoError { kind, path } => fail trouble(std.sys.IoError { kind, path }) }
+}

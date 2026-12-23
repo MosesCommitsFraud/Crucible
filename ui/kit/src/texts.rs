@@ -2103,6 +2103,7 @@ texts! {
     clip_unmute: "Stummschaltung aufheben", "Unmute";
     clip_volume: "Lautstärke", "Volume";
     clip_time: "Position", "Position";
+    clip_speed: "Wiedergabegeschwindigkeit", "Playback speed";
     clip_no_sound: "Audio kann nicht geladen werden.", "Unable to load audio.";
     clip_no_film: "Video nicht verfügbar", "Video unavailable";
     clip_film_again: "Video erneut versuchen", "Retry video";
@@ -3882,6 +3883,7 @@ texts! {
     vm_screen_connecting: "Verbinde mit dem Bildschirm …", "Connecting to the screen …";
     screen_own_window: "In eigenem Fenster öffnen", "Open in its own window";
     full_screen: "Vollbild", "Full screen";
+    leave_full_screen: "Vollbild beenden", "Exit full screen";
     window_not_opened: "Das Fenster konnte nicht geöffnet werden", "The window could not be opened";
     vm_screen_gone: "Der Bildschirm ist nicht mehr da", "The screen is gone";
     machines: "Maschinen", "Machines";

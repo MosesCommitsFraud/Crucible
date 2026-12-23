@@ -109,7 +109,7 @@ pub fn dressed<S>(
 }
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
-    app.previews.begin();
+    app.previews.begin(cx.is_full_screen());
     // The window is still measured in points of the size it was last drawn at.
     let (wide, high) = cx.window_size();
     let room = (wide * app.drawn.get(), high * app.drawn.get());
@@ -212,6 +212,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     storage::dialog(app, &look, &mut layer);
     themes::dialogs(app, &look, cx.window_size().0, &mut layer);
     crate::enlarged::dialog(app, &look, cx.window_size(), &mut layer);
+    previews::full_dialog(app, &look, cx.window_size(), &mut layer);
     crate::picture_menu::overlay(app, &look, &mut layer);
     crate::link_menu::overlay(app, &look, &mut layer);
     attach::diagram_dialog(app, &look, cx.window_size(), &mut layer);

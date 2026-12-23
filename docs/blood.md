@@ -19,7 +19,7 @@ Das Fenster spricht nur über eine benannte Pipe (Windows) oder einen Socket (ma
 
 ## Stand
 
-Alle Stufen sind geschrieben, auch `crucible.exe`, rund 67.000 Zeilen mit 557 eigenen Tests. Das unveränderte Fenster arbeitet mit dem Daemon in Blood, und der kann, was der in Rust kann: alle sechs Anbieter und eigene ACP-Agenten, Konten, Git, Terminals, Pull Requests und Issues bei GitHub, GitLab und Azure DevOps, Nutzung und Suche, das Übernehmen alter Gespräche, Browser, Maschinen und die Werkzeuge, die Agenten von Crucible bekommen.
+Alle Stufen sind geschrieben, auch `crucible.exe`, rund 67.000 Zeilen mit 560 eigenen Tests. Das unveränderte Fenster arbeitet mit dem Daemon in Blood, und der kann, was der in Rust kann: alle sechs Anbieter und eigene ACP-Agenten, Konten, Git, Terminals, Pull Requests und Issues bei GitHub, GitLab und Azure DevOps, Nutzung und Suche, das Übernehmen alter Gespräche, Browser, Maschinen und die Werkzeuge, die Agenten von Crucible bekommen.
 
 **Mit echten Agenten und echten Servern ist noch nichts davon gelaufen,** nur mit nachgestellten, die dieselben Zeilen schreiben. Das gilt auch für Maschinen und Passwortspeicher. Echt waren Git, Shells, das Fenster und ein Edge: Den haben beide Daemons auf einer lokalen Seite bedient, mit denselben Ergebnissen. Ausprobiert ist alles nur unter Windows.
 
@@ -47,7 +47,6 @@ Was anders ist als in Rust, und so bleiben kann:
 - Wartet ein Agent auf einen anderen, hört er sofort davon und nicht bis zu einer halben Sekunde später.
 - Bei manchen Fehlern lautet der Text anders. Der Grund, nach dem das Fenster sich richtet, ist derselbe.
 - Wird das Fenster in der Größe geändert, bricht ein Terminal lange Zeilen in etwa 6 % der zufälligen Prüfungen anders um. In den angesehenen Fällen zerriss Rust dabei Zeilen, und Blood behielt den Text.
-- Direkt nach einem Neustart dauert die erste Zählung der Nutzung länger, siehe „Große Datenbank“.
 - Die Agenten sieht der Daemon erst nach, wenn das Fenster seine Übersicht hat, spätestens nach einer Sekunde.
 - Höchstens acht Anleitungen entstehen gleichzeitig, und höchstens zwölf Aufträge an Maschinen laufen nebeneinander. In Rust gibt es keine Grenze.
 - Ein Bild vom Schirm einer Maschine wartet, bis der Schirm ganz da ist.
@@ -55,43 +54,64 @@ Was anders ist als in Rust, und so bleiben kann:
 
 ### Gemessen
 
-Beide Daemons auf demselben Rechner (Windows 11, Release-Builds), am Ende von Stufe 7. Mit dem nachgestellten Agenten (`blood/tests/speed.py`, Median aus drei Runden):
+Beide Daemons auf demselben Rechner (Windows 11, Release-Builds), nach der Arbeit am Tempo. Mit dem nachgestellten Agenten (`blood/tests/speed.py`, Median aus drei Runden):
 
 | | Blood | Rust |
 |---|---|---|
 | Erster Durchlauf eines Threads, mit Start des Agenten | 64 ms | 69 ms |
-| Ein weiterer kurzer Durchlauf | 1,4 ms | 1,0 ms |
-| Rechenzeit des Daemons dafür | 1,4–1,6 ms | 0,8–1,7 ms |
-| Rechenzeit für eine Antwort aus 20.000 Stücken | 0,06–0,08 s | 0,12–0,17 s |
-| Last, während 8 Agenten gleichzeitig schreiben | 4 % eines Kerns | 5–6 % eines Kerns |
+| Ein weiterer kurzer Durchlauf | 0,9–1,0 ms | 1,0 ms |
+| Rechenzeit des Daemons dafür | 0,8–1,0 ms | 1,1–1,5 ms |
+| Rechenzeit für eine Antwort aus 20.000 Stücken | 0,05 s | 0,12–0,17 s |
+| Last, während 8 Agenten gleichzeitig schreiben | 2–4 % eines Kerns | 5–6 % eines Kerns |
 | Last, während 8 Agenten ruhen | unter 1 % | 0 % |
-| Vorgemerkter Speicher mit 8 Agenten | 26 MB | 13 MB |
+| Mit 8 Agenten wirklich benutzter Speicher | 5 MB | 9 MB |
+| Mit 8 Agenten vorgemerkter Speicher | 17–22 MB | 10–13 MB |
 
 Ohne Agenten (`blood/tests/boundary.py` dreimal, `state.py`, und einmal mit gefüllter Datenbank):
 
 | | Blood | Rust |
 |---|---|---|
-| Vom Start bis zur Begrüßung, leer | 40 ms | 53 ms |
+| Vom Start bis zur Begrüßung, leer | 37 ms | 53 ms |
 | Dasselbe mit 20 Projekten und 500 Threads | 43 ms | 51 ms |
 | Diese 500 Threads an das Fenster geben | 1,5 ms | 2,5 ms |
-| Ein Befehl, gespeichert und beantwortet | 173 µs | 170 µs |
+| Ein Befehl, gespeichert und beantwortet | 155 µs | 172 µs |
 | Eine Frage und ihre Antwort, Median | 16 µs | 22 µs |
 | 200 Fragen auf einmal | 273.000 Antworten/s | 193.000 Antworten/s |
-| In Ruhe wirklich benutzter Speicher | 3,7 MB | 7,2 MB |
-| In Ruhe vorgemerkter Speicher | 18 MB | 8 MB |
-| Vorgemerkt mit 500 Threads | 23 MB | 11 MB |
-| Vorgemerkt mit 150 Verbindungen | 37 MB | 16 MB |
+| In Ruhe wirklich benutzter Speicher | 3,5 MB | 7,2 MB |
+| In Ruhe vorgemerkter Speicher | 14–15 MB | 8 MB |
+| Vorgemerkt mit 150 Verbindungen | 34 MB | 16 MB |
 | Programmdatei des Daemons | 16 MB | 35 MB |
 | Programmdatei von `crucible.exe` | 0,7 MB | 5,1 MB |
 | `crucible status`, vom Start bis zum Ende | 5,3 ms | 6,7 ms |
 
 **Was die Zahlen sagen und was nicht:**
 
-- Beide sind ungefähr gleich schnell. Blood braucht meistens weniger Rechenzeit, ist bei sehr kurzen Durchläufen aber etwas langsamer.
+- Blood ist bei kurzen Durchläufen so schnell wie Rust oder etwas schneller und braucht weniger Rechenzeit.
 - Für den Nutzer ist der Unterschied kaum zu merken. Ein Durchlauf dauert so lange, wie das Modell braucht. Merken lässt er sich bei großen Verläufen, siehe unten.
-- Jeder Arbeiter in Blood merkt gut 1 MB vor und benutzt davon wenig. Deshalb entstehen weitere erst, wenn alle anderen zu tun haben.
+- Jeder Arbeiter in Blood merkt gut 1 MB vor und benutzt davon wenig. Deshalb entstehen weitere erst, wenn alle anderen zu tun haben, und die für Maschinen, Browser und llama-server erst mit ihrer ersten Aufgabe. Die Größe legt der Compiler fest.
 - Vom Start gehen 24 ms in die Suche nach den Programmen der Agenten.
 - Nach einer kleinen Änderung prüft der Compiler das ganze Backend in gut einer Sekunde und baut den Release-Daemon in gut drei. In Rust dauert der Release-Daemon von vorn mehrere Minuten.
+
+### Womit der Daemon schneller wurde
+
+- Was ein Agent auf einmal sagt, wird in einem Zug gespeichert. Erst danach erfährt es jemand.
+- Das Protokoll der Datenbank kommt in die Datei, wenn zwei Sekunden lang nichts geschrieben wurde, sonst erst nach 4.000 Seiten.
+- Ob über einem Projekt ein Repository liegt, merkt sich der Daemon zehn Sekunden. Im Projekt selbst sieht er jedes Mal nach.
+- Zu je 256 Nachrichten merkt sich die Datenbank, welche Folgen aus drei Bytes darin vorkommen (`said_marks`, Schema 5). Teile, in denen ein Wort nicht stehen kann, liest die Suche nicht. Beim ersten Mal nach dem Umstieg legt sie die Merker an.
+- `elsewhere-places.json` hält fest, wie weit die Aufzeichnungen der Agenten gelesen sind. Nach einem Neustart geht das Zählen dort weiter. Viel auf einmal lesen vier Arbeiter gleichzeitig.
+
+### Stärker optimierte Builds
+
+Ein kurzer Durchlauf, 3.000 je Fassung im Wechsel. Die Zeile mit `--opt 3` stammt aus einem früheren Lauf mit 2.400, in dem der normale Build 1,04 ms brauchte. Rust ist normal gebaut, ohne Profil.
+
+| Build | Median | Rechenzeit | Datei | Bauzeit |
+|---|---|---|---|---|
+| `--release` | 0,89 ms | 0,89 ms | 16,6 MB | 3 s |
+| `--release` mit Profil | 0,76 ms | 0,75 ms | 16,2 MB | 20 s |
+| `--release --opt 3 --lto full` | 0,96 ms | 0,93 ms | 17,8 MB | 92 s |
+| Rust | 0,95 ms | 1,11 ms | 35 MB | mehrere Minuten |
+
+Fertige Fassungen bekommen deshalb ein Profil, siehe „Bauen unter Windows“. Beides zusammen brachte nicht mehr als das Profil allein.
 
 ### Große Datenbank
 
@@ -99,16 +119,17 @@ Ohne Agenten (`blood/tests/boundary.py` dreimal, `state.py`, und einmal mit gef�
 
 | | Blood | Rust |
 |---|---|---|
-| Vom Start bis zur Begrüßung | 284 ms | 648 ms |
-| Ein häufiges Wort suchen | 3 ms | 9 ms |
-| Nur zwei Buchstaben suchen | 40 ms | 171 ms |
-| Ein Wort suchen, das es nicht gibt | 39 ms | 1 ms |
-| Erste Zählung der Nutzung nach einem Neustart | 406 ms | 148 ms |
-| Nutzung zum ersten Mal zählen | 358 ms | 443 ms |
+| Vom Start bis zur Begrüßung | 270 ms | 500–650 ms |
+| Ein häufiges Wort suchen | 3–4 ms | 8–9 ms |
+| Nur zwei Buchstaben suchen | 44–57 ms | 171 ms |
+| Ein Wort suchen, das es nicht gibt | 1 ms | 1–2 ms |
+| Dasselbe, solange die Merker noch entstehen (die ersten drei Suchen) | 69, 26 und 20 ms | – |
+| Erste Zählung der Nutzung nach einem Neustart | 61 ms | 153 ms |
+| Nutzung zum ersten Mal zählen | 152 ms | 498 ms |
 | Nutzung noch einmal zählen | 24 ms | 59 ms |
-| Vorgemerkter Speicher | 45 MB | 54 MB |
+| Vorgemerkter Speicher | 49 MB | 54 MB |
 
-Beim Start prüfen beide die ganze Datei auf Schäden. Nach einem Wort, das es nicht gibt, sucht Rust schneller, weil sein Index dafür gemacht ist.
+Beim Start prüfen beide die ganze Datei auf Schäden.
 
 ### Browser und Programme, die lauschen
 
@@ -156,6 +177,7 @@ Aus Doku und Repository von Version 0.0.20, auf die sich der Branch festlegt, un
 - Vorhanden sind JSON, Prozesse mit Pipes, Aufgaben mit Abbruch und Zeitlimit, HTTP, JSON-RPC, Pseudoterminals auch für Windows, ein eigener Nachbau von SQLite und ein Terminal-Zustand.
 - Der Nachbau von SQLite (`bsqlite`) ist unter Windows von sich aus langsam, rund 0,9 ms je Speichern gegen 0,04 ms beim Original. Er sucht bei jedem Befehl vier Dateinamen zweimal nach. Liegt vor dem Öffnen eine leere `-shm`-Datei bereit, lässt er das, und es sind etwa 0,05 ms. Der Daemon legt sie deshalb selbst an. Das echte SQLite fand danach keinen Fehler in der Datei.
 - Ein `UPDATE` über eine Id aus Text liest bei `bsqlite` die ganze Tabelle, auch wenn es einen Index gibt. Ein `INSERT … ON CONFLICT DO UPDATE` tut das nicht. Ohne Grenze behält `bsqlite` bis zu 8 MB Seiten, der Daemon wuchs dabei auf 28 MB. Mit einer Grenze von 2 MB bleibt er bei 11 MB.
+- `max(x)` und `WHERE x = (SELECT …)` lesen bei `bsqlite` ebenfalls die ganze Tabelle. `ORDER BY x DESC LIMIT 1` tut das nicht.
 - Ein Enum mit 34 großen Varianten ließ sich nicht übersetzen, der Compiler brach mit einem inneren Fehler ab. Auf zwei verteilt geht es.
 - `bsqlite` kann die Datenbank des Daemons in Rust nicht öffnen, weil ihm `auto_vacuum` und die Suche mit Trigrammen fehlen. Der Daemon in Blood hat eine eigene, `blood.db`. Die Volltextsuche hat deshalb einen eigenen Index.
 - Die Prüfung der Speichersicherheit hat bekannte Lücken. TLS und Kryptografie hat niemand unabhängig geprüft.
@@ -213,6 +235,15 @@ python tests\speed.py <crucibled.exe in Rust> crucibled.exe C:\nachgestellt C:\v
 ```
 
 Die übrigen Skripte sagen oben in der Datei, was sie brauchen.
+
+Für eine fertige Fassung zählt ein Build zuerst mit, was oft vorkommt. Der Ordner muss angegeben sein, sonst schreibt der Daemon nichts:
+
+```powershell
+blood build crucibled.main --release --pgo generate=C:\profil -o zaehlt.exe
+python tests\speed.py <crucibled.exe in Rust> zaehlt.exe C:\nachgestellt C:\fuenfter\leerer\ordner
+llvm-profdata merge -o C:\profil\daemon.profdata C:\profil
+blood build crucibled.main --release --pgo use=C:\profil\daemon.profdata -o crucibled.exe
+```
 
 `bsqlite` holt `blood pkg fetch` aus dem Repository von Blood, festgelegt in `package.lock`. Ausprobiert ist das hier nur mit einer lokalen Kopie. Mit einer flachen Kopie des Repositorys (`git clone --depth`) blieb `blood pkg` bei 0.0.19 hängen, bei 0.0.20 ging es im dritten Anlauf.
 

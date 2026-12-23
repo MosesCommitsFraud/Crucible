@@ -3,7 +3,7 @@
 //! Each project's repository is asked apart, for what the filters and the search want. While an answer is on its way,
 //! what is known already is narrowed here, so that the list never goes empty in between.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crucible_kit::Look;
 use crucible_proto::{
@@ -92,11 +92,15 @@ impl Wanted {
         (whole, found)
     }
 
-    /// How many filters are set.
+    /// Whether it leaves something out.
+    fn is_narrowed(&self) -> bool {
+        self.filters() > 0 || self.part != Part::All
+    }
+
+    /// How many filters are set. Whose they are stands beside the search.
     fn filters(&self) -> usize {
         let set = [
             self.state != State::Open,
-            self.part != Part::All,
             self.host.is_some(),
             self.machine != Machine::Any,
             self.project.is_some(),
@@ -177,7 +181,7 @@ pub struct PullList {
     asked: Time,
     /// The user wants to know what is new, and the answers are on their way.
     refreshing: bool,
-    menus: [MenuState; 6],
+    menus: [MenuState; 5],
     /// Which part of the filters is open beside its line, and what is looked for in it.
     part: Option<&'static str>,
     part_search: TextEdit,
@@ -189,6 +193,8 @@ pub struct PullList {
     pub scrolled: bool,
     /// The search is open in that bar.
     searching: bool,
+    /// The groups whose lines are out of sight.
+    folded: HashSet<order::Kind>,
     pub quick: quick::Quick,
 }
 
@@ -465,7 +471,7 @@ impl App {
 
     /// All that is known of the projects in sight, to filter by.
     fn known_pulls(&self) -> impl Iterator<Item = &Pull> {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         let answers = self.pull_places().filter_map(|it| self.pull_list.answers.get(&it)).flatten();
         let pulls = answers.filter_map(|it| it.found.as_ref()).flat_map(|it| &it.pulls);
         pulls.filter(move |it| seen.insert(it.url.as_str()))

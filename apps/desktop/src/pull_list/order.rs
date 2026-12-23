@@ -97,7 +97,7 @@ pub struct Entry<'a> {
 }
 
 /// Why the entries of a group are in it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Authored,
     Asked,
@@ -124,6 +124,39 @@ pub fn place(url: &str) -> (&str, &str) {
 pub fn number(url: &str) -> Option<u64> {
     let ends = ["/pull/", "/-/merge_requests/"].into_iter().find_map(|it| url.split_once(it));
     ends?.1.split(['/', '?', '#']).next()?.parse().ok()
+}
+
+/// The kinds of change that a title may begin with.
+const KINDS: [&str; 11] =
+    ["feat", "fix", "chore", "docs", "refactor", "test", "ci", "perf", "build", "style", "revert"];
+/// How long the words in brackets at the beginning of a title get.
+const BRACKETS: usize = 24;
+
+/// How many bytes of a title only say what kind of change it is, such as `feat(checkout):` or `[ui]`.
+pub fn prefix(title: &str) -> usize {
+    let rest = if let Some(within) = title.strip_prefix('[') {
+        let Some((words, rest)) = within.split_once(']') else { return 0 };
+        if words.is_empty() || words.contains('[') || words.chars().count() > BRACKETS {
+            return 0;
+        }
+        rest.strip_prefix(':').unwrap_or(rest)
+    } else {
+        let end = title.find(|it: char| !it.is_ascii_alphabetic()).unwrap_or(title.len());
+        let (kind, rest) = title.split_at(end);
+        if !KINDS.iter().any(|it| it.eq_ignore_ascii_case(kind)) {
+            return 0;
+        }
+        let rest = match rest.strip_prefix('(').map(|it| it.split_once(')')) {
+            Some(Some((scope, rest))) if !scope.is_empty() && !scope.contains('(') => rest,
+            Some(_) => return 0,
+            None => rest,
+        };
+        let Some(rest) = rest.strip_prefix('!').unwrap_or(rest).strip_prefix(':') else { return 0 };
+        rest
+    };
+    // Something has to come after it.
+    let names = rest.starts_with(char::is_whitespace) && !rest.trim().is_empty();
+    if names { title.len() - rest.len() } else { 0 }
 }
 
 /// How the checks went as one word, or `None` without any.
@@ -334,6 +367,20 @@ mod tests {
         assert_eq!((place(theirs), number(theirs)), (("gitlab.example.org", "a/b/c"), Some(12)));
         assert_eq!(number("https://github.com/o/r/pull/7/files"), Some(7));
         assert_eq!(number("https://github.com/o/r/issues/7"), None);
+    }
+
+    #[test]
+    fn a_title_begins_with_the_kind_of_change() {
+        let split = |title: &'static str| title.split_at(prefix(title));
+        assert_eq!(split("feat(checkout): retry cards"), ("feat(checkout):", " retry cards"));
+        assert_eq!(split("Fix!: say why"), ("Fix!:", " say why"));
+        assert_eq!(split("[ui] a title"), ("[ui]", " a title"));
+        assert_eq!(split("[ui]: a title"), ("[ui]:", " a title"));
+        for whole in ["fixed: it", "feat it", "fix:it", "docs: ", "feat(): it", "feat(a: it", "[] it", "[ui"]
+        {
+            assert_eq!(prefix(whole), 0, "{whole}");
+        }
+        assert_eq!(prefix("[a name that is much too long for this] it"), 0);
     }
 
     #[test]

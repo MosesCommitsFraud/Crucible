@@ -19,10 +19,9 @@ use crate::views::{GAP, rule};
 /// The menus that open.
 pub const SORT: usize = 0;
 pub const FILTERS: usize = 1;
-pub const HOST: usize = 2;
-pub const STATE: usize = 3;
-pub const PART: usize = 4;
-pub const HOST_ABOVE: usize = 5;
+pub const STATE: usize = 2;
+pub const PART: usize = 3;
+pub const HOST: usize = 4;
 
 /// How many labels are chosen at most, and how many people are offered.
 const LABELS: usize = 10;
@@ -287,23 +286,20 @@ pub fn sort(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let choices: Vec<_> = all.collect();
     let now = choices.iter().find(|it| it.on).map_or("", |it| it.name.as_str());
     let said = format!("{}: {now}", texts.sort_pulls);
-    let face = Button::new(texts.sort_list).glyph(&icons::ARROW_DOWN_UP).kind(Kind::Outline).said(&said);
+    let face = Button::sign(&icons::ARROW_DOWN_UP, &said).kind(Kind::GhostMuted).size(Size::Sm);
     let face = face.on(menu_state(app, SORT).is_open()).face(look);
     simple(app, look, layer, (SORT, texts.sort_pulls), face, choices)
 }
 
-pub fn host(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let texts = look.texts;
-    let choices = host_choices(app, look);
-    let chosen = app.pull_list.wanted.host.as_ref();
-    let now = choices.iter().find(|it| it.on).map_or(texts.filter_all, |it| it.name.as_str());
-    let said = format!("{}: {now}", texts.filter_provider);
-    let face = match chosen {
-        Some(_) => Button::sign(&icons::GIT_BRANCH, &said).help(&said),
-        None => Button::new(texts.filter_all).glyph(&icons::PLUG_2).said(&said),
+/// The sign that opens the filters, with how many of them are set.
+pub fn funnel(count: usize, open: bool, look: &Look) -> El {
+    let (said, set) = (look.texts.filters, count.to_string());
+    let face = if count > 0 {
+        Button::new(&set).glyph(&icons::LIST_FILTER).said(said).help(said)
+    } else {
+        Button::sign(&icons::LIST_FILTER, said)
     };
-    let face = face.kind(Kind::Outline).on(menu_state(app, HOST).is_open()).face(look);
-    simple(app, look, layer, (HOST, texts.filter_provider), face, choices)
+    face.kind(Kind::GhostMuted).size(Size::Sm).on(open).face(look)
 }
 
 /// The filters that matter most, in the bar above a list that was scrolled.
@@ -315,7 +311,7 @@ pub fn above(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         ((PART, texts.filter_part), part_choices(app, look)),
     ];
     if hosts(app).len() > 1 {
-        all.push(((HOST_ABOVE, texts.filter_host), host_choices(app, look)));
+        all.push(((HOST, texts.filter_host), host_choices(app, look)));
     }
     let of = |(at, choices): ((usize, &str), Vec<Choice>)| {
         let now = choices.iter().find(|it| it.on).map_or("", |it| it.name.as_str());
@@ -328,18 +324,12 @@ pub fn above(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
 
 /// The menu with all of them, each with its values beside it.
 pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let (t, texts, wanted) = (&look.theme.t, look.texts, &app.pull_list.wanted);
+    let (texts, wanted) = (look.texts, &app.pull_list.wanted);
     let traits = wanted.asked().traits;
-    let count = wanted.filters();
-    let pill = (count > 0).then(|| {
-        let count = text(count.to_string()).font(font::SMALL).color(t.muted_foreground);
-        row().key("count").px(6.0).radius(8.0).fill(t.muted).child(count)
-    });
-    let open = menu_state(app, FILTERS).is_open();
-    let face = Button::new(texts.filters).glyph(&icons::LIST_FILTER).kind(Kind::Outline).on(open).face(look);
+    let face = funnel(wanted.filters(), menu_state(app, FILTERS).is_open(), look);
     let menu = Menu::new("pulls-by-filters")
         .label(texts.filters)
-        .trigger(face.children(pill))
+        .trigger(face)
         .placement(Placement::BottomEnd)
         .gutter(GAP)
         .open_state(menu_state(app, FILTERS), |app: &mut App| &mut app.pull_list.menus[FILTERS]);

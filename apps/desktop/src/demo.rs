@@ -46,6 +46,7 @@ use crate::usage::{Cause, Topic};
 use crate::worktree::{Tree, Unsaved};
 
 mod branches;
+mod busy;
 mod everything;
 mod harbor;
 mod hosts;
@@ -171,8 +172,9 @@ pub fn theme() -> Option<Named> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const PARTS: [&[Scene]; 12] = [
+    const PARTS: [&[Scene]; 13] = [
         OWN,
+        busy::SCENES,
         everything::SCENES,
         harbor::SCENES,
         hosts::SCENES,

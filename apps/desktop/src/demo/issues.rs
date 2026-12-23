@@ -50,6 +50,10 @@ pub const SCENES: &[Scene] = &[
     }),
     ("harbor-issue", notes),
     ("harbor-issue-more", happened),
+    ("harbor-issue-large", |app| {
+        happened(app);
+        app.issues.desk.large = true;
+    }),
     ("harbor-issue-below", |app| {
         happened(app);
         app.issues.desk.turn("description");

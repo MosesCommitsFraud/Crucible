@@ -1,5 +1,7 @@
 # 0013: Backend in Rust, Blood später
 
+**Auf diesem Branch aufgehoben, 23.12.2026:** `crucible-blood` baut das Backend zum Ausprobieren in Blood. Wie, steht in [blood.md](../blood.md). Für `main` gilt weiter, was hier steht.
+
 Stand 22.12.2026. Gehört zu [Plan, Abschnitt 5](../plan.md#5-blood) und [Issue 11](https://github.com/MosesCommitsFraud/Crucible/issues/11).
 
 **Entscheidung:** Das Backend entsteht vollständig in Rust. Blood ist zurückgestellt, aber nicht gestrichen: Später sind Versuche in Dev-Builds vorgesehen. Was ausgeliefert wird und im Alltag läuft, muss sicher sein und enthält deshalb kein Blood.

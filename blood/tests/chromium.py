@@ -122,7 +122,7 @@ class Tab:
         return info
 
 
-everything, tabs, sessions, enabled, casting = [], {}, {}, {}, {}
+everything, tabs, sessions, enabled, casting, logins = [], {}, {}, {}, {}, {}
 discovers, downloads, contexts, streams = False, "", 0, {}
 
 
@@ -353,13 +353,21 @@ def do(session, method, params, answer):
         answer({})
         return arrives(tab)
     elif method == "Page.navigate":
-        if "leaves" in tab.url:
-            tell("Page.x", {}, session)
+        if "dies" in params["url"]:
+            os._exit(3)
         if "login" in params["url"]:
             tell_all(tab, "Fetch.requestPaused", {"requestId": "R1", "request": {"url": params["url"]}}, "Fetch.enable")
             tell_all(tab, "Fetch.authRequired", {"requestId": "R2", "authChallenge": {"source": "Server", "origin": "http://site.test", "scheme": "basic", "realm": "Inside"}}, "Fetch.enable")
+            logins[tab.id] = params["url"], answer
+            return None
         tab.went(params["url"])
         answer({"frameId": tab.id, **({"errorText": "net::ERR_CONNECTION_REFUSED"} if "lost" in params["url"] else {})})
+        return arrives(tab)
+    elif method == "Fetch.continueWithAuth" and tab.id in logins:
+        url, late = logins.pop(tab.id)
+        answer({})
+        tab.went(url)
+        late({"frameId": tab.id})
         return arrives(tab)
     elif method == "Page.reload":
         answer({})

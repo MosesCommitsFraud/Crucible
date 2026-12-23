@@ -37,7 +37,8 @@ class Daemon(base["Daemon"]):
         self.temporary = os.path.join(beside, "temporary")
         os.makedirs(self.temporary)
         self.space["ENVIRONMENT"].update(CRUCIBLE_CHROMIUM=self.chromium, STAND_IN_CHROMIUM=os.path.join(HERE, "chromium.py"), STAND_IN_BROWSERS=self.browsers,
-                                         TMP=self.temporary, TEMP=self.temporary)
+                                         TMP=self.temporary, TEMP=self.temporary,
+                                         HTTPS_PROXY="http://127.0.0.1:1", NO_PROXY="")
         self.holders, self.seen, self.answers, self.asked = {}, {}, {}, 0
 
     def even(self, it, key=""):
@@ -48,7 +49,7 @@ class Daemon(base["Daemon"]):
             it = re.sub(r"(<temporary>[\\/]+)[^\\/\"]+", r"\1<one>", it)
             # How the reader of a message names what is wrong with it is its own.
             it = re.sub(r"(malformed control message).*", r"\1", it)
-            it = re.sub(r"\b1\d{12}\b", "<time>", it.replace(self.chromium, "<chromium>"))
+            it = re.sub(r"\b1\d{12}\b", "<time>", it.replace(os.path.dirname(self.chromium), "<chromium>"))
             it = re.sub(r"crucible\.frame\('[^']*', (\d+)(\.0)?\)", r"crucible.frame(a picture, \1)", it)
             for folder in (self.work, self.data):
                 it = it.replace(folder.replace("\\", "/"), "<folder>")
@@ -173,6 +174,11 @@ class Daemon(base["Daemon"]):
     def use(self, thread, tool, **arguments):
         return self.comes(self.using(thread, tool, **arguments))
 
+    def lists(self, thread):
+        """Those of other parts are compared in `tools.py`."""
+        said = self.comes(self.begins("own_tools", token=self.token(thread)), False)["tools"]
+        self.said.append(("the tools", [it for it in said if it["name"].startswith(("browser_", "html_"))]))
+
     def writes(self):
         """What the browsers were asked. Several things are done at once with one, so only what a hand does has an order."""
         for name in sorted(os.listdir(self.browsers)):
@@ -180,12 +186,14 @@ class Daemon(base["Daemon"]):
                 lines = [json.loads(line) for line in file]
             sessions = {}
             for it in lines:
-                sessions.setdefault(it.get("session"), []).append(it)
+                # A dialog is answered by whoever heard of it first.
+                by = it.get("session")
+                sessions.setdefault(by.split(".")[0] + ", dialogs" if it.get("method") == "Page.handleJavaScriptDialog" else by, []).append(it)
             for session, all in sorted(sessions.items(), key=lambda it: str(it[0])):
-                told = [it for it in all if "method" not in it]
-                hands = [it for it in all if it.get("method", "").startswith(("Input.", "Emulation.", "Page.handle"))]
+                told = [{**it, "session": session} for it in all if "method" not in it or "dialogs" in str(session)]
+                hands = [it for it in all if it.get("method", "").startswith(("Input.", "Emulation."))]
                 # How many pictures are taken before something ends depends on the time, and so does how often a page is asked about itself.
-                rest = {json.dumps(self.even(it), sort_keys=True)[:3000] for it in all if it not in told and it not in hands and it["method"] not in ("Page.screencastFrameAck", "Target.detachFromTarget")}
+                rest = {json.dumps(self.even(it), sort_keys=True)[:3000] for it in all if not told and it not in hands and it["method"] not in ("Page.screencastFrameAck", "Target.detachFromTarget")}
                 self.said.append(("browser %s, %s" % (name, session), [told, hands, sorted(rest)]))
 
     def kept(self, folder):
@@ -336,9 +344,9 @@ def tools(d):
     d.send(one, "Hello")
     d.use(one, "browser_tabs")
     d.asks("switch_tool_group", group="browser", on=True)
-    d.asks("own_tools", token=d.token(one))
+    d.lists(one)
     d.use(one, "find_tools", query="browser tab")
-    d.asks("own_tools", token=d.token(one))
+    d.lists(one)
     use = lambda tool, **more: d.use(one, "browser_" + tool, **more)
     use("tabs")
     use("open")
@@ -431,11 +439,15 @@ def tools(d):
     begun = d.using(one, "browser_tabs")
     d.rests(seconds=0.6)
     d.said.append(("it waited", begun[0] not in d.answers))
-    d.browse("hold", held=False)
+    # Over a connection of its own, as the one in Rust answers one after the other.
+    other = d.space["Client"]()
+    other.send({"id": 5, "call": "browse", "project": P, "act": {"act": "hold", "held": False}})
+    other.next()
+    other.pipe.close()
     d.comes(begun)
     use("nothing")
     # A thread with a task has a browser of its own, unless it shares the logins.
-    d.use(one, "task_start", prompt="Hello", title="Child")
+    d.use(one, "task_start", task="Hello", title="Child")
     d.until(lambda: len(d.threads) == 2, "there is a child")
     child = next(it for it in d.threads if it != one)
     d.until(lambda: d.rests(child), "the child is done")
@@ -464,9 +476,14 @@ def pages(d):
         use("preview", path=path, width=10)
     use("preview", html="<style>.a { height: 100vh }</style>")
     use("render", html="<p>Hi")
+    # Only while the agent works.
+    d.run(command="send", thread=one, text="hang")
+    d.until(lambda: d.state(one) == "running" and d.words.endswith("Working."), "it works")
     use("render", html="\ufeff<p>Hi <b>ü", title="  A chart  ")
     use("render", html="x" * (5 * 1024 * 1024 + 1), title="Large")
     use("render", html="<p>", title="ä" * 300)
+    d.run(command="stop", thread=one)
+    d.until(lambda: d.rests(one), "it was stopped")
     d.look(one)
     pages = [os.path.join(d.data, "attachments", it) for it in os.listdir(os.path.join(d.data, "attachments")) if it.endswith(".html")]
     kept = sorted(pages)[0]
@@ -483,6 +500,12 @@ def pages(d):
 
 
 def rest(d):
+    # Two at once get the same browser.
+    other = d.space["Client"]()
+    other.send({"id": 5, "call": "browse", "project": P, "act": {"act": "list"}})
+    d.browse("list")
+    other.next()
+    other.pipe.close()
     d.browse("open", url="C:\\some where\\ä.html")
     for url in ("http://site.test/x?a=b", "127.0.0.1:8080", "about:blank", "[::1]:80/x", "app.localhost/#a:b", "data:text/html,x"):
         d.browse("open", url=url)
@@ -500,13 +523,22 @@ def rest(d):
     d.browse("list")
     d.watch("TAB1", 5)
     d.sees(5, "picture", count=3)
-    # The program ends by itself.
-    tabs = d.asks("clear_profile", profile="usual")
+    d.rests()
+    # Its profile goes while somebody watches, and then the program ends by itself.
+    d.asks("clear_profile", profile="usual")
     d.sees(5, "end")
+    d.asks("unwatch_screen", channel=5)
+    d.watch("TAB1", 5)
+    d.rests()
+    d.does(5, "go", url="site.test/dies")
+    d.sees(5, "end")
+    d.browse("open", url="site.test/dies")
+    d.browse("list")
     d.watch("TAB1", 5)
     d.asks("unwatch_screen", channel=5)
     # A client that leaves takes its window with it, and the next one has one of its own.
     d.watch("TAB1", 5)
+    d.rests()
     d.client.pipe.close()
     d.client = d.space["Client"]()
     d.watch("TAB1", 5)
@@ -521,6 +553,8 @@ def rest(d):
     d.space["ENVIRONMENT"]["CRUCIBLE_CHROMIUM"] = d.chromium + ".none"
     d.begin()
     d.browse("list")
+    # There is no way out of this computer, so that ends early.
+    d.browse("install")
     d.asks("draw_page", path="a", width=1)
     d.end()
     bad = os.path.join(os.path.dirname(d.chromium), "bad.exe")

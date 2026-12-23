@@ -212,10 +212,6 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
             }
             if rest.len() > 0 { h.errands.push(crucibled.errands.Errand.look(rest)) }
         },
-        .Page { thread, page } => {
-            engine.ids.renew()
-            engine.hear(thread, .Item { id: engine.ids.next(), kind: .Page(page.clone()) })
-        },
         .Next(errand) => h.errands.push(crucibled.errands.Errand { client: it.client, ..errand.clone() }),
         .Brought(stories) => { for it in stories { engine.bring(it) } },
         .Restored { folder } => engine.restored(folder),
@@ -311,6 +307,12 @@ pub fn Hands.answer(mut h: Hands, question: crucibled.common.Question, terminals
             .Hold(uses) => .Number(h.desk.hold(uses.map { it => it.again() })),
             .Free(number) => {
                 h.desk.done(number)
+                .Done
+            },
+            .Show { thread, page } => {
+                if !engine.state.works(thread) { fail crucibled.conflict("this belongs to a running turn") }
+                engine.ids.renew()
+                engine.hear(thread, .Item { id: engine.ids.next(), kind: .Page(page.clone()) })
                 .Done
             },
             .Run { body } => .Number(crucibled.own.run_for(mut engine, body)?),

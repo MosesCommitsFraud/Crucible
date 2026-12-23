@@ -15,7 +15,7 @@ base = {"__name__": "agent", "__file__": os.path.join(HERE, "agent.py")}
 exec(compile(open(base["__file__"], encoding="utf-8").read(), "agent.py", "exec"), base)
 P, number = base["P"], base["number"]
 # The tools that only the daemon in Rust has so far.
-GAP = re.compile("local_models|model_|llama_|list_vms|vm_|browser_|html_|.*(pull_request|issue|check)|comment")
+GAP = re.compile("local_models|model_|llama_|list_vms|vm_|.*(pull_request|issue|check)|comment")
 
 
 class Daemon(base["Daemon"]):

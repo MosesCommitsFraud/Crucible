@@ -59,7 +59,7 @@ priv const COLORS: [(str, str, str); 41] = [
 ]
 
 /// The page a tool is about, from what it was given or from a file in `folder`.
-priv fn given(arguments: std.json.Value, folder: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
+priv fn given(arguments: std.json.Value, folder: str) -> str needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
     let (html, path) = (crucibled.read.text(arguments, "html"), crucibled.read.text(arguments, "path"))
     let (has_html, has_path) = (std.text.trim(html) != "", std.text.trim(path) != "")
     if has_html == has_path { fail crucibled.invalid("give either html or path") }
@@ -69,10 +69,10 @@ priv fn given(arguments: std.json.Value, folder: str) -> str needs { std.sys.Fs 
     html
 }
 
-priv fn read_page(folder: str, path: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
+priv fn read_page(folder: str, path: str) -> str needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
     let named = if std.path.OsPath.from_str(path).is_absolute() { path.clone() } else { std.path.join(folder, path) }
-    let found = crucibled.win.plain(std.sys.Fs.resolve(named) catch { std.sys.IoError { .. } => fail crucibled.invalid("there is no $path") })
-    if !crucibled.files.is_below(crucibled.files.real(folder)?, found) || !is_page(found) { fail crucibled.invalid("path must be an .html file in the folder of this thread") }
+    let Option.Some(found) = crucibled.win.real(named) else { fail crucibled.invalid("there is no $path") }
+    if !crucibled.files.is_below(crucibled.win.real(folder) ?? folder.clone(), found) || !is_page(found) { fail crucibled.invalid("path must be an .html file in the folder of this thread") }
     let about = std.sys.Fs.stat(found) catch { std.sys.IoError { kind, .. } => fail crucibled.invalid("$path: $kind") }
     if about.len > LARGEST { fail crucibled.invalid(TOO_LARGE) }
     std.sys.Fs.read_text(found) catch {
@@ -206,7 +206,7 @@ fn Flow.draw_page(mut f: Flow, common: crucibled.common.Common, asked: std.json.
     let kept = "${std.text.replace(common.folder, "/", "\\")}\\attachments\\"
     if !std.text.starts_with(plain, kept) || std.text.contains(plain[kept.len()..plain.len()], "\\") || !std.text.ends_with(plain, ".html") { fail missing("this is no page of a conversation") }
     let html = std.sys.Fs.read_text(path) catch {
-        std.sys.IoError { kind, .. } => fail missing(if kind == .NotFound { "The system cannot find the file specified. (os error 2)" } else { "$kind" }),
+        std.sys.IoError { kind, .. } => fail missing(if kind == .NotFound { crucibled.win.told(2) } else { "$kind" }),
         _ => fail missing("stream did not contain valid UTF-8"),
     }
     f.draw(common, .Text(dressed(html, colors, asked.opt_bool("dark")? ?? false)), width)?

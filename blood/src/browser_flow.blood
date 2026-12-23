@@ -184,7 +184,7 @@ fn pretty(v: std.json.Value) -> str { write(v, "\n", "  ", " ") }
 /// `line` is what each line begins with, and `step` what those further in have more.
 priv fn write(v: std.json.Value, line: str, step: str, gap: str) -> str {
     match v {
-        .Number { .. } => std.text.replace(v.encode(), "e+", "e"),
+        .Number { .. } => v.encode(),
         .List { .. } => {
             let all: Vec<str> = []
             for i in 0..v.len() { if v.at_view(i) is .Some(it) { all.push("$line$step${write(it, "$line$step", step, gap)}") } }

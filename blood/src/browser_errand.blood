@@ -3,7 +3,7 @@ namespace crucibled.browser
 
 /// Answers one of them. Whoever watches a tab goes on with that.
 fn Flow.errand(mut f: Flow, common: crucibled.common.Common, it: crucibled.errands.Errand, results: std.sync.Channel<crucibled.desk.Done>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
-    let (frame, then): (std.bytes.Bytes, crucibled.desk.Then) = (std.bytes.Bytes.new(), .Nothing)
+    let frame = std.bytes.Bytes.new()
     let watching: Option<(Page, Hands)> = .None
     let refused: Option<crucibled.Refusal> = try {
         let asked = std.json.Cursor.new(it.payload.view_of())
@@ -24,7 +24,7 @@ fn Flow.errand(mut f: Flow, common: crucibled.common.Common, it: crucibled.erran
                 let drawn = f.draw_page(common, asked)?
                 crucibled.messages.said(mut frame, it.id, "page_drawn", [("pictures", std.json.encode(drawn.parts)), ("height", "${drawn.height}")])?
             },
-            _ => if it.known is .Tool { thread, name, given, extra } { then = f.for_agent(common, thread, name, given, extra, it.id, mut frame) },
+            _ => if it.known is .Tool { thread, name, given, extra } { f.for_agent(common, thread, name, given, extra, it.id, mut frame) },
         }
         .None
     } catch {
@@ -39,7 +39,7 @@ fn Flow.errand(mut f: Flow, common: crucibled.common.Common, it: crucibled.erran
         crucibled.messages.refuse(mut frame, it.id, why)
         said = "refused `${it.call}`: ${why.message}"
     }
-    let _ = results.send(crucibled.desk.Done { number: 0, client: it.client, frame, then, said })
+    let _ = results.send(crucibled.desk.Done { number: 0, client: it.client, frame, said })
     common.browser.bell.ring()
     if watching is .Some((page, hands)) { f.attend(common.browser, page, hands) }
 }
@@ -47,16 +47,14 @@ fn Flow.errand(mut f: Flow, common: crucibled.common.Common, it: crucibled.erran
 priv fn meant(it: crucibled.errands.Errand) -> Place { if it.known is .Browser { place, .. } { place.clone() } else { .Project(.None) } }
 
 /// Uses a tool, and tells the agent what came of it.
-priv fn Flow.for_agent(mut f: Flow, common: crucibled.common.Common, thread: str, name: str, given: str, extra: str, id: u64, mut out: std.bytes.Bytes) -> crucibled.desk.Then needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
-    let then: crucibled.desk.Then = .Nothing
+priv fn Flow.for_agent(mut f: Flow, common: crucibled.common.Common, thread: str, name: str, given: str, extra: str, id: u64, mut out: std.bytes.Bytes) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let (text, failed) = try {
         let arguments = parsed(given)
         if std.text.starts_with(name, "browser_") { (f.tool(common, Place.read(extra), name, arguments)?, false) } else {
             let (text, page) = f.page_tool(common, name, arguments, extra)?
-            if page is .Some(it) { then = .Page { thread: thread.clone(), page: it } }
+            if page is .Some(it) { let _ = common.ask(.Show { thread: thread.clone(), page: it })? }
             (text, false)
         }
     } catch { crucibled.Refusal { message, .. } => (message, true) }
     crucibled.messages.said(mut out, id, "used", [("text", std.json.encode(text)), ("failed", "$failed")]) catch { std.json.Bad { .. } => () }
-    then
 }

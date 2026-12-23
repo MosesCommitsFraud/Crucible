@@ -167,7 +167,7 @@ priv fn Flow.use_tab(mut f: Flow, b: Browsers, t: Way, name: str, arguments: std
             write_file(path, png)?
             "The picture of ${f.state(b, t)} is in $path. Look at it with your tool for images."
         },
-        _ => fail crucibled.invalid("no such tool"),
+        _ => fail missing("there is no tool called $name"),
     }
 }
 

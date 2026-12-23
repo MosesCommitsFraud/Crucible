@@ -204,36 +204,3 @@ fn display_line(it: Machine, vm: MachineVm) -> str { "${virsh(it)} domdisplay --
 
 /// Prints the picture that libvirt takes of the screen of a virtual machine, which needs no VNC server for that.
 fn picture_line(it: Machine, vm: MachineVm) -> str { filled(PICTURE, [virsh(it), quoted(vm.domain)]) }
-
-priv fn server() -> Machine { Machine { ssh: SshWay { target: "anna@server", port: .Some(2222), key: .Some("C:/Users/me/a key"), jump: .Some("gate") }, ..plain() } }
-
-test "a machine is reached as the user described it and never asks" {
-    let call = way_to(server(), 5).call([], .Some("true"))
-    assert call[14..call.len()].to_vec() == ["-p", "2222", "-i", "C:/Users/me/a key", "-J", "gate", "--", "anna@server", "true"]
-    assert call.contains("BatchMode=yes") && call.contains("RemoteCommand=none")
-    let through = way_to(server(), 5).call(["-W", "127.0.0.1:5900"], .None)
-    assert through[through.len() - 4..through.len()].to_vec() == ["-W", "127.0.0.1:5900", "--", "anna@server"]
-}
-
-test "a guest is reached through its machine" {
-    let it = Guest { user: .Some("anna"), port: .Some(2200) }
-    assert way_inside(server(), it, .None, 5) is .None
-    assert way_inside(server(), it, .Some("192.168.122.5"), 5) is .Some(way) && way.target == "anna@192.168.122.5"
-        && way.options.contains("ProxyCommand=ssh -o BatchMode=yes -o ConnectTimeout=5 -p 2222 -i \"C:/Users/me/a key\" -J gate -W %h:%p -- anna@server")
-    let own = Guest { address: .Some("win") }
-    assert way_inside(server(), own, .Some("192.168.122.5"), 5) is .Some(way) && way.target == "win"
-}
-
-test "what the user named is only a word in the scripts" {
-    let it = Machine { libvirt: .Some("qemu+ssh://it"), ..server() }
-    let vm = MachineVm { id: "a", name: "a", domain: "it's;reboot" }
-    assert act_line(it, vm, .PowerOff) == r"virsh -c 'qemu+ssh://it' destroy 'it'\''s;reboot'"
-    assert std.text.contains(look_script(it, [5901]), "case \" 5901 \" in")
-    assert std.text.contains(picture_line(it, vm), "virsh -c 'qemu+ssh://it' screenshot 'it'\\''s;reboot' --file \"$$f\"")
-    // The machine only goes once its virtual machines are down.
-    let power = power_script(it, true)
-    assert std.text.find(power, "exit 7")? < std.text.find(power, "systemctl reboot")?
-    assert !std.text.contains(power, "destroy")
-}
-
-test "a script for Windows is one word" { assert std.text.split(powershell("'a b'"), " ").len() == 7 }

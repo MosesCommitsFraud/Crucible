@@ -1,11 +1,12 @@
 //! What is left of each subscription, and whether it lasts until it starts over.
 
 use crucible_kit::{Look, Texts};
-use crucible_proto::{Limit, Time};
+use crucible_proto::{Limit, ResetCredits, Time};
 use crucible_theme::{font, icons, size};
 use rune::{Color, El, LineCap, Path, Shape, TextStyle, canvas_with, col, el, icon, row, text};
 use rune_kit::{HoverCard, Placement};
 
+use super::credits;
 use super::figures::{span, whole_percent};
 use super::overview::{provider_color, provider_name, providers};
 use super::reported::{Reported, used};
@@ -173,9 +174,16 @@ pub fn section(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
                 card(app, it, &key, provider_color(provider, look), now, look, room, layer).key(key)
             })
             .collect();
-        Some(col().key(format!("limits-{provider}")).w_full().gap(12.0).child(name).children(cards))
+        let several = accounts.len() > 1;
+        let credits = accounts.iter().enumerate().filter_map(|(at, it)| {
+            Some(credits::line(app, it, several, now, look)?.key(format!("credits-{at}")))
+        });
+        let credits: Vec<_> = credits.collect();
+        let all = col().key(format!("limits-{provider}")).w_full().gap(12.0);
+        Some(all.child(name).children(cards).children(credits))
     });
     let mut sections: Vec<_> = sections.collect();
+    credits::dialog(app, look, layer);
     sections.extend(super::quotas::cards(app, look));
     sections.extend(super::quotas::notes(app, look));
     let empty = sections.is_empty().then(|| {
@@ -251,7 +259,7 @@ fn card(
         let name = (many > 1.0).then_some(account.name);
         let high = if roomy { 32.0 } else { 20.0 };
         let color = account.color.unwrap_or(color);
-        let bar = bar(limit, name, color, (now, taken), high, roomy, look);
+        let bar = bar(limit, (name, credits::left(account)), color, (now, taken), high, roomy, look);
         let key = format!("{key}-{at}");
         let open = app.spending.limit.as_deref() == Some(&key);
         let hovered = key.clone();
@@ -285,7 +293,7 @@ fn card(
 /// A bar as full as what is left, or what is `used`, with a line where it would be if it were used evenly.
 fn bar(
     limit: &Limit,
-    name: Option<&str>,
+    (name, credits): (Option<&str>, Option<ResetCredits>),
     color: Color,
     (now, used): (Time, bool),
     high: f32,
@@ -345,19 +353,34 @@ fn bar(
         again.as_ref().map(|it| texts.limit_resets_in.replacen("{}", it, 1)),
         time_left
             .map(|it| texts.limit_time_left.replacen("{}", &whole_percent(f64::from(it) * 100.0, texts), 1)),
+        credits.map(|it| (texts.reset_credits)(it.left as usize)),
     ];
     let label = label.into_iter().flatten().collect::<Vec<_>>().join(", ");
     let words = roomy.then(|| {
         let strong =
             |words: &str| text(words.to_owned()).font(font::even(font::SMALL_MEDIUM)).color(t.foreground);
-        let pill = again.map(|it| {
+        let small = |words: String| text(words).font(font::even(font::TINY)).color(t.foreground);
+        let ticket = credits.map(|it| {
+            row()
+                .key("credits")
+                .gap(2.0)
+                .center_y()
+                .child(icon(&icons::TICKET, 12.0).color(t.foreground))
+                .child(small(it.left.to_string()))
+        });
+        let between = again.is_some() && ticket.is_some();
+        let pill = (again.is_some() || ticket.is_some()).then(|| {
             row()
                 .key("again")
                 .px(6.0)
                 .py(2.0)
+                .gap(6.0)
+                .center_y()
                 .radius(size::SMALL_RADIUS)
                 .fill(t.background.alpha(0.85))
-                .child(text(format!("↻ {it}")).font(font::even(font::TINY)).color(t.foreground))
+                .children(again.map(|it| small(format!("↻ {it}"))))
+                .children(between.then(|| small("·".to_owned()).color(t.muted_foreground)))
+                .children(ticket)
         });
         row()
             .key("words")

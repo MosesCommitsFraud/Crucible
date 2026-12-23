@@ -5,6 +5,7 @@ mod asking;
 mod breakdown;
 mod causes;
 mod chart;
+pub mod credits;
 mod figures;
 mod header;
 pub mod limits;
@@ -178,6 +179,8 @@ pub struct Spending {
     denied: BTreeSet<(Home, String)>,
     /// The window of a subscription the pointer is on.
     limit: Option<String>,
+    /// The reset credits of accounts.
+    pub credits: credits::Credits,
     menus: BTreeMap<&'static str, MenuState>,
     /// The person asked to add up again, and the answers are not there yet.
     refreshing: bool,

@@ -977,6 +977,20 @@ impl Engine {
         self.accounts().await
     }
 
+    /// Uses up a credit of the account that starts its limits over.
+    pub async fn reset_limits(&self, account: &str) -> Answered {
+        let mut providers = self.ask(|reply| Message::Providers { reply }).await?;
+        let provider = providers.remove(account).ok_or(Reason::NoAccount)?;
+        let reset = tokio::task::spawn_blocking(move || provider.reset_limits()).await;
+        let reset = reset.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?;
+        let outcome = reset.ok_or(Reason::NoReset)?.map_err(|error| {
+            log::warn!("a reset credit could not be used: {error:#}");
+            Reason::NoReset
+        })?;
+        let Reply::Accounts { accounts } = self.accounts().await? else { unreachable!() };
+        Ok(Reply::LimitsReset { outcome, accounts })
+    }
+
     /// What the turns in Crucible used since then.
     pub async fn spent(&self, since: Time) -> Answered {
         let providers = self.ask(|reply| Message::Providers { reply }).await?;

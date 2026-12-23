@@ -59,12 +59,12 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 - Ein Ordner innerhalb eines Projekts zählt zum Projekt, jeder andere steht unter seinem Namen.
 - Der Daemon merkt sich, wie weit er eine Datei gelesen hat, und liest danach nur, was dazukam. Nach einem Neustart liest er einmal alles.
 - Claude Code und Codex löschen alte Verlaufsdateien nach einer Weile. Deshalb legt der Daemon jede gelesene Antwort in einer eigenen Datei in seinem Datenordner ab, mit denselben Angaben wie oben und ohne Text. Was dort steht, zählt weiter, auch wenn die Verlaufsdatei fehlt oder der Daemon neu startet. Älter als 400 Tage fällt weg. Wer das Lesen ausschaltet, löscht auch diese Ablage für den Agenten.
-- Die Verlaufsdateien nennen meist keinen Preis. Crucible rechnet ihn für sie nach den veröffentlichten API-Preisen der Hersteller aus (Stand 20.12.2026, in `crates/claude/src/history.rs` und `crates/codex/src/history.rs`). Ein Modell, das dort fehlt, hat „Preis unbekannt“. Für Anfragen in Crucible gilt weiter, was der Agent meldet.
+- Die Verlaufsdateien nennen meist keinen Preis. Crucible rechnet ihn für sie nach den veröffentlichten API-Preisen der Hersteller aus (Stand 23.12.2026, in `crates/claude/src/history.rs` und `crates/codex/src/history.rs`). Ein Modell, das dort fehlt, hat „Preis unbekannt“. Für Anfragen in Crucible gilt weiter, was der Agent meldet.
 
 ## Offen
 
 - Limits von OpenCode, sobald es sie meldet.
-- Claude Code löscht alte Verlaufsdateien von selbst. Was vor der ersten Zählung gelöscht wurde, fehlt, und was danach gelöscht wird, fehlt auch. Crucible müsste die Summen dafür selbst aufheben (Plan 7.5).
+- Was Claude Code oder Codex gelöscht haben, bevor Crucible es zum ersten Mal las, fehlt.
 - Verläufe, die Codex gepackt hat (`.jsonl.zst`), und die Nutzung von OpenCode außerhalb von Crucible.
 - Preise von Codex-Anfragen in Crucible. Dort steht noch „Preis unbekannt“.
 - Aufteilung nach Rolle im Team und nach Rechner (Plan 7.5).

@@ -2749,6 +2749,7 @@ texts! {
     extra_thinking: "Nachdenken", "Thinking";
     extra_normal: "Standard", "Standard";
     extra_fast: "Schnell", "Fast";
+    extra_ultrafast: "Ultraschnell", "Ultrafast";
     extra_large: "1 Mio. Tokens", "1M tokens";
     read_only: "Nur lesen", "Read only";
     read_only_detail: "Sieht sich um und ändert nichts.", "Looks around and changes nothing.";
@@ -2900,6 +2901,8 @@ texts! {
     uncached_input: "Neue Eingabe", "Uncached input";
     cache_savings: "Durch den Cache gespart", "Cache savings";
     cost_by_type: "Kosten nach Art", "Cost by type";
+    cost_by_speed: "Kosten nach Geschwindigkeit", "Cost by speed";
+    speed_premium: "Premium", "Premium";
     tokens_by_type: "Tokens nach Art", "Tokens by type";
     other_costs: "Weiteres", "Other";
     breakdown: "Aufschlüsselung", "Breakdown";
@@ -2929,6 +2932,16 @@ texts! {
     left_by_now: "Jetzt {} übrig", "{} left by now";
     in_time: "in {}", "in {}";
     signed_in: "Angemeldet", "Signed in";
+    credits_expire: "{} · nächstes läuft ab in {}", "{} · next expires in {}";
+    use_credit: "Guthaben verwenden", "Use credit";
+    using_credit: "Reset-Guthaben wird verwendet…", "Using reset credit…";
+    use_credit_ask: "Ein Reset-Guthaben verwenden?", "Use a reset credit?";
+    use_credit_detail: "Dadurch wird ein Guthaben auf deinem Konto eingelöst und die aktuellen Rate-Limit-Zeitfenster werden zurückgesetzt. Dies kann nicht rückgängig gemacht werden.", "This redeems one credit on your account and clears the current rate-limit windows. It cannot be undone.";
+    reset_done: "Zurücksetzung angewendet. Deine Zeitfenster wurden geleert.", "Reset applied. Your windows have cleared.";
+    reset_unconfirmed: "Die Zurücksetzung wurde angewendet, aber Codex konnte die neuen Limits nicht bestätigen. Aktualisiere, um nachzusehen.", "The reset was applied, but Codex could not confirm the new limits. Refresh to check.";
+    reset_nothing: "Gerade gibt es nichts zurückzusetzen.", "Nothing to reset right now.";
+    reset_no_credit: "Kein Reset-Guthaben mehr.", "No reset credit left.";
+    reset_again: "Dieses Guthaben wurde bereits eingelöst.", "That credit was already redeemed.";
     limits_unknown: "Kein Anbieter auf den gewählten Umgebungen meldet Limits eines Abos.", "No provider on the selected environments reports subscription limits.";
     limit_reached: "Das Limit von {} ist erreicht", "{} has reached its limit";
     limit_reached_until: "Das Limit von {} ist erreicht und beginnt {} neu", "{} has reached its limit, which starts over {}";
@@ -4404,6 +4417,7 @@ texts! {
     because_mcp_again: "Diese Anmeldung ist abgelaufen. Starte sie neu.", "This sign-in is over. Start it again.";
     because_mcp_other_address: "Diese Adresse gehört nicht zu dieser Anmeldung. Kopiere die ganze Adresse der Seite, die sich zuletzt geöffnet hat.", "This address does not belong to this sign-in. Copy the whole address of the page that opened last.";
     because_mcp_declined: "Der Zugriff wurde abgelehnt.", "Access was declined.";
+    because_no_reset: "Das Reset-Guthaben konnte nicht verwendet werden.", "Codex could not redeem the reset credit.";
     because_mcp_refused: "Der Server hat die Anmeldung abgelehnt. Starte sie neu.", "The server refused the sign-in. Start it again.";
     because_no_secret: "Dieses Geheimnis konnte nicht gelesen werden. Prüfe die Einstellungen des Geheimnisanbieters und ob er entsperrt ist.", "This secret could not be read. Check the settings of the secret provider and that it is unlocked.";
     auto_update: "Anbieter-CLIs automatisch aktualisieren", "Automatically update provider CLIs";
@@ -4533,6 +4547,7 @@ texts! {
     vms_counted: ("1 VM", "{n} VMs"), ("1 VM", "{n} VMs");
     environments_many: ("1 Umgebung", "{n} Umgebungen"), ("1 environment", "{n} environments");
     providers_many: ("1 Anbieter", "{n} Anbieter"), ("1 provider", "{n} providers");
+    reset_credits: ("1 Reset-Guthaben angespart", "{n} Reset-Guthaben angespart"), ("1 reset credit banked", "{n} reset credits banked");
     limit_hours: ("1 Stunde", "{n} Stunden"), ("1 hour", "{n} hours");
     limit_days: ("1 Tag", "{n} Tage"), ("1 day", "{n} days");
     in_hours: ("in 1 Stunde", "in {n} Stunden"), ("in 1 hour", "in {n} hours");

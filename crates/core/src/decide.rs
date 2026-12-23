@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use crucible_proto::{
     Answer, Attachment, COMPACT, COMPACTS_FIRST, COMPACTS_IDLE, Came, Command, Conversation, Delivery, Event,
-    FRESH, Failure, FailureKind, GoalWish, Gone, HandoverId, Item, ItemId, ItemKind, Linked, Merged, Origin,
-    Point, Project, ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread,
+    Extra, FRESH, Failure, FailureKind, GoalWish, Gone, HandoverId, Item, ItemId, ItemKind, Linked, Merged,
+    Origin, Point, Project, ProjectAction, ProjectId, Queued, Reason, Request, RequestKind, Rewound, Thread,
     ThreadId, ThreadState, Time, TrackedFolder, Trees, Turn, TurnId, TurnState, Usage, Using, Watching,
     with_key_names, without_quotes,
 };
@@ -1393,7 +1393,11 @@ fn new_turn(thread: &Thread, id: TurnId, now: Time) -> Turn {
     Turn {
         id,
         thread: thread.id,
-        using: Some(Using { model: thread.model.clone(), effort: thread.effort.clone() }),
+        using: Some(Using {
+            model: thread.model.clone(),
+            effort: thread.effort.clone(),
+            speed: thread.extras.get(&Extra::Speed).cloned(),
+        }),
         state: TurnState::Starting,
         started: now,
         ended: None,

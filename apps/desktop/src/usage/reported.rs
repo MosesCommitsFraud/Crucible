@@ -1,6 +1,6 @@
 //! The limits of every subscription, as far as the agents' own programs said them. Nothing is guessed or fetched.
 
-use crucible_proto::{Limit, Time};
+use crucible_proto::{Limit, ResetCredits, Time};
 use rune::Color;
 
 use super::Computer;
@@ -20,6 +20,7 @@ pub struct Reported<'a> {
     /// What the user gave the account to tell it from others.
     pub color: Option<Color>,
     pub limits: Vec<Limit>,
+    pub resets: Option<ResetCredits>,
 }
 
 impl App {
@@ -75,7 +76,8 @@ impl App {
             let more = asked.filter(|it| limits.iter().all(|known: &Limit| known.window != it.window));
             let limits = limits.iter().chain(more).cloned().collect();
             let (provider, color) = (found.map_or("", |it| it.provider.as_str()), found.and_then(color));
-            Reported { home, account, name, provider, color, limits }
+            let resets = found.and_then(|it| it.resets);
+            Reported { home, account, name, provider, color, limits, resets }
         };
         last.into_iter().map(of).collect()
     }

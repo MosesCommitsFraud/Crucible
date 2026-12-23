@@ -242,6 +242,7 @@ fn undetected(installed: bool) -> Account {
         models: Vec::new(),
         limits: Vec::new(),
         limits_at: None,
+        resets: None,
     }
 }
 

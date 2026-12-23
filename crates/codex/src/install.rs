@@ -9,14 +9,16 @@ use std::time::Duration;
 
 use crucible_agent::Environment;
 use crucible_agent::process::{self, ask};
-use crucible_proto::{Limit, Model};
+use crucible_proto::{Limit, LimitReset, Model, ResetCredits};
 use serde_json::{Value, json};
 
-use crate::protocol::{self, ACCOUNT, LIMITS, MODELS};
-use crate::translate::read_limits;
+use crate::protocol::{self, ACCOUNT, LIMITS, MODELS, RESET};
+use crate::translate::{read_credits, read_limits};
 
 /// The list of models may come from the network.
 const PATIENCE: Duration = Duration::from_secs(30);
+/// Somebody waits for this one.
+const SHORT: Duration = Duration::from_secs(20);
 
 pub fn find() -> Option<PathBuf> {
     process::find("codex")
@@ -43,19 +45,27 @@ pub struct Found {
     pub efforts: Vec<String>,
     /// How much of the subscription is used. Empty for older versions and accounts with an API key.
     pub limits: Vec<Limit>,
+    /// `None` where it did not say.
+    pub resets: Option<ResetCredits>,
 }
 
 pub fn inspect(program: &Path, environment: &Environment) -> Found {
     let Some(version) = ask(program, &["--version"], environment) else {
         return Found { problem: Some("Codex does not start".into()), ..Found::default() };
     };
-    let answers = question(program, environment).unwrap_or_default();
+    let asked = [
+        protocol::request(ACCOUNT, "account/read", &json!({})),
+        // Older versions do not know the credits and say nothing of them.
+        protocol::read_limits_and_credits(),
+    ];
+    let answers =
+        question(program, environment, &asked, &[MODELS, ACCOUNT, LIMITS], PATIENCE).unwrap_or_default();
     let none = Value::Null;
-    let models = answers.get(&MODELS).unwrap_or(&none);
-    let login = answers.get(&ACCOUNT).unwrap_or(&none);
+    let result = |id| answers.get(&id).map_or(&none, |it| &it["result"]);
+    let (models, login) = (result(MODELS), result(ACCOUNT));
     let signed_out = login["requiresOpenaiAuth"] == true && login["account"].is_null();
     let mut limits = Vec::new();
-    read_limits(answers.get(&LIMITS).unwrap_or(&none), &mut limits);
+    read_limits(result(LIMITS), &mut limits);
     Found {
         version: version.split_whitespace().last().map(str::to_owned),
         problem: signed_out.then(|| "Codex is not signed in".into()),
@@ -65,7 +75,16 @@ pub fn inspect(program: &Path, environment: &Environment) -> Found {
         models: protocol::models(models),
         efforts: protocol::efforts(models),
         limits,
+        resets: read_credits(result(LIMITS)),
     }
+}
+
+/// Uses up a credit that starts the limits over. `None` if it does not say what came of that: it may be used up
+/// even after an error.
+pub fn reset(program: &Path, environment: &Environment, key: &str) -> Option<LimitReset> {
+    let asked = [protocol::use_credit(key)];
+    let answers = question(program, environment, &asked, &[RESET], SHORT).ok()?;
+    protocol::used_credit(&answers.get(&RESET)?["result"])
 }
 
 /// What a login or its subscription is called where it is sold.
@@ -93,9 +112,15 @@ fn plan(account: &Value) -> Option<&'static str> {
     })
 }
 
-/// Asks a short-lived server for the login, the models and the limits. It answers every request, if only with an
-/// error.
-fn question(program: &Path, environment: &Environment) -> std::io::Result<HashMap<u64, Value>> {
+/// Asks a short-lived server, which says its models anyway, until it answered all of `wanted`. It answers every
+/// request, if only with an error.
+fn question(
+    program: &Path,
+    environment: &Environment,
+    more: &[String],
+    wanted: &[u64],
+    patience: Duration,
+) -> std::io::Result<HashMap<u64, Value>> {
     let mut command = Command::new(program);
     command.arg("app-server").current_dir(std::env::temp_dir()).envs(environment.clone());
     process::quiet(&mut command);
@@ -110,15 +135,14 @@ fn question(program: &Path, environment: &Environment) -> std::io::Result<HashMa
     let mut answers = HashMap::new();
     if let Some(mut stdin) = stdin {
         let mut asked = protocol::greeting();
-        asked.push(protocol::request(ACCOUNT, "account/read", &json!({})));
-        asked.push(protocol::read_limits());
+        asked.extend_from_slice(more);
         // If it does not listen, it does not answer either.
         let _ = stdin.write_all(asked.concat().as_bytes()).and_then(|()| stdin.flush());
-        while ![MODELS, ACCOUNT, LIMITS].iter().all(|it| answers.contains_key(it)) {
-            let Ok(line) = lines.recv_timeout(PATIENCE) else { break };
-            let Ok(mut line) = serde_json::from_str::<Value>(&line) else { continue };
+        while !wanted.iter().all(|it| answers.contains_key(it)) {
+            let Ok(line) = lines.recv_timeout(patience) else { break };
+            let Ok(line) = serde_json::from_str::<Value>(&line) else { continue };
             if let (Some(id), true) = (line["id"].as_u64(), line["method"].is_null()) {
-                answers.insert(id, line["result"].take());
+                answers.insert(id, line);
             }
         }
     }

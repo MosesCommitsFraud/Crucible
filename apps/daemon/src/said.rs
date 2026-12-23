@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crucible_agent::history::{History, Tokens};
+use crucible_agent::history::{History, Speed, Tokens};
 use crucible_proto::{Account, Failure, Prices, Reply, Said, SaidLine, Spent, SpentTurn, ThreadId, Time};
 use crucible_store::{Hit, plain};
 
@@ -58,7 +58,9 @@ pub async fn spent(
             let source = agent.and_then(|it| histories.get(&it.0));
             let model = model.map(|it| Named::of(source.map(|it| &it.0), it));
             let history = source.map(|it| &it.1);
-            let (cost, kinds) = prices::turn(&prices, history, model.as_ref(), &tokens, usage.cost);
+            let speed = Speed::of(turn.using.as_ref().and_then(|it| it.speed.as_deref()));
+            let at = (speed, turn.started);
+            let cost = prices::turn(&prices, history, model.as_ref(), &tokens, usage.cost, at);
             let counts_as = model.and_then(|it| it.counts_as(&prices)).map(str::to_owned);
             Some(SpentTurn {
                 thread: turn.thread,
@@ -68,8 +70,9 @@ pub async fn spent(
                 thinking: usage.thinking,
                 cache_read: usage.cache_read,
                 cache_write: usage.cache_write,
-                cost,
-                kinds,
+                cost: cost.all,
+                kinds: cost.kinds,
+                speeds: cost.speeds,
                 counts_as,
                 using: turn.using,
                 limits: usage.limits,

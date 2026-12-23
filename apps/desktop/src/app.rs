@@ -1359,6 +1359,7 @@ impl App {
             News::Cleared(result) => self.storage_cleared(result),
             News::Prices(home, result) => self.prices_known(home, result),
             News::Quotas(home, result) => self.quotas_known(home, result),
+            News::LimitsReset(home, account, result) => self.limits_reset(home, account, result),
             News::Spent(home, result) => self.spent_known(home, result),
             News::Elsewhere(home, result) => self.elsewhere_known(home, result),
             News::Machine(result) => self.machine_known(result),

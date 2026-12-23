@@ -276,6 +276,8 @@ pub enum News {
     /// What the turns used.
     /// The servers of a computer that say what is left of quotas.
     Quotas(Option<Arc<str>>, Result<Vec<crucible_proto::QuotaSource>, Failure>),
+    /// What came of using up a reset credit of that account.
+    LimitsReset(Option<Arc<str>>, String, Result<crucible_proto::LimitReset, Failure>),
     /// What the user says models cost on a computer.
     Prices(Option<Arc<str>>, Result<Prices, Failure>),
     Spent(Option<Arc<str>>, Result<Spent, Failure>),
@@ -503,6 +505,7 @@ enum Wish {
     /// Since then.
     Prices(Option<Prices>),
     Quotas(Call),
+    ResetLimits(String),
     Spent(Time),
     Elsewhere(Time, Option<(String, bool)>),
     Machine,
@@ -736,6 +739,9 @@ fn from_other(address: Arc<str>, report: Report) -> Report {
             News::Vms(None, vms, acted) => News::Vms(Some(address.clone()), vms, acted),
             News::Hosts(None, asked, said) => News::Hosts(Some(address.clone()), asked, said),
             News::Quotas(None, quotas) => News::Quotas(Some(address.clone()), quotas),
+            News::LimitsReset(None, account, outcome) => {
+                News::LimitsReset(Some(address.clone()), account, outcome)
+            }
             News::Prices(None, prices) => News::Prices(Some(address.clone()), prices),
             News::Spent(None, spent) => News::Spent(Some(address.clone()), spent),
             News::Elsewhere(None, spent) => News::Elsewhere(Some(address.clone()), spent),
@@ -1516,6 +1522,11 @@ impl Link {
     /// One of the calls about servers that say what is left of quotas, answered with [`News::Quotas`].
     pub fn quotas(&self, home: Option<&str>, call: Call) {
         self.wish_at(home, Wish::Quotas(call));
+    }
+
+    /// Uses up a reset credit of an account. Answered with [`News::LimitsReset`].
+    pub fn reset_limits(&self, home: Option<&str>, account: String) {
+        self.wish_at(home, Wish::ResetLimits(account));
     }
 
     /// Changes them before that, if there are any. Answered with [`News::Prices`].
@@ -2415,6 +2426,20 @@ async fn serve(
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         }));
+                    });
+                }
+                Some(Wish::ResetLimits(account)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let outcome = match client.call(Call::ResetLimits { account: account.clone() }).await {
+                            Ok(Reply::LimitsReset { outcome, accounts }) => {
+                                report(News::Accounts(accounts));
+                                Ok(outcome)
+                            }
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::LimitsReset(None, account, outcome));
                     });
                 }
                 Some(Wish::Prices(set)) => {

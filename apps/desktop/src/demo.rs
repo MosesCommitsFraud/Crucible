@@ -2269,6 +2269,7 @@ fn spent(app: &mut App) {
                     (input as f64 * 3.0 + output as f64 * 15.0 + read as f64 * 0.3 + written as f64 * 3.75)
                         * price
                         / 1_000_000.0;
+                let fast = large && turns.len() % 3 == 0;
                 turns.push(SpentTurn {
                     thread: thread.id,
                     at: NOW - day * 24 * 60 * MINUTE - next(23 * 60) * MINUTE,
@@ -2284,9 +2285,15 @@ fn spent(app: &mut App) {
                         effort: [None, None, Some("medium"), Some("high"), Some("xhigh")][next(5) as usize]
                             .map(str::to_owned)
                             .or_else(|| thread.effort.clone()),
+                        speed: fast.then(|| "fast".to_owned()),
                     }),
                     limits: Vec::new(),
                     kinds: None,
+                    speeds: fast.then_some(SpeedCosts {
+                        fast: cost,
+                        premium: cost / 2.0,
+                        ..SpeedCosts::default()
+                    }),
                     counts_as: None,
                 });
             }
@@ -2330,6 +2337,7 @@ fn codex_limits(app: &mut App) {
         window("seven_day", 10_080, 0.46, NOW + 5 * 24 * 60 * MINUTE),
     ];
     codex.limits_at = Some(NOW - 20 * MINUTE);
+    codex.resets = Some(ResetCredits { left: 2, expires: Some(NOW + 5 * 24 * 60 * MINUTE) });
 }
 
 /// The open thread was stopped by a limit that starts over in some hours.
@@ -2383,6 +2391,7 @@ fn elsewhere(app: &mut App, allowed: Option<bool>) {
         cost: Some(size as f64 * 0.7),
         sessions: vec![hours],
         kinds: None,
+        speeds: None,
     };
     let uses = vec![
         one(100, "claude", "claude-opus-5-5", &root, 30),
@@ -3314,6 +3323,7 @@ fn overview(app: &mut App) {
         models: models.iter().map(|it| Model::new(it.to_lowercase(), *it)).collect(),
         limits: Vec::new(),
         limits_at: None,
+        resets: None,
     };
     let all = [Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full];
     let efforts = ["low", "medium", "high", "xhigh", "max"];

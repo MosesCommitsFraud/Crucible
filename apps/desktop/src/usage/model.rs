@@ -7,7 +7,7 @@ use rune_kit::Dialog;
 
 use super::causes::{By, of};
 use super::figures::{Slots, count, money, share};
-use super::overview::{kinds, provider_name};
+use super::overview::{kinds, provider_name, speeds};
 use super::sums::{Sum, Used};
 use super::{Cause, Measure, chart};
 use crate::app::App;
@@ -54,6 +54,11 @@ pub fn dialog(app: &App, used: &[Used], slots: &Slots, measure: Measure, look: &
         .flatten()
         .enumerate()
         .filter_map(|(at, it)| Some(kinds(&sum, it, look)?.key(format!("kinds-{at}")).w(0.0).grow(1.0)));
+    // Below the first of the others.
+    let speeds = speeds(&sum, look).map(|it| {
+        let other = col().key("other").w(0.0).grow(1.0);
+        row().key("speed").w_full().gap(40.0).child(it.w(0.0).grow(1.0)).child(other)
+    });
     let without = (sum.unpriced_tokens > 0).then(|| {
         let words = texts.tokens_without_price.replacen("{}", &count(sum.unpriced_tokens, texts), 1);
         let words = text(words).key("without").font(font::SMALL).color(t.muted_foreground);
@@ -98,6 +103,7 @@ pub fn dialog(app: &App, used: &[Used], slots: &Slots, measure: Measure, look: &
         .child(row().key("stats").w_full().gap(24.0).children(stats))
         .child(chart::chart(app, "model-chart", &own, &[provider.as_str()], slots, measure, look))
         .child(row().key("types").w_full().gap(40.0).items_start().children(types))
+        .children(speeds)
         .children(without);
     let dialog = Dialog::new("usage-model", model)
         .header(false)

@@ -68,7 +68,29 @@ fn main() {
             Some("account/rateLimits/read") => {
                 let primary =
                     json!({ "usedPercent": 25, "windowDurationMins": 300, "resetsAt": 1_800_000_000 });
-                answer(json!({ "rateLimits": { "limitId": "codex", "primary": primary } }))
+                let credit = |status, at| json!({ "status": status, "expiresAt": at });
+                let credits = json!([
+                    credit("available", 1_800_000_900),
+                    credit("available", 1_800_000_600),
+                    credit("redeemed", 1_800_000_300),
+                ]);
+                answer(json!({
+                    "rateLimits": { "limitId": "codex", "primary": primary },
+                    "rateLimitResetCredits": { "availableCount": 2, "credits": credits },
+                }))
+            }
+            // The variable names a file. What it holds comes of it, and the keys that were used are kept beside it.
+            Some("account/rateLimitResetCredit/consume") => {
+                let file = std::path::PathBuf::from(std::env::var_os("RESET").unwrap());
+                let mut keys = std::fs::read_to_string(file.with_extension("keys")).unwrap_or_default();
+                keys.push_str(params["idempotencyKey"].as_str().unwrap());
+                keys.push('\n');
+                std::fs::write(file.with_extension("keys"), keys).unwrap();
+                match std::fs::read_to_string(file).unwrap().as_str() {
+                    "error" => say(json!({ "id": id, "error": { "message": "not now" } })),
+                    "end" => return,
+                    outcome => answer(json!({ "outcome": outcome })),
+                }
             }
             Some("account/read") if std::env::var_os("SET_BY_USER").is_some() => {
                 answer(json!({ "account": { "type": "chatgpt", "email": "a@b.org", "planType": "plus" } }));

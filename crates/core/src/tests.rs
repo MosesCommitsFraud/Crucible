@@ -149,7 +149,7 @@ fn a_turn_keeps_what_its_thread_was_set_to_when_it_began() {
     assert_eq!(using(&world), Using::default());
     world.report(finished());
     world.send("second");
-    assert_eq!(using(&world), Using { model, effort });
+    assert_eq!(using(&world), Using { model, effort, speed: None });
 }
 
 #[test]

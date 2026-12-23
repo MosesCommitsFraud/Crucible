@@ -1,0 +1,488 @@
+/// What agents do with the pull requests and issues of their project. Others see all that changes there, in the user's
+/// name, so the user is asked each time. As in Rust (`apps/daemon/src/engine/forging.rs`, `own/pulls.rs` and
+/// `own/issues.rs`).
+namespace crucibled.own
+
+/// How many a list gives, unless it is told otherwise and at most.
+priv const LISTED: u64 = 30
+priv const MOST_LISTED: u64 = 100
+/// More would be a list, not a review.
+priv const MOST_REMARKS: u64 = 50
+/// So many guides are begun with one call, and so many pull requests are asked about at the same time.
+priv const MOST_GUIDES: u64 = 20
+priv const BEGUN_AT_ONCE: u64 = 4
+
+/// A single thing to do. What an agent asks for in one call may take some.
+priv enum Step { Pull(crucibled.forge.PullAct), Edit(crucibled.forge.PullEdit), Issue(crucibled.forge.IssueAct) }
+
+priv fn Given.of_number(g: Given) -> u64 fails { crucibled.Refusal } { g.number("number") ?? fail crucibled.invalid("give the number") }
+
+/// The commit the agent looked at, so that nothing is approved or merged that came after it.
+priv fn Given.head(g: Given) -> str fails { crucibled.Refusal } { g.text("head") ?? fail crucibled.invalid("give the head from read_pull_request") }
+
+priv fn Given.limit(g: Given) -> u64 { std.num.clamp(g.number("limit") ?? LISTED, 1, MOST_LISTED) }
+
+priv fn give(mut steps: Vec<Step>, names: Vec<str>, facet: crucibled.forge.PullFacet, on: bool, pull: bool) {
+    for name in names {
+        let change = crucibled.forge.PullEdit { facet, name: name.clone(), on }
+        steps.push(if pull { .Edit(change) } else { .Issue(.Give { change }) })
+    }
+}
+
+/// What `change_pull_request` comes to, and in words for the user.
+priv fn pull_changes(given: Given) -> (Vec<Step>, str) fails { crucibled.Refusal } {
+    let (steps, said): (Vec<Step>, Vec<str>) = ([], [])
+    if given.text("title") is .Some(title) {
+        steps.push(.Pull(.Rename { title }))
+        said.push("rename")
+    }
+    if given.said("body") is .Some(body) {
+        steps.push(.Pull(.Describe { body: std.text.trim(body) }))
+        said.push("describe")
+    }
+    let edits: Vec<(str, crucibled.forge.PullFacet, bool, str)> = [
+        ("add_labels", .Labels, true, "label"), ("remove_labels", .Labels, false, "take labels from"), ("reviewers", .Reviewers, true, "ask for a review of"),
+    ]
+    for (key, facet, on, verb) in edits {
+        let names = given.names(key)
+        if names.len() > 0 { said.push(verb.clone()) }
+        give(mut steps, names, facet, on, true)
+    }
+    if given.said("state") is .Some(state) {
+        // Last, because a closed one takes no changes on some servers. One that is closed takes nothing before it is open again.
+        match state {
+            "ready" => {
+                steps.push(.Pull(.Ready))
+                said.push("mark as ready")
+            },
+            "draft" => {
+                steps.push(.Pull(.Draft))
+                said.push("make a draft of")
+            },
+            "closed" => {
+                steps.push(.Pull(.Close {}))
+                said.push("close")
+            },
+            "open" => {
+                let all: Vec<Step> = [.Pull(.Reopen {})]
+                for it in move steps { all.push(it) }
+                steps = all
+                said.push("reopen")
+            },
+            _ => fail crucibled.invalid("state is one of ready, draft, open and closed"),
+        }
+    }
+    if steps.len() == 0 { fail crucibled.invalid("say what to change") }
+    let words = std.text.join(said, ", ")
+    (steps, "${std.text.upper(words[0..1])}${words[1..words.len()]}")
+}
+
+/// What `change_issue` comes to, in the order it is done.
+priv fn issue_changes(given: Given) -> Vec<Step> fails { crucibled.Refusal } {
+    let steps: Vec<Step> = []
+    if given.text("title") is .Some(title) { steps.push(.Issue(.Rename { title })) }
+    if given.said("body") is .Some(body) { steps.push(.Issue(.Describe { body: std.text.trim(body) })) }
+    give(mut steps, given.names("add_labels"), .Labels, true, false)
+    give(mut steps, given.names("remove_labels"), .Labels, false, false)
+    give(mut steps, given.names("add_assignees"), .Assignees, true, false)
+    give(mut steps, given.names("remove_assignees"), .Assignees, false, false)
+    if given.said("state") is .Some(state) {
+        steps.push(.Issue(match state {
+            "open" => .Reopen,
+            "done" => .Close {},
+            "not_planned" => .Close { not_planned: true },
+            "duplicate" => .Close { duplicate: true },
+            _ => fail crucibled.invalid("state is one of open, done, not_planned and duplicate"),
+        }))
+    }
+    if steps.len() == 0 { fail crucibled.invalid("say what to change") }
+    steps
+}
+
+priv struct Review { verdict: crucibled.forge.Verdict, body: str, remarks: Vec<crucibled.forge.LineRemark> }
+
+priv fn Given.line(g: Given, key: str) -> Option<u64> {
+    let at = g.number(key)?
+    if at > 0 && at <= 4_294_967_295 { .Some(at) } else { .None }
+}
+
+priv fn Given.remark(g: Given) -> Option<crucibled.forge.LineRemark> {
+    let to = g.line("line")?
+    .Some(crucibled.forge.LineRemark { path: g.text("path")?, removed: g.yes("removed"), from: std.num.min(g.line("from") ?? to, to), to, text: g.text("text")? })
+}
+
+priv fn Review.of(given: Given) -> Review fails { crucibled.Refusal } {
+    let verdict: crucibled.forge.Verdict = match given.said("verdict") ?? "" {
+        "comment" => .Comment,
+        "approve" => .Approve,
+        "request_changes" => .RequestChanges,
+        _ => fail crucibled.invalid("verdict is one of comment, approve and request_changes"),
+    }
+    let all = given.parts("comments")
+    if all.len() > MOST_REMARKS { fail crucibled.invalid("a review takes $MOST_REMARKS comments at most") }
+    let remarks: Vec<crucibled.forge.LineRemark> = []
+    for it in all { remarks.push(Given.of(it).remark() ?? fail crucibled.invalid("each comment needs a path, a line and a text")) }
+    let body = given.text("body") ?? ""
+    if verdict != .Approve && body == "" && remarks.len() == 0 { fail crucibled.invalid("a review that approves nothing needs a body or comments") }
+    Review { verdict, body, remarks }
+}
+
+priv fn merging(given: Given) -> crucibled.forge.MergeAct fails { crucibled.Refusal } {
+    let how: crucibled.forge.Merging = match given.said("how") ?? "squash" {
+        "squash" => .Squash,
+        "merge" => .Merge,
+        "rebase" => .Rebase,
+        _ => fail crucibled.invalid("how is one of squash, merge and rebase"),
+    }
+    if given.yes("auto") { .Auto(how) } else { .Merge { how, delete: false } }
+}
+
+priv fn issue_query(given: Given) -> crucibled.forge.IssueQuery fails { crucibled.Refusal } {
+    let closed: Option<bool> = match given.said("state") ?? "open" {
+        "open" => .Some(false),
+        "closed" => .Some(true),
+        "all" => .None,
+        _ => fail crucibled.invalid("state is one of open, closed and all"),
+    }
+    crucibled.forge.IssueQuery { closed, words: given.text("search") ?? "", labels: given.names("labels"), assignee: given.text("assignee") }
+}
+
+/// What `comment` comes to: what is said, on which discussion, and whether that is settled now.
+priv struct Said { number: u64, body: str, discussion: Option<str>, settled: Option<bool> }
+
+priv fn Said.of(given: Given) -> Said fails { crucibled.Refusal } {
+    let (number, body, discussion) = (given.of_number()?, given.text("body") ?? "", given.text("discussion"))
+    let settled: Option<bool> = if discussion is .None { .None } else if given.yes("settled") { .Some(true) } else if given.no("settled") { .Some(false) } else { .None }
+    if body == "" && settled is .None { fail crucibled.invalid("say something") }
+    Said { number, body, discussion, settled }
+}
+
+/// What the user is asked before this is done.
+priv fn question(name: str, given: Given) -> str fails { crucibled.Refusal } {
+    match name {
+        "open_pull_request" => "Push this branch and open the pull request \"${given.text("title") ?? fail crucibled.invalid("a pull request needs a title")}\"",
+        "change_pull_request" => {
+            let number = given.of_number()?
+            "${pull_changes(given)?.1}: pull request #$number"
+        },
+        "review_pull_request" => {
+            let number = given.of_number()?
+            let _ = given.head()?
+            let what = match Review.of(given)?.verdict { .Approve => "Approve", .RequestChanges => "Request changes to", .Comment => "Review" }
+            "$what pull request #$number"
+        },
+        "merge_pull_request" => {
+            let number = given.of_number()?
+            let _ = given.head()?
+            let _ = merging(given)?
+            "Merge pull request #$number"
+        },
+        "rerun_check" => {
+            let number = given.of_number()?
+            if given.text("url") is .None { fail crucibled.invalid("give the url of the check") }
+            "Run a check of pull request #$number again"
+        },
+        "create_issue" => "Open the issue \"${given.text("title") ?? fail crucibled.invalid("give a title")}\"",
+        "change_issue" => {
+            let number = given.of_number()?
+            let steps = issue_changes(given)?
+            let what = match steps[steps.len() - 1] { .Issue(.Close { .. }) => "Close", .Issue(.Reopen) => "Open again:", _ => "Change" }
+            "$what issue #$number"
+        },
+        "comment" => {
+            let it = Said.of(given)?
+            if it.discussion is .None { return if given.yes("pull_request") { "Comment on pull request #${it.number}" } else { "Comment on issue #${it.number}" } }
+            let what = if it.settled is .Some(settled) { if settled { "Settle" } else { "Open again:" } } else { "Answer" }
+            "$what a discussion on pull request #${it.number}"
+        },
+        _ => fail crucibled.unknown(name),
+    }
+}
+
+/// Whether the tool is one of these.
+fn is_forging(name: str) -> bool {
+    let group = group(name)
+    group == "forge" || group == "forge-write"
+}
+
+/// What the loop does of it. The rest asks the server, which others do.
+fn forge(mut engine: crucibled.engine.Engine, thread: str, name: str, given: Given, agreed: bool) -> Outcome
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
+    let writes = group(name) == "forge-write"
+    if writes { engine.own.only_reads(thread)? }
+    let project = project_of(engine, thread) ?? fail crucibled.invalid("this thread is in no project")
+    if name == "unlink_pull_request" || name == "unlink_issue" {
+        let number = given.of_number()?
+        run(mut engine, [("command", "\"unlink\""), ("thread", std.json.encode(thread)), ("link", std.json.encode(crucibled.model.LinkKey { project, issue: name == "unlink_issue", number }))])?
+        return .Said("Number $number is not linked to this thread.")
+    }
+    if name == "watch_pull_request" {
+        // Its result goes to the thread that gave the task, which may watch it itself.
+        if engine.own.tasks.parent_of(thread) is .Some(_) { fail refused("a task watches no pull request: report to the thread that gave it") }
+        let on = !given.no("on")
+        run(mut engine, [("command", "\"watch\""), ("thread", std.json.encode(thread)), ("on", "$on")])?
+        return .Said(if on { "Watching. End your turn now." } else { "Not watching any more." })
+    }
+    if writes && !agreed { return .Asks { title: question(name, given)? } }
+    .Errand { extra: project }
+}
+
+/// What was done of a change with some steps before one of them failed.
+priv fn halfway(done: u64, all: u64, why: crucibled.Refusal) -> crucibled.Refusal {
+    if done == 0 { return why.clone() }
+    crucibled.Refusal { kind: why.kind.clone(), message: "$done of $all changes were made, then: ${why.message}" }
+}
+
+priv fn step(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, it: Step) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    match it {
+        .Pull(act) => crucibled.servers.act_on_pull(common, repo, number, act)?,
+        .Edit(change) => crucibled.servers.edit(common, repo, number, change)?,
+        .Issue(act) => crucibled.servers.change_issue(common, repo, number, act)?,
+    }
+}
+
+priv fn go_through(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, steps: Vec<Step>) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    for i in 0..steps.len() {
+        step(common, repo, number, steps[i]) catch { crucibled.Refusal { kind, message, reason } => fail halfway(i, steps.len(), crucibled.Refusal { kind, message, reason }) }
+    }
+}
+
+/// Links what the server said of it to the thread. `item` is as it is written.
+priv fn link(common: crucibled.common.Common, thread: str, project: str, kind: str, item: str) needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let body = crucibled.wire.object([("command", "\"link\""), ("thread", std.json.encode(thread)), ("project", std.json.encode(project)), ("item", "{\"$kind\":$item}")])
+    let _ = common.ask(.Run { body })?
+}
+
+/// Has a guide written, and says how that began.
+priv fn begin_guide(common: crucibled.common.Common, of: crucibled.guides.Guiding, about: crucibled.forge.About, number: u64) -> (str, Option<crucibled.guides.Work>)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    try {
+        let work = crucibled.guides.begin(common, of, crucibled.servers.subject(common, about, number)?)?
+        ("- #$number: is being written", work)
+    } catch { crucibled.Refusal { message, .. } => ("- #$number: failed, $message", .None) }
+}
+
+/// Has the guides written that an agent asks for. That takes minutes, so it only says which began.
+priv fn begin_guides(common: crucibled.common.Common, project: str, about: crucibled.forge.About, given: Given) -> str
+    needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let numbers: Vec<u64> = []
+    for it in given.parts("numbers") {
+        let .Some(number) = crucibled.wire.parsed(it).root().as_u64() else {
+            // One that is none makes the whole list none.
+            numbers.clear()
+            break
+        }
+        if !numbers.contains(number) { numbers.push(number) }
+    }
+    if numbers.len() == 0 { fail crucibled.invalid("give the numbers of the pull requests") }
+    if numbers.len() > MOST_GUIDES { fail crucibled.invalid("at most $MOST_GUIDES at once") }
+    // What stands in the way of all of them is said once.
+    let .Guiding(of) = common.ask(.Guiding { project: project.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
+    let said: Vec<str> = []
+    let at = 0u64
+    while at < numbers.len() {
+        let end = std.num.min(at + BEGUN_AT_ONCE, numbers.len())
+        let begun: Vec<(str, Option<crucibled.guides.Work>)> = scope {
+            let all: Vec<std.tasks.Task<(str, Option<crucibled.guides.Work>), std.tasks.NoError>> = []
+            for i in at..end {
+                let number = numbers[i]
+                all.push(fork { begin_guide(common, of, about, number) })
+            }
+            let done: Vec<(str, Option<crucibled.guides.Work>)> = []
+            for it in move all { done.push(std.tasks.Task.join_ok(move it)) }
+            done
+        }
+        for (words, work) in begun {
+            said.push(words.clone())
+            if work is .Some(work) { let _ = common.ask(.Write(work.clone()))? }
+        }
+        at = end
+    }
+    std.text.join(said, "\n")
+}
+
+/// Pushes the branch of the thread and opens its pull request.
+priv fn open_pull(common: crucibled.common.Common, thread: str, project: str, given: Given) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let (title, body) = (given.text("title") ?? "", given.text("body") ?? "")
+    crucibled.servers.credits_nobody(title, body)?
+    let .Place(place) = common.ask(.Place { thread: thread.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
+    crucibled.answers.allowed(place)?
+    let .About(about) = common.ask(.About { project: project.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
+    // The server can only show what it has.
+    crucibled.moves.push(common, place)?
+    crucibled.servers.open_from(common, crucibled.forge.About { folder: place.folder.clone(), ..about }, place.base, title, body, given.yes("draft"))?
+}
+
+/// Does what an agent wants of the server, and says what came of it.
+fn forged(common: crucibled.common.Common, thread: str, project: str, name: str, given: Given) -> str
+    needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if name == "open_pull_request" {
+        open_pull(common, thread, project, given)?
+        return "The pull request is open. The user sees it beside this thread."
+    }
+    let .About(about) = common.ask(.About { project: project.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
+    if name == "write_pull_request_guides" { return begin_guides(common, project, about, given)? }
+    let repo = crucibled.forge.Repo.open(common, about)
+    if name == "list_issues" {
+        let query = issue_query(given)?
+        let (found, more) = common.lists.with_permit(1) { crucibled.servers.issues(common, repo, query, given.limit())? }
+        return "${issues_told(found)}${more_told(found.len(), more)}"
+    }
+    if name == "list_pull_requests" {
+        let query = crucibled.forge.PullQuery { words: given.text("search") ?? "", ..crucibled.forge.PullQuery.new(if given.yes("ended") { .Ended } else { .Open }) }
+        let (found, more) = common.lists.with_permit(1) { crucibled.servers.pulls(common, repo, query, given.limit())? }
+        return "${pulls_told(found)}${more_told(found.len(), more)}"
+    }
+    if name == "read_check_log" { return crucibled.servers.log(common, repo, std.text.trim(given.said("url") ?? fail crucibled.invalid("give the url")))? }
+    if name == "create_issue" {
+        let it = crucibled.forge.IssueTemplate { title: given.text("title") ?? "", body: given.text("body") ?? "", labels: given.names("labels"), assignees: given.names("assignees") }
+        return "Issue #${crucibled.servers.create_issue(common, repo, it)?} is open."
+    }
+    let number = given.of_number()?
+    match name {
+        "read_issue" => issue_told(number, crucibled.servers.issue_detail(common, repo, number)?),
+        "link_issue" => {
+            let .Some(issue) = crucibled.servers.issue_detail(common, repo, number)?.issue else { fail crucibled.read.strange() }
+            link(common, thread, project, "issue", std.json.encode(issue))?
+            "Issue #$number is linked to this thread."
+        },
+        "read_pull_request_guide" | "link_pull_request" => {
+            let .Some(pull) = crucibled.servers.detail(common, repo, number)?.pull else { fail crucibled.read.strange() }
+            if name == "read_pull_request_guide" { return crucibled.guides.told(common, pull) }
+            link(common, thread, project, "pull", std.json.encode(pull))?
+            "Pull request #$number is linked to this thread."
+        },
+        "change_pull_request" => {
+            go_through(common, repo, number, pull_changes(given)?.0)?
+            "Pull request #$number is changed."
+        },
+        "review_pull_request" => {
+            let Review { verdict, body, remarks } = Review.of(given)?
+            crucibled.servers.review(common, repo, number, given.head()?, verdict, body, remarks)?
+            "The review of pull request #$number is handed in."
+        },
+        "merge_pull_request" => {
+            let act = merging(given)?
+            crucibled.servers.merge_on_page(common, repo, number, given.head()?, act)?
+            if act is .Auto(_) { "Pull request #$number is merged once nothing stands in the way." } else { "Pull request #$number is merged." }
+        },
+        "rerun_check" => {
+            crucibled.servers.act_on_pull(common, repo, number, .Rerun { url: given.text("url") ?? "" })?
+            "The check runs again."
+        },
+        "change_issue" => {
+            go_through(common, repo, number, issue_changes(given)?)?
+            "Issue #$number is changed."
+        },
+        "comment" => {
+            let Said { body, discussion, settled, .. } = Said.of(given)?
+            if discussion is .Some(discussion) {
+                if body != "" { crucibled.servers.discuss(common, repo, discussion, .Answer(body))? }
+                if settled is .Some(settled) { crucibled.servers.discuss(common, repo, discussion, if settled { .Settle } else { .Reopen })? }
+                return "Done."
+            }
+            if given.yes("pull_request") {
+                crucibled.servers.act_on_pull(common, repo, number, .Comment { body })?
+                return "The comment is on pull request #$number."
+            }
+            crucibled.servers.change_issue(common, repo, number, .Comment { body })?
+            "The comment is on #$number."
+        },
+        _ => pull_told(number, crucibled.servers.detail(common, repo, number)?),
+    }
+}
+
+/// What to say below a list that is not all there is.
+priv fn more_told(found: u64, more: bool) -> str { if more { "\nThere are more than these $found: raise the limit or search." } else { "" } }
+
+priv fn issues_told(found: Vec<crucibled.forge.Issue>) -> str {
+    if found.len() == 0 { return "No issues." }
+    std.text.join(found.map { it =>
+        let labels = if it.labels.len() == 0 { "" } else { " [${std.text.join(it.labels, ", ")}]" }
+        let closed = if it.not_planned { " (closed, not planned)" } else if it.closed { " (closed)" } else { "" }
+        "#${it.number} ${it.title}$labels$closed, by ${it.author}, ${it.comments} comments"
+    }, "\n")
+}
+
+/// What was said, the oldest first.
+priv fn remarks_told(mut said: Vec<str>, remarks: Vec<crucibled.forge.Remark>) {
+    for it in remarks {
+        let on = if it.on == "" { "" } else {
+            let place = crucibled.wire.parsed(it.on)
+            let (path, line) = (if place.root().at(0) is .Some(it) { it.as_str() ?? "" } else { "" }, if place.root().at(1) is .Some(it) { it.as_u64() ?? 0 } else { 0 })
+            " on $path:$line"
+        }
+        said.push("\n${it.author}$on:\n${std.text.trim(it.body)}")
+    }
+}
+
+priv fn issue_told(number: u64, found: crucibled.forge.IssueDetail) -> str {
+    let said: Vec<str> = [if found.issue is .Some(it) { "#${it.number} ${it.title}" } else { "#$number" }, "", std.text.trim(found.body)]
+    if found.parent is .Some(it) { said.push("\nPart of ${it.repository}#${it.number}.") }
+    remarks_told(mut said, found.remarks)
+    std.text.join(said, "\n")
+}
+
+priv fn state_of(it: crucibled.forge.PullState) -> str { match it { .Open => "open", .Draft => "draft", .Merged => "merged", .Closed => "closed" } }
+
+priv fn pulls_told(found: Vec<crucibled.forge.Pull>) -> str {
+    if found.len() == 0 { return "No pull requests." }
+    std.text.join(found.map { it =>
+        let conflicts = if it.conflicts { ", has conflicts" } else { "" }
+        "#${it.number} ${it.title} (${state_of(it.state)}, ${it.branch} into ${it.base}; checks: ${it.checks.passed} passed, ${it.checks.failed} failed, ${it.checks.pending} pending$conflicts)"
+    }, "\n")
+}
+
+priv fn pull_told(number: u64, found: crucibled.forge.PullDetail) -> str {
+    let standing = ""
+    if found.pull is .Some(it) {
+        let conflicts = if it.conflicts { ", conflicts with its base" } else { "" }
+        standing = "${state_of(it.state)}$conflicts, from ${it.branch} into ${it.base}, head ${it.head}\n${it.title}"
+    }
+    let said: Vec<str> = ["Pull request #$number, $standing", "", std.text.trim(found.body)]
+    if found.checks.len() > 0 { said.push("\nChecks:") }
+    for it in found.checks {
+        let state = match it.state { .Failed => "failed", .Pending => "pending", .Passed => "passed" }
+        let at = if it.url is .Some(url) { " ($url)" } else { "" }
+        said.push("- ${it.name}: $state$at")
+    }
+    remarks_told(mut said, found.remarks)
+    if found.discussions.any({ it => !it.settled }) { said.push("\nUnresolved discussions:") }
+    for it in found.discussions {
+        if it.settled { continue }
+        said.push("- id ${it.id} at ${it.path}:${it.line}${if it.outdated { ", outdated" } else { "" }}")
+        for remark in it.remarks { said.push("  ${remark.author}: ${std.text.trim(remark.body)}") }
+    }
+    std.text.join(said, "\n")
+}
+
+priv fn tried(name: str, given: str) -> str { try { question(name, Given.of(given))? } catch { crucibled.Refusal { message, .. } => "refused: $message" } }
+
+test "the user is asked in words before others see something" {
+    assert tried("change_pull_request", "{\"number\":7,\"title\":\"New\",\"add_labels\":[\"bug\",\" \"],\"state\":\"closed\"}") == "Rename, label, close: pull request #7"
+    assert tried("change_pull_request", "{\"number\":7}") == "refused: say what to change" && tried("change_pull_request", "{}") == "refused: give the number"
+    assert tried("change_issue", "{\"number\":7,\"state\":\"duplicate\"}") == "Close issue #7" && tried("change_issue", "{\"number\":7,\"title\":\"x\"}") == "Change issue #7"
+    assert tried("create_issue", "{\"title\":\" \"}") == "refused: give a title"
+    assert tried("review_pull_request", "{\"number\":7,\"head\":\"a\",\"verdict\":\"approve\"}") == "Approve pull request #7"
+    assert tried("review_pull_request", "{\"number\":7,\"head\":\"a\",\"verdict\":\"comment\"}") == "refused: a review that approves nothing needs a body or comments"
+    assert tried("merge_pull_request", "{\"number\":7}") == "refused: give the head from read_pull_request"
+    assert tried("comment", "{\"number\":7,\"discussion\":\"d\",\"settled\":false}") == "Open again: a discussion on pull request #7"
+    assert tried("comment", "{\"number\":7,\"settled\":true}") == "refused: say something"
+}
+
+test "one that is closed is opened before anything else" {
+    let steps = try { pull_changes(Given.of("{\"body\":\"\",\"state\":\"open\"}"))?.0 } catch { crucibled.Refusal { .. } => [] }
+    assert steps.len() == 2 && steps[0] is .Pull(.Reopen { .. }) && steps[1] is .Pull(.Describe { .. })
+}
+
+test "a remark on some lines ends on the last of them" {
+    let found = Given.of("{\"path\":\"a.rs\",\"line\":9,\"from\":7,\"text\":\"Why?\"}").remark()
+    assert found is .Some(it) && it.from == 7 && it.to == 9 && !it.removed
+    assert Given.of("{\"path\":\"a.rs\",\"text\":\"Why?\"}").remark() is .None && Given.of("5").remark() is .None
+}
+
+test "issues are told in a line each" {
+    let issue = crucibled.forge.Issue { number: 7, title: "Crash on start", closed: true, author: "ada", labels: ["bug"], tags: [], assignees: [], comments: 2 }
+    assert issues_told([issue]) == "#7 Crash on start [bug] (closed), by ada, 2 comments" && issues_told([]) == "No issues."
+    assert more_told(1, true) == "\nThere are more than these 1: raise the limit or search."
+}

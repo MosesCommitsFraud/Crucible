@@ -41,6 +41,36 @@ pub fn read(folder: str, url: str) -> Option<crucibled.guide.Guide> needs { std.
     } catch { std.sys.IoError { .. } | std.Malformed { .. } | std.json.Bad { .. } => .None }
 }
 
+/// What there is for a pull request, for an agent.
+pub fn told(common: crucibled.common.Common, pull: crucibled.forge.Pull) -> str needs { std.sys.Fs } {
+    words(pull.number, pull.head, read(common.folder, pull.url), common.guides.with { mut it => it.get_cloned(pull.url) })
+}
+
+priv fn words(number: u64, head: str, guide: Option<crucibled.guide.Guide>, run: Option<Run>) -> str {
+    let said: Vec<str> = []
+    if run is .Some(.Running { .. }) { said.push("A guide through pull request #$number is being written.") }
+    if run is .Some(.Failed { said: why, .. }) { said.push("The last guide through pull request #$number was not written: $why") }
+    let .Some(guide) = guide else {
+        said.push("Pull request #$number has no guide.")
+        return std.text.join(said, "\n")
+    }
+    said.push("Guide through pull request #$number, written for commit ${guide.head}.")
+    if guide.head != head { said.push("The pull request has other commits since then, so lines may have moved.") }
+    for i in 0..guide.stops.len() {
+        let stop = guide.stops[i]
+        said.push("\n${i + 1}. ${stop.title}")
+        if stop.summary != "" { said.push(stop.summary.clone()) }
+        if stop.attention is .Some(it) { said.push("To judge (${it.kind}): ${it.note}") }
+        for it in stop.excerpts { said.push("- ${it.path}:${it.from}-${it.to}${if it.removed { " before the change" } else { "" }}${more(it.caption)}") }
+        for it in stop.files { said.push("- ${it.path}${more(it.note)}") }
+        for it in stop.notes { said.push("- Note on ${it.path}:${it.line}: ${it.title}${more(it.body)}") }
+        for it in stop.questions { said.push("- Question: $it") }
+    }
+    std.text.join(said, "\n")
+}
+
+priv fn more(words: str) -> str { if words == "" { "" } else { ": $words" } }
+
 priv fn keep(folder: str, url: str, guide: crucibled.guide.Guide) needs { std.sys.Fs } fails { crucibled.Refusal } {
     let why = try {
         std.sys.Fs.make_dir_all("$folder\\guides")?
@@ -162,4 +192,17 @@ test "only one is written for a commit and the newest counts" {
     assert std.json.encode(failed) == "{\"state\":\"failed\",\"head\":\"1\",\"at\":2,\"said\":\"no\"}"
     // After one that failed, another try may begin.
     assert claim(mut runs, "A", first)
+}
+
+test "an agent hears of a guide with its stops and how it stands" {
+    assert words(7, "a1", .None, .None) == "Pull request #7 has no guide."
+    assert words(7, "a1", .None, .Some(.Failed { head: "a1", at: 1, said: "no quota" })) == "The last guide through pull request #7 was not written: no quota\nPull request #7 has no guide."
+    let stop = crucibled.guide.Stop {
+        title: "Logs", summary: "They are new.", attention: .Some(crucibled.guide.Attention { kind: "contract", note: "Others read them." }),
+        excerpts: [crucibled.guide.Excerpt { path: "a.rs", from: 2, to: 9 }, crucibled.guide.Excerpt { path: "a.rs", from: 2, to: 9, removed: true, caption: "The old way" }],
+        files: [crucibled.guide.Covered { path: "b.rs" }], notes: [crucibled.guide.Note { path: "a.rs", line: 3, title: "Why", body: "So." }], questions: ["Who reads them?"],
+    }
+    let guide = crucibled.guide.Guide { head: "a1", at: 1, writer: .None, stops: [stop] }
+    assert words(7, "a1", .Some(guide.clone()), .None) == "Guide through pull request #7, written for commit a1.\n\n1. Logs\nThey are new.\nTo judge (contract): Others read them.\n- a.rs:2-9\n- a.rs:2-9 before the change: The old way\n- b.rs\n- Note on a.rs:3: Why: So.\n- Question: Who reads them?"
+    assert std.text.contains(words(7, "b2", .Some(guide), .None), "other commits since then")
 }

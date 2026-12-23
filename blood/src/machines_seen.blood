@@ -1,0 +1,237 @@
+/// What a machine answered, as [[look_script]] asked it: one line for each thing, `about|value|…`.
+namespace crucibled.machines
+
+const MIB: u64 = 1_048_576
+
+/// What was read out of one answer.
+struct Read { host: HostSeen, no_libvirt: Option<str>, vms: Vec<VmSeen> }
+
+priv fn field(fields: Vec<str>, at: u64) -> str { if at < fields.len() { std.text.trim(fields[at]) } else { "" } }
+
+priv fn number(it: str) -> Option<u64> { .Some(std.text.parse_u64(it) catch { _ => return .None }) }
+
+priv fn count(it: str) -> Option<u32> { .Some(std.num.parse_u32(it) catch { _ => return .None }) }
+
+priv fn part(it: str) -> Option<f32> {
+    let part = std.num.parse_f32(it) catch { _ => return .None }
+    if part - part == 0.0f32 { .Some(part) } else { .None }
+}
+
+/// A share as the programs print it, which is never more than all.
+priv fn percent(it: str) -> Option<f32> {
+    let .Some(it) = part(it) else { return .None }
+    .Some(if it < 0.0f32 { 0.0f32 } else if it > 100.0f32 { 100.0f32 } else { it })
+}
+
+/// What is in use, from the lines of a machine or of a guest.
+fn used(said: str) -> Used {
+    let used = Used {}
+    for line in std.text.lines(said) {
+        let fields = std.text.split(std.text.trim_end(line), "|")
+        match fields[0] {
+            "cpu" => {
+                used.cpus = count(field(fields, 1))
+                used.cpu = percent(field(fields, 2))
+            },
+            "mem" => {
+                used.memory = number(field(fields, 1))
+                used.memory_free = number(field(fields, 2))
+            },
+            "disk" => {
+                used.disk = number(field(fields, 1))
+                used.disk_free = number(field(fields, 2))
+            },
+            "amd" => used.cards.push(CardUsed {
+                name: "AMD GPU", busy: percent(field(fields, 1)), memory_used: number(field(fields, 2)), memory: number(field(fields, 3)),
+            }),
+            "nvidia" => {
+                let fields = std.text.split(std.text.join(fields[1..fields.len()].to_vec(), "|"), ",")
+                used.cards.push(CardUsed {
+                    name: field(fields, 0), busy: percent(field(fields, 1)), memory_used: mebibytes(field(fields, 2)), memory: mebibytes(field(fields, 3)),
+                    warm: part(field(fields, 4)),
+                })
+            },
+            _ => (),
+        }
+    }
+    used
+}
+
+priv fn mebibytes(it: str) -> Option<u64> { if number(it) is .Some(it) { .Some(it * MIB) } else { .None } }
+
+/// The ports of VNC servers, the lowest first.
+fn screens(said: str) -> Vec<u16> {
+    let ports: Vec<u16> = []
+    for line in std.text.lines(said) {
+        let line = std.text.trim(line)
+        if std.text.starts_with(line, "vnc|") { ports.push(std.num.parse_u16(line[4..line.len()]) catch { _ => continue }) }
+    }
+    ports.sort()
+    ports
+}
+
+priv fn runs(it: str) -> VmRuns {
+    match std.text.lower(std.text.trim(it)) {
+        "running" | "idle" | "blocked" => .Running,
+        "paused" => .Paused,
+        "shut off" => .Off,
+        "in shutdown" | "dying" => .Stopping,
+        "crashed" => .Crashed,
+        "pmsuspended" => .Asleep,
+        _ => .Unknown,
+    }
+}
+
+/// Host and port in what `virsh domdisplay` says, `vnc://127.0.0.1:0`: the display above 5900. One that listens
+/// everywhere is reached on the machine itself.
+fn display(said: str) -> Option<(str, u16)> {
+    let lines = std.text.lines(said).map { it => std.text.trim(it) }
+    let .Some(at) = lines.find_index { it => std.text.starts_with(it, "vnc://") } else { return .None }
+    let said = lines[at][6..lines[at].len()].clone()
+    let (host, rest) = ("", "")
+    if std.text.starts_with(said, "[") && crucibled.git.cut(said, "]") is .Some((inner, more)) {
+        if !std.text.starts_with(more, ":") { return .None }
+        host = "$inner]"
+        rest = more[1..more.len()].clone()
+    } else {
+        let .Some((name, more)) = crucibled.git.cut(said, ":") else { return .None }
+        host = name
+        rest = more
+    }
+    let end = std.text.skip_bytes(rest, 0) { it => it >= '0' && it <= '9' }
+    let number = std.text.parse_u64(rest[0..end]) catch { _ => return .None }
+    if number > 65_535 - 5900 { return .None }
+    if host == "" || host == "0.0.0.0" || host == "[::]" || host == "localhost" { host = "127.0.0.1" }
+    if !crucibled.has_only(host, ".-:[]") || std.text.starts_with(host, "-") { return .None }
+    .Some((host, (5900 + number).to_u16()))
+}
+
+/// It ends up in a call of `ssh`, so it has to be one.
+fn address(said: str) -> Option<str> {
+    let said = std.text.trim(said)
+    if is_v4(said) { .Some(said) } else { .None }
+}
+
+/// What was measured of a virtual machine at one moment.
+priv struct Sample { name: str, fields: Vec<(str, f64)> }
+
+priv fn Sample.get(s: Sample, name: str) -> Option<f64> {
+    let found: Option<f64> = .None
+    for (known, value) in s.fields { if known == name { found = .Some(value) } }
+    found
+}
+
+priv fn decimal(it: str) -> Option<f64> { .Some(std.num.parse_f64(std.text.trim(it)) catch { _ => return .None }) }
+
+/// Processors and memory of each virtual machine that runs, from two looks at them.
+priv fn domains(said: str) -> Vec<(str, Used)> {
+    let times: Vec<Option<f64>> = [.None, .None]
+    let samples: Vec<Vec<Sample>> = [[], []]
+    for line in std.text.lines(said) {
+        let fields = std.text.splitn(std.text.trim_end(line), "|", 3)
+        if fields.len() < 3 || fields[1] != "0" && fields[1] != "1" { continue }
+        let at = if fields[1] == "0" { 0u64 } else { 1u64 }
+        let rest = fields[2].clone()
+        if fields[0] == "domtime" { times[at] = decimal(rest) }
+        if fields[0] != "dom" { continue }
+        if std.text.starts_with(rest, "Domain: '") && std.text.ends_with(rest, "'") && rest.len() > 9 {
+            let name = rest[9..rest.len() - 1].clone()
+            samples[at].push(Sample { name, fields: [] })
+        } else if samples[at].len() > 0 && crucibled.git.cut(rest, "=") is .Some((name, value)) && decimal(value) is .Some(value) {
+            let last = samples[at].len() - 1
+            samples[at][last].fields.push((name, value))
+        }
+    }
+    let past = 0.0
+    if times[0] is .Some(from) && times[1] is .Some(to) { past = to - from }
+    let all: Vec<(str, Used)> = []
+    for now in samples[1] {
+        let cpus: Option<f64> = if now.get("vcpu.current") is .Some(it) && it >= 1.0 { .Some(it) } else { .None }
+        let then: Option<f64> = .None
+        for it in samples[0] { if it.name == now.name { then = it.get("cpu.time") } }
+        let cpu: Option<f32> = .None
+        if past > 0.0 && cpus is .Some(cpus) && now.get("cpu.time") is .Some(now) && then is .Some(then) {
+            let busy = (now - then) / past / cpus * 100.0
+            cpu = .Some((if busy < 0.0 { 0.0 } else if busy > 100.0 { 100.0 } else { busy }).to_f32())
+        }
+        let used = Used { cpu, memory: kibibytes(now.get("balloon.current")), memory_free: kibibytes(now.get("balloon.usable")) }
+        if used.memory_free is .None { used.memory_free = kibibytes(now.get("balloon.unused")) }
+        if cpus is .Some(cpus) { used.cpus = .Some(cpus.to_u32()) }
+        all.push((now.name.clone(), used))
+    }
+    all
+}
+
+priv fn kibibytes(it: Option<f64>) -> Option<u64> { if it is .Some(it) { .Some(if it > 0.0 { it.to_u64() * 1024 } else { 0 }) } else { .None } }
+
+/// Reads the answer of `it`. The virtual machines the user described come first, in that order.
+fn read(it: Machine, said: str) -> Read {
+    let (host, no_libvirt) = (HostSeen {}, Option<str>.Some("virsh did not answer"))
+    let all: Vec<VmSeen> = []
+    let (addresses, shown): (std.Map<str, str>, std.Map<str, u16>) = (std.Map.new(), std.Map.new())
+    for line in std.text.lines(said) {
+        let .Some((about, rest)) = crucibled.git.cut(std.text.trim_end(line), "|") else { continue }
+        match about {
+            "host" => host.name = std.text.trim(rest),
+            "os" => host.system = std.text.trim(rest),
+            "up" => host.up = number(std.text.trim(rest)) ?? 0,
+            "virsh" => {
+                no_libvirt = if crucibled.git.cut(rest, "|") is .Some((_, why)) && std.text.trim(why) != "" { .Some(std.text.trim(why)) } else if rest == "ok" { .None }
+                else if rest == "missing" { .Some("virsh is not installed") } else { .Some("virsh failed") }
+            },
+            "vm" => if crucibled.git.cut(rest, "|") is .Some((name, state)) { all.push(VmSeen { domain: name, runs: runs(state) }) },
+            "addr" => if crucibled.last_cut(rest, "|") is .Some((name, at)) && address(at) is .Some(at) { addresses.put(name, at) },
+            "vmvnc" => if crucibled.last_cut(rest, "|") is .Some((name, at)) && display(at) is .Some((_, port)) { shown.put(name, port) },
+            _ => (),
+        }
+    }
+    host.used = used(said)
+    for port in screens(said) {
+        let its = false
+        shown.for_each { _, taken => if taken == port { its = true } }
+        if host.screen is .None && !its { host.screen = .Some(port) }
+    }
+    let inside = domains(said)
+    for vm in mut all {
+        vm.address = addresses.get_cloned(vm.domain)
+        if shown.contains(vm.domain) { vm.screen = .Libvirt }
+        if vm.runs != .Running { continue }
+        for (name, used) in inside { if name == vm.domain { vm.used = used.clone() } }
+    }
+    let vms = described(it, mut all)
+    vms.append_cloned(all)
+    Read { host, no_libvirt, vms }
+}
+
+/// The virtual machines that the user described, taken out of `found`, also those that are not there.
+fn described(it: Machine, mut found: Vec<VmSeen>) -> Vec<VmSeen> {
+    it.vms.map { vm =>
+        let seen = VmSeen { domain: vm.domain.clone() }
+        if (found.find_index { one => one.domain == vm.domain }) is .Some(at) { if found.try_remove(at) is .Some(one) { seen = one } }
+        seen.id = .Some(vm.id.clone())
+        seen
+    }
+}
+
+/// Whether what `ssh` says means that nothing is at that address, rather than that the way in is wrong.
+fn is_away(said: str) -> bool {
+    let said = std.text.lower(said)
+    for it in [
+        "connection timed out", "operation timed out", "no route to host", "network is unreachable", "connection refused", "host is down",
+        "could not resolve hostname", "name or service not known",
+    ] { if std.text.contains(said, it) { return true } }
+    false
+}
+
+/// The line that says what went wrong.
+fn trouble(said: str) -> str {
+    let last = "ssh failed"
+    for line in std.text.lines(said) {
+        let line = std.text.trim(line)
+        if line == "" || std.text.starts_with(line, "Warning: Permanently added") { continue }
+        let low = std.text.lower(line)
+        last = crucibled.read.first(line, 300)
+        if std.text.starts_with(low, "ssh:") || std.text.contains(low, "permission denied") || std.text.contains(low, "host key") { return last }
+    }
+    last
+}

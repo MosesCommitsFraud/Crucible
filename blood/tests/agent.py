@@ -183,16 +183,11 @@ class Daemon:
         if isinstance(it, str):
             for folder in (self.work, self.data):
                 it = it.replace(folder, "<folder>").replace(json.dumps(folder)[1:-1], "<folder>")
-            it = links(it.replace(self.served, "<crucible>").replace(json.dumps(self.served)[1:-1], "<crucible>"))
+            it = it.replace(self.served, "<crucible>").replace(json.dumps(self.served)[1:-1], "<crucible>")
             # Rust says besides why a file cannot be read.
             it = re.sub(r"(the image .* is gone): .*", r"\1", re.sub(r"session-\d+", "session", it))
             return ID.sub(lambda found: self.names.setdefault(found[0], "#%d" % len(self.names)), it)
         return it
-
-
-def links(note):
-    """Without the words about the tools for pull requests, which only the daemon in Rust has."""
-    return re.sub("Link every pull request.*?without that. ", "", note)
 
 
 def plain(arguments):

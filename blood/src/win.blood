@@ -91,6 +91,8 @@ pub shareable extern service Sys {
     fn socket(family: i32, kind: i32, protocol: i32, info: Option<Raw>, group: u32, flags: u32) -> u64 = "WSASocketW";
     fn set_socket(socket: u64, what: u32, mut value: u32) -> i32 = "ioctlsocket";
     fn join(socket: u64, @ptr address: [u64], length: i32) -> i32 = "connect";
+    fn allow(socket: u64, level: i32, what: i32, mut value: u32, length: i32) -> i32 = "setsockopt";
+    fn send_to(socket: u64, @ptr bytes: [u8], length: i32, flags: i32, @ptr address: [u64], address_length: i32) -> i32 = "sendto";
     fn look_at_socket(@ptr mut all: [u64], count: u32, timeout: i32) -> i32 = "WSAPoll";
     fn close_socket(socket: u64) -> i32 = "closesocket";
     fn take_port(socket: u64, @ptr address: [u64], length: i32) -> i32 = "bind";
@@ -462,23 +464,37 @@ pub struct Pipe {
 priv const NOT_WAITING: u32 = 0x8004_667E
 
 /// Begins to connect to a server on this computer, and to none elsewhere.
-pub fn Pipe.connect(mut port: Port, to: u16) -> Pipe needs { Sys } fails { Refused } {
+pub fn Pipe.connect(mut port: Port, to: u16) -> Pipe needs { Sys } fails { Refused } { Pipe.reach(mut port, [127, 0, 0, 1], to)? }
+
+/// An address as Windows takes it, of four bytes or of sixteen, and how long that is. The higher byte of a port is first.
+priv fn placed(address: Vec<u8>, to: u16) -> (Vec<u64>, i32) {
+    let port = (to.to_u64() >> 8 | (to.to_u64() & 0xFF) << 8) << 16
+    let words: Vec<u64> = []
+    for from in 0..address.len() / 4 {
+        let word = 0u64
+        for i in 0..4u64 { word |= address[from * 4 + i].to_u64() << (i * 8) }
+        words.push(word)
+    }
+    if words.len() == 1 { ([2 | port | words[0] << 32, 0], 16) } else { ([23 | port, words[0] | words[1] << 32, words[2] | words[3] << 32, 0], 28) }
+}
+
+/// The same for a server that may be elsewhere.
+pub fn Pipe.reach(mut port: Port, address: Vec<u8>, to: u16) -> Pipe needs { Sys } fails { Refused } {
     if !port.has_network {
         let about: Vec<u64> = Vec.filled(64, 0u64)
         if Sys.begin_network(0x0202, mut about) != 0 { fail refused("WSAStartup") }
         port.has_network = true
     }
     // Overlapped, and no process gets it.
-    let socket = Sys.socket(2, 1, 6, .None, 0, 0x81)
+    let (place, length) = placed(address, to)
+    let socket = Sys.socket(if length == 16 { 2 } else { 23 }, 1, 6, .None, 0, 0x81)
     if socket == NO_HANDLE { fail refused("WSASocketW") }
     errdefer { let _ = Sys.close_socket(socket) }
     let key = port.key()
     if Sys.create_port(socket, port.handle, key, 0) == 0 { fail refused("CreateIoCompletionPort") }
     let yes: u32 = 1
     if Sys.set_socket(socket, NOT_WAITING, mut yes) != 0 { fail refused("ioctlsocket") }
-    // The number of the port has its higher byte first, and so has 127.0.0.1.
-    let (high, low) = (to.to_u64() >> 8, to.to_u64() & 0xFF)
-    let _ = Sys.join(socket, [2 | high << 16 | low << 24 | 0x0100_007F << 32, 0], 16)
+    let _ = Sys.join(socket, place, length)
     Pipe { key, handle: socket, room: Room.new(PIECE, PIECE)?, reading: false, writing: false, open: true, is_socket: true }
 }
 
@@ -1015,6 +1031,8 @@ pub struct Limits {
     pub bytes: u64,
     /// One that takes too long is ended by itself, with [[TIMED_OUT]] as its code. What the others said counts.
     pub each: bool = false,
+    /// One that says more than it may goes on, but what is too much is dropped.
+    pub cuts: bool = false,
 }
 
 /// So much is kept of what a program complains about.
@@ -1077,7 +1095,7 @@ priv fn attend(orders: Vec<Order>, limits: Limits, pace: u64, together: bool, he
             for i in 0..port.wait(.Some(std.num.min((due - now) / 1_000_000 + 1, pace)))? {
                 let arrival = port.arrival(i)
                 let .Some(at) = all.find_index { it => it.process.has(arrival) } else { continue }
-                all[at].arrived(arrival, orders[all[at].of].input, limits.bytes)
+                all[at].arrived(arrival, orders[all[at].of].input, limits)
             }
             for at in 0..all.len() {
                 let goes_on = heard(all[at].ran.out.view_range(before[at].0, all[at].ran.out.len()))
@@ -1173,12 +1191,13 @@ priv fn Running.begin(mut r: Running, input: std.bytes.Bytes) needs { Sys } {
     if input.len() == 0 || !r.process.input.write(input) { r.process.input.close() }
 }
 
-priv fn Running.arrived(mut r: Running, it: Arrival, input: std.bytes.Bytes, most: u64) needs { Sys } {
+priv fn Running.arrived(mut r: Running, it: Arrival, input: std.bytes.Bytes, limits: Limits) needs { Sys } {
     if it.key == r.process.output.key {
         if r.process.output.done(it) is .Read { bytes } {
             r.process.output.take(bytes, mut r.ran.out)
-            if r.ran.out.len() > most {
-                r.ran.out.truncate(most)
+            let too_much = r.ran.out.len() > limits.bytes
+            if too_much { r.ran.out.truncate(limits.bytes) }
+            if too_much && !limits.cuts {
                 r.ran.whole = false
                 r.process.output.close()
             } else if !r.process.output.read() { r.process.output.close() }
@@ -1197,4 +1216,19 @@ priv fn Running.arrived(mut r: Running, it: Arrival, input: std.bytes.Bytes, mos
         r.ran.code = code
         r.ended = true
     }
+}
+
+/// Sends the same few bytes `times` times to everybody at an address of the older kind, and hears nothing back.
+pub fn call(address: Vec<u8>, to: u16, bytes: [u8], times: u64) needs { Sys } fails { Refused } {
+    let about: Vec<u64> = Vec.filled(64, 0u64)
+    // Windows counts how often it was asked for that.
+    if Sys.begin_network(0x0202, mut about) != 0 { fail refused("WSAStartup") }
+    let socket = Sys.socket(2, 2, 17, .None, 0, 0x81)
+    if socket == NO_HANDLE { fail refused("WSASocketW") }
+    defer { let _ = Sys.close_socket(socket) }
+    let yes: u32 = 1
+    // An address of everybody is refused without this.
+    if Sys.allow(socket, 0xFFFF, 0x20, mut yes, 4) != 0 { fail refused("setsockopt") }
+    let (place, length) = placed(address, to)
+    for _ in 0..times { if Sys.send_to(socket, bytes, bytes.len().to_i32(), 0, place, length) < 0 { fail refused("sendto") } }
 }

@@ -1,0 +1,65 @@
+namespace crucibled.machines
+
+priv const SAID: str = r"host|atlas
+os|Debian GNU/Linux 13 (trixie)
+up|86400
+virsh|ok
+vm|win11|running
+vm|builder|shut off
+vm|other|paused
+addr|win11|192.168.122.5
+addr|other|-oProxyCommand=x
+vmvnc|win11|vnc://127.0.0.1:0
+vnc|5900
+vnc|5901
+mem|34359738368|17179869184
+disk|1000|250
+nvidia|NVIDIA GeForce RTX 4090, 12, 1024, 24576, 41
+domtime|0|1000000000
+dom|0|Domain: 'win11'
+dom|0|cpu.time=1000000000
+dom|0|vcpu.current=4
+cpu|16|12.5
+domtime|1|2000000000
+dom|1|Domain: 'win11'
+dom|1|cpu.time=3000000000
+dom|1|vcpu.current=4
+dom|1|balloon.current=8388608
+dom|1|balloon.usable=4194304
+"
+
+test "a look at a machine says what it and its virtual machines do" {
+    let it = Machine { vms: [MachineVm { id: "gone", name: "gone", domain: "gone" }, MachineVm { id: "win", name: "win", domain: "win11" }], ..plain() }
+    let Read { host, no_libvirt, vms } = read(it, SAID)
+    assert host.name == "atlas" && host.up == 86_400 && host.screen == Option.Some(5901u16)
+    assert host.used.cpus == Option.Some(16u32) && host.used.cpu == Option.Some(12.5f32) && host.used.memory_free == Option.Some(17_179_869_184u64)
+    assert host.used.cards[0].memory == Option.Some(24_576 * MIB) && host.used.cards[0].warm == Option.Some(41.0f32)
+    assert no_libvirt is .None
+    // What the user described comes first, and what is not there stays unknown.
+    assert vms.map { it => it.domain.clone() } == ["gone", "win11", "builder", "other"]
+    assert vms.map { it => it.runs } == [VmRuns.Unknown, VmRuns.Running, VmRuns.Off, VmRuns.Paused]
+    assert vms[1].id == Option.Some("win") && vms[1].address == Option.Some("192.168.122.5") && vms[1].screen == .Libvirt
+    assert vms[1].used.cpu == Option.Some(50.0f32) && vms[1].used.memory == Option.Some(8_589_934_592u64)
+    // An address that would be an option is none.
+    assert vms[3].address is .None
+}
+
+test "a machine without libvirt says so" {
+    assert read(plain(), "virsh|missing\n").no_libvirt == Option.Some("virsh is not installed")
+    assert read(plain(), "virsh|error|error: no access").no_libvirt == Option.Some("error: no access")
+    assert read(plain(), "").no_libvirt is .Some(_)
+    assert used("cpu||\nmem|x") == Used {}
+}
+
+test "a screen is found where libvirt says" {
+    assert display("vnc://127.0.0.1:1\n") == Option.Some(("127.0.0.1", 5901u16))
+    assert display("vnc://0.0.0.0:0?a=b") == Option.Some(("127.0.0.1", 5900u16))
+    assert display("vnc://[::1]:2") == Option.Some(("[::1]", 5902u16))
+    for said in ["", "spice://127.0.0.1:0", "vnc://:x", "vnc://-a:1", "vnc://a:70000"] { assert display(said) is .None }
+}
+
+test "a machine that sleeps is told from one that lets nobody in" {
+    assert is_away("ssh: connect to host atlas port 22: Connection timed out") && !is_away("anna@atlas: Permission denied (publickey).")
+    assert trouble("Warning: Permanently added 'x'.\nanna@atlas: Permission denied (publickey).\nbye") == "anna@atlas: Permission denied (publickey)."
+    assert trouble("a\nb\n") == "b" && trouble("") == "ssh failed"
+}

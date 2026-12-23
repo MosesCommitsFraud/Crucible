@@ -1,0 +1,36 @@
+/// What windows ask about machines and nobody can say at once.
+namespace crucibled.machines
+
+/// So many of these are done at the same time, besides everything else.
+pub const WORKERS: u64 = 12
+
+pub fn is_afar(call: str) -> bool { call == "vms" || call == "vm_act" || call == "try_machine" || call == "machine_act" }
+
+pub fn answer(common: crucibled.common.Common, e: crucibled.errands.Errand, asked: std.json.Cursor, mut out: std.bytes.Bytes) -> crucibled.desk.Then
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
+    match e.call {
+        "vms" => crucibled.messages.whole(mut out, e.id, "vms", crucibled.vms.all(common).json()),
+        "vm_act" => {
+            crucibled.vms.act(common, asked.field("vm")?.as_str()?, asked.field("act")?.decode<crucibled.vms.Act>()?)?
+            crucibled.messages.whole(mut out, e.id, "vms", crucibled.vms.all(common).json())
+        },
+        "power" => {
+            crucibled.power.now(common, asked.field("restart")?.as_bool()?)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
+        },
+        "try_machine" => crucibled.messages.whole(mut out, e.id, "machine_seen", std.json.encode(try_out(common, asked.field("machine")?.decode<Machine>()?)?)),
+        "machine_act" => {
+            act(common, asked.field("machine")?.as_str()?, asked.field("act")?.decode<MachineAct>()?)?
+            crucibled.messages.said(mut out, e.id, "machines", [("machines", list(common, true))])?
+        },
+        "look_at_machine" => if e.known is .Machine(it) { let _ = look(common, it) },
+        _ => if e.known is .Screen { number, vm, spot } {
+            let way: crucibled.screens.Way = if spot is .Some(spot) { .There(line(common, spot)?) } else {
+                let (address, port) = crucibled.vms.screen(common, vm)?
+                .Here { address, port, vm: vm.clone() }
+            }
+            return .Screen(crucibled.screens.Found { number, id: e.id, way })
+        },
+    }
+    .Nothing
+}

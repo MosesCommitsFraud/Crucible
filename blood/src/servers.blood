@@ -191,10 +191,7 @@ pub fn seen(mut out: std.bytes.Bytes, id: u64, it: crucibled.github.Seen) fails 
 /// Opens a pull request for the branch that is on the server by now. With `write`, a model writes what is left empty.
 pub fn open_pull(common: crucibled.common.Common, wanted: Wanted, asked: std.json.Cursor, id: u64, mut out: std.bytes.Bytes)
     needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
-    let found = crucibled.repository.outgoing(wanted.about.folder, wanted.base)?
-    let .Some(found) = found else { fail crucibled.Refusal.because(.NoBranch) }
-    let .Some(branch) = found.branch else { fail crucibled.Refusal.because(.NoBranch) }
-    let .Some(onto) = found.onto else { fail crucibled.Refusal.because(.NoBranch) }
+    let (found, branch, onto) = way(wanted.about.folder, wanted.base)?
     let (title, body) = (std.text.trim(asked.field("title")?.as_str()?), std.text.trim(asked.opt_str("body")? ?? ""))
     if (asked.opt_bool("write")? ?? false) && (title == "" || body == "") {
         let .Describing(of) = common.ask(.Describing { thread: asked.field("thread")?.as_str()? })? else { fail crucibled.Refusal.because(.Stopping) }
@@ -207,10 +204,29 @@ pub fn open_pull(common: crucibled.common.Common, wanted: Wanted, asked: std.jso
     seen(mut out, id, pull(common, repo))?
 }
 
+/// What has not left a folder yet, its branch and the one that a pull request goes into.
+priv fn way(folder: str, base: Option<str>) -> (crucibled.repository.Outgoing, str, str) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+    let .Some(found) = crucibled.repository.outgoing(folder, base)? else { fail crucibled.Refusal.because(.NoBranch) }
+    if found.branch.clone() is .Some(branch) && found.onto.clone() is .Some(onto) { return (found, branch, onto) }
+    fail crucibled.Refusal.because(.NoBranch)
+}
+
+/// The same with words that are there already.
+pub fn open_from(common: crucibled.common.Common, about: crucibled.forge.About, base: Option<str>, title: str, body: str, draft: bool)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let (_, branch, onto) = way(about.folder, base)?
+    open(common, crucibled.forge.Repo.open(common, about), branch, onto, title, body, draft)?
+}
+
 /// Whether it can be opened like this at all. Said before anything is pushed.
 pub fn is_fit_to_open(asked: std.json.Cursor) fails { crucibled.Refusal, std.json.Bad } {
     let (title, body) = (std.text.trim(asked.field("title")?.as_str()?), std.text.trim(asked.opt_str("body")? ?? ""))
     if title == "" && !(asked.opt_bool("write")? ?? false) { fail crucibled.invalid("a pull request needs a title") }
+    credits_nobody(title, body)?
+}
+
+/// No agent may be named as an author.
+pub fn credits_nobody(title: str, body: str) fails { crucibled.Refusal } {
     if crucibled.credits.credits_agent(body) || crucibled.credits.credits_agent(title) { fail crucibled.Refusal.because(.CreditsAgent) }
 }
 

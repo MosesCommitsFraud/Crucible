@@ -9,7 +9,8 @@ struct Use { client: u64, id: u64, thread: str, name: str, given: str }
 enum Outcome {
     Said(str),
     /// The user has to agree first. Then it is used once more.
-    Asks { title: str },
+    /// They see what it is called with, or `input`.
+    Asks { title: str, input: Option<str> = Option.None },
     Wishes(crucibled.model.SecretWish),
     /// Until none of these threads works or one needs the user, but not longer than so many minutes.
     Waits { threads: Vec<str>, minutes: u64 },
@@ -80,8 +81,8 @@ fn Use.go(move u: Use, agreed: bool, agents: crucibled.agents.Agents, mut engine
         let given = Given.of(u.given)
         match carry_out(u.thread, u.name, given, agreed, agents, mut engine)? {
             .Said(text) => answer(mut out, u.id, text, false),
-            .Asks { title } => {
-                let input = if u.name == "agent_send" { letter_of(given) } else { u.given.clone() }
+            .Asks { title, input } => {
+                let input = if input is .Some(it) { it.clone() } else if u.name == "agent_send" { letter_of(given) } else { u.given.clone() }
                 let request = open(mut engine, u.thread, .Permission { tool: u.name.clone(), class: .Other, title, input })?
                 engine.own.waiting.push(Waiting { used: u, what: .Yes { request }, due: now + CONFIRMING })
             },

@@ -1,0 +1,127 @@
+/// The tools with which agents use machines and virtual machines: what agents are told of them, and those for the virtual
+/// machines of this computer. As in Rust (`apps/daemon/src/machines/agents.rs` and `own.rs`).
+namespace crucibled.own_machines
+
+pub fn is_one(tool: str) -> bool { crucibled.machines.is_tool(tool) || tool == "list_vms" || tool == "vm_control" }
+
+/// Uses one of them.
+pub fn use_one(common: crucibled.common.Common, name: str, given: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if name == "list_vms" { return told(crucibled.vms.all(common)) }
+    if name != "vm_control" { return crucibled.machines.use_tool(common, name, given)? }
+    let given = crucibled.own.Given.of(given)
+    let (vm, act) = (given.text("vm") ?? "", given.said("act") ?? "")
+    crucibled.vms.act(common, vm, act_of(act, given.text("snapshot"))?)?
+    "Done: $act $vm."
+}
+
+priv fn act_of(act: str, snapshot: Option<str>) -> crucibled.vms.Act fails { crucibled.Refusal } {
+    match act {
+        "start" => return .Start,
+        "shut_down" => return .ShutDown,
+        "reboot" => return .Reboot,
+        "power_off" => return .PowerOff,
+        _ => (),
+    }
+    if snapshot is .Some(name) {
+        if act == "snapshot" { return .Snapshot { name: name.clone() } }
+        if act == "revert" { return .Revert { snapshot: name.clone() } }
+    }
+    fail crucibled.invalid("act is one of start, shut_down, reboot, power_off, snapshot and revert; the last two need a snapshot")
+}
+
+/// The virtual machines, for an agent.
+priv fn told(found: crucibled.vms.Listed) -> str {
+    let all = match found {
+        .None => return "libvirt is not installed.",
+        .Refused(why) => return "libvirt could not list its machines: $why",
+        .Known(all) => all.clone(),
+    }
+    if all.len() == 0 { return "libvirt knows no virtual machine here." }
+    let lines = all.map { it =>
+        let state = match it.state { .Running => "running", .Paused => "paused", .Off => "off", .Other => "changing" }
+        let line = "- ${it.name}: $state, ${it.cpus} processors, ${it.memory / 1_048_576} MiB"
+        if it.addresses.len() > 0 { line.push(", at ${std.text.join(it.addresses, ", ")}") }
+        if it.snapshots.len() > 0 { line.push(", snapshots ${std.text.join(it.snapshots, ", ")}") }
+        line
+    }
+    std.text.join(lines, "\n")
+}
+
+/// Those for machines that the user allows at least one use of.
+pub fn listed(machines: Vec<crucibled.machines.Machine>) -> Vec<crucibled.own.Tool> { all().filter { it => crucibled.machines.allows(machines, it.name) } }
+
+priv fn all() -> Vec<crucibled.own.Tool> {
+    [
+        crucibled.own.Tool {
+            name: "machine_list",
+            about: r"List the user's servers that agents may use, with their virtual machines, whether they are on, and what the user allows there.",
+            takes: r#"{"properties":{},"type":"object"}"#,
+        },
+        crucibled.own.Tool {
+            name: "machine_look",
+            about: r"Look at a machine now: whether it is on, what it uses, and how its virtual machines are.",
+            takes: r#"{"properties":{"machine":{"description":"Its id or name, from machine_list","type":"string"}},"required":["machine"],"type":"object"}"#,
+        },
+        crucibled.own.Tool {
+            name: "machine_run",
+            about: r"Run a command on a machine or in one of its virtual machines, over SSH and without a terminal: for the login shell on Linux, for Windows PowerShell 5.1 on Windows. Start what takes long so that it goes on by itself, and look at it later.",
+            takes: r#"{"properties":{"command":{"type":"string"},"folder":{"description":"Where to run it; the home folder if left out","type":"string"},"machine":{"description":"Its id or name, from machine_list","type":"string"},"seconds":{"description":"How long it may take, 60 if left out, at most 600","type":"integer"},"vm":{"description":"Inside of this virtual machine instead","type":"string"}},"required":["machine","command"],"type":"object"}"#,
+        },
+        crucibled.own.Tool {
+            name: "machine_read_file",
+            about: r"Read a text file on a machine or in one of its virtual machines.",
+            takes: r#"{"properties":{"from":{"description":"The first line, from 1","type":"integer"},"lines":{"description":"How many","type":"integer"},"machine":{"description":"Its id or name, from machine_list","type":"string"},"path":{"description":"The path there, from the home folder on","type":"string"},"vm":{"description":"Inside of this virtual machine instead","type":"string"}},"required":["machine","path"],"type":"object"}"#,
+        },
+        crucibled.own.Tool {
+            name: "machine_write_file",
+            about: r"Write a text file on a machine or in one of its virtual machines, whole or by edits. Folders are made.",
+            takes: r#"{"properties":{"edits":{"description":"Instead of text. Each old text has to be there exactly once","items":{"properties":{"new":{"type":"string"},"old":{"type":"string"}},"required":["old","new"],"type":"object"},"type":"array"},"machine":{"description":"Its id or name, from machine_list","type":"string"},"path":{"description":"The path there, from the home folder on","type":"string"},"text":{"description":"The whole file","type":"string"},"vm":{"description":"Inside of this virtual machine instead","type":"string"}},"required":["machine","path"],"type":"object"}"#,
+        },
+        crucibled.own.Tool {
+            name: "machine_wake",
+            about: r"Turn a machine on over the network and wait until it answers, at most 3 minutes.",
+            takes: r#"{"properties":{"machine":{"description":"Its id or name, from machine_list","type":"string"}},"required":["machine"],"type":"object"}"#,
+        },
+        crucibled.own.Tool {
+            name: "machine_power",
+            about: r"Shut a machine down or start it again, its virtual machines first. The user is asked each time.",
+            takes: r#"{"properties":{"act":{"enum":["shut_down","restart"],"type":"string"},"machine":{"description":"Its id or name, from machine_list","type":"string"}},"required":["machine","act"],"type":"object"}"#,
+        },
+        crucibled.own.Tool {
+            name: "machine_vm_power",
+            about: r"Start a virtual machine of a machine, shut it down, start it again or pull its plug. The user is asked each time, except for a start.",
+            takes: r#"{"properties":{"act":{"enum":["start","shut_down","reboot","power_off"],"type":"string"},"machine":{"description":"Its id or name, from machine_list","type":"string"},"vm":{"description":"Its id or name","type":"string"}},"required":["machine","vm","act"],"type":"object"}"#,
+        },
+        crucibled.own.Tool {
+            name: "machine_screenshot",
+            about: r"Take a picture of the screen of a machine or a virtual machine, of one that runs also where no screen is named. Gives the path of a PNG file to look at.",
+            takes: r#"{"properties":{"machine":{"description":"Its id or name, from machine_list","type":"string"},"vm":{"description":"The virtual machine; left out, the machine's own desktop","type":"string"}},"required":["machine"],"type":"object"}"#,
+        },
+        crucibled.own.Tool {
+            name: "machine_use_screen",
+            about: r"Use the mouse and keyboard of the screen of a machine or a virtual machine, one action after the other. Gives a picture of the screen after that, if you may see it.",
+            takes: r#"{"properties":{"actions":{"items":{"properties":{"button":{"enum":["left","middle","right"],"type":"string"},"double":{"type":"boolean"},"dx":{"description":"Steps of the wheel to the right","type":"integer"},"dy":{"description":"Steps of the wheel down","type":"integer"},"keys":{"description":"Such as enter, ctrl+c, alt+f4 or win+r","type":"string"},"ms":{"description":"How long to wait, at most 10000","type":"integer"},"text":{"description":"To type; a new line presses Enter","type":"string"},"to_x":{"description":"Where a drag ends","type":"number"},"to_y":{"type":"number"},"type":{"enum":["move","click","drag","scroll","type","key","wait"],"type":"string"},"x":{"description":"In pixels of the last picture","type":"number"},"y":{"description":"In pixels of the last picture","type":"number"}},"required":["type"],"type":"object"},"type":"array"},"machine":{"description":"Its id or name, from machine_list","type":"string"},"vm":{"description":"The virtual machine; left out, the machine's own desktop","type":"string"}},"required":["machine","actions"],"type":"object"}"#,
+        },
+    ]
+}
+
+priv fn read(act: str, snapshot: Option<str>) -> Option<crucibled.vms.Act> { try { .Some(act_of(act, snapshot)?) } catch { crucibled.Refusal { .. } => .None } }
+
+test "an act on a virtual machine is read" {
+    assert read("start", .None) == Option.Some(crucibled.vms.Act.Start)
+    assert read("revert", .Some("clean")) == Option.Some(crucibled.vms.Act.Revert { snapshot: "clean" })
+    assert read("snapshot", .None) is .None && read("delete", .Some("x")) is .None
+}
+
+priv fn with(agents: Vec<crucibled.machines.AgentAccess>) -> Vec<str> {
+    let machines = agents.map { it => crucibled.machines.Machine { id: "a", name: "A", ssh: crucibled.machines.SshWay { target: "a" }, agents: it } }
+    listed(machines).map { it => it.name.clone() }
+}
+
+test "a tool is there once a machine allows it" {
+    let see = crucibled.machines.AgentAccess { see: true }
+    assert with([crucibled.machines.AgentAccess {}]).len() == 0
+    assert with([see]) == ["machine_list", "machine_look", "machine_screenshot"]
+    assert with([see, crucibled.machines.AgentAccess { power: true }]) == ["machine_list", "machine_look", "machine_wake", "machine_power", "machine_vm_power", "machine_screenshot"]
+    assert with([crucibled.machines.AgentAccess { see: true, run: true, power: true, control: true }]).len() == 10
+}

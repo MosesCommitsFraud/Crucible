@@ -13,24 +13,26 @@ pub fn Screens.new() -> Screens { Screens { all: [], rooms: [] } }
 
 priv fn Screens.at(s: Screens, client: u64, channel: u32) -> Option<u64> { s.all.find_index { it => it.client == client && it.channel == channel } }
 
-/// Answers what is only about channels. False if there is more to be done. `views` says whether a terminal is shown on one.
-pub fn Screens.ask(mut s: Screens, common: crucibled.common.Common, client: u64, asked: crucibled.messages.Asked, terminals: crucibled.terminals.Terminals, mut out: std.bytes.Bytes) -> bool
+/// Answers what is only about channels. False if there is more to be done. `terminals` and `others` show something on channels too.
+pub fn Screens.ask(mut s: Screens, common: crucibled.common.Common, client: u64, asked: crucibled.messages.Asked, terminals: crucibled.terminals.Terminals, others: crucibled.screens.Screens, mut out: std.bytes.Bytes) -> bool
     needs { crucibled.win.Sys } fails { crucibled.Refusal, std.json.Bad } {
     if asked.call == "watch_browser" {
         let channel = Watched.read(asked.message)?.channel
-        if channel == crucibled.frame.CONTROL || terminals.is_shown(client, channel) || s.at(client, channel) is .Some(_) { fail crucibled.invalid("this channel is taken") }
+        if channel == crucibled.frame.CONTROL || terminals.shows(client, channel) || others.shows(client, channel) || s.at(client, channel) is .Some(_) { fail crucibled.invalid("this channel is taken") }
         s.all.push(Screen { client, channel, held: .None })
         return false
     }
     if asked.call != "unwatch_screen" { return false }
     let channel = asked.message.field("channel")?.as_u64()?.to_u32()
-    if s.at(client, channel) is .Some(at) {
-        let _ = s.all.try_remove(at)
-        common.browser.order(.Leave { client, channel: .Some(channel) })
-    }
+    let .Some(at) = s.at(client, channel) else { return false }
+    let _ = s.all.try_remove(at)
+    common.browser.order(.Leave { client, channel: .Some(channel) })
     crucibled.messages.said(mut out, asked.id, "done", [])?
     true
 }
+
+/// Whether a client watches a tab on this channel.
+pub fn Screens.shows(s: Screens, client: u64, channel: u32) -> bool { s.at(client, channel) is .Some(_) }
 
 /// Passes on what a client does on a channel, if a tab is watched there.
 pub fn Screens.take(s: Screens, common: crucibled.common.Common, client: u64, channel: u32, payload: [u8]) -> bool needs { crucibled.win.Sys } {

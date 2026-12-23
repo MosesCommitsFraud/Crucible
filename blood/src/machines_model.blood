@@ -1,0 +1,459 @@
+/// Servers that are looked after from here over SSH: whether they are on, what they use, their virtual machines and
+/// their screens. Spelled as in Rust (`crates/proto/src/machine.rs`).
+namespace crucibled.machines
+
+/// The machines of the system, not those of a user.
+pub const LIBVIRT: str = "qemu:///system"
+priv const BROADCAST: str = "255.255.255.255"
+priv const WAKE_PORT: u16 = 9
+/// Where a VNC server in a guest listens if nothing else is said.
+const VNC_PORT: u16 = 5900
+
+/// A server as the user described it.
+@derive(std.Json, std.Eq)
+pub struct Machine {
+    /// Letters, digits, `-` and `_`. It stays while the name changes.
+    pub id: str,
+    pub name: str,
+    pub ssh: SshWay,
+    @std.Json(omit_empty: true) pub wake: Option<WakeWay> = Option.None,
+    /// Where libvirt is there, or [[LIBVIRT]].
+    @std.Json(omit_empty: true) pub libvirt: Option<str> = Option.None,
+    /// Its own desktop. What is left out is found.
+    @std.Json(omit_empty: true) pub screen: Option<ScreenWay> = Option.None,
+    @std.Json(omit_empty: true) pub vms: Vec<MachineVm> = [],
+    pub agents: AgentAccess = AgentAccess {},
+}
+
+@derive(std.Json, std.Eq)
+pub struct SshWay {
+    /// `user@host`, or a name from the SSH settings of the computer the daemon runs on.
+    pub target: str,
+    @std.Json(omit_empty: true) pub port: Option<u16> = Option.None,
+    /// The file with the key.
+    @std.Json(omit_empty: true) pub key: Option<str> = Option.None,
+    /// The computer to go through.
+    @std.Json(omit_empty: true) pub jump: Option<str> = Option.None,
+}
+
+/// How it is woken over the network.
+@derive(std.Json, std.Eq)
+pub struct WakeWay {
+    pub mac: str,
+    @std.Json(omit_empty: true) pub broadcast: Option<str> = Option.None,
+    @std.Json(omit_empty: true) pub port: Option<u16> = Option.None,
+}
+
+/// Where a VNC server listens, as the machine sees it.
+@derive(std.Json, std.Eq)
+pub struct ScreenWay {
+    @std.Json(omit_empty: true) pub host: Option<str> = Option.None,
+    @std.Json(omit_empty: true) pub port: Option<u16> = Option.None,
+    pub password: Password = Password.None,
+}
+
+/// A password goes to the daemon and never comes back. Where one lies in a password manager is no secret.
+@derive(std.Eq)
+pub enum Password {
+    None,
+    /// The one the daemon has.
+    Kept,
+    Is(str),
+    /// Read there whenever it is needed.
+    From(crucibled.agents.SecretReference),
+}
+
+priv const UNKNOWN: std.json.Bad = std.json.Bad { at: 0, field: Option.None, expected: "a password or a screen", found: std.json.Token.Str }
+
+/// What is written for something that holds a value: an object with its name. A derived one would write another object
+/// inside of it.
+impl std.Json for Password {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        let text = match x {
+            .None => "\"none\"",
+            .Kept => "\"kept\"",
+            .Is(it) => "{\"is\":${std.json.encode(it)}}",
+            .From(it) => "{\"from\":${std.json.encode(it)}}",
+        }
+        std.json.put(mut out, mut at, text)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Password fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Password fails { std.json.Bad } {
+        let said = std.json.raw_value_at(bytes, mut at, depth)?
+        if said == "\"none\"" { return .None }
+        if said == "\"kept\"" { return .Kept }
+        let it = std.json.Cursor.new(said)
+        if it.opt_str("is")? is .Some(it) { return .Is(it) }
+        .From(it.field("from")?.decode<crucibled.agents.SecretReference>()?)
+    }
+    fn absent() -> Password fails { std.json.Bad } { .None }
+}
+
+impl std.Json for FoundScreen {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        let text = match x { .Libvirt => "\"libvirt\"", .Inside(port) => "{\"inside\":$port}", .None => "\"none\"" }
+        std.json.put(mut out, mut at, text)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> FoundScreen fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    /// Nobody tells the daemon.
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> FoundScreen fails { std.json.Bad } { fail UNKNOWN.clone() }
+    fn absent() -> FoundScreen fails { std.json.Bad } { .None }
+}
+
+/// A virtual machine that the user wants to see and use.
+@derive(std.Json, std.Eq)
+pub struct MachineVm {
+    pub id: str,
+    pub name: str,
+    /// What libvirt calls it.
+    pub domain: str,
+    @std.Json(omit_empty: true) pub guest: Option<Guest> = Option.None,
+    @std.Json(omit_empty: true) pub screen: Option<VmScreen> = Option.None,
+}
+
+/// The SSH server inside of a virtual machine, reached through the machine it runs on.
+@derive(std.Json, std.Eq)
+pub struct Guest {
+    pub windows: bool = false,
+    /// As the machine sees it. libvirt is asked if it is left out.
+    @std.Json(omit_empty: true) pub address: Option<str> = Option.None,
+    @std.Json(omit_empty: true) pub user: Option<str> = Option.None,
+    @std.Json(omit_empty: true) pub port: Option<u16> = Option.None,
+    @std.Json(omit_empty: true) pub key: Option<str> = Option.None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct VmScreen {
+    /// A VNC server inside of the guest, rather than the screen that libvirt shows.
+    pub inside: bool = false,
+    @std.Json(flatten: true) pub way: ScreenWay,
+}
+
+/// What agents may do with a machine and its virtual machines: nothing, unless the user allows it.
+@derive(std.Json, std.Eq, Copy)
+pub struct AgentAccess {
+    /// Its state and pictures of its screens.
+    pub see: bool = false,
+    /// Commands and files.
+    pub run: bool = false,
+    pub power: bool = false,
+    /// The pointer and the keys of its screens.
+    pub control: bool = false,
+}
+
+pub fn AgentAccess.any(a: AgentAccess) -> bool { a.see || a.run || a.power || a.control }
+
+/// What of a description cannot be used.
+@derive(std.Eq, std.Show, Copy)
+enum Wrong { Id, Name, Target, Key, Jump, Mac, Broadcast, Libvirt, ScreenHost, VmName, Domain, GuestAddress, GuestUser, Password, Port }
+
+/// The first thing that cannot be used. What it says goes into command lines, so nothing passes that `ssh` or a shell
+/// would read as something else.
+fn Machine.wrong(m: Machine) -> Option<Wrong> {
+    if !is_id(m.id) { return .Some(.Id) }
+    if !is_line(m.name) { return .Some(.Name) }
+    if !is_destination(m.ssh.target) { return .Some(.Target) }
+    if m.ssh.port == Option.Some(0u16) { return .Some(.Port) }
+    if m.ssh.key is .Some(it) && !is_key(it) { return .Some(.Key) }
+    if m.ssh.jump is .Some(it) && !is_destination(it) { return .Some(.Jump) }
+    if m.wake is .Some(it) {
+        if mac(it.mac) is .None { return .Some(.Mac) }
+        if it.broadcast is .Some(to) && !is_v4(to) { return .Some(.Broadcast) }
+        if it.port == Option.Some(0u16) { return .Some(.Port) }
+    }
+    if m.libvirt is .Some(it) && !is_uri(it) { return .Some(.Libvirt) }
+    if m.screen is .Some(it) && it.wrong() is .Some(why) { return .Some(why) }
+    for i in 0..m.vms.len() { for j in 0..i { if m.vms[i].id == m.vms[j].id { return .Some(.Id) } } }
+    for it in m.vms { if it.wrong() is .Some(why) { return .Some(why) } }
+    .None
+}
+
+priv fn ScreenWay.wrong(s: ScreenWay) -> Option<Wrong> {
+    if s.host is .Some(it) && !is_host(it) { return .Some(.ScreenHost) }
+    if s.port == Option.Some(0u16) { return .Some(.Port) }
+    if s.password is .From(it) && !crucibled.secrets.is_fine(it.path) { return .Some(.Password) }
+    .None
+}
+
+priv fn MachineVm.wrong(vm: MachineVm) -> Option<Wrong> {
+    if !is_id(vm.id) { return .Some(.Id) }
+    if !is_line(vm.name) { return .Some(.VmName) }
+    if std.text.starts_with(vm.domain, "-") || !is_line(vm.domain) || has_space(vm.domain) { return .Some(.Domain) }
+    if vm.guest is .Some(it) {
+        if it.address is .Some(at) && !is_destination(at) { return .Some(.GuestAddress) }
+        if it.user is .Some(who) && !is_user(who) { return .Some(.GuestUser) }
+        if it.port == Option.Some(0u16) { return .Some(.Port) }
+        if it.key is .Some(key) && !is_key(key) { return .Some(.Key) }
+    }
+    if vm.screen is .Some(it) { it.way.wrong() } else { .None }
+}
+
+priv fn Password.veiled(p: Password) -> Password { if p is .Is(_) { .Kept } else { p.clone() } }
+
+priv fn Password.reads(p: Password, store: str) -> bool { p is .From(it) && it.store == store }
+
+/// Changes each password that it has.
+priv fn Machine.passwords(m: Machine, how: |Option<str>, Password| -> Password) -> Machine {
+    let new = m.clone()
+    if m.screen is .Some(it) { new.screen = .Some(ScreenWay { password: how(.None, it.password), ..it.clone() }) }
+    for i in 0..m.vms.len() {
+        if m.vms[i].screen is .Some(it) {
+            let way = ScreenWay { password: how(.Some(m.vms[i].id.clone()), it.way.password), ..it.way.clone() }
+            new.vms[i].screen = .Some(VmScreen { inside: it.inside, way })
+        }
+    }
+    new
+}
+
+/// As a window may see it.
+fn Machine.veiled(m: Machine) -> Machine { m.passwords() { _, it => it.veiled() } }
+
+/// Whether one of its passwords is read from this account of a password manager.
+fn Machine.reads(m: Machine, store: str) -> bool {
+    m.screen is .Some(it) && it.password.reads(store) || m.vms.any({ vm => vm.screen is .Some(it) && it.way.password.reads(store) })
+}
+
+/// Nothing is read from that account any more.
+fn Machine.forgets(m: Machine, store: str) -> Machine { m.passwords() { _, it => if it.reads(store) { .None } else { it.clone() } } }
+
+/// With the passwords that a window left as they were.
+fn Machine.unveiled(m: Machine, before: Option<Machine>) -> Machine {
+    m.passwords() { vm, it =>
+        if it != Password.Kept { return it.clone() }
+        let .Some(old) = before else { return .None }
+        let known: Password = .None
+        if vm is .Some(id) {
+            for one in old.vms { if one.id == id && one.screen is .Some(screen) { known = screen.way.password.clone() } }
+        } else if old.screen is .Some(screen) { known = screen.password.clone() }
+        if known is .Is(_) || known is .From(_) { known } else { .None }
+    }
+}
+
+fn Machine.vm(m: Machine, id: str) -> Option<MachineVm> {
+    for it in m.vms { if it.id == id { return .Some(it.clone()) } }
+    .None
+}
+
+priv fn is_id(it: str) -> bool { it.len() >= 1 && it.len() <= 64 && crucibled.has_only(it, "-_") && crucibled.is_plain(it.byte(0)) }
+
+fn has_control(it: str) -> bool {
+    for one in std.text.chars(it) {
+        let code: u32 = one
+        if code < 32 || code >= 127 && code < 160 { return true }
+    }
+    false
+}
+
+priv fn has_space(it: str) -> bool {
+    for one in std.text.chars(it) { if std.text.is_whitespace(one) { return true } }
+    false
+}
+
+priv fn is_line(it: str) -> bool { std.text.trim(it) != "" && it.len() <= 200 && !has_control(it) }
+
+/// A name from the SSH settings, `user@host`, or an address with brackets.
+priv fn is_destination(it: str) -> bool { it.len() >= 1 && it.len() <= 253 && crucibled.has_only(it, "_.@:%[]-") && it.byte(0) != '-' }
+
+priv fn is_user(it: str) -> bool { it.len() >= 1 && it.len() <= 64 && crucibled.has_only(it, "_.-") && it.byte(0) != '-' }
+
+/// A path may have spaces, but nothing that a shell acts on.
+priv fn is_key(it: str) -> bool {
+    if !is_line(it) || it.byte(0) == '-' { return false }
+    for i in 0..it.len() { if std.text.contains("\"'`$$;|&<>%", std.text.from_scalar(it.byte(i).to_u32())) { return false } }
+    true
+}
+
+priv fn is_uri(it: str) -> bool {
+    let .Some((scheme, rest)) = crucibled.git.cut(it, "://") else { return false }
+    if scheme == "" || !(scheme.byte(0) >= 'a' && scheme.byte(0) <= 'z') || !crucibled.has_only(scheme, "+.-") { return false }
+    if std.text.lower(scheme) != scheme { return false }
+    !has_space(rest) && !has_control(rest) && !std.text.contains(rest, "'") && !std.text.contains(rest, "\"")
+}
+
+/// The name of a computer, or an address, the newer kind in brackets.
+priv fn is_host(it: str) -> bool {
+    if it.len() >= 2 && it.byte(0) == '[' && it.byte(it.len() - 1) == ']' { return is_v6(it[1..it.len() - 1]) }
+    if it.len() > 253 { return false }
+    for part in std.text.split(it, ".") {
+        if part == "" || !crucibled.has_only(part, "-") || part.byte(0) == '-' || part.byte(part.len() - 1) == '-' { return false }
+    }
+    true
+}
+
+/// The four numbers of an address of the older kind, as strictly as Rust reads it.
+fn v4(it: str) -> Option<[u8; 4]> {
+    let parts = std.text.split(it, ".")
+    if parts.len() != 4 { return .None }
+    let all: [u8; 4] = [0, 0, 0, 0]
+    for i in 0..4u64 {
+        if parts[i] == "" || parts[i].len() > 3 || parts[i].len() > 1 && parts[i].byte(0) == '0' { return .None }
+        for j in 0..parts[i].len() { if parts[i].byte(j) < '0' || parts[i].byte(j) > '9' { return .None } }
+        let number = std.text.parse_u64(parts[i]) catch { _ => return .None }
+        if number > 255 { return .None }
+        all[i] = number.to_u8()
+    }
+    .Some(all)
+}
+
+fn is_v4(it: str) -> bool { v4(it) is .Some(_) }
+
+/// The eight numbers of one of the newer kind, without a zone.
+fn v6(it: str) -> Option<Vec<u16>> {
+    let (front, behind, short) = if crucibled.git.cut(it, "::") is .Some((a, b)) { (a, b, true) } else { (it.clone(), "", false) }
+    let .Some(first) = groups(front, !short) else { return .None }
+    let .Some(last) = groups(behind, true) else { return .None }
+    let count = first.len() + last.len()
+    if short && count > 7 || !short && count != 8 { return .None }
+    for _ in count..8 { first.push(0) }
+    for it in last { first.push(it) }
+    .Some(first)
+}
+
+fn is_v6(it: str) -> bool { v6(it) is .Some(_) }
+
+/// Numbers between colons. The last two may be written like an address of the older kind if they end it.
+priv fn groups(said: str, ends: bool) -> Option<Vec<u16>> {
+    let all: Vec<u16> = []
+    if said == "" { return .Some(all) }
+    let parts = std.text.split(said, ":")
+    for i in 0..parts.len() {
+        if i + 1 == parts.len() && ends && v4(parts[i]) is .Some(it) {
+            all.push(it[0].to_u16() << 8 | it[1].to_u16())
+            all.push(it[2].to_u16() << 8 | it[3].to_u16())
+            break
+        }
+        if parts[i] == "" || parts[i].len() > 4 { return .None }
+        let number = std.num.parse_u64_radix(parts[i], 16) catch { _ => return .None }
+        all.push(number.to_u16())
+    }
+    .Some(all)
+}
+
+/// The six bytes in `00:00:5E:00:53:01`, with other signs between them or none.
+fn mac(it: str) -> Option<Vec<u8>> {
+    let (all, half, count) = (std.Vec.new<u8>(), 0u8, 0u64)
+    let it = std.text.trim(it)
+    for i in 0..it.len() {
+        let one = it.byte(i)
+        if one == ':' || one == '.' || one == '-' || one == ' ' { continue }
+        let .Some(digit) = std.enc.hex_nibble(one) else { return .None }
+        count += 1
+        if count % 2 == 1 { half = digit } else { all.push(half << 4 | digit) }
+    }
+    if count == 12 { .Some(all) } else { .None }
+}
+
+/// Something that was started and is not done yet.
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Doing { Starting, Stopping, Restarting }
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Answers {
+    Yes,
+    /// Nothing is at that address: it is off, asleep or not in the network.
+    No,
+    /// It is there, but the look at it failed.
+    Badly,
+}
+
+/// What a look at a machine found.
+@derive(std.Json, std.Eq)
+pub struct MachineSeen {
+    pub at: u64 = 0,
+    pub answers: Answers = Answers.No,
+    /// Why it does not answer.
+    @std.Json(omit_empty: true) pub why: Option<str> = Option.None,
+    @std.Json(omit_empty: true) pub host: Option<HostSeen> = Option.None,
+    /// Why there are no virtual machines to see.
+    @std.Json(omit_empty: true) pub no_libvirt: Option<str> = Option.None,
+    /// Those the user described first, then all others.
+    pub vms: Vec<VmSeen> = [],
+}
+
+@derive(std.Json, std.Eq)
+pub struct HostSeen {
+    pub name: str = "",
+    pub system: str = "",
+    /// Seconds since it started.
+    pub up: u64 = 0,
+    /// The port of a VNC server that shows no virtual machine.
+    @std.Json(omit_empty: true) pub screen: Option<u16> = Option.None,
+    pub used: Used = Used {},
+}
+
+/// What of a computer is in use. What could not be read is left out.
+@derive(std.Json, std.Eq)
+pub struct Used {
+    @std.Json(omit_empty: true) pub cpus: Option<u32> = Option.None,
+    /// All processors together, from 0 to 100.
+    @std.Json(omit_empty: true) pub cpu: Option<f32> = Option.None,
+    @std.Json(omit_empty: true) pub memory: Option<u64> = Option.None,
+    @std.Json(omit_empty: true) pub memory_free: Option<u64> = Option.None,
+    @std.Json(omit_empty: true) pub disk: Option<u64> = Option.None,
+    @std.Json(omit_empty: true) pub disk_free: Option<u64> = Option.None,
+    @std.Json(omit_empty: true) pub cards: Vec<CardUsed> = [],
+}
+
+/// A graphics card.
+@derive(std.Json, std.Eq)
+pub struct CardUsed {
+    pub name: str = "",
+    @std.Json(omit_empty: true) pub busy: Option<f32> = Option.None,
+    @std.Json(omit_empty: true) pub memory: Option<u64> = Option.None,
+    @std.Json(omit_empty: true) pub memory_used: Option<u64> = Option.None,
+    /// In degrees Celsius.
+    @std.Json(omit_empty: true) pub warm: Option<f32> = Option.None,
+}
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum VmRuns { Running, Paused, Off, Stopping, Crashed, Asleep, Unknown }
+
+@derive(std.Json, std.Eq)
+pub struct VmSeen {
+    pub domain: str = "",
+    /// None for one that the user did not describe.
+    @std.Json(omit_empty: true) pub id: Option<str> = Option.None,
+    pub runs: VmRuns = VmRuns.Unknown,
+    @std.Json(omit_empty: true) pub address: Option<str> = Option.None,
+    /// It shows a screen, from libvirt or from a server inside of it.
+    pub screen: FoundScreen = FoundScreen.None,
+    pub used: Used = Used {},
+    /// Whether the guest let the daemon in. None if no way in is known.
+    @std.Json(omit_empty: true) pub let_in: Option<bool> = Option.None,
+}
+
+@derive(std.Eq, Copy)
+pub enum FoundScreen {
+    Libvirt,
+    /// The port of a VNC server inside of the guest.
+    Inside(u16),
+    None,
+}
+
+/// What is done to a machine.
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "snake_case")
+pub enum MachineAct {
+    /// Looks at it now.
+    Look,
+    /// Wakes it and waits until it answers.
+    Wake,
+    /// Its virtual machines are shut down first.
+    ShutDown,
+    Restart,
+    Vm { vm: str, act: VmPower },
+}
+
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum VmPower {
+    Start,
+    /// Asks the guest.
+    ShutDown,
+    Reboot,
+    /// Pulls the plug.
+    PowerOff,
+}

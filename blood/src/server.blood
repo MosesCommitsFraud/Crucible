@@ -24,11 +24,13 @@ struct Client {
 priv enum Then { GoOn, HangUp, ShutDown }
 
 /// What takes a client's side of the conversation.
-priv fn Client.hear(mut c: Client, common: crucibled.common.Common, about: crucibled.messages.About, hello: crucibled.hello.Hello, mut agents: crucibled.agents.Agents, mut terminals: crucibled.terminals.Terminals, mut port: crucibled.win.Port, mut hands: crucibled.hands.Hands, mut engine: crucibled.engine.Engine) -> Then
+priv fn Client.hear(mut c: Client, common: crucibled.common.Common, about: crucibled.messages.About, hello: crucibled.hello.Hello, mut agents: crucibled.agents.Agents, mut terminals: crucibled.terminals.Terminals, mut screens: crucibled.screens.Screens, mut port: crucibled.win.Port, mut hands: crucibled.hands.Hands, mut engine: crucibled.engine.Engine) -> Then
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.frame.TooLarge, std.json.Bad, crucibled.hello.Incompatible, std.Malformed } {
     while c.decoder.next()? is .Some(found) {
         if found.channel != crucibled.frame.CONTROL {
-            if !hands.screens.take(common, c.pipe.key, found.channel, c.decoder.payload(found)) { terminals.take(c.pipe.key, found.channel, c.decoder.payload(found)) }
+            if hands.screens.take(common, c.pipe.key, found.channel, c.decoder.payload(found)) { continue }
+            if screens.take(c.pipe.key, found.channel, c.decoder.payload(found)) { continue }
+            terminals.take(c.pipe.key, found.channel, c.decoder.payload(found))
             continue
         }
         if !c.greeted {
@@ -44,18 +46,19 @@ priv fn Client.hear(mut c: Client, common: crucibled.common.Common, about: cruci
         }
         let asked = crucibled.messages.read(c.decoder.payload(found))?
         let ends = asked.call == "shutdown"
-        c.answer(asked, c.decoder.payload(found), common, about, false, mut agents, mut terminals, mut port, mut hands, mut engine)
+        c.answer(asked, c.decoder.payload(found), common, about, false, mut agents, mut terminals, mut screens, mut port, mut hands, mut engine)
         if ends || engine.broken { return .ShutDown }
     }
     .GoOn
 }
 
-priv fn Client.answer(mut c: Client, asked: crucibled.messages.Asked, payload: [u8], common: crucibled.common.Common, about: crucibled.messages.About, ready: bool, mut agents: crucibled.agents.Agents, mut terminals: crucibled.terminals.Terminals, mut port: crucibled.win.Port, mut hands: crucibled.hands.Hands, mut engine: crucibled.engine.Engine)
+priv fn Client.answer(mut c: Client, asked: crucibled.messages.Asked, payload: [u8], common: crucibled.common.Common, about: crucibled.messages.About, ready: bool, mut agents: crucibled.agents.Agents, mut terminals: crucibled.terminals.Terminals, mut screens: crucibled.screens.Screens, mut port: crucibled.win.Port, mut hands: crucibled.hands.Hands, mut engine: crucibled.engine.Engine)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let start = c.out.len()
     let refused = try {
         // What it had to wait for is there.
-        if hands.screens.ask(common, c.pipe.key, asked, terminals, mut c.out)? { return }
+        if hands.screens.ask(common, c.pipe.key, asked, terminals, screens, mut c.out)? { return }
+        if screens.ask(c.pipe.key, asked, payload, common, terminals, mut hands, mut c.out)? { return }
         if !ready && hands.ask(c.pipe.key, asked, payload, common, agents, mut engine)? { return }
         if crucibled.clones.answer(common, asked, mut c.out)? { return }
         if crucibled.mcp.ask(asked, mut engine, mut c.out)? { return }
@@ -119,6 +122,9 @@ priv fn Client.again(mut c: Client, payload: [u8], common: crucibled.common.Comm
 /// So much may wait for a client that does not read. After that, it is told that it missed something.
 priv const MOST_WAITING: u64 = 16_777_216
 
+/// So much of what a client has got already may stay.
+priv const READ_AWAY: u64 = 1_048_576
+
 /// Tells it what happened since it was told something last.
 priv fn Client.tell(mut c: Client, news: [crucibled.store.Numbered]) needs { crucibled.win.Sys } {
     let .Some(told) = c.told else { return }
@@ -148,6 +154,11 @@ fn Client.write(mut c: Client) needs { crucibled.win.Sys } {
         c.sent = 0
         return
     }
+    // A screen that moves all the time never lets it get empty.
+    if c.sent > READ_AWAY {
+        c.out.consume(c.sent)
+        c.sent = 0
+    }
     if !c.pipe.write(c.out.view_range(c.sent, c.out.len())) { c.pipe.close() }
 }
 
@@ -176,6 +187,7 @@ pub fn serve(endpoint: str, about: crucibled.messages.About, hello: crucibled.he
         let llama = fork { crucibled.llama.work(common) }
         for _ in 0..crucibled.errands.MOST { runners.push(fork { crucibled.errands.work(errands, results, bell, common) }) }
         let browsers = fork { crucibled.browser.tend(common, results) }
+        for _ in 0..crucibled.machines.WORKERS { runners.push(fork { crucibled.errands.work(common.afar, results, bell, common) }) }
         let failed = try {
             let busy = listen(mut port, mut listener, bell, jobs, errands, common, results, stops, about, hello, folder, log)? || common.browser.is_busy()
             common.browser.end()
@@ -223,11 +235,14 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
     let hands = crucibled.hands.Hands.new()
     let terminals = crucibled.terminals.Terminals.new(folder)
     terminals.bring_back(engine, crucibled.engine.now())
+    let screens = crucibled.screens.Screens.new()
+    defer screens.end()
     // Who asked to stop. It is told before that happens.
     let ending: Option<u64> = .None
     let rounds = crucibled.rounds.Rounds.new()
     hands.renew(engine)
     loop {
+        engine.machines.renew(common)
         while listener.is_ready() { welcome(mut listener, mut port, mut clients)? }
         let next = agents.wake(mut port, mut engine)
         for client in mut clients { client.told_of(mut agents) }
@@ -239,6 +254,8 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         next = .Some(std.num.min(next ?? round, round))
         if agents.soon(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if terminals.wake(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
+        if screens.wake() is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
+        for (key, frame) in move std.mem.take(mut screens.posts) { if (clients.find_index { it => it.pipe.key == key }) is .Some(at) { clients[at].out.push_bytes(frame.view_of()); clients[at].write() } }
         show(mut clients, mut terminals, mut port, mut engine)
         pass_on(mut clients, mut hands, common, engine)
         hands.serve(mut terminals)
@@ -271,10 +288,11 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
                         if done.then.again() is .Some(payload) { clients[at].again(payload.view_of(), common, mut agents, mut port, mut hands, mut engine) }
                         if done.then is .Go(payload) {
                             let asked = crucibled.messages.read(payload.view_of()) catch { _ => continue }
-                            clients[at].answer(asked, payload.view_of(), common, about, true, mut agents, mut terminals, mut port, mut hands, mut engine)
+                            clients[at].answer(asked, payload.view_of(), common, about, true, mut agents, mut terminals, mut screens, mut port, mut hands, mut engine)
                             hands.work(mut agents, mut port, mut engine)
                             spread(mut clients, mut engine)
                         }
+                        if done.then is .Screen(found) { screens.begin(done.client, found, common, mut port, mut clients[at].out) }
                         clients[at].out.push_bytes(done.frame.view_of())
                         clients[at].write()
                     }
@@ -285,11 +303,22 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
             }
             let .Some(at) = clients.find_index { it => it.pipe.key == arrival.key } else {
                 if terminals.arrived(arrival, crucibled.engine.now()) { continue }
+                if screens.whose(arrival) is .Some(client) {
+                    if (clients.find_index { it => it.pipe.key == client }) is .Some(at) {
+                        screens.arrived(arrival, clients[at].out.len() - clients[at].sent, mut clients[at].out)
+                        clients[at].write()
+                    } else {
+                        let nobody = std.bytes.Bytes.new()
+                        screens.arrived(arrival, 0, mut nobody)
+                    }
+                    continue
+                }
                 if agents.arrived(arrival, mut port, mut engine) { for client in mut clients { client.told_of(mut agents) } }
                 continue
             }
-            if clients[at].arrived(arrival, common, about, hello, mut agents, mut terminals, mut port, mut hands, mut engine) { ending = .Some(arrival.key) }
+            if clients[at].arrived(arrival, common, about, hello, mut agents, mut terminals, mut screens, mut port, mut hands, mut engine) { ending = .Some(arrival.key) }
             clients[at].told_of(mut agents)
+            screens.read_on(arrival.key, clients[at].out.len() - clients[at].sent)
             hands.work(mut agents, mut port, mut engine)
             show(mut clients, mut terminals, mut port, mut engine)
             hands.serve(mut terminals)
@@ -308,6 +337,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
             if ending is .Some(key) && key == arrival.key && clients[at].is_done() { return hands.is_busy() }
             if clients[at].pipe.is_gone() { terminals.leave(arrival.key, .None) }
             if clients[at].pipe.is_gone() { hands.screens.leave(common, arrival.key) }
+            if clients[at].pipe.is_gone() { screens.leave(arrival.key, .None, common) }
             if clients[at].pipe.is_gone() { engine.own.gone(arrival.key) }
             if clients[at].pipe.is_gone() { let _ = clients.swap_remove(at) catch { std.NotFound { .. } => continue } }
         }
@@ -414,7 +444,7 @@ fn Client.is_done(c: Client) -> bool {
 }
 
 /// Goes on with a client. True if it asked the daemon to stop.
-priv fn Client.arrived(mut c: Client, it: crucibled.win.Arrival, common: crucibled.common.Common, about: crucibled.messages.About, hello: crucibled.hello.Hello, mut agents: crucibled.agents.Agents, mut terminals: crucibled.terminals.Terminals, mut port: crucibled.win.Port, mut hands: crucibled.hands.Hands, mut engine: crucibled.engine.Engine) -> bool
+priv fn Client.arrived(mut c: Client, it: crucibled.win.Arrival, common: crucibled.common.Common, about: crucibled.messages.About, hello: crucibled.hello.Hello, mut agents: crucibled.agents.Agents, mut terminals: crucibled.terminals.Terminals, mut screens: crucibled.screens.Screens, mut port: crucibled.win.Port, mut hands: crucibled.hands.Hands, mut engine: crucibled.engine.Engine) -> bool
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let then: Then = match c.pipe.done(it) {
         .Ended => {
@@ -429,7 +459,7 @@ priv fn Client.arrived(mut c: Client, it: crucibled.win.Arrival, common: crucibl
             let read = std.bytes.Bytes.with_capacity(bytes)
             c.pipe.take(bytes, mut read)
             c.decoder.push(read)
-            let then: Then = try { c.hear(common, about, hello, mut agents, mut terminals, mut port, mut hands, mut engine)? } catch {
+            let then: Then = try { c.hear(common, about, hello, mut agents, mut terminals, mut screens, mut port, mut hands, mut engine)? } catch {
                 crucibled.frame.TooLarge { length, limit } => hang_up(engine.log, "it sent $length bytes at once, and $limit are allowed"),
                 std.json.Bad { .. } | std.Malformed { .. } => hang_up(engine.log, "it sent something that is no message"),
                 crucibled.hello.Incompatible { ours, theirs } => hang_up(engine.log, "it speaks version $theirs, and this daemon $ours"),

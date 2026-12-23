@@ -1,0 +1,197 @@
+/// Signs in to a VNC server in place of the window, so that its password stays with the daemon. The window then sees a
+/// server without one. It is given what the server says in whatever pieces that comes.
+namespace crucibled.vnc
+
+priv const NONE: u8 = 1
+priv const PASSWORD: u8 = 2
+
+/// How much of what the window says is an answer to [[welcome]]: its version, and its choice.
+pub const ANSWERED: u64 = 13
+
+/// What a window is sent before the server's own words: the version, that no password is needed, and that this is fine.
+pub fn welcome(mut out: std.bytes.Bytes) {
+    out.push_str("RFB 003.008\n")
+    for it in [1u8, 1, 0, 0, 0, 0] { out.push_byte(it) }
+}
+
+priv enum Step { Version, Offers, Question, Verdict, Reason }
+
+pub struct SignIn {
+    /// What the server said and nobody read yet. Once it is open, that belongs to whoever goes on.
+    pub said: std.bytes.Bytes,
+    priv at: u64,
+    priv step: Step,
+    /// The last part of the version that is spoken.
+    priv minor: u64,
+    priv password: str,
+    /// Leaves the connection where a client says whether it shares the screen.
+    pub is_open: bool,
+    /// Why there is no way in.
+    pub refused: Option<str>,
+}
+
+pub fn SignIn.new(password: Option<str>) -> SignIn {
+    SignIn { said: std.bytes.Bytes.new(), at: 0, step: .Version, minor: 3, password: if password is .Some(it) { it.clone() } else { "" }, is_open: false, refused: .None }
+}
+
+priv fn SignIn.has(s: SignIn, count: u64) -> bool { s.said.len() - s.at >= count }
+
+priv fn SignIn.word(s: SignIn) -> u64 {
+    let all = 0u64
+    for i in 0..4u64 { all = all << 8 | s.said.view_of()[s.at + i].to_u64() }
+    all
+}
+
+/// Goes on with what is there. What the server is to be told is added to `out`.
+pub fn SignIn.go_on(mut s: SignIn, mut out: std.bytes.Bytes) {
+    while !s.is_open && s.refused is .None && s.next(mut out) {}
+    if s.is_open {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(s.said.view_range(s.at, s.said.len()))
+        s.said = rest
+        s.at = 0
+    }
+}
+
+/// False if more has to come first.
+priv fn SignIn.next(mut s: SignIn, mut out: std.bytes.Bytes) -> bool {
+    match s.step {
+        .Version => {
+            if !s.has(12) { return false }
+            let version = std.text.from_utf8_lossy(s.said.view_range(0, 12))
+            s.at = 12
+            if !std.text.starts_with(version, "RFB 003.") { return s.refuse("this is no VNC server") }
+            let named = std.text.parse_u64(std.text.trim_end(version[8..version.len()])) catch { _ => return s.refuse("this is no VNC server") }
+            // Servers name versions of their own, which they do not mean.
+            s.minor = if named >= 8 { 8 } else if named == 7 { 7 } else { 3 }
+            out.push_str("RFB 003.00${s.minor}\n")
+            s.step = .Offers
+        },
+        .Offers => {
+            let offered: Vec<u8> = []
+            if s.minor == 3 {
+                if !s.has(4) { return false }
+                let kind = s.word()
+                s.at += 4
+                if kind == 0 { return s.asks_why() }
+                offered.push((kind & 0xFF).to_u8())
+            } else {
+                if !s.has(1) { return false }
+                let count = s.said.view_of()[s.at].to_u64()
+                if !s.has(1 + count) { return false }
+                for i in 0..count { offered.push(s.said.view_of()[s.at + 1 + i]) }
+                s.at += 1 + count
+                if count == 0 { return s.asks_why() }
+            }
+            let kind = if s.password != "" && offered.contains(PASSWORD) { PASSWORD } else if offered.contains(NONE) { NONE }
+            else if offered.contains(PASSWORD) { return s.refuse("the screen asks for a password") }
+            else { return s.refuse("the screen asks for a way to sign in that Crucible does not know") }
+            if s.minor > 3 { out.push_byte(kind) }
+            // Without a password, only the newest says that this was fine.
+            if kind == PASSWORD { s.step = .Question } else if s.minor == 8 { s.step = .Verdict } else { s.is_open = true }
+        },
+        .Question => {
+            if !s.has(16) { return false }
+            answer(s.password, s.said.view_range(s.at, s.at + 16), mut out)
+            s.at += 16
+            s.step = .Verdict
+        },
+        .Verdict => {
+            if !s.has(4) { return false }
+            let verdict = s.word()
+            s.at += 4
+            if verdict == 0 { s.is_open = true } else if s.minor == 8 { return s.asks_why() } else { return s.refuse("the screen did not take the password") }
+        },
+        .Reason => {
+            if !s.has(4) { return false }
+            let length = std.num.min(s.word(), 500)
+            if !s.has(4 + length) { return false }
+            let said = std.text.trim(std.text.from_utf8_lossy(s.said.view_range(s.at + 4, s.at + 4 + length)))
+            return s.refuse(if said == "" { "the screen refused" } else { said })
+        },
+    }
+    true
+}
+
+/// The server's own words for why it does not go on come next.
+priv fn SignIn.asks_why(mut s: SignIn) -> bool {
+    s.step = .Reason
+    true
+}
+
+priv fn SignIn.refuse(mut s: SignIn, why: str) -> bool {
+    s.refused = .Some(why.clone())
+    false
+}
+
+/// The server says nothing more.
+pub fn SignIn.ended(mut s: SignIn) {
+    if s.is_open || s.refused is .Some(_) { return }
+    s.refused = .Some(if s.step is .Reason { "the screen refused" } else { "the screen went away: early eof" })
+}
+
+/// The question, encrypted with the first eight letters of the password. VNC takes the bits of each the wrong way round.
+priv fn answer(password: str, question: [u8], mut out: std.bytes.Bytes) {
+    let key = 0u64
+    let letters = crucibled.bytes_of(password)
+    for at in 0..8u64 {
+        let letter = if at < letters.len() { letters.view_of()[at].to_u64() } else { 0 }
+        let turned = 0u64
+        for bit in 0..8u64 { turned = turned << 1 | (letter >> bit & 1) }
+        key = key << 8 | turned
+    }
+    for half in 0..2u64 {
+        let block = 0u64
+        for at in 0..8u64 { block = block << 8 | question[half * 8 + at].to_u64() }
+        let block = crucibled.des.encrypt(key, block)
+        for at in 0..8u64 { out.push_byte((block >> (56 - at * 8) & 0xFF).to_u8()) }
+    }
+}
+
+/// Plays a server that says `said`, one byte after the other, and then nothing. Gives what it was told.
+priv fn against(said: [u8], password: Option<str>) -> (Option<str>, std.bytes.Bytes) {
+    let (s, out) = (SignIn.new(password), std.bytes.Bytes.new())
+    for it in said {
+        s.said.push_byte(it)
+        s.go_on(mut out)
+    }
+    s.ended()
+    (s.refused, out)
+}
+
+priv fn bytes(text: str, more: [u8]) -> std.bytes.Bytes {
+    let all = crucibled.bytes_of(text)
+    all.push_bytes(more)
+    all
+}
+
+test "a password is used where the server wants one" {
+    let newest = bytes("RFB 003.008\n", [2, 1, 2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0, 0, 0, 0])
+    let (refused, told) = against(newest.view_of(), .Some("secret"))
+    let wanted = bytes("RFB 003.008\n", [2])
+    answer("secret", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], mut wanted)
+    assert refused is .None && told.view_of() == wanted.view_of()
+    // The oldest version decides by itself, and this one does not like the password.
+    let oldest = bytes("RFB 003.003\n", [0, 0, 0, 2, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0, 0, 0, 1])
+    assert against(oldest.view_of(), .Some("secret")).0 == Option.Some("the screen did not take the password")
+}
+
+test "a server without a password is entered, and others say why not" {
+    let (refused, told) = against(bytes("RFB 003.008\n", [1, 1, 0, 0, 0, 0]).view_of(), .Some("secret"))
+    assert refused is .None && told.view_of() == bytes("RFB 003.008\n", [1]).view_of()
+    let (refused, told) = against(bytes("RFB 003.007\n", [1, 1]).view_of(), .None)
+    assert refused is .None && told.view_of() == bytes("RFB 003.007\n", [1]).view_of()
+    assert against(bytes("RFB 003.008\n", [1, 2]).view_of(), .None).0 == Option.Some("the screen asks for a password")
+    assert against(bytes("RFB 003.008\n", [1, 19]).view_of(), .None).0 == Option.Some("the screen asks for a way to sign in that Crucible does not know")
+    assert against(bytes("RFB 003.008\n", [0, 0, 0, 0, 4, 98, 117, 115, 121]).view_of(), .None).0 == Option.Some("busy")
+    assert against(bytes("RFB 003.008\n", [0, 0, 0]).view_of(), .None).0 == Option.Some("the screen refused")
+    assert against(bytes("SSH-2.0-OpenSSH_9.9\r\n", []).view_of(), .None).0 == Option.Some("this is no VNC server")
+    assert against(bytes("RFB", []).view_of(), .None).0 == Option.Some("the screen went away: early eof")
+}
+
+test "what the server says after that is kept" {
+    let (s, out) = (SignIn.new(.None), std.bytes.Bytes.new())
+    s.said = bytes("RFB 003.008\n", [1, 1, 0, 0, 0, 0, 7, 8])
+    s.go_on(mut out)
+    assert s.is_open && s.said.view_of() == bytes("", [7, 8]).view_of()
+}

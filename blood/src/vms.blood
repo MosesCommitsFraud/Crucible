@@ -1,0 +1,276 @@
+/// The virtual machines of this computer, through libvirt's `virsh`.
+namespace crucibled.vms
+
+/// Listing takes a moment. A libvirt that takes longer hangs. In milliseconds, like the next.
+priv const PATIENCE: u64 = 15_000
+/// Keeping the memory of a large machine takes its time.
+priv const ACTING: u64 = 300_000
+
+@derive(Copy, std.Eq, std.Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum State { Running, Paused, Off, Other }
+
+/// `memory` is in bytes, the most it may use. Snapshots are oldest first, and addresses IPv4 first.
+@derive(std.Eq, std.Json)
+pub struct Vm { pub name: str, pub state: State, pub cpus: u32, pub memory: u64, pub snapshots: Vec<str>, pub addresses: Vec<str> }
+
+@derive(std.Eq, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Act { Start, ShutDown, Reboot, PowerOff, Snapshot { name: str }, Revert { snapshot: str }, DeleteSnapshot { snapshot: str } }
+
+/// What libvirt said when it was asked. None if it is not there.
+pub enum Listed { None, Refused(str), Known(Vec<Vm>) }
+
+pub fn Listed.json(l: Listed) -> str {
+    match l {
+        .None => "{\"libvirt\":null}",
+        .Refused(why) => "{\"libvirt\":{\"Err\":${std.json.encode(why)}}}",
+        .Known(all) => "{\"libvirt\":{\"Ok\":${std.json.encode(all)}}}",
+    }
+}
+
+const NOT_THERE: str = "libvirt is not installed"
+
+/// The machines of the system, not those of the user the daemon runs as, unless libvirt is told otherwise.
+priv fn uri(common: crucibled.common.Common) -> str {
+    for it in common.places.environment {
+        if std.text.starts_with(std.text.upper(it), "LIBVIRT_DEFAULT_URI=") { return it[20..it.len()].clone() }
+    }
+    "qemu:///system"
+}
+
+/// Asks all of that at the same time. Each says what it printed, or what it said against it. None if there is no `virsh`.
+priv fn virsh(common: crucibled.common.Common, asked: Vec<Vec<str>>, patience: u64) -> Option<Vec<(bool, str)>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let .Some(program) = crucibled.programs.find(common.places, "virsh") else { return .None }
+    let to = uri(common)
+    let orders = asked.map { it =>
+        let arguments: Vec<str> = ["-c", to.clone()]
+        arguments.append_cloned(it)
+        crucibled.win.Order { line: std.sys.win_build_command_line(program, arguments), folder: common.folder.clone(), environment: common.places.with([]), input: std.bytes.Bytes.new() }
+    }
+    let ran = crucibled.win.run_apart(orders, crucibled.win.Limits { milliseconds: patience, bytes: 16_777_216, each: true }) catch {
+        crucibled.win.Refused { what, code } => return .Some(asked.map { _ => (false, "virsh: $what failed with $code") }),
+    }
+    .Some(ran.map { it => if it is .Some(it) { heard(it) } else { (false, "virsh: it could not be started") } })
+}
+
+priv fn heard(it: crucibled.win.Ran) -> (bool, str) {
+    if !it.whole { return (false, "virsh did not answer") }
+    if it.code == 0 { return (true, std.text.from_utf8_lossy(it.out.view_of())) }
+    let said = std.text.trim(std.text.from_utf8_lossy(it.errors.view_of()))
+    while std.text.starts_with(said, "error: ") { said = said[7..said.len()].clone() }
+    (false, said)
+}
+
+pub fn all(common: crucibled.common.Common) -> Listed needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let .Some(listed) = virsh(common, [["list", "--all"]], PATIENCE) else { return .None }
+    if !listed[0].0 { return .Refused(listed[0].1.clone()) }
+    let known = machines(listed[0].1)
+    let asked: Vec<Vec<str>> = []
+    for (name, _) in known {
+        asked.push(["dominfo", name.clone()])
+        asked.push(["snapshot-list", name.clone()])
+        asked.push(["domifaddr", name.clone()])
+    }
+    if asked.len() == 0 { return .Known([]) }
+    let said = virsh(common, asked, PATIENCE) ?? []
+    let all: Vec<Vm> = []
+    for at in 0..known.len() {
+        let (name, state) = known[at].clone()
+        let vm = Vm { name, state, cpus: 0, memory: 0, snapshots: [], addresses: [] }
+        if at * 3 + 2 < said.len() {
+            if said[at * 3].0 {
+                let (cpus, memory) = size(said[at * 3].1)
+                vm.cpus = cpus
+                vm.memory = memory
+            }
+            if said[at * 3 + 1].0 { vm.snapshots = snapshots(said[at * 3 + 1].1) }
+            if said[at * 3 + 2].0 && state == .Running { vm.addresses = addresses(said[at * 3 + 2].1) }
+        }
+        all.push(vm)
+    }
+    .Known(all)
+}
+
+/// Says why not, in libvirt's words.
+pub fn act(common: crucibled.common.Common, vm: str, act: Act) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let arguments = asked(vm, act)?
+    let .Some(said) = virsh(common, [arguments], ACTING) else { fail crucibled.conflict(NOT_THERE) }
+    if !said[0].0 { fail crucibled.conflict(said[0].1) }
+}
+
+priv fn asked(vm: str, act: Act) -> Vec<str> fails { crucibled.Refusal } {
+    let (all, snapshot): (Vec<str>, str) = match act {
+        .Start => (["start", vm.clone()], ""),
+        .ShutDown => (["shutdown", vm.clone()], ""),
+        .Reboot => (["reboot", vm.clone()], ""),
+        .PowerOff => (["destroy", vm.clone()], ""),
+        .Snapshot { name } => (["snapshot-create-as", vm.clone(), "--name", name.clone()], name.clone()),
+        .Revert { snapshot } => (["snapshot-revert", vm.clone(), "--snapshotname", snapshot.clone()], snapshot.clone()),
+        .DeleteSnapshot { snapshot } => (["snapshot-delete", vm.clone(), "--snapshotname", snapshot.clone()], snapshot.clone()),
+    }
+    if !is_named(vm) { fail crucibled.conflict("${quoted(vm)} is no name libvirt takes") }
+    if all.len() > 2 && !is_named(snapshot) { fail crucibled.conflict("${quoted(snapshot)} is no name libvirt takes") }
+    all
+}
+
+/// Where the screen of the machine listens on this computer: an address of four bytes or of sixteen, and the port.
+pub fn screen(common: crucibled.common.Common, vm: str) -> (Vec<u8>, u16) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if !is_named(vm) { fail gone("${quoted(vm)} is no name libvirt takes") }
+    let .Some(said) = virsh(common, [["vncdisplay", vm.clone()]], PATIENCE) else { fail gone(NOT_THERE) }
+    if !said[0].0 { fail gone(said[0].1) }
+    display(said[0].1) ?? fail gone("$vm has no screen over VNC")
+}
+
+pub fn gone(why: str) -> crucibled.Refusal { crucibled.Refusal { kind: "not_found", message: why.clone() } }
+
+/// From `virsh vncdisplay`: `127.0.0.1:0` or `:1`, the display above 5900. A screen that listens everywhere is reached here
+/// too.
+priv fn display(said: str) -> Option<(Vec<u8>, u16)> {
+    let lines = std.text.lines(said).map { it => std.text.trim(it) }
+    let .Some(at) = lines.find_index { it => it != "" } else { return .None }
+    let .Some((host, number)) = crucibled.last_cut(lines[at], ":") else { return .None }
+    let number = std.text.parse_u64(number) catch { _ => return .None }
+    if number > 65_535 - 5900 { return .None }
+    let port = (5900 + number).to_u16()
+    while std.text.starts_with(host, "[") || std.text.starts_with(host, "]") { host = host[1..host.len()].clone() }
+    while std.text.ends_with(host, "[") || std.text.ends_with(host, "]") { host = host[0..host.len() - 1].clone() }
+    if host == "" || host == "0.0.0.0" || host == "localhost" { host = "127.0.0.1" }
+    if host == "::" { host = "::1" }
+    if crucibled.machines.v4(host) is .Some(it) { return .Some(([it[0], it[1], it[2], it[3]], port)) }
+    let .Some(groups) = crucibled.machines.v6(host) else { return .None }
+    let all: Vec<u8> = []
+    for it in groups {
+        all.push((it >> 8).to_u8())
+        all.push((it & 0xFF).to_u8())
+    }
+    .Some((all, port))
+}
+
+/// Nothing that `virsh` would take for an option, and nothing unprintable.
+priv fn is_named(name: str) -> bool { name != "" && !std.text.starts_with(name, "-") && name.len() <= 200 && !crucibled.machines.has_control(name) }
+
+/// With what cannot be seen written out.
+priv fn quoted(name: str) -> str {
+    let all = "\""
+    for it in std.text.chars(name) {
+        let code: u32 = it
+        match code {
+            34 => all.push("\\\""),
+            92 => all.push("\\\\"),
+            0 => all.push("\\0"),
+            9 => all.push("\\t"),
+            10 => all.push("\\n"),
+            13 => all.push("\\r"),
+            _ => if code < 32 || code >= 127 && code < 160 { all.push("\\u{${std.text.fmt_hex_u64(code.to_u64(), 1)}}") } else { all.push_char(it) },
+        }
+    }
+    all.push("\"")
+    all
+}
+
+/// The rows below the line of dashes, each in its words.
+priv fn rows(table: str) -> Vec<Vec<str>> {
+    let (all, below): (Vec<Vec<str>>, bool) = ([], false)
+    for it in std.text.lines(table) {
+        if below && std.text.trim(it) != "" { all.push(std.text.split_whitespace(it)) }
+        if std.text.starts_with(std.text.trim_start(it), "---") { below = true }
+    }
+    all
+}
+
+/// From `virsh list --all`: ` 1    builder   running` or ` -    win11     shut off`.
+priv fn machines(table: str) -> Vec<(str, State)> {
+    let all: Vec<(str, State)> = []
+    for words in rows(table) {
+        if words.len() < 2 { continue }
+        let state: State = match std.text.join(words[2..words.len()].to_vec(), " ") {
+            "running" | "idle" => .Running,
+            "paused" | "pmsuspended" => .Paused,
+            "shut off" => .Off,
+            _ => .Other,
+        }
+        all.push((words[1].clone(), state))
+    }
+    all
+}
+
+/// From `virsh dominfo`: the processors and the most memory, in bytes.
+priv fn size(info: str) -> (u32, u64) {
+    let cpus = std.num.parse_u32(field_of(info, "CPU(s)")) catch { _ => 0 }
+    let words = std.text.split_whitespace(field_of(info, "Max memory"))
+    let memory = if words.len() == 0 { 0u64 } else { std.text.parse_u64(words[0]) catch { _ => 0 } }
+    (cpus, memory * 1024)
+}
+
+priv fn field_of(info: str, name: str) -> str {
+    for it in std.text.lines(info) {
+        if !std.text.starts_with(it, name) { continue }
+        let rest = it[name.len()..it.len()].clone()
+        while std.text.starts_with(rest, ":") { rest = rest[1..rest.len()].clone() }
+        return std.text.trim(rest)
+    }
+    ""
+}
+
+/// From `virsh domifaddr`: ` vnet0  52:54:00:aa:bb:cc  ipv4  192.168.122.5/24`, without the length of the prefix.
+priv fn addresses(table: str) -> Vec<str> {
+    let (old, new): (Vec<str>, Vec<str>) = ([], [])
+    for words in rows(table) {
+        if words.len() < 2 { continue }
+        let address = std.text.split(words[words.len() - 1], "/")[0].clone()
+        if !crucibled.machines.is_v4(address) && !crucibled.machines.is_v6(address) { continue }
+        if words[words.len() - 2] == "ipv4" { old.push(address) } else { new.push(address) }
+    }
+    old.sort()
+    new.sort()
+    old.append_cloned(new)
+    old.dedup()
+    old
+}
+
+/// From `virsh snapshot-list`, oldest first: ` clean   2024-01-01 10:00:00 +0100   shutoff`.
+priv fn snapshots(table: str) -> Vec<str> {
+    let all: Vec<(str, str)> = []
+    for words in rows(table) { all.push((if words.len() < 3 { "" } else { "${words[1]} ${words[2]}" }, words[0].clone())) }
+    all.sort_by_key { it => "${it.0}\u{0}${it.1}" }
+    all.map { it => it.1.clone() }
+}
+
+test "what virsh prints is read" {
+    let listed = " Id   Name      State\n--------------------------\n 1    builder   running\n -    win11     shut off\n 3    db        paused\n\n"
+    assert machines(listed) == [("builder", State.Running), ("win11", State.Off), ("db", State.Paused)]
+    assert machines(" Id   Name   State\n----------------------\n\n").len() == 0
+    let info = "Id:             1\nName:           builder\nOS Type:        hvm\nState:          running\nCPU(s):         4\nMax memory:     8388608 KiB\nUsed memory:    8388608 KiB\n"
+    assert size(info) == (4u32, 8_589_934_592u64) && size("Name: x\n") == (0u32, 0u64)
+    let listed = " Name     Creation Time               State\n---------------------------------------------------\n updated  2024-03-01 10:00:00 +0100   running\n clean    2024-01-01 10:00:00 +0100   shutoff\n"
+    assert snapshots(listed) == ["clean", "updated"]
+    let listed = " Name       MAC address          Protocol     Address\n-------------------------------------------------------\n vnet0      52:54:00:aa:bb:cc    ipv6         fe80::1/64\n vnet0      52:54:00:aa:bb:cc    ipv4         192.168.122.5/24\n"
+    assert addresses(listed) == ["192.168.122.5", "fe80::1"]
+    assert addresses(" Name MAC address Protocol Address\n----\n\n").len() == 0
+}
+
+priv const HERE: [u8; 4] = [127, 0, 0, 1]
+
+test "the screen of a virtual machine is found where libvirt says" {
+    assert display("127.0.0.1:0\n\n") == Option.Some((HERE.to_vec(), 5900u16))
+    assert display(":3") == Option.Some((HERE.to_vec(), 5903u16))
+    assert display("[::]:1") is .Some((address, port)) && address.len() == 16 && address[15] == 1 && port == 5901
+    assert display("192.168.122.1:2") == Option.Some(([192u8, 168, 122, 1].to_vec(), 5902u16))
+    assert display("") is .None && display("no screen") is .None
+}
+
+test "nothing is passed that virsh takes for an option" {
+    assert is_named("builder") && is_named("Windows 11") && !is_named("") && !is_named("--all") && !is_named("a\nb")
+    let why = try {
+        let _ = asked("builder", .Revert { snapshot: "--force\n" })?
+        ""
+    } catch { crucibled.Refusal { message, .. } => message }
+    assert why == r#""--force\n" is no name libvirt takes"#
+}
+
+test "what libvirt says goes out as clients read it" {
+    assert Listed.None.json() == r#"{"libvirt":null}"# && Listed.Refused("no").json() == r#"{"libvirt":{"Err":"no"}}"#
+    let vm = Vm { name: "a", state: .Off, cpus: 1, memory: 2, snapshots: [], addresses: [] }
+    assert Listed.Known([vm]).json() == r#"{"libvirt":{"Ok":[{"name":"a","state":"off","cpus":1,"memory":2,"snapshots":[],"addresses":[]}]}}"#
+}

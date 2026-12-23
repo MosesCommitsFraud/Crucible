@@ -63,6 +63,15 @@ pub fn switch_thread(common: crucibled.common.Common, thread: str, branch: str, 
     if was is .Some(was) && now is .Some(now) { let _ = common.step(.Branched { thread: thread.clone(), was, branch: now })? }
 }
 
+/// Pushes the branch of a thread once nobody else works in its folder.
+pub fn push(common: crucibled.common.Common, place: crucibled.desk.Place) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let held = common.hold([place.folder.clone()])?
+    defer common.free(held)
+    crucibled.git.Git.mark(place.thread, .Some(crucibled.hooks.Underway {}))
+    defer crucibled.git.Git.mark(place.thread, .None)
+    crucibled.commit.push(place.folder, place.thread)?
+}
+
 priv fn place_of(common: crucibled.common.Common, thread: str) -> crucibled.desk.Place needs { crucibled.win.Sys } fails { crucibled.Refusal } {
     let .Place(place) = move common.ask(.Place { thread: thread.clone() })? else { fail unknown() }
     place

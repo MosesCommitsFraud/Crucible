@@ -28,6 +28,9 @@ pub struct Common {
     pub stored: std.sync.Mutex<crucibled.storage.Stored>,
     /// Held while Crucible tidies up on its own.
     pub cleaning: std.sync.Mutex<bool>,
+    pub machines: std.sync.Mutex<crucibled.machines.Machines>,
+    /// Errands that a machine or a command on it may hold up for minutes.
+    pub afar: std.sync.Channel<crucibled.errands.Errand>,
     /// What Ollama downloads now.
     pub pulling: std.sync.Mutex<Option<crucibled.local.Pulling>>,
     pub llama: crucibled.llama.Llama,
@@ -79,6 +82,12 @@ pub enum Question {
     Programs(crucibled.installs.Need),
     /// What it takes to write about the work of a thread.
     Describing { thread: str },
+    /// Which server a project is on, and how it is asked.
+    About { project: str },
+    /// Who writes the guides through the pull requests of a project.
+    Guiding { project: str },
+    /// Has this guide written.
+    Write(crucibled.guides.Work),
     /// Has a command carried out.
     Run { body: str },
     /// Shows a page in the conversation of a thread that works.
@@ -108,6 +117,8 @@ pub enum Answer {
     Number(u64),
     Programs(crucibled.installs.Known),
     Describing(crucibled.writing.Describing),
+    About(crucibled.forge.About),
+    Guiding(crucibled.guides.Guiding),
     Wish(crucibled.model.SecretWish),
     Talk { among: Vec<str>, fresh: Vec<(i64, crucibled.model.Item)> },
     Text(str),
@@ -131,6 +142,8 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
         installing: std.sync.Mutex.new(false),
         reading: std.sync.Mutex.new(crucibled.elsewhere.Reading.new()),
         signing: std.sync.Mutex.new(crucibled.mcp.Signing.new()),
+        machines: std.sync.Mutex.new(crucibled.machines.open(folder)),
+        afar: std.sync.Channel.new<crucibled.errands.Errand>(0),
         questions: std.sync.Channel.new<Question>(0),
         answers: std.sync.Channel.new<Answer>(0),
         stored: std.sync.Mutex.new(crucibled.storage.Stored.new()),
@@ -151,7 +164,9 @@ pub fn Common.open(folder: str, log: str, bell: crucibled.win.Bell) -> Common ne
 }
 
 pub fn Common.close(move c: Common) {
-    let Common { secrets, asking, quotas, services, forge, listed, registry, installing, reading, signing, stored, cleaning, pulling, llama, strain, guides, clones, adding, installs, browser, granted, over, questions, answers, turn, .. } = move c
+    let Common { machines, afar, secrets, asking, quotas, services, forge, listed, registry, installing, reading, signing, stored, cleaning, pulling, llama, strain, guides, clones, adding, installs, browser, granted, over, questions, answers, turn, .. } = move c
+    let _ = std.sync.Mutex.into_inner(move machines)
+    std.sync.Channel.release(move afar)
     crucibled.browser.Browsers.close(move browser)
     let _ = std.sync.Mutex.into_inner(move secrets)
     let _ = std.sync.Mutex.into_inner(move asking)
@@ -231,9 +246,13 @@ pub fn Common.free(c: Common, number: u64) needs { crucibled.win.Sys } { let _ =
 /// The loop says that somebody can have the places now.
 pub fn Common.grant(c: Common, number: u64) { c.granted.with { mut all => all.push(number) } }
 
+/// Whether nobody waits for anything any more.
+pub fn Common.is_over(c: Common) -> bool { c.over.with { mut it => it } }
+
 /// Nobody answers any more.
 pub fn Common.ends(c: Common) needs { crucibled.win.Sys } {
     c.over.with { mut it => it = true }
+    c.afar.close()
     c.questions.close()
     c.answers.close()
     c.llama.ends()

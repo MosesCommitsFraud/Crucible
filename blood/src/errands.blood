@@ -36,6 +36,9 @@ pub enum Known {
     Tool { thread: str, name: str, given: str, extra: str },
     Bygone(crucibled.bygone.Asked),
     Files(Vec<crucibled.model.Attachment>),
+    Machine(crucibled.machines.Machine),
+    /// A screen that a window wants to see: of a machine, or else of a virtual machine here.
+    Screen { number: u64, vm: str, spot: Option<crucibled.machines.Spot> },
     /// The MCP servers that are set up.
     Servers(Vec<crucibled.mcp.Setup>),
     Homes(crucibled.mcp.Homes),
@@ -43,6 +46,15 @@ pub enum Known {
     Skills { account: str, project: Option<str>, agent: Option<(crucibled.speech.Kind, crucibled.speech.Place)>, root: Option<str> },
     /// The browser that is meant, and what of it is watched.
     Browser { place: crucibled.browser.Place, watched: Option<crucibled.browser.Watched> },
+}
+
+/// Whether another computer may hold it up for minutes.
+pub fn Errand.is_afar(e: Errand) -> bool {
+    match e.known {
+        .Screen { .. } | .Machine(_) => true,
+        .Tool { name, .. } => crucibled.own_machines.is_one(name),
+        _ => crucibled.machines.is_afar(e.call),
+    }
 }
 
 priv const NO_ID: crucibled.Refusal = crucibled.Refusal { kind: "invalid", message: "malformed control message: an id is none" }
@@ -101,6 +113,7 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: 
             }
             .Skills { agent: agents.whereabouts(account), account, project, root }
         },
+        "vms" | "vm_act" | "try_machine" | "machine_act" | "power" => .Nothing,
         "move_thread" | "switch_thread" | "skip_setup" | "hand_out" | "take_over" | "reach_repository" | "create_project" => .Nothing,
         "clone_project" | "clone_beside" => {
             // From now on, it is in the list.
@@ -161,6 +174,9 @@ pub fn Errand.show(thread: str, call: str, all: Vec<str>) -> Errand {
 /// Removes this worktree if the user does not want to keep it any longer.
 pub fn Errand.clean(worktree: str) -> Errand { Errand { client: 0, id: 0, call: "clean_worktree", payload: std.bytes.Bytes.new(), known: .One(worktree.clone()) } }
 
+/// Writes a guide, which takes minutes.
+pub fn Errand.guide(work: crucibled.guides.Work) -> Errand { Errand { client: 0, id: 0, call: "work_on_guide", payload: std.bytes.Bytes.new(), known: .Guide(work.clone()) } }
+
 /// Something that nobody asked for.
 pub fn Errand.own(call: str) -> Errand { Errand { client: 0, id: 0, call: call.clone(), payload: std.bytes.Bytes.new(), known: .Nothing } }
 
@@ -176,7 +192,7 @@ pub fn Errand.tool(client: u64, id: u64, thread: str, name: str, given: str, ext
 
 /// One of them. Ends when there is nothing more to be done and nothing will come.
 pub fn work(errands: std.sync.Channel<Errand>, done: std.sync.Channel<crucibled.desk.Done>, bell: crucibled.win.Bell, common: crucibled.common.Common)
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     loop {
         let errand = errands.recv() catch { std.sync.ChannelClosed { .. } => return }
         done.send(errand.run(common))
@@ -185,7 +201,7 @@ pub fn work(errands: std.sync.Channel<Errand>, done: std.sync.Channel<crucibled.
 }
 
 priv fn Errand.run(e: Errand, common: crucibled.common.Common) -> crucibled.desk.Done
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let frame = std.bytes.Bytes.new()
     let refused = try {
         let then = e.answer(common, mut frame)?
@@ -260,7 +276,7 @@ priv fn Errand.service(e: Errand, common: crucibled.common.Common, asked: std.js
 
 /// Writes the answer into `out`, and says what else is to be done.
 priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.bytes.Bytes) -> crucibled.desk.Then
-    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
+    needs { std.tasks.Tasks, crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
     let asked = std.json.Cursor.new(e.payload.view_of())
     match e.call {
         "quotas" | "add_quota" | "remove_quota" => {
@@ -276,6 +292,7 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
                 if gone is .Some(store) { 
                     crucibled.quotas.forget_secrets(common, store)?
                     crucibled.services.forget_secrets(common, store)?
+                    crucibled.machines.forget_secrets(common, store)?
                 }
                 crucibled.secrets.change(common, change)?
             }
@@ -307,6 +324,7 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "look_at_pulls" => if e.known is .Looks(all) && all.len() > 0 {
             return .Looked { thread: all[0].thread.clone(), seen: all[0].seen(common), rest: all[1..all.len()].to_vec() }
         },
+        "vms" | "vm_act" | "try_machine" | "machine_act" | "power" | "look_at_machine" | "watch_screen" | "watch_machine_screen" => return crucibled.machines.answer(common, e, asked, mut out)?,
         "answer_secret" => crucibled.messages.said(mut out, e.id, "accepted", [("seq", "${crucibled.own.answer_secret(common, asked)?}")])?,
         "use_tool" => { if e.known is .Tool { thread, name, given, extra } { crucibled.own.errand(common, thread, name, given, extra, e.id, mut out)? } },
         "last_storage" => crucibled.storage.said(common, mut out, e.id)?,

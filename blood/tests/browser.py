@@ -194,7 +194,8 @@ class Daemon(base["Daemon"]):
                 told = [{**it, "session": session} for it in all if "method" not in it or "dialogs" in str(session)]
                 hands = [it for it in all if it.get("method", "").startswith(("Input.", "Emulation."))]
                 # How many pictures are taken before something ends depends on the time, and so does how often a page is asked about itself.
-                rest = {json.dumps(self.even(it), sort_keys=True)[:3000] for it in all if not told and it not in hands and it["method"] not in ("Page.screencastFrameAck", "Target.detachFromTarget")}
+                rest = {json.dumps(self.even(it), sort_keys=True)[:3000] for it in all if not told and it not in hands and it["method"] not in ("Page.screencastFrameAck", "Target.detachFromTarget")
+                    and "crucible.frame('/9h" not in it["params"].get("expression", "")}
                 self.said.append(("browser %s, %s" % (name, session), [told, hands, sorted(rest)]))
 
     def kept(self, folder):

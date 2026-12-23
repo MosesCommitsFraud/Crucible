@@ -319,7 +319,7 @@ def again(d, w):
     w.open(2, {"in": "thread", "thread": LEFT}, 80, 24)
     w.open(3, MACHINE, 80, 24)
     w.open(4, MACHINE, 80, 24, program="cmd")
-    w.list("all are there", lambda all: len(all) == 4 and all[-1]["title"] == "cmd" and all[1]["title"])
+    w.list("all are there", lambda all: [it["title"] for it in all] == ["Mine", "cmd", "cmd", "cmd"])
     w.rests()
     w.tell("close_terminal", terminal=terminal(3))
     w.list("one is closed", count(3))

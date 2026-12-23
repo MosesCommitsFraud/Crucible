@@ -1,0 +1,364 @@
+/// The text of Office files. No agent reads these by itself, so a message names a file with their text beside them.
+/// As in Rust (`apps/daemon/src/documents.rs`).
+namespace crucibled.documents
+
+/// Larger ones are only named.
+priv const LARGEST: u64 = 16_777_216
+/// So much of a text is kept, in bytes.
+priv const LONGEST: u64 = 1_000_000
+
+/// Whether there is one among them whose text was not looked for yet.
+pub fn has_new(folder: str, files: Vec<crucibled.model.Attachment>) -> bool needs { std.sys.Fs } {
+    files.any({ it => !it.image && beside(folder, it.path) is .Some(path) && !crucibled.trees.exists(path) })
+}
+
+/// Writes the texts of those among `files` that are documents into `folder`, unless they are there. What cannot be read is
+/// left out: the message still names the file itself.
+pub fn prepare(common: crucibled.common.Common, files: Vec<crucibled.model.Attachment>) needs { std.sys.Fs, std.sys.Clock } {
+    let folder = "${common.folder}\\attachments"
+    for file in files {
+        if file.image { continue }
+        let .Some(path) = beside(folder, file.path) else { continue }
+        if crucibled.trees.exists(path) { continue }
+        try {
+            let text = text(file.path, std.sys.Fs.read(file.path)?)
+            if text == "" { continue }
+            std.sys.Fs.make_dir_all(folder)?
+            std.sys.Fs.write(path, crucibled.bytes_of(text).into_vec())?
+        } catch { std.sys.IoError { kind, .. } => crucibled.log.note(common.log, "the text of a document could not be kept: $kind") }
+    }
+}
+
+/// What a message says of the texts that are there. Empty if there are none.
+pub fn told(folder: str, files: Vec<crucibled.model.Attachment>) -> str needs { std.sys.Fs } {
+    let said = ""
+    for it in files {
+        if it.image { continue }
+        if beside("$folder\\attachments", it.path) is .Some(path) && crucibled.trees.exists(path) { said.push("\nThe text of ${it.path} is in $path") }
+    }
+    said
+}
+
+priv fn kind(path: str) -> str {
+    let name = crucibled.disk.name(std.text.replace(path, "/", "\\"))
+    let kind = if crucibled.last_cut(name, ".") is .Some((before, end)) && before != "" { std.text.lower(end) } else { "" }
+    if ["docx", "xlsx", "pptx", "odt", "odp", "ods", "epub", "rtf"].any({ it => it == kind }) { kind } else { "" }
+}
+
+/// Where the text of a document belongs. Another one if the file changes.
+priv fn beside(folder: str, path: str) -> Option<str> needs { std.sys.Fs } {
+    if kind(path) == "" { return .None }
+    let about = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return .None }
+    if about.kind != .File || about.len > LARGEST { return .None }
+    let hash = std.crypto.Sha256.new()
+    hash.update(crucibled.bytes_of("$path\n${about.len}\n${about.modified.ns}").view_of())
+    let name = std.text.to_hex(hash.finish().to_vec())
+    .Some("$folder\\text-${name[0..24]}.txt")
+}
+
+/// Empty if it cannot be read.
+fn text(path: str, move bytes: Vec<u8>) -> str {
+    let kind = kind(path)
+    let text = if kind == "rtf" { rich(bytes) } else {
+        let .Some(file) = crucibled.markup.Archive.open(move bytes) else { return "" }
+        match kind { "docx" => words(mut file), "xlsx" => excel(mut file), "pptx" => slides(mut file), "epub" => book(mut file), _ => open(mut file) }
+    }
+    let text = text ?? ""
+    if text.len() > LONGEST {
+        let end = LONGEST
+        while text.byte(end) & 0xC0 == 0x80 { end -= 1 }
+        text = "${text[0..end]}\n…"
+    }
+    tidy(text)
+}
+
+/// Without spaces at the ends of lines and more than one empty line in a row.
+priv fn tidy(text: str) -> str {
+    let all = ""
+    for line in std.text.lines_views(text) {
+        let line = std.text.trim_end_view(line)
+        if line == "" && (all == "" || std.text.ends_with(all, "\n\n")) { continue }
+        all.push(line)
+        all.push("\n")
+    }
+    std.text.trim_end(all)
+}
+
+/// The text of a part of a Word file or a slide, which name what they consist of alike.
+priv fn paragraphs(move xml: str) -> str {
+    let text = ""
+    // How deep it is in what is not shown, in the words themselves, and in cells of tables.
+    let (hidden, words, cells) = (0u64, 0u64, 0u64)
+    let all = crucibled.markup.parts(move xml)
+    while all.next() is .Some(part) {
+        match part {
+            .Open(tag) => match tag.name {
+                // What was moved away, and what older programs show instead of the same thing before it.
+                "moveFrom" | "Fallback" => { hidden += 1 },
+                "t" => { words += 1 },
+                "tc" => { cells += 1 },
+                "tab" => if hidden == 0 && words == 0 { text.push("\t") },
+                "br" | "cr" => if hidden == 0 { text.push("\n") },
+                _ => (),
+            },
+            .Close(name) => match name {
+                "moveFrom" | "Fallback" => { hidden = hidden.saturating_sub(1) },
+                "t" => { words = words.saturating_sub(1) },
+                "p" => if hidden == 0 { text.push(if cells > 0 { " " } else { "\n" }) },
+                "tc" => {
+                    cells = cells.saturating_sub(1)
+                    text.push("\t")
+                },
+                "tr" => text.push("\n"),
+                _ => (),
+            },
+            .Text(said) => if hidden == 0 && words > 0 { text.push(said) },
+        }
+    }
+    text
+}
+
+priv fn words(mut file: crucibled.markup.Archive) -> Option<str> {
+    let .Some(first) = file.read("word/document.xml") else { return .None }
+    let text = paragraphs(first)
+    for more in ["word/footnotes.xml", "word/endnotes.xml", "word/comments.xml"] {
+        let more = paragraphs(file.read(more) ?? "")
+        if std.text.trim(more) != "" { text.push("\n\n$more") }
+    }
+    .Some(text)
+}
+
+priv fn slides(mut file: crucibled.markup.Archive) -> Option<str> {
+    let known = links(mut file, "ppt/", "presentation.xml")
+    let .Some(order) = file.read("ppt/presentation.xml") else { return .None }
+    let (text, at, all) = ("", 0u64, crucibled.markup.parts(order))
+    while all.next() is .Some(part) {
+        // It has a number of its own beside the one that leads to the slide.
+        let .Open(tag) = part else { continue }
+        if tag.name != "sldId" { continue }
+        let .Some(id) = tag.prefixed("id") else { continue }
+        at += 1
+        let .Some(path) = known.get_cloned(id) else { continue }
+        text.push("# Slide $at\n\n${paragraphs(file.read(path) ?? "")}\n")
+        let (folder, name) = crucibled.last_cut(path, "/") ?? ("", path.clone())
+        let beside = links(mut file, "$folder/", name)
+        let notes = ""
+        beside.for_each { _, to => if notes == "" && std.text.contains(to, "notesSlide") { notes = to.clone() } }
+        let notes = if notes == "" { "" } else { paragraphs(file.read(notes) ?? "") }
+        if std.text.trim(notes) != "" { text.push("Notes:\n$notes\n") }
+    }
+    .Some(text)
+}
+
+/// Where the ids in a part of an Office file lead to.
+fn links(mut file: crucibled.markup.Archive, folder: str, name: str) -> std.Map<str, str> {
+    let links: std.Map<str, str> = std.Map.new()
+    let all = crucibled.markup.parts(file.read("${folder}_rels/$name.rels") ?? "")
+    while all.next() is .Some(part) {
+        if part is .Open(tag) && tag.name == "Relationship" && tag.get("Id") is .Some(id) && tag.get("Target") is .Some(target) { links.insert(id, resolved(folder, target)) }
+    }
+    links
+}
+
+/// A path inside an archive, seen from a folder in it.
+priv fn resolved(folder: str, path: str) -> str {
+    let names: Vec<str> = []
+    for name in std.text.split(if std.text.starts_with(path, "/") { path.clone() } else { "$folder$path" }, "/") {
+        if name == ".." { let _ = names.try_pop() } else if name != "" && name != "." { names.push(name.clone()) }
+    }
+    std.text.join(names, "/")
+}
+
+priv fn book(mut file: crucibled.markup.Archive) -> Option<str> {
+    let container = crucibled.markup.parts(file.read("META-INF/container.xml") ?? "")
+    let list: Option<str> = .None
+    while list is .None && container.next() is .Some(part) { if part is .Open(tag) && tag.name == "rootfile" { list = tag.get("full-path") } }
+    let .Some(list) = list else { return .None }
+    let folder = if crucibled.last_cut(list, "/") is .Some((folder, _)) { "$folder/" } else { "" }
+    let pages: std.Map<str, str> = std.Map.new()
+    let .Some(list) = file.read(list) else { return .None }
+    let (text, all) = ("", crucibled.markup.parts(list))
+    while all.next() is .Some(part) {
+        let .Open(tag) = part else { continue }
+        if tag.name == "item" {
+            if tag.get("id") is .Some(id) && tag.get("href") is .Some(path) { pages.insert(id, resolved(folder, unescaped(path))) }
+        } else if tag.name == "itemref" && tag.get("idref") is .Some(id) && pages.get_cloned(id) is .Some(path) && file.read(path) is .Some(page) { text.push("${page_of_web(page)}\n\n") }
+    }
+    .Some(text)
+}
+
+/// `%20` is a space there.
+priv fn unescaped(path: str) -> str {
+    let (bytes, at) = (std.Vec.new<u8>(), 0u64)
+    while at < path.len() {
+        let it = path.byte(at)
+        at += 1
+        if it == '%' && at + 2 <= path.len() && crucibled.markup.digit(path.byte(at)) is .Some(high) && crucibled.markup.digit(path.byte(at + 1)) is .Some(low) {
+            it = (high * 16 + low).to_u8()
+            at += 2
+        }
+        bytes.push(it)
+    }
+    std.text.from_utf8_lossy(bytes)
+}
+
+priv fn page_of_web(move page: str) -> str {
+    let (text, hidden, all) = ("", 0u64, crucibled.markup.parts(move page))
+    while all.next() is .Some(part) {
+        match part {
+            .Open(tag) => if ["head", "script", "style"].any({ it => it == tag.name }) { hidden += 1 },
+            .Close(name) => match name {
+                "head" | "script" | "style" => { hidden = hidden.saturating_sub(1) },
+                "p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "pre" => text.push("\n\n"),
+                "li" | "tr" | "br" => text.push("\n"),
+                "td" | "th" => text.push("\t"),
+                _ => (),
+            },
+            .Text(said) => if hidden == 0 {
+                // Where its lines are broken says nothing.
+                if std.text.trim_start_view(said).len() < said.len() && !ends_in_space(text) { text.push(" ") }
+                text.push(std.text.join(std.text.split_whitespace(said), " "))
+                if ends_in_space(said) && !ends_in_space(text) { text.push(" ") }
+            },
+        }
+    }
+    text
+}
+
+priv fn ends_in_space(text: str) -> bool { std.text.trim_end_view(text).len() < text.len() }
+
+/// Groups of RTF that say how it looks or who wrote it.
+priv fn is_aside(name: str) -> bool {
+    ["fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl", "headerr", "footerl", "footerr", "fldinst"].any({ it => it == name })
+}
+
+/// Whether a group of RTF is not shown, and how many signs after a letter by its number stand for the same letter.
+@derive(Copy)
+priv struct Group { hidden: bool, instead: u64 }
+
+/// The text of RTF.
+priv fn rich(bytes: Vec<u8>) -> Option<str> {
+    if bytes.len() < 5 || bytes[0..5].to_vec() != ['{', 0x5C, 'r', 't', 'f'] { return .None }
+    let (text, now, outer, at, end) = ("", Group { hidden: false, instead: 1 }, std.Vec.new<Group>(), 1u64, bytes.len())
+    let (skipped, half): (u64, Option<u32>) = (0, .None)
+    while at < end {
+        let first = bytes[at]
+        at += 1
+        if first == '{' { outer.push(now) } else if first == '}' {
+            // The last one ends the whole.
+            if outer.len() == 0 { break }
+            now = outer[outer.len() - 1]
+            outer.truncate(outer.len() - 1)
+        } else if first == 0x5C {
+            let from = at
+            while at < end && std.text.is_ascii_alpha(bytes[at]) { at += 1 }
+            if at == from {
+                if at == end { break }
+                let sign = bytes[at]
+                at += 1
+                let said: Option<u32> = .None
+                if sign == 0x27 {
+                    if at + 2 <= end && crucibled.markup.digit(bytes[at]) is .Some(high) && crucibled.markup.digit(bytes[at + 1]) is .Some(low) { said = .Some(western((high * 16 + low).to_u8())) }
+                    at = std.num.min(at + 2, end)
+                } else if sign == '*' {
+                    // What only newer programs know.
+                    now.hidden = true
+                } else if sign == '~' { said = .Some(0x20) } else if sign == '_' { said = .Some(0x2D) } else if sign == 0x5C || sign == '{' || sign == '}' { said = .Some(sign.to_u32()) } else if sign == 10 || sign == 13 { said = .Some(10) }
+                if said is .Some(letter) { if skipped > 0 { skipped -= 1 } else if !now.hidden { std.text.push_scalar(mut text, letter) } }
+                continue
+            }
+            let name = std.text.from_utf8_lossy(bytes[from..at])
+            let digits = at
+            if at < end && bytes[at] == '-' { at += 1 }
+            while at < end && std.text.is_ascii_digit(bytes[at]) { at += 1 }
+            let number: Option<i64> = try { .Some(std.text.parse_i64(std.text.from_utf8_lossy(bytes[digits..at]))?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
+            if at < end && bytes[at] == ' ' { at += 1 }
+            if is_aside(name) { now.hidden = true }
+            if name == "uc" { now.instead = if number is .Some(it) && it >= 0 && it < 1000 { it.to_u64() } else { 1 } } else if name == "bin" {
+                let .Some(length) = number else { return .None }
+                if length < 0 || at + length.to_u64() > end { return .None }
+                at += length.to_u64()
+            } else if name == "u" {
+                // Letters beyond the first 65,536 come as two halves.
+                let unit = ((number ?? 0) & 0xFFFF).to_u32()
+                let units: Vec<u32> = if half is .Some(it) { [it, unit] } else { [unit] }
+                half = .None
+                if unit >= 0xD800 && unit < 0xDC00 { half = .Some(unit) } else if !now.hidden { text.push(crucibled.markup.of_units(units)) }
+                skipped = now.instead
+            } else if !now.hidden {
+                text.push(match name {
+                    "par" | "line" | "row" | "sect" | "page" => "\n", "tab" | "cell" => "\t", "emdash" => "—", "endash" => "–", "bullet" => "•",
+                    "lquote" => "‘", "rquote" => "’", "ldblquote" => "“", "rdblquote" => "”", _ => "",
+                })
+            }
+        } else if first == 10 || first == 13 { continue } else if skipped > 0 { skipped -= 1 } else if !now.hidden { std.text.push_scalar(mut text, western(first)) }
+    }
+    .Some(text)
+}
+
+/// A letter as Windows writes it in the west of Europe, which is what nearly all of these files say they use.
+priv fn western(it: u8) -> u32 { std.text.windows_1252_char(it) }
+
+test "only what is read of RTF stays" {
+    let file = "{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}{\\*\\generator Word;}\\uc1 \\b Gr\\'fc\\'dfe\\b0  \\u8364?5 {\\i a}\\{b\\}\\par\nx\\tab y\\u-10179?\\u-8704?!}"
+    assert rich(crucibled.bytes_of(file).into_vec()) == Option.Some("Grüße €5 a{b}\nx\ty😀!")
+    assert rich(crucibled.bytes_of("no such file").into_vec()) is .None
+    assert rich(crucibled.bytes_of("{\\rtf1 cut \\").into_vec()) is .Some(_) && rich(crucibled.bytes_of("{\\rtf1 \\'f").into_vec()) is .Some(_)
+}
+
+priv fn push_number(mut bytes: Vec<u8>, number: u64, length: u32) { for i in 0..length { bytes.push((number >> (8 * i) & 0xFF).to_u8()) } }
+
+/// An archive with nothing packed in it.
+priv fn archive(files: Vec<(str, str)>) -> Vec<u8> {
+    let (bytes, list) = (std.Vec.new<u8>(), std.Vec.new<u8>())
+    for (name, text) in files {
+        let head = bytes.len()
+        let about: Vec<u8> = []
+        for _ in 0..5 { push_number(mut about, 0, 2) }
+        for it in [text.len(), text.len(), name.len()] { push_number(mut about, it, 4) }
+        push_number(mut bytes, 0x0403_4B50, 4)
+        push_number(mut bytes, 20, 4)
+        bytes.append_cloned(about)
+        for i in 0..name.len() { bytes.push(name.byte(i)) }
+        for i in 0..text.len() { bytes.push(text.byte(i)) }
+        push_number(mut list, 0x0201_4B50, 4)
+        push_number(mut list, 20, 2)
+        push_number(mut list, 20, 4)
+        list.append_cloned(about)
+        push_number(mut list, 0, 5)
+        push_number(mut list, 0, 5)
+        push_number(mut list, head, 4)
+        for i in 0..name.len() { list.push(name.byte(i)) }
+    }
+    let (from, length) = (bytes.len(), list.len())
+    bytes.append_cloned(list)
+    push_number(mut bytes, 0x0605_4B50, 4)
+    push_number(mut bytes, 0, 4)
+    push_number(mut bytes, files.len(), 2)
+    push_number(mut bytes, files.len(), 2)
+    push_number(mut bytes, length, 4)
+    push_number(mut bytes, from, 4)
+    push_number(mut bytes, 0, 2)
+    bytes
+}
+
+test "nothing that is broken in a document is more than unread" {
+    let letter = archive([("word/document.xml", "<?xml?><w:p a='1'><w:t>Grüße &amp; <![CDATA[<x>]]></w:t><!-- ä --></w:p>"), ("word/comments.xml", "<w:t>1</w:t>")])
+    assert text("a.docx", letter.clone()) == "Grüße & <x>\n\n1"
+    let list = "<package><item id='a' href='%C3%A4%2'/><itemref idref='a'/></package>"
+    let book = archive([("META-INF/container.xml", "<rootfile full-path='l'/>"), ("l", list), ("ä%2", "<p>Ä <b>b</b> </p>")])
+    assert text("a.epub", book.clone()) == "Ä b"
+    let table = archive([("content.xml", "<table name='ä'><table-row><table-cell><p>1<s c='2'/></p></table-cell></table-row></table>")])
+    assert text("a.ods", table.clone()) == "# ä\n\n1"
+    let notes = crucibled.bytes_of("{\\rtf1 {\\b a}\\'e4\\u228?\\bin1 x\\uc1 ä}").into_vec()
+    for (name, whole) in [("a.docx", letter), ("a.epub", book), ("a.ods", table), ("a.rtf", notes)] {
+        for at in 0..whole.len() {
+            let _ = text(name, whole[0..at].to_vec())
+            for it in [0u8, 0x27, 0x26, 0x3C, 0x3E, 0x7F, 0xFF, 0xC3] {
+                let broken = whole.clone()
+                broken[at] = it
+                let _ = text(name, move broken)
+            }
+        }
+    }
+}

@@ -1,0 +1,247 @@
+/// What models cost by the list that LiteLLM keeps for everybody, for those the agents' own prices do not know, such as
+/// ones that came after this version. It is only fetched once such a model was used, and nothing is sent for it.
+namespace crucibled.listed
+
+priv const ADDRESS: str = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
+/// What of it is needed, for when it cannot be reached.
+priv const FILE: str = "model-prices.json"
+/// It is a fourth of that. More is something else.
+priv const LARGEST: u64 = 33_554_432
+/// How long it may take, in seconds. The user waits for it.
+priv const PATIENCE: u64 = 10
+/// How long it is good for.
+priv const FRESH: u64 = 86_400_000
+/// At least this long passes between two attempts.
+priv const APART: u64 = 60_000
+
+/// US dollars for a token.
+@derive(std.Json, std.Eq, Copy)
+pub struct Rates {
+    input: f64,
+    output: f64,
+    read: f64,
+    write: f64,
+    /// Kept in the cache for an hour.
+    long: f64,
+}
+
+/// By how fast it answers.
+@derive(std.Json, std.Eq, Copy)
+pub struct Speeds { usual: Rates, @std.Json(omit_empty: true) fast: Option<Rates>, @std.Json(omit_empty: true) ultrafast: Option<Rates> }
+
+/// What everything costs once the prompt has more tokens than `above`.
+@derive(std.Json, std.Eq, Copy)
+pub struct Long { above: u64, speeds: Speeds }
+
+@derive(std.Json, std.Eq)
+pub struct Model {
+    short: Speeds,
+    /// The most first.
+    @std.Json(omit_empty: true, default: true) long: Vec<Long>,
+}
+
+/// The list as far as it is needed.
+@derive(std.Json)
+pub struct Prices {
+    at: u64 = 0,
+    @std.Json(default: true) models: std.Map<str, Model>,
+    /// Models that it did not know. Another one is a reason to fetch it early, these are not.
+    @std.Json(default: true) unheard: Vec<str>,
+}
+
+/// With when somebody tried to fetch it the last time, and whether it was of use since it was fetched.
+pub struct Listed { prices: Prices, tried: u64, used: bool }
+
+priv fn none() -> Prices { Prices { models: std.Map.new(), unheard: [] } }
+
+pub fn open(folder: str) -> Listed needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("$folder\\$FILE") catch { _ => "" }
+    let prices = std.json.decode<Prices>(text) catch { std.json.Bad { .. } => none() }
+    Listed { prices, tried: 0, used: false }
+}
+
+pub fn now(common: crucibled.common.Common) -> Prices { common.listed.with { mut it => it.prices.clone() } }
+
+/// By its name without its maker, the size of its context and its date.
+priv fn Prices.find(p: Prices, name: str) -> Option<Model> {
+    let name = std.text.split(name, "[")[0].clone()
+    if crucibled.last_cut(name, "/") is .Some((_, bare)) { name = bare }
+    name = std.text.lower(name)
+    if p.models.get_cloned(name) is .Some(it) { return .Some(it) }
+    let .Some((undated, date)) = crucibled.last_cut(name, "-") else { return .None }
+    if !crucibled.prices.is_date(date) { return .None }
+    p.models.get_cloned(undated)
+}
+
+priv fn Speeds.at(s: Speeds, speed: crucibled.records.Speed) -> Option<Rates> { match speed { .Standard => .Some(s.usual), .Fast => s.fast, .Ultrafast => s.ultrafast } }
+
+pub fn Prices.price(p: Prices, answer: crucibled.records.Answer) -> Option<f64> {
+    let .Some(model) = p.find(answer.model) else { return .None }
+    let tokens = answer.tokens
+    let rates = model.short.at(answer.speed)
+    let usual = model.short.usual
+    if (model.long.find_index { it => tokens.prompt() > it.above }) is .Some(at) {
+        let long = model.long[at].speeds
+        if long.at(answer.speed) is .Some(it) { rates = .Some(it) }
+        usual = long.usual
+    }
+    let it = rates ?? usual
+    let kept = std.num.min(tokens.cache_long, tokens.cache_write)
+    .Some(tokens.input.to_f64() * it.input + tokens.output.to_f64() * it.output + tokens.cache_read.to_f64() * it.read + (tokens.cache_write - kept).to_f64() * it.write + kept.to_f64() * it.long)
+}
+
+priv fn named(entry: std.json.DocNode, name: str) -> Option<f64> {
+    let .Some(it) = entry.get(name) else { return .None }
+    let .Some(it) = it.as_f64() else { return .None }
+    if it >= 0.0 && it < 1_000_000.0 { .Some(it) } else { .None }
+}
+
+/// Those whose names end in `suffix`. What is missing costs as much more as the input does, compared to `usual`.
+priv fn rates(entry: std.json.DocNode, suffix: str, usual: Option<Rates>) -> Option<Rates> {
+    let .Some(input) = named(entry, "input_cost_per_token$suffix") else { return .None }
+    let output = named(entry, "output_cost_per_token$suffix")
+    let read = named(entry, "cache_read_input_token_cost$suffix")
+    let write = named(entry, "cache_creation_input_token_cost$suffix")
+    let long = named(entry, "cache_creation_input_token_cost_above_1hr$suffix")
+    if usual is .Some(it) {
+        let times = if it.input > 0.0 { input / it.input } else { 1.0 }
+        if output is .None { output = .Some(it.output) }
+        if read is .None { read = .Some(it.read * times) }
+        if write is .None { write = .Some(it.write * times) }
+        if long is .None { long = .Some(it.long * times) }
+    }
+    let .Some(output) = output else { return .None }
+    let write = write ?? input
+    .Some(Rates { input, output, read: read ?? input, write, long: long ?? write })
+}
+
+priv fn speeds(entry: std.json.DocNode, suffix: str, usual: Rates) -> Speeds {
+    let fast = rates(entry, "${suffix}_priority", .Some(usual))
+    if entry.get("provider_specific_entry") is .Some(more) && more.get("fast") is .Some(times) && times.as_f64() is .Some(times) && times > 0.0 {
+        fast = .Some(Rates { input: usual.input * times, output: usual.output * times, read: usual.read * times, write: usual.write * times, long: usual.long * times })
+    }
+    Speeds { usual, fast, ultrafast: rates(entry, "${suffix}_ultrafast", .Some(usual)) }
+}
+
+priv fn model(entry: std.json.DocNode) -> Option<Model> {
+    let .Some(usual) = rates(entry, "", .None) else { return .None }
+    let above: Vec<u64> = []
+    let fields = entry.fields()
+    while fields.next(entry) is .Some(field) {
+        let name = field.key_str()
+        let .Some((_, rest)) = crucibled.git.cut(name, "input_cost_per_token_above_") else { continue }
+        let .Some((many, rest)) = crucibled.git.cut(rest, "k_tokens") else { continue }
+        if !std.text.starts_with(name, "input_") || rest != "" && rest != "_priority" && rest != "_ultrafast" { continue }
+        let many = std.num.parse_u64(many) catch { _ => continue }
+        if many < 10_000_000 && !above.contains(many) { above.push(many) }
+    }
+    above.sort()
+    let long: Vec<Long> = []
+    while above.try_pop() is .Some(many) {
+        let suffix = "_above_${many}k_tokens"
+        let these = rates(entry, suffix, .Some(usual)) ?? usual
+        long.push(Long { above: many * 1000, speeds: speeds(entry, suffix, these) })
+    }
+    .Some(Model { short: speeds(entry, "", usual), long })
+}
+
+/// Those who make models. What others take for the same ones says nothing about the price at the maker.
+priv fn makes_models(name: str) -> bool {
+    match name { "anthropic" | "deepseek" | "gemini" | "meta" | "minimax" | "mistral" | "moonshot" | "openai" | "xai" | "zai" => true, _ => false }
+}
+
+/// The models of their makers by their names alone. The list also names them as `maker/model`, and some only stand for
+/// another one.
+priv fn models(text: str) -> std.Map<str, Model> {
+    let found: std.Map<str, Model> = std.Map.new()
+    let doc = std.json.Doc.parse(text) catch { std.json.Bad { .. } => return found }
+    let all = doc.root()
+    // One that is named alone comes before the same one below its maker.
+    for alone in [true, false] {
+        let fields = all.fields()
+        while fields.next(all) is .Some(field) {
+            let name = field.key_str()
+            let parts = std.text.split(name, "/")
+            if (parts.len() == 1) != alone || parts.len() > 2 { continue }
+            let maker = if alone { crucibled.speech.text(field.value, "litellm_provider") } else { parts[0].clone() }
+            if !makes_models(maker) { continue }
+            let key = std.text.lower(parts[parts.len() - 1])
+            if found.contains(key) { continue }
+            // It may stand for one that stands for another.
+            let at = name.clone()
+            for _ in 0..4 {
+                let .Some(entry) = all.get(at) else { break }
+                let other = crucibled.speech.text(entry, "alias_of")
+                if other == "" || entry.get("input_cost_per_token") is .Some(_) || all.get(other) is .None { break }
+                at = other
+            }
+            if all.get(at) is .Some(entry) && model(entry) is .Some(it) { found.insert(key, it) }
+        }
+    }
+    found
+}
+
+/// Names that stand for no model in particular, so no list has a price for them.
+priv fn is_none(name: str) -> bool {
+    match std.text.split(name, "[")[0] { "" | "<synthetic>" | "default" | "fable" | "haiku" | "opus" | "sonnet" => true, _ => false }
+}
+
+/// Fetches the list if that may help models without a price, or if it was needed and is old. Says whether what was priced
+/// before is to be priced anew.
+pub fn ask(common: crucibled.common.Common, unpriced: Vec<str>, now: u64) -> bool needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let wanted: Vec<str> = []
+    for it in unpriced { if !is_none(it) && !wanted.contains(it) { wanted.push(it.clone()) } }
+    let due = common.listed.with { mut it =>
+        let new = (wanted.find_index { name => !it.prices.unheard.contains(name) && it.prices.find(name) is .None }) is .Some(_)
+        let due = (wanted.len() > 0 || it.used) && (new || now.saturating_sub(it.prices.at) >= FRESH) && now.saturating_sub(it.tried) >= APART
+        if due { it.tried = now }
+        due
+    }
+    if due {
+        let asked = crucibled.web.Asked { method: "GET", url: ADDRESS, headers: [], body: .None, patience: PATIENCE }
+        let text = ""
+        try {
+            let answer = crucibled.web.send(common.places, asked)?
+            if answer.status == 200 && answer.text.len() <= LARGEST { text = answer.text }
+        } catch { crucibled.programs.Trouble { .. } => () }
+        let found = models(text)
+        if found.len() > 0 { keep(common, found, wanted, now) }
+    }
+    // Somebody else may have fetched it since these were priced.
+    let kept = crucibled.listed.now(common)
+    (wanted.find_index { it => kept.find(it) is .Some(_) }) is .Some(_)
+}
+
+priv fn keep(common: crucibled.common.Common, found: std.Map<str, Model>, wanted: Vec<str>, now: u64) needs { std.sys.Fs } {
+    let text = common.listed.with { mut it =>
+        let next = Prices { at: now, models: found.clone(), unheard: [] }
+        for name in it.prices.unheard { if next.find(name) is .None { next.unheard.push(name.clone()) } }
+        for name in wanted { if next.find(name) is .None && !next.unheard.contains(name) { next.unheard.push(name.clone()) } }
+        it.used = false
+        it.prices = next
+        std.json.encode(it.prices)
+    }
+    std.sys.Fs.write_atomic("${common.folder}\\$FILE", text) catch { std.sys.IoError { .. } => () }
+}
+
+/// It was needed, so it has to stay fresh.
+pub fn use(common: crucibled.common.Common) { common.listed.with { mut it => { it.used = true } } }
+
+test "the list is read as far as it names prices" {
+    let all = models("""
+        {"claude-new": {"litellm_provider": "anthropic", "input_cost_per_token": 1e-6, "output_cost_per_token": 5e-6, "cache_read_input_token_cost": 1e-7,
+        "input_cost_per_token_above_200k_tokens": 2e-6, "provider_specific_entry": {"fast": 6.0}},
+        "openai/gpt-new": {"input_cost_per_token": 2e-6, "output_cost_per_token": 4e-6, "input_cost_per_token_priority": 4e-6}, "gpt-new": {"litellm_provider": "azure", "input_cost_per_token": 9.0},
+        "gpt-other": {"litellm_provider": "openai", "alias_of": "openai/gpt-new"}, "bedrock/claude-new": {"input_cost_per_token": 7.0, "output_cost_per_token": 7.0}}
+        """)
+    let prices = Prices { models: all, unheard: [] }
+    let tokens = crucibled.records.Tokens { input: 1_000_000 }
+    let answer = crucibled.records.Answer { key: "", session: "", at: 0, model: "claude-new-20270101[1m]", effort: .None, folder: .None, tokens, speed: .Standard, cost: .None, asked: 0 }
+    assert prices.price(answer) == Option.Some(2.0)
+    answer.tokens = crucibled.records.Tokens { input: 1000 }
+    answer.speed = .Fast
+    assert std.text.starts_with("${prices.price(answer)}", "Some(0.006") || prices.price(answer) == Option.Some(0.006)
+    answer.model = "gpt-other"
+    assert prices.find("gpt-other") is .Some(_) && prices.find("none") is .None && prices.find("x/GPT-New") is .Some(_)
+    assert prices.price(answer) is .Some(it) && it > 0.0039 && it < 0.0041
+}

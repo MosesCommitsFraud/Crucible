@@ -1,0 +1,433 @@
+/// Build folders, packages and worktrees: how much they take, and what goes when nobody needs it any more. As in Rust
+/// (`apps/daemon/src/storage.rs`).
+namespace crucibled.storage
+
+/// So many folders that Crucible tidied up on its own can be looked up.
+priv const REMEMBERED: u64 = 20
+
+/// A project's folder or a worktree.
+pub struct Owner {
+    pub folder: str,
+    pub project: Option<str>,
+    /// Who works in exactly this folder.
+    pub threads: Vec<str>,
+    /// A turn is running in it, below it or above it.
+    pub busy: bool,
+}
+
+/// Every place where a build folder may belong to, as of now.
+pub struct Owners {
+    pub folders: Vec<Owner>,
+    /// Where the worktrees are, the daemon's own folder first. Some may be left over from threads that are gone.
+    pub places: Vec<str>,
+    pub roots: Vec<str>,
+    /// Worktrees whose threads have all been done for a while.
+    pub unused: Vec<str>,
+    /// Those in which nobody works now, with what the user wants of them.
+    pub resting: Vec<crucibled.state.Resting>,
+    /// Threads with a program in a terminal.
+    pub open: Vec<str>,
+    /// After so many days, the old log goes.
+    pub logs: Option<u32>,
+}
+
+/// Why a folder stays.
+@derive(std.Json)
+pub struct Kept { pub kind: str, pub message: str, @std.Json(omit_empty: true, default: true) pub reason: Option<str> }
+
+priv fn Kept.of(it: crucibled.Refusal) -> Kept { Kept { kind: it.kind.clone(), message: it.message.clone(), reason: it.reason.clone() } }
+
+@derive(std.Json)
+priv struct BuildFolder {
+    path: str,
+    owner: str,
+    project: Option<str>,
+    threads: Vec<str>,
+    bytes: u64,
+    used: Option<u64>,
+    changed: bool,
+    kept: Option<Kept>,
+}
+
+@derive(std.Json)
+priv struct Worktree { path: str, project: Option<str>, threads: Vec<str>, bytes: u64, used: Option<u64> }
+
+/// What the daemon itself keeps.
+@derive(std.Json)
+priv struct OwnData { database: u64 = 0, backups: u64 = 0, attachments: u64 = 0, folders: u64 = 0, logs: u64 = 0 }
+
+/// A folder that nobody needed any more.
+@derive(std.Json)
+pub struct Tidied { pub at: u64, pub path: str, pub bytes: u64, pub kept: Option<Kept> }
+
+@derive(std.Json, Copy)
+priv struct Cleared { at: u64, removed: u64, kept: u64, bytes: u64 }
+
+/// What was measured last, and what Crucible did on its own since it started.
+pub struct Stored {
+    pub at: Option<u64>,
+    priv folders: Vec<BuildFolder>,
+    priv worktrees: Vec<Worktree>,
+    priv own: OwnData,
+    priv free: Option<u64>,
+    priv tidied: Vec<Tidied>,
+    priv cleared: Option<Cleared>,
+    priv states: crucibled.expiry.States,
+}
+
+pub fn Stored.new() -> Stored {
+    Stored { at: .None, folders: [], worktrees: [], own: OwnData {}, free: .None, tidied: [], cleared: .None, states: crucibled.expiry.States {} }
+}
+
+/// Everything about places that only the loop knows.
+pub fn crucibled.engine.Engine.owners(e: crucibled.engine.Engine, terminals: crucibled.terminals.Terminals) -> Owners needs { std.sys.Clock } {
+    let folders: std.BTreeMap<str, Owner> = std.BTreeMap.new()
+    let roots: Vec<str> = []
+    e.state.projects.for_each { id, kept =>
+        roots.push(kept.it.root.clone())
+        folders.insert(crucibled.disk.key(kept.it.root), Owner { folder: kept.it.root.clone(), project: .Some(id.clone()), threads: [], busy: false })
+    }
+    let working: Vec<str> = []
+    e.state.threads.for_each { id, kept =>
+        // A thread without a project may work anywhere, also in the home folder, which is not searched.
+        if kept.it.project is .Some(project) {
+            let key = crucibled.disk.key(kept.it.workdir)
+            let owner = folders.remove(key) ?? Owner { folder: kept.it.workdir.clone(), project: .Some(project.clone()), threads: [], busy: false }
+            owner.threads.push(id.clone())
+            folders.insert(key, owner)
+        }
+        if e.state.works(id) { working.push(kept.it.workdir.clone()) }
+    }
+    let all: Vec<Owner> = []
+    folders.for_each { _, it =>
+        let busy = false
+        for used in working { if crucibled.disk.is_in(used, it.folder) || crucibled.disk.is_in(it.folder, used) { busy = true } }
+        all.push(Owner { folder: it.folder.clone(), project: it.project.clone(), threads: it.threads.clone(), busy })
+    }
+    let places = e.tree_places()
+    let now = crucibled.engine.now()
+    Owners {
+        folders: all, roots, open: terminals.threads(), logs: e.state.trees.logs,
+        unused: e.state.unused_worktrees(now).filter { it => is_right_in(it, places) },
+        resting: e.state.resting_worktrees(now).filter { it => is_right_in(it.folder, places) },
+        places,
+    }
+}
+
+priv fn above(folder: str) -> str { crucibled.disk.key(crucibled.disk.parent(folder)) }
+
+priv fn is_right_in(folder: str, places: Vec<str>) -> bool {
+    let above = above(folder)
+    (places.find_index { it => crucibled.disk.key(it) == above }) is .Some(_)
+}
+
+/// Who works in exactly this folder.
+priv fn Owners.threads(o: Owners, folder: str) -> Vec<str> {
+    let key = crucibled.disk.key(folder)
+    for it in o.folders { if crucibled.disk.key(it.folder) == key { return it.threads.clone() } }
+    []
+}
+
+/// The innermost one that `folder` is in.
+priv fn Owners.of(o: Owners, folder: str) -> Option<u64> {
+    let best: Option<u64> = .None
+    let key = crucibled.disk.key(folder)
+    for i in 0..o.folders.len() {
+        let one = crucibled.disk.key(o.folders[i].folder)
+        if std.text.starts_with(key, "$one/") && (best is .None || best is .Some(at) && crucibled.disk.key(o.folders[at].folder).len() < one.len()) { best = .Some(i) }
+    }
+    best
+}
+
+priv fn Owners.add_leftovers(mut o: Owners) needs { crucibled.win.Sys, std.sys.Fs } {
+    let more: Vec<str> = []
+    for place in o.places {
+        for it in crucibled.win.entries(place) {
+            let folder = "$place\\${it.name}"
+            if it.kind == .Folder && o.may_be_ours(folder) { more.push(folder) }
+        }
+    }
+    let known: std.Map<str, bool> = std.Map.new()
+    for it in o.folders { known.insert(crucibled.disk.key(it.folder), true) }
+    for folder in more {
+        if known.contains(crucibled.disk.key(folder)) { continue }
+        known.insert(crucibled.disk.key(folder), true)
+        o.folders.push(Owner { folder: folder.clone(), project: .None, threads: [], busy: false })
+    }
+}
+
+/// Whether what is in one of the places can be a worktree of Crucible's. A folder that the user chose for them may have
+/// others in it.
+priv fn Owners.may_be_ours(o: Owners, folder: str) -> bool needs { std.sys.Fs } {
+    if o.places.len() > 0 && above(folder) == crucibled.disk.key(o.places[0]) { return true }
+    let .Some(own) = crucibled.trees.own_folder(folder) else { return false }
+    // Git writes down where the repository really is, but the user may have opened it through a link.
+    let real = try { std.sys.Fs.resolve(own)? } catch { std.sys.IoError { .. } => "" }
+    for root in o.roots {
+        if crucibled.disk.is_in(own, root) { return true }
+        if real != "" && (try { crucibled.disk.is_in(real, std.sys.Fs.resolve(root)?) } catch { std.sys.IoError { .. } => false }) { return true }
+    }
+    false
+}
+
+/// Whether it is where worktrees are, and no project.
+priv fn Owners.is_worktree(o: Owners, folder: str) -> bool {
+    let key = crucibled.disk.key(folder)
+    is_right_in(folder, o.places) && (o.roots.find_index { it => crucibled.disk.key(it) == key }) is .None
+}
+
+/// Whether it is a worktree that no thread knows.
+priv fn Owners.is_left_over(o: Owners, folder: str) -> bool needs { std.sys.Fs } {
+    if !o.is_worktree(folder) || !crucibled.disk.is_plain(folder) { return false }
+    for it in o.folders { if crucibled.disk.is_in(it.folder, folder) { return false } }
+    o.may_be_ours(folder)
+}
+
+/// Why it cannot be deleted.
+priv fn kept(owner: Owner, path: str) -> Option<Kept> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } {
+    if owner.busy { return .Some(Kept.of(crucibled.Refusal.because(.Working))) }
+    try { crucibled.disk.check(owner.folder, path)? } catch { crucibled.Refusal { kind, message, reason } => return .Some(Kept { kind, message, reason }) }
+    .None
+}
+
+/// Searches and measures, which can take minutes. The largest comes first.
+pub fn measure(common: crucibled.common.Common) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let owners = common.owners()?
+    owners.add_leftovers()
+    // A worktree may be inside its project.
+    let once: std.Map<str, bool> = std.Map.new()
+    let found: Vec<str> = []
+    for owner in owners.folders {
+        for it in crucibled.disk.build_folders(owner.folder) {
+            if once.contains(crucibled.disk.key(it)) { continue }
+            once.insert(crucibled.disk.key(it), true)
+            found.push(it.clone())
+        }
+    }
+    crucibled.disk.sort(mut found)
+    let folders: Vec<BuildFolder> = []
+    for path in found {
+        let .Some(at) = owners.of(path) else { continue }
+        let about = owners.folders[at]
+        let size = crucibled.disk.size(path)
+        folders.push(BuildFolder {
+            path: path.clone(), owner: about.folder.clone(), project: about.project.clone(), threads: about.threads.clone(), bytes: size.bytes, used: size.used,
+            changed: crucibled.disk.is_changed(path), kept: kept(about, path),
+        })
+    }
+    let worktrees: Vec<Worktree> = []
+    for about in owners.folders {
+        if !owners.is_worktree(about.folder) || !crucibled.terminals.is_folder(about.folder) { continue }
+        let size = crucibled.disk.size_without(about.folder, found)
+        for it in folders {
+            if it.owner != about.folder { continue }
+            size.bytes += it.bytes
+            if it.used is .Some(used) { size.used = .Some(std.num.max(size.used ?? 0, used)) }
+        }
+        worktrees.push(Worktree { path: about.folder.clone(), project: about.project.clone(), threads: about.threads.clone(), bytes: size.bytes, used: size.used })
+    }
+    folders.sort_by_key { it => 0xFFFF_FFFF_FFFF_FFFFu64 - it.bytes }
+    worktrees.sort_by_key { it => 0xFFFF_FFFF_FFFF_FFFFu64 - it.bytes }
+    let free: Option<u64> = .None
+    let places = owners.folders.map { it => it.folder.clone() }
+    places.append_move(owners.places.clone())
+    for it in places { if crucibled.disk.free(it) is .Some(bytes) { free = .Some(std.num.min(free ?? bytes, bytes)) } }
+    let own = own(common)
+    let states = crucibled.expiry.count(common)?
+    let now = crucibled.engine.now()
+    common.stored.with { mut it =>
+        it.at = .Some(now)
+        it.folders = folders.clone()
+        it.worktrees = worktrees.clone()
+        it.own = own.clone()
+        it.free = free
+        it.states = states
+    }
+}
+
+priv fn length(file: str) -> u64 needs { std.sys.Fs } { try { std.sys.Fs.stat(file)?.len } catch { std.sys.IoError { .. } => 0 } }
+
+priv fn own(common: crucibled.common.Common) -> OwnData needs { crucibled.win.Sys, std.sys.Fs } {
+    let database = "${common.folder}\\blood.db"
+    OwnData {
+        database: length(database) + length("$database-wal") + length("$database-shm"),
+        backups: crucibled.disk.size("${common.folder}\\backups").bytes,
+        attachments: crucibled.disk.size("${common.folder}\\attachments").bytes,
+        folders: crucibled.disk.size("${common.folder}\\folders").bytes,
+        logs: length(common.log) + length(crucibled.log.old(common.log)),
+    }
+}
+
+/// What is known, as clients read it.
+pub fn said(common: crucibled.common.Common, mut out: std.bytes.Bytes, id: u64) fails { std.json.Bad } {
+    let fields = common.stored.with { mut it => [
+        ("at", std.json.encode(it.at)), ("folders", std.json.encode(it.folders)), ("worktrees", std.json.encode(it.worktrees)), ("own", std.json.encode(it.own)),
+        ("free", std.json.encode(it.free)), ("tidied", std.json.encode(it.tidied)), ("cleared", std.json.encode(it.cleared)), ("states", std.json.encode(it.states)),
+    ] }
+    crucibled.messages.said(mut out, id, "storage", fields.to_vec())?
+}
+
+/// What came of a folder. Of one, only the latest counts, and old news go.
+priv fn tell(common: crucibled.common.Common, path: str, move left: std.Result<u64, crucibled.Refusal>, mut done: Vec<Tidied>) needs { std.sys.Fs, std.sys.Clock } {
+    let tidied = match move left {
+        .Ok(bytes) => Tidied { at: crucibled.engine.now(), path: path.clone(), bytes, kept: .None },
+        .Err(why) => {
+            crucibled.log.note(common.log, "a folder stays: ${why.message}")
+            Tidied { at: crucibled.engine.now(), path: path.clone(), bytes: 0, kept: .Some(Kept.of(why)) }
+        },
+    }
+    common.stored.with { mut it =>
+        let all: Vec<Tidied> = [tidied.clone()]
+        for one in it.tidied { if one.path != tidied.path && all.len() < REMEMBERED { all.push(one.clone()) } }
+        it.tidied = all
+    }
+    done.push(tidied)
+}
+
+/// Deletes the build folders in worktrees that nobody has needed for a while, whole worktrees that the user does not want
+/// to keep any longer, and old logs.
+pub fn clean_unused(common: crucibled.common.Common) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let done: Vec<Tidied> = []
+    for worktree in common.owners()?.unused {
+        for path in crucibled.disk.build_folders(worktree) {
+            let left: std.Result<u64, crucibled.Refusal> = try { .Ok(clean(common, path, true)?) } catch { crucibled.Refusal { kind, message, reason } => .Err(crucibled.Refusal { kind, message, reason }) }
+            tell(common, path, move left, mut done)
+        }
+    }
+    clean_worktrees(common, .None, mut done)?
+    clean_logs(common, mut done)?
+    let kept = (done.filter { it => it.kept is .Some(_) }).len()
+    let bytes = 0u64
+    for it in done { bytes += it.bytes }
+    let cleared = Cleared { at: crucibled.engine.now(), removed: done.len() - kept, kept, bytes }
+    common.stored.with { mut it => it.cleared = .Some(cleared) }
+}
+
+priv const DAY: u64 = 86_400_000
+
+priv fn clean_logs(common: crucibled.common.Common, mut done: Vec<Tidied>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .Some(days) = common.owners()?.logs else { return }
+    let old = crucibled.log.old(common.log)
+    let above = crucibled.disk.parent(old)
+    let name = crucibled.disk.key(old)
+    for it in crucibled.win.entries(above) {
+        if crucibled.disk.key("$above\\${it.name}") != name || crucibled.engine.now().saturating_sub(it.changed) < days.to_u64() * DAY { continue }
+        let left: std.Result<u64, crucibled.Refusal> = try {
+            std.sys.Fs.remove(old)?
+            .Ok(it.bytes)
+        } catch { std.sys.IoError { kind, .. } => .Err(crucibled.Refusal { kind: "internal", message: "$kind" }) }
+        tell(common, old, move left, mut done)
+    }
+}
+
+/// Deletes a build folder and says how much it took. On its own, Crucible only deletes what is in an unused worktree.
+pub fn clean(common: crucibled.common.Common, path: str, on_its_own: bool) -> u64 needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let owners = common.owners()?
+    // Until they are free again, no turn begins in there.
+    let places: Vec<str> = [crucibled.desk.PLACES]
+    if owners.of(path) is .Some(at) { places.push(owners.folders[at].folder.clone()) }
+    let held = common.hold(places)?
+    defer common.free(held)
+    // One may have begun while this waited.
+    let owners = common.owners()?
+    owners.add_leftovers()
+    let .Some(at) = owners.of(path) else { fail crucibled.conflict("this folder belongs to no project") }
+    let about = owners.folders[at]
+    if about.busy { fail crucibled.Refusal.because(.Working) }
+    let key = crucibled.disk.key(about.folder)
+    if on_its_own && (owners.unused.find_index { it => crucibled.disk.key(it) == key }) is .None { fail crucibled.conflict("its worktree is needed again") }
+    if on_its_own && crucibled.disk.is_changed(path) { fail crucibled.Refusal.because(.Changed) }
+    let bytes = crucibled.disk.size(path).bytes
+    crucibled.disk.delete(about.folder, path)?
+    crucibled.log.note(common.log, "deleted a build folder of ${bytes / 1_000_000} MB")
+    bytes
+}
+
+/// Removes the worktrees that the user does not want to keep any longer, or only this one if it is one of them.
+pub fn clean_worktrees(common: crucibled.common.Common, only: Option<str>, mut done: Vec<Tidied>)
+    needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let owners = common.owners()?
+    for it in owners.resting {
+        if !it.rules.is_on() || !crucibled.terminals.is_folder(it.folder) || only is .Some(only) && crucibled.disk.key(only) != crucibled.disk.key(it.folder) { continue }
+        if !is_spent(common, it, owners.threads(it.folder)) { continue }
+        let left: std.Result<u64, crucibled.Refusal> = try { .Ok(leave(common, it.folder, owners.threads(it.folder), crucibled.unsaved.Keep.of(it.rules.keep))?) } catch {
+            crucibled.Refusal { kind, message, reason } => .Err(crucibled.Refusal { kind, message, reason }),
+        }
+        tell(common, it.folder, move left, mut done)
+    }
+}
+
+/// One that was just made has no commits either.
+priv const SETTLES: u64 = 3_600_000
+
+/// Whether the rules say that a worktree goes, as far as only the repository or the forge can tell.
+priv fn is_spent(common: crucibled.common.Common, it: crucibled.state.Resting, threads: Vec<str>) -> bool needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if it.due { return true }
+    if !it.rules.unchanged && !it.rules.merged || crucibled.engine.now().saturating_sub(it.used) < SETTLES || threads.len() == 0 { return false }
+    try {
+        let .Place(place) = common.ask(.Place { thread: threads[0].clone() })? else { return false }
+        let .Some(repository) = place.repository else { return false }
+        let adds_nothing = adds_nothing(repository, it.folder, place.base) catch { crucibled.Refusal { .. } => false }
+        if it.rules.unchanged && adds_nothing { return true }
+        // Commits that came after the pull request are in no other place.
+        it.rules.merged && merged(it.folder) is .Some(head) && (adds_nothing || crucibled.git.found(it.folder, ["rev-parse", "--verify", "--quiet", "HEAD"])? == Option.Some(head))
+    } catch { crucibled.Refusal { .. } => false }
+}
+
+/// The last commit of the pull request of this worktree, if that was merged.
+priv fn merged(folder: str) -> Option<str> { .None }
+
+/// Whether nothing was committed in a worktree that is not where work on it began anyway: at the branch `base`, at what
+/// `repository` is on, or at the main branch of the server.
+priv fn adds_nothing(repository: str, folder: str, base: Option<str>) -> bool needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let beyond: Vec<str> = ["rev-list", "--max-count=1", "HEAD", "--not"]
+    if base is .Some(base) && crucibled.past.tip(repository, base)? is .Some(commit) { beyond.push(commit) }
+    for name in ["HEAD", "refs/remotes/origin/HEAD"] {
+        if crucibled.git.found(repository, ["rev-parse", "--verify", "--quiet", "$name^{commit}"])? is .Some(commit) { beyond.push(commit) }
+    }
+    crucibled.git.said(folder, beyond)? == ""
+}
+
+/// Removes a worktree that nobody needs any more, unless something would be lost, and says how much it took.
+priv fn leave(common: crucibled.common.Common, folder: str, threads: Vec<str>, keep: crucibled.unsaved.Keep) -> u64 needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if threads.len() == 0 { fail crucibled.Refusal.because(.NoWorktree) }
+    let bytes = crucibled.disk.size(folder).bytes
+    let held = common.hold([crucibled.desk.PLACES, folder.clone()])?
+    defer common.free(held)
+    let .Place(place) = common.ask(.Release { thread: threads[0].clone() })? else { fail crucibled.Refusal.because(.NoWorktree) }
+    let .Some(tree) = place.tree else { fail crucibled.Refusal.because(.NoWorktree) }
+    let owners = common.owners()?
+    // Somebody may have come back to it while this waited.
+    let key = crucibled.disk.key(folder)
+    if (owners.resting.find_index { it => crucibled.disk.key(it.folder) == key }) is .None { fail crucibled.Refusal.because(.Working) }
+    for it in threads { if owners.open.contains(it) { fail crucibled.Refusal.because(.Open) } }
+    if crucibled.setups.remove(tree, .Unless(keep))?.len() > 0 { fail crucibled.Refusal.because(.Unsaved) }
+    bytes
+}
+
+/// The worktree of a thread that the user deleted, and what has to be saved before it goes too.
+pub struct Dropped { pub thread: str, pub tree: crucibled.trees.Tree, pub keep: crucibled.unsaved.Keep }
+
+/// Removes it, unless something would be lost.
+pub fn drop(common: crucibled.common.Common, it: Dropped) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let left: std.Result<u64, crucibled.Refusal> = try {
+        let bytes = crucibled.disk.size(it.tree.folder).bytes
+        let held = common.hold([crucibled.desk.PLACES, it.tree.folder.clone()])?
+        defer common.free(held)
+        let owners = common.owners()?
+        if owners.threads(it.tree.folder).len() > 0 { fail crucibled.Refusal.because(.Working) }
+        if owners.open.contains(it.thread) { fail crucibled.Refusal.because(.Open) }
+        if crucibled.setups.remove(it.tree, .Unless(it.keep))?.len() > 0 { fail crucibled.Refusal.because(.Unsaved) }
+        .Ok(bytes)
+    } catch { crucibled.Refusal { kind, message, reason } => .Err(crucibled.Refusal { kind, message, reason }) }
+    let done: Vec<Tidied> = []
+    tell(common, it.tree.folder, move left, mut done)
+}
+
+/// Removes a worktree that no thread knows, or says what would be lost.
+pub fn remove_leftover(common: crucibled.common.Common, path: str, discard: bool) -> Vec<str> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let held = common.hold([crucibled.desk.PLACES])?
+    defer common.free(held)
+    if !common.owners()?.is_left_over(path) { fail crucibled.Refusal.because(.NoWorktree) }
+    crucibled.unsaved.remove_leftover(path, discard)?
+}

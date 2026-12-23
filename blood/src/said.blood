@@ -1,0 +1,273 @@
+/// Finds what was said in all threads, and what they used. The loop reads it in parts, and all else is done here.
+namespace crucibled.said
+
+/// Nobody looks through more messages with the same words, and not through more of the same thread.
+priv const MOST: u64 = 100
+priv const EACH: u64 = 3
+/// The sidebar is narrow, so the words have to be near the beginning.
+priv const SHOWN: u64 = 160
+priv const FRONT: u64 = 24
+priv const BEFORE: u64 = 12
+/// So many messages or turns are read at once.
+priv const PART: u64 = 500
+
+/// A letter without its accent.
+priv fn bare(it: std.text.Char) -> std.text.Char {
+    if it < 0xE0 { return it }
+    if it <= 0xE5 || it == 0x101 || it == 0x103 || it == 0x105 || it == 0x1CE { return 'a' }
+    if it == 0xE7 || it == 0x107 || it == 0x109 || it == 0x10B || it == 0x10D { return 'c' }
+    if it >= 0xE8 && it <= 0xEB || it == 0x113 || it == 0x115 || it == 0x117 || it == 0x119 || it == 0x11B { return 'e' }
+    if it >= 0xEC && it <= 0xEF || it == 0x129 || it == 0x12B || it == 0x12D || it == 0x12F { return 'i' }
+    if it == 0xF1 || it == 0x144 || it == 0x146 || it == 0x148 { return 'n' }
+    if it >= 0xF2 && it <= 0xF6 || it == 0x14D || it == 0x14F || it == 0x151 || it == 0x1A1 { return 'o' }
+    if it >= 0xF9 && it <= 0xFC || it == 0x169 || it == 0x16B || it == 0x16D || it == 0x16F || it == 0x171 || it == 0x173 || it == 0x1B0 { return 'u' }
+    if it == 0xFD || it == 0xFF || it == 0x177 { return 'y' }
+    if it < 0x100 || it > 0x451 { return it }
+    if it == 0x3C2 { return 0x3C3 }
+    if it == 0x451 { return 0x435 }
+    if it == 0x10F { return 'd' }
+    if it == 0x11D || it == 0x11F || it == 0x121 || it == 0x123 { return 'g' }
+    if it == 0x125 { return 'h' }
+    if it == 0x135 { return 'j' }
+    if it == 0x137 { return 'k' }
+    if it == 0x13A || it == 0x13C || it == 0x13E { return 'l' }
+    if it == 0x155 || it == 0x157 || it == 0x159 { return 'r' }
+    if it == 0x15B || it == 0x15D || it == 0x15F || it == 0x161 || it == 0x219 { return 's' }
+    if it == 0x163 || it == 0x165 || it == 0x21B { return 't' }
+    if it == 0x175 { return 'w' }
+    if it == 0x17A || it == 0x17C || it == 0x17E { return 'z' }
+    it
+}
+
+/// In lower case and without accents, so that both ways to write a word are the same.
+pub fn plain(text: str) -> str {
+    let foreign = false
+    for i in 0..text.len() { if text.byte(i) >= 0x80 {
+        foreign = true
+        break
+    } }
+    if !foreign { return std.text.ascii_lower_str(text) }
+    let lower = std.text.lower(text)
+    let out = std.text.Builder.with_capacity(lower.len())
+    for c in std.text.chars(lower) { out.push_char(bare(c)) }
+    out.finish()
+}
+
+/// The words that somebody looks for, as they are compared.
+fn words_of(text: str) -> Vec<str> {
+    let all: Vec<str> = []
+    let word = ""
+    for c in std.text.chars(text) {
+        if !std.text.is_whitespace(c) {
+            std.text.push_char(mut word, c)
+            continue
+        }
+        if word != "" { all.push(plain(word)) }
+        word = ""
+    }
+    if word != "" { all.push(plain(word)) }
+    all
+}
+
+priv fn has_all(text: str, words: Vec<str>) -> bool {
+    for it in words { if !std.text.contains(text, it) { return false } }
+    true
+}
+
+/// The part of a line with the word, which is [[plain]]. What is left out is marked.
+pub fn around(line: str, word: str, shown: u64, front: u64, before: u64) -> str {
+    let line = std.text.trim(line)
+    let lower = plain(line)
+    let at = std.text.find(lower, word) catch { std.NotFound { .. } => 0 }
+    at = std.text.char_count(lower[0..at])
+    let start = if at + std.text.char_count(word) <= front { 0 } else { at.saturating_sub(before) }
+    let (from, to, count) = (line.len(), line.len(), 0u64)
+    for (place, _) in std.text.char_indices(line) {
+        if count == start { from = place }
+        if count == start + shown {
+            to = place
+            break
+        }
+        count += 1
+    }
+    "${if start > 0 { "…" } else { "" }}${line[from..to]}${if to < line.len() { "…" } else { "" }}"
+}
+
+/// The first line with any of the words.
+priv fn line(text: str, words: Vec<str>) -> str {
+    for line in std.text.lines(text) {
+        let lower = plain(line)
+        let (first, found) = (lower.len() + 1, "")
+        for word in words {
+            let at = std.text.find(lower, word) catch { std.NotFound { .. } => continue }
+            if at < first || at == first && word < found {
+                first = at
+                found = word.clone()
+            }
+        }
+        if found != "" { return around(line, found, SHOWN, FRONT, BEFORE) }
+    }
+    ""
+}
+
+/// A message or an answer in which something was found.
+@derive(std.Json)
+pub struct Line { pub thread: str, pub item: str, pub text: str, pub own: bool }
+
+priv struct Found { hits: Vec<Line>, cut: bool, of_thread: std.Map<str, u64>, among: Option<Vec<str>> }
+
+/// Takes it in if all words are in it. Says whether there is room for more.
+priv fn Found.take(mut f: Found, thread: str, item: str, own: bool, text: str, words: Vec<str>) -> bool {
+    if !has_all(text, words) { return true }
+    if f.among is .Some(among) && !among.contains(thread) { return true }
+    let known = (f.of_thread.get_cloned(thread) ?? 0) + 1
+    f.of_thread.insert(thread.clone(), known)
+    if known > EACH {
+        f.cut = true
+        return true
+    }
+    if f.hits.len() == MOST {
+        f.cut = true
+        return false
+    }
+    f.hits.push(Line { thread: thread.clone(), item: item.clone(), text: "", own })
+    true
+}
+
+/// What is being said right now, and is not sorted in yet.
+priv fn Found.fresh(mut f: Found, it: crucibled.model.Item, words: Vec<str>) -> bool {
+    match it.kind {
+        .User { text, .. } => f.take(it.thread, it.id, true, plain(text), words),
+        .Text { text } => f.take(it.thread, it.id, false, plain(text), words),
+        _ => true,
+    }
+}
+
+priv fn shown(it: crucibled.model.Item, words: Vec<str>) -> str {
+    match it.kind { .User { text, .. } | .Text { text } => line(text, words), _ => "" }
+}
+
+priv fn missing(what: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: "a record cannot be read, $what is missing", reason: .None } }
+priv fn int(it: i64) -> bsqlite.OwnedVal { bsqlite.OwnedVal.Int(it) }
+
+/// The latest messages and answers with all of the words, however they are capitalized or accented, and whether there are
+/// more. `fresh` is what is being said, the latest first, `among` the threads that count, if not all do.
+pub fn search(common: crucibled.common.Common, text: str, among: Option<Vec<str>>, fresh: Vec<(i64, crucibled.model.Item)>) -> (Vec<Line>, bool) needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let words = words_of(text)
+    let found = Found { hits: [], cut: false, of_thread: std.Map.new(), among: among.clone() }
+    if words.len() == 0 { return ([], false) }
+    look(common, words, fresh, mut found)?
+    for it in mut found.hits {
+        // The end of what is being said is not in its record yet.
+        if (fresh.find_index { one => one.1.id == it.item }) is .Some(at) {
+            it.text = shown(fresh[at].1, words)
+            continue
+        }
+        let rows = common.rows("SELECT data FROM items WHERE id = ?1", [bsqlite.OwnedVal.text(it.item)])?
+        let .Some(cell) = rows.cell(0, 0) else { continue }
+        let .Some(data) = cell.as_str() else { continue }
+        it.text = shown(crucibled.model.Item.read(data) catch { std.json.Bad { expected, .. } => fail missing(expected) }, words)
+    }
+    (found.hits, found.cut)
+}
+
+priv fn look(common: crucibled.common.Common, words: Vec<str>, fresh: Vec<(i64, crucibled.model.Item)>, mut found: Found) needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let next = 0u64
+    // Only what has parts of three letters is found by them, and then what is being said comes first.
+    if (words.find_index { it => std.text.char_count(it) >= 3 }) is .Some(_) {
+        for it in fresh { if !found.fresh(it.1, words) { return } }
+        next = fresh.len()
+    }
+    let below = 9_223_372_036_854_775_807i64
+    loop {
+        let rows = common.rows("SELECT position, thread, item, own, text FROM said WHERE position < ?1 ORDER BY position DESC LIMIT ${PART}", [int(below)])?
+        for i in 0..rows.len() {
+            let .Some(row) = rows.get(i) else { break }
+            let (.Some(position), .Some(thread), .Some(item), .Some(own), .Some(text)) = (row.vals[0].as_i64(), row.vals[1].as_str(), row.vals[2].as_str(), row.vals[3].as_i64(), row.vals[4].as_str()) else { continue }
+            below = position
+            while next < fresh.len() && fresh[next].0 > position {
+                if !found.fresh(fresh[next].1, words) { return }
+                next += 1
+            }
+            // It may have been sorted in meanwhile.
+            if (fresh.find_index { it => it.0 == position }) is .Some(_) { continue }
+            if !found.take(thread, item, own == 1, text, words) { return }
+        }
+        if rows.len() < PART { break }
+    }
+    while next < fresh.len() {
+        if !found.fresh(fresh[next].1, words) { return }
+        next += 1
+    }
+}
+
+/// What the turns since then used, the oldest first, with those that were taken back or whose thread is gone.
+pub fn turns(common: crucibled.common.Common, since: u64) -> Vec<crucibled.model.Turn> needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let all: Vec<crucibled.model.Turn> = []
+    let after = -1i64
+    loop {
+        let rows = common.rows("SELECT position, data FROM turns WHERE position > ?1 ORDER BY position LIMIT ${PART}", [int(after)])?
+        for i in 0..rows.len() {
+            let .Some(row) = rows.get(i) else { break }
+            let (.Some(position), .Some(data)) = (row.vals[0].as_i64(), row.vals[1].as_str()) else { continue }
+            after = position
+            if std.text.contains(data, "\"usage\":null") { continue }
+            let turn = std.json.decode<crucibled.model.Turn>(data) catch { std.json.Bad { expected, .. } => fail missing(expected) }
+            if turn.started < since { continue }
+            // A thread that goes on from another one begins with copies, which cost nothing.
+            if turn.usage is .Some(it) && (it.cost is .Some(_) || it.input + it.output + it.cache_read + it.cache_write > 0) { all.push(turn) }
+        }
+        if rows.len() < PART { break }
+    }
+    all
+}
+
+/// The account and the model of every thread.
+pub fn workers(common: crucibled.common.Common) -> Vec<crucibled.prices.Worker> needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let all: Vec<crucibled.prices.Worker> = []
+    let rows = common.rows("SELECT id, data ->> 'account', data ->> 'model' FROM threads", [])?
+    for i in 0..rows.len() {
+        let .Some(row) = rows.get(i) else { break }
+        all.push(crucibled.prices.Worker { thread: row.vals[0].as_str() ?? "", account: row.vals[1].as_str() ?? "", model: row.vals[2].as_str() })
+    }
+    all
+}
+
+/// The providers' names of all conversations that threads had, also those that were taken back, and since when they are
+/// Crucible's: from their beginning, unless the thread was brought in.
+pub fn natives(common: crucibled.common.Common) -> std.Map<str, u64> needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let (all, brought): (std.Map<str, u64>, std.Map<str, u64>) = (std.Map.new(), std.Map.new())
+    let rows = common.rows("SELECT id, data ->> 'native', coalesce(data ->> 'brought', 0) FROM threads", [])?
+    for i in 0..rows.len() {
+        let .Some(row) = rows.get(i) else { break }
+        let since = (row.vals[2].as_i64() ?? 0).to_u64()
+        if row.vals[0].as_str() is .Some(id) { brought.insert(id, since) }
+        if row.vals[1].as_str() is .Some(native) { all.insert(native, since) }
+    }
+    let after = -1i64
+    loop {
+        let rows = common.rows("SELECT position, thread, data ->> '$$.at.native' FROM turns WHERE position > ?1 ORDER BY position LIMIT ${PART}", [int(after)])?
+        for i in 0..rows.len() {
+            let .Some(row) = rows.get(i) else { break }
+            after = row.vals[0].as_i64() ?? after
+            let (.Some(thread), .Some(native)) = (row.vals[1].as_str(), row.vals[2].as_str()) else { continue }
+            if !all.contains(native) { all.insert(native, brought.get_cloned(thread) ?? 0) }
+        }
+        if rows.len() < PART { break }
+    }
+    all
+}
+
+test "words are found however they are written" {
+    assert plain("Grüße aus ÉVREUX, Łódź") == "gruße aus evreux, łodz"
+    assert plain("PLAIN") == "plain" && plain("ΣΑΣ ς Ё") == "σασ σ е"
+    assert words_of("  Foo\tBÄR ") == ["foo", "bar"] && words_of(" ").len() == 0
+}
+
+test "a line is shown around the word" {
+    assert line("one\n  Two words here", ["words", "two"]) == "Two words here"
+    let long = "${std.text.repeat("ä", 50)} Wort ${std.text.repeat("b", 200)}"
+    let shown = line(long, ["wort"])
+    assert std.text.starts_with(shown, "…${std.text.repeat("ä", 11)} Wort b") && std.text.ends_with(shown, "b…") && std.text.char_count(shown) == 162
+    assert line("nothing", ["else"]) == ""
+}

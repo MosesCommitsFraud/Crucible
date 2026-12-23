@@ -1,0 +1,83 @@
+/// What the tests of several agents look at.
+namespace crucibled.wire
+
+/// A session without anything special.
+pub fn spec() -> crucibled.speech.Spec {
+    crucibled.speech.Spec {
+        thread: "t", workdir: "/work", native: .None, from: .None, model: .None, effort: .None, extras: [], mode: .Supervised, off: [], crucible: .None, servers: [],
+        asks_to_compact: false, goal: .None, unsigned: false, note: "",
+    }
+}
+
+/// The items as they were last.
+pub fn items(heard: Vec<crucibled.state.Heard>) -> Vec<crucibled.model.ItemKind> {
+    let names: Vec<str> = []
+    let items: Vec<crucibled.model.ItemKind> = []
+    for it in heard {
+        if it is .Item { id, kind } {
+            if (names.find_index { known => known == id }) is .Some(at) { items[at] = kind.clone() } else {
+                names.push(id.clone())
+                items.push(kind.clone())
+            }
+        }
+        if it is .Append { id, text: more } {
+            let Option.Some(at) = names.find_index { known => known == id } else { continue }
+            items[at] = match items[at].clone() {
+                .Text { text } => crucibled.model.ItemKind.Text { text: "$text$more" },
+                .Thinking { text, done } => .Thinking { text: "$text$more", done },
+                other => other.clone(),
+            }
+        }
+    }
+    items
+}
+
+pub fn said_in(heard: Vec<crucibled.state.Heard>) -> Vec<str> {
+    let all: Vec<str> = []
+    for it in items(heard) { if it is .Text { text } { all.push(text.clone()) } }
+    all
+}
+
+pub fn tools(heard: Vec<crucibled.state.Heard>) -> Vec<crucibled.model.Tool> {
+    let all: Vec<crucibled.model.Tool> = []
+    for it in items(heard) { if it is .Tool(tool) { all.push(tool.clone()) } }
+    all
+}
+
+pub struct Over { pub how: crucibled.state.Ended, pub usage: crucibled.model.Usage }
+
+pub fn ended(heard: Vec<crucibled.state.Heard>) -> Vec<Over> {
+    let all: Vec<Over> = []
+    for it in heard {
+        if it is .TurnEnded { how, usage } { all.push(Over { how: how.clone(), usage: usage.clone() ?? crucibled.model.Usage.new() }) }
+        if it is .OwnTurnEnded { how, usage, .. } { all.push(Over { how: how.clone(), usage: usage.clone() ?? crucibled.model.Usage.new() }) }
+    }
+    all
+}
+
+pub struct Asked { pub native: str, pub kind: crucibled.model.RequestKind }
+
+pub fn opened(heard: Vec<crucibled.state.Heard>) -> Vec<Asked> {
+    let all: Vec<Asked> = []
+    for it in heard { if it is .RequestOpened { native, kind, .. } { all.push(Asked { native: native.clone(), kind: kind.clone() }) } }
+    all
+}
+
+/// How many go on in the background, as said last.
+pub fn background(heard: Vec<crucibled.state.Heard>) -> u64 {
+    let last = 0u64
+    for it in heard { if it is .Background { tasks } { last = tasks.len() } }
+    last
+}
+
+/// A value deep in a message, as it is written. Numbers name entries of a list.
+pub fn deep(line: str, path: str) -> str {
+    let doc = parsed(line)
+    under(doc.root(), std.text.split(path, "."), 0)
+}
+
+priv fn under(n: std.json.DocNode, path: Vec<str>, at: u64) -> str {
+    if at == path.len() { return n.as_str() ?? crucibled.speech.written(n) }
+    let next = if n.is_array() { n.at(std.text.parse_u64(path[at]) catch { _ => 0 }) } else { n.get(path[at]) }
+    if next is .Some(it) { under(it, path, at + 1) } else { "" }
+}

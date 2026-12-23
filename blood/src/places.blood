@@ -76,8 +76,8 @@ pub fn Engine.settle(mut e: Engine, thread: str, why: str) needs { std.sys.Fs, s
 /// Tells the agent of a thread about its pull request. Notes that first, so that it is told once even if sending fails.
 pub fn Engine.tell_of_pull(mut e: Engine, thread: str, told: Vec<str>, since: u64, said: Vec<str>) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
     let failed = try {
-        e.order(.Told { thread: thread.clone(), told: told.clone(), since })?
-        for text in said { e.order(.Send { thread: thread.clone(), text: text.clone(), attachments: [], delivery: .Queue })? }
+        e.give(.Told { thread: thread.clone(), told: told.clone(), since })?
+        for text in said { e.give(.Send { thread: thread.clone(), text: text.clone(), attachments: [], delivery: .Queue })? }
         return
     } catch { crucibled.Refusal { message, .. } => message, std.Malformed { .. } => "it is not known", std.json.Bad { .. } => "it is not known" }
     crucibled.log.note(e.log, "thread $thread: could not tell its agent about its pull request: $failed")
@@ -228,6 +228,15 @@ pub fn Engine.release(mut e: Engine, mut place: crucibled.desk.Place) fails { cr
     let users: Vec<str> = []
     e.state.threads.for_each { id, kept => if kept.it.workdir == place.folder { users.push(id.clone()) } }
     for thread in move users { e.todo.push(crucibled.state.Effect.Close { thread }) }
+}
+
+/// The worktree that goes with a thread, if the user wants that.
+pub fn Engine.goes_with(e: Engine, thread: str) -> Option<crucibled.storage.Dropped> needs { std.sys.Fs } {
+    if !e.state.takes_worktree(thread) { return .None }
+    let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
+    let .Some(tree) = e.tree(thread) else { return .None }
+    let keep = crucibled.unsaved.Keep.of(e.state.trees.of(kept.it.project).2.keep)
+    if crucibled.terminals.is_folder(tree.folder) { .Some(crucibled.storage.Dropped { thread: thread.clone(), tree, keep }) } else { .None }
 }
 
 /// The user agrees to what a file in the project is about to say.

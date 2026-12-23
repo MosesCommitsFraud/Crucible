@@ -1,0 +1,65 @@
+/// What OpenCode may do without asking. Version 2 gets its rules with the session, version 1 from the environment. The
+/// last one that fits counts.
+namespace crucibled.opencode
+
+/// Everything that only looks at things, or at the agent's own notes.
+priv const LOOKS: [str; 9] = ["codesearch", "glob", "grep", "list", "lsp", "todoread", "todowrite", "webfetch", "websearch"]
+/// What asks by itself for everything it does. Scripts in `execute` can only call other tools.
+priv const PASSES: [str; 3] = ["execute", "skill", "subagent"]
+
+priv fn rule(action: str, resource: str, effect: str) -> str { "{\"action\":${std.json.encode(action)},\"resource\":${std.json.encode(resource)},\"effect\":\"$effect\"}" }
+
+/// The rules of a session of version 2. They come after those of the user and the project.
+fn rules(spec: crucibled.speech.Spec) -> str {
+    let all: Vec<str> = []
+    if spec.mode == .Full { all.push(rule("*", "*", "allow")) } else {
+        let base = if spec.mode == .ReadOnly { "deny" } else { "ask" }
+        all.push(rule("*", "*", base))
+        for it in LOOKS { all.push(rule(it, "*", "allow")) }
+        all.push(rule("read", "*", "allow"))
+        all.push(rule("read", "*.env", base))
+        all.push(rule("read", "*.env.*", base))
+        all.push(rule("read", "*.env.example", "allow"))
+        if spec.mode != .ReadOnly { for it in PASSES { all.push(rule(it, "*", "allow")) } }
+        if spec.mode == .AcceptEdits { all.push(rule("edit", "*", "allow")) }
+    }
+    all.push(rule("question", "*", "allow"))
+    for it in spec.off {
+        if std.text.starts_with(it, crucibled.speech.SKILL) {
+            all.push(rule("skill", it[crucibled.speech.SKILL.len()..it.len()], "deny"))
+        } else if crucibled.speech.is_server(it) {
+            // A server's tools begin with its name.
+            all.push(rule("${it}_*", "*", "deny"))
+        }
+    }
+    crucibled.wire.list(all)
+}
+
+/// The agent that can only look. An agent's own rules come after all others, so nothing the user or a project allows
+/// gets past them.
+pub const READ_ONLY: str = "crucible-read-only"
+
+/// The variable that version 1 reads its rules from, and them.
+fn first_rules(mode: crucibled.model.Mode) -> (str, str) {
+    let asks: Vec<(str, str)> = [("*", "\"ask\""), ("task", "\"allow\""), ("skill", "\"allow\"")]
+    match mode {
+        .ReadOnly => (CONTENT, "{\"agent\":{\"$READ_ONLY\":{\"mode\":\"primary\",\"permission\":${looks([("*", "\"deny\"")], "deny")}}}}"),
+        .Full => ("OPENCODE_PERMISSION", "{\"*\":\"allow\",\"external_directory\":\"allow\",\"doom_loop\":\"allow\",\"question\":\"deny\"}"),
+        .AcceptEdits => {
+            asks.push(("edit", "\"allow\""))
+            ("OPENCODE_PERMISSION", looks(asks, "ask"))
+        },
+        // OpenCode has nothing that decides by itself, so that mode is not offered.
+        _ => ("OPENCODE_PERMISSION", looks(asks, "ask")),
+    }
+}
+
+/// The same for version 1.
+priv fn looks(base: Vec<(str, str)>, secrets: str) -> str {
+    let all = base.clone()
+    for it in LOOKS { all.push((it.clone(), "\"allow\"")) }
+    all.push(("read", "{\"*\":\"allow\",\"*.env\":\"$secrets\",\"*.env.*\":\"$secrets\",\"*.env.example\":\"allow\"}"))
+    // There is no way to answer one over this protocol.
+    all.push(("question", "\"deny\""))
+    crucibled.wire.object(all)
+}

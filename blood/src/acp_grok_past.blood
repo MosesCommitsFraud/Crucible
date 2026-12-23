@@ -1,0 +1,126 @@
+/// What Grok's own records of its conversations say about use: a line for each message it is through with. As in Rust
+/// (`crates/acp/src/grok/history.rs`).
+namespace crucibled.acp
+
+/// What a line without a model is counted as.
+priv const NAMELESS: str = "grok"
+
+/// Where its records are. It takes the name of the folder with its login and conversations.
+pub fn grok_records(place: crucibled.speech.Place) -> str {
+    let set = place.variable("GROK_HOME") ?? ""
+    if set != "" { "$set/sessions" } else { "${place.home}/.grok/sessions" }
+}
+
+/// Reads one of its files, line by line.
+pub struct GrokReader {
+    session: Option<str>,
+    /// Prompts that were counted as a message.
+    asked: std.Map<str, bool>,
+}
+
+pub fn GrokReader.new() -> GrokReader { GrokReader { session: .None, asked: std.Map.new() } }
+
+/// Only a line with this in it can say something.
+pub const GROK_MARK: str = "\"turn_completed\""
+
+priv struct Part { model: str, tokens: crucibled.records.Tokens, cost: Option<f64> }
+
+priv fn tokens(said: std.json.DocNode) -> crucibled.records.Tokens {
+    let (read, written, output) = (count_at(said, ["cachedReadTokens"]) ?? 0, count_at(said, ["cacheCreationTokens"]) ?? 0, count_at(said, ["outputTokens"]) ?? 0)
+    let input = count_at(said, ["inputTokens"]) ?? 0
+    let thinking = count_at(said, ["reasoningTokens"]) ?? 0
+    // What was read from the cache and written to it is part of the input here.
+    crucibled.records.Tokens { input: if input > read + written { input - read - written } else { 0u64 }, output, thinking: if thinking < output { thinking } else { output }, cache_read: read, cache_write: written }
+}
+
+priv fn whole(t: crucibled.records.Tokens) -> u64 { t.prompt() + t.output }
+
+priv fn dollars(said: std.json.DocNode) -> Option<f64> {
+    let .Some(it) = said.get("costUsdTicks") else { return .None }
+    let .Some(it) = it.as_f64() else { return .None }
+    if it >= 0.0 { .Some(it / TICKS) } else { .None }
+}
+
+/// When it was, from the line of the agent or else of the record, which may be in seconds.
+priv fn when(line: std.json.DocNode) -> Option<u64> {
+    let at: Option<f64> = .None
+    if line.get("params") is .Some(params) && params.get("_meta") is .Some(meta) && meta.get("agentTimestampMs") is .Some(it) { at = it.as_f64() }
+    if at is .None && line.get("timestamp") is .Some(it) && it.as_f64() is .Some(it) { at = .Some(if it > 1000000000000.0 { it } else { it * 1000.0 }) }
+    if at is .Some(at) && at > 0.0 && at < 9000000000000000.0 { .Some(at.to_u64()) } else { .None }
+}
+
+pub fn GrokReader.read(mut r: GrokReader, line: str, mut found: crucibled.records.Answers) {
+    let doc = parsed(line)
+    let line = doc.root()
+    if word(line, ["params", "update", "sessionUpdate"]) != "turn_completed" { return }
+    let .Some(at) = when(line) else { return }
+    if r.session is .None { r.session = .Some(word(line, ["params", "sessionId"])) }
+    let session = r.session.clone() ?? ""
+    // The names of prompts begin anew with each process, so the time belongs to them.
+    let prompt = said(line, ["params", "update", "prompt_id"])
+    let usage = parsed(raw(line, ["params", "update", "usage"]))
+    let parts: Vec<Part> = []
+    if usage.root().get("modelUsage") is .Some(all) && all.is_object() {
+        let fields = all.fields()
+        while fields.next(all) is .Some(field) {
+            let part = Part { model: field.key_str(), tokens: tokens(field.value), cost: dollars(field.value) }
+            if part.model != "" && whole(part.tokens) > 0 { parts.push(part) }
+        }
+    }
+    parts.sort_by_key { it => it.model.clone() }
+    let cost = dollars(usage.root())
+    if parts.len() == 0 {
+        let part = Part { model: NAMELESS, tokens: tokens(usage.root()), cost }
+        if whole(part.tokens) > 0 { parts.push(part) }
+    } else if cost is .Some(cost) {
+        // What the models do not say themselves is shared among them by their tokens.
+        let known = 0.0
+        let rest = 0u64
+        for it in parts { if it.cost is .Some(cost) { known = known + cost } else { rest += whole(it.tokens) } }
+        let left = if cost > known { cost - known } else { 0.0 }
+        for it in mut parts { if it.cost is .None { it.cost = .Some(left * whole(it.tokens).to_f64() / rest.to_f64()) } }
+    }
+    let name = "$session\n${prompt ?? "\t"}\n$at"
+    let asks = !is_grok_own(prompt ?? "") && r.asked.get_view(name) is .None
+    if asks { r.asked.insert(name.clone(), true) }
+    for place in 0..parts.len() {
+        let part = parts[place].clone()
+        found.add(crucibled.records.Answer {
+            key: "$name\n${part.model}", session: session.clone(), at, model: part.model.clone(), effort: .None, folder: .None, tokens: part.tokens.clone(),
+            speed: .Standard, cost: part.cost, asked: if asks && place == 0 { 1u64 } else { 0u64 },
+        })
+    }
+}
+
+priv fn turn(prompt: str, at: u64, usage: str) -> str {
+    "{\"timestamp\":$at,\"params\":{\"sessionId\":\"s\",\"update\":{\"sessionUpdate\":\"turn_completed\",\"prompt_id\":\"$prompt\",\"usage\":$usage}}}"
+}
+
+test "each message says what its models used" {
+    let count = "{\"inputTokens\":1,\"outputTokens\":1}"
+    let one = "{\"inputTokens\":100,\"cachedReadTokens\":60,\"cacheCreationTokens\":10,\"outputTokens\":8,\"reasoningTokens\":3,\"costUsdTicks\":5000000000}"
+    let several = "{\"costUsdTicks\":40000000000,\"modelUsage\":{\"a\":{\"inputTokens\":10,\"outputTokens\":0},\"b\":{\"inputTokens\":20,\"outputTokens\":10},\"none\":{\"inputTokens\":0,\"outputTokens\":0},\"c\":$one}}"
+    let reader = GrokReader.new()
+    let found = crucibled.records.Answers.new()
+    for line in [
+        turn("p", 1800000000, one),
+        turn("p", 1800000000, one),
+        turn("p", 1800000005, several),
+        std.text.replace(turn("p", 1800000000, count), "turn_completed", "agent_message_chunk"),
+        std.text.replace(turn("task-completed-1", 1, count), "{\"sessionId\"", "{\"_meta\":{\"agentTimestampMs\":1800000009000},\"sessionId\""),
+        turn("q", 1800000010, "{\"inputTokens\":0,\"outputTokens\":0}"),
+    ] { reader.read(line, mut found) }
+    let all = found.all
+    assert all[0].tokens == crucibled.records.Tokens { input: 30, output: 8, thinking: 3, cache_read: 60, cache_write: 10 }
+    assert all[0].cost == Option.Some(0.5) && all[0].at == 1800000000000
+    let said: Vec<(str, Option<f64>, u64)> = []
+    for it in all { said.push((it.model.clone(), it.cost, it.asked)) }
+    // Of four dollars one half is known, the rest goes by the tokens.
+    assert said == [("grok", .Some(0.5), 1), ("a", .Some(0.875), 1), ("b", .Some(2.625), 0), ("c", .Some(0.5), 0), ("grok", .None, 0)]
+    assert all[4].at == 1800000009000
+}
+
+test "the folder of its records can be set" {
+    let place = crucibled.speech.Place { folder: .None, home: "/home", environment: [("GROK_HOME", "/elsewhere")] }
+    assert grok_records(place) == "/elsewhere/sessions"
+}

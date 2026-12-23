@@ -179,7 +179,7 @@ pub fn answer(common: crucibled.common.Common, call: str, payload: [u8], id: u64
         l.respond(mut out)
     } else if call == "remove_worktree" {
         let .Some(tree) = place.tree else { fail crucibled.Refusal.because(.NoWorktree) }
-        let unsaved: Vec<str> = if is_there(folder) { crucibled.setups.remove(tree, asked.opt_bool("discard")? ?? false)? } else { [] }
+        let unsaved: Vec<str> = if is_there(folder) { crucibled.setups.remove(tree, if asked.opt_bool("discard")? ?? false { .Anything } else { .Unless(.All) })? } else { [] }
         one(mut out, id, "removed_worktree", "unsaved", unsaved)
     } else if call == "save_worktree_setup" {
         crucibled.setups.write(folder, asked.field("setup")?.decode<crucibled.model.Setup>()?)?

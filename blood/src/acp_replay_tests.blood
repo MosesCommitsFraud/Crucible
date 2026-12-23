@@ -1,0 +1,88 @@
+/// Sessions that were recorded with the real programs.
+namespace crucibled.acp
+
+priv fn with(model: str, mode: crucibled.model.Mode) -> crucibled.speech.Spec { crucibled.speech.Spec { model: .Some(model.clone()), ..spec_of(mode) } }
+
+priv const HAIKU: str = "claude-haiku-4.5"
+
+test "a change is asked for and accepted in the end" {
+    let s = Stage.of(.Kiro, with(HAIKU, .Supervised))
+    provide { std.sys.SystemFs } { assert s.replay("kiro-supervised") == "" }
+    let tools = s.tools()
+    let write = tools[0].clone()
+    assert tools.len() == 1 && write.class == .Edit && write.title == "kiro-permission-probe.txt" && write.state == .Done
+    assert std.text.contains(write.diff ?? "", "+kiro permission probe")
+    assert s.texts() == ["kiro permission done"]
+    assert s.count("asked") == 2
+}
+
+test "an added message is read within the turn" {
+    let s = Stage.of(.Kiro, with(HAIKU, .Full))
+    provide { std.sys.SystemFs } { assert s.replay("kiro-steering") == "" }
+    let texts = s.texts()
+    assert !(texts.any { it => std.text.contains(it, "STEERING") })
+    assert std.text.contains(texts[texts.len() - 1], "steering fixture observed")
+    assert s.count("ended") == 1
+}
+
+test "the effort follows the model" {
+    let s = Stage.of(.Kiro, crucibled.speech.Spec { effort: .Some("high"), ..with("claude-opus-5.5", .Full) })
+    provide { std.sys.SystemFs } { assert s.replay("kiro-effort") == "" }
+    assert s.texts() == ["kiro effort"]
+}
+
+test "a stop reaches the subagent" {
+    let s = Stage.of(.Kiro, with(HAIKU, .Full))
+    provide { std.sys.SystemFs } { assert s.replay("kiro-subagent") == "" }
+    let tools = s.tools()
+    assert tools.len() == 2 && tools[0].class == .Task && tools[1].class == .Command
+    assert tools[1].parent == Option.Some(tools[0].call.clone())
+    assert tools[0].state == .Cancelled && tools[1].state == .Cancelled
+    assert s.all[s.all.len() - 1] == "ended stopped"
+}
+
+test "Kiro compacts when asked" {
+    let s = Stage.of(.Kiro, with(HAIKU, .Full))
+    provide { std.sys.SystemFs } { assert s.replay("kiro-compaction") == "" }
+    assert s.count("ended") == 3
+    assert s.items.any { it => it.1 is .Notice { .. } }
+}
+
+test "a branch begins after the message it names" {
+    let from = crucibled.model.Point { native: "sess_00000000-0000-4000-8000-000000000001", at: "00000000-0000-4000-9000-000000000001" }
+    let s = Stage.of(.Kiro, crucibled.speech.Spec { from: .Some(from), ..with(HAIKU, .Full) })
+    provide { std.sys.SystemFs } { assert s.replay("kiro-fork") == "" }
+    assert s.all.contains("session sess_00000000-0000-4000-8000-000000000003")
+    assert s.count("reached") > 0
+}
+
+test "what Kiro does for itself is not shown" {
+    let s = Stage.of(.Kiro, with(HAIKU, .Supervised))
+    provide { std.sys.SystemFs } { assert s.replay("kiro-own-call") == "" }
+    assert s.tools().len() == 0
+}
+
+test "subagents are shown with what they found" {
+    let s = Stage.of(.Fx, spec_of(.Automatic))
+    provide { std.sys.SystemFs } { assert s.replay("fx-subagent") == "" }
+    let tools = s.tools()
+    assert tools.len() == 2 && tools[0].class == .Task && tools[0].state == .Done
+    assert std.text.starts_with(tools[0].title, "Locate and read package.json")
+    assert std.text.starts_with(tools[1].output, "I couldn’t find any `tsconfig.json`")
+    assert s.texts().len() == 3
+    let usage = s.usage()
+    assert usage.input == 21465 && usage.output == 404
+}
+
+test "a stop ends the turn of fx" {
+    let s = Stage.of(.Fx, spec_of(.Supervised))
+    provide { std.sys.SystemFs } { assert s.replay("fx-stop") == "" }
+    assert s.all[s.all.len() - 1] == "ended stopped"
+    assert s.tools()[0].state == .Cancelled
+}
+
+test "a model is chosen with its backend" {
+    let all: Vec<(str, Vec<str>)> = []
+    for it in fx_wishes(with("codex:gpt-5", .Full)) { all.push((it.option.clone(), it.values.clone())) }
+    assert all == [("provider", ["codex"]), ("model", ["gpt-5"]), ("effort", ["medium", "auto"]), ("mode", ["full-access"])]
+}

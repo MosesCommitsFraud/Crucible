@@ -1,0 +1,81 @@
+/// Brings an agent of the registry here, each version into a folder of its own. As in Rust (`registry/install.rs`).
+namespace crucibled.registry
+
+/// What the registry says, as it was read a short while ago or as it was the last time.
+pub fn latest(common: crucibled.common.Common, now: u64) -> Registry needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let found: std.Result<Registry, crucibled.Refusal> = common.registry.with { mut r =>
+        try {
+            if r.is_old(now) {
+                let said: Option<str> = .None
+                try {
+                    let answer = crucibled.web.send(common.places, crucibled.web.Asked { url: ADDRESS, patience: PATIENCE / 1000 })?
+                    if answer.status == 200 { said = .Some(answer.text.clone()) }
+                } catch { crucibled.programs.Trouble { .. } => () }
+                r.arrived(said, tools(common), now)?
+            }
+            .Ok(r.clone())
+        } catch { crucibled.Refusal { kind, message, reason } => .Err(crucibled.Refusal { kind, message, reason }) }
+    }
+    match move found { .Ok(it) => it, .Err(it) => fail it }
+}
+
+priv fn tools(common: crucibled.common.Common) -> Tools needs { std.sys.Fs } { Tools { npm: common.places.find("npm"), uv: common.places.find("uv") } }
+
+/// Has the agent here after that. One is fetched at a time.
+pub fn install(common: crucibled.common.Common, r: Registry, id: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let refused: Option<crucibled.Refusal> = common.installing.with { mut _ =>
+        try {
+            if r.start(id)?.program == "" { bring(common, r, id)? }
+            Option.None
+        } catch { crucibled.Refusal { kind, message, reason } => Option.Some(crucibled.Refusal { kind, message, reason }) }
+    }
+    if refused is .Some(it) { fail it }
+}
+
+priv fn bring(common: crucibled.common.Common, r: Registry, id: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let part = "${r.above(id)?}\\part-${crucibled.win.unique()}"
+    defer remove(part)
+    let it = r.fetch(id, part, tools(common))?
+    let in_place = it.part == it.place
+    try {
+        if in_place { remove(it.place) }
+        std.sys.Fs.make_dir_all(part)?
+        if !in_place { std.sys.Fs.make_dir_all(it.part)? }
+        if it.archive is .Some(archive) {
+            std.sys.Fs.make_dir_all(std.path.parent(archive.file) catch { std.NotFound { .. } => it.part.clone() })?
+            run(common, "curl", ["--fail", "--location", "--silent", "--show-error", "--retry", "2", "--proto", "=https", "--proto-redir", "=https",
+                "--max-filesize", "$LARGEST_AGENT", "--output", archive.file.clone(), "--", archive.url.clone()], [], "the download failed: ")?
+            archive.check(archive.file)?
+        }
+        if it.command is .Some((program, arguments)) {
+            run(common, program, arguments, it.environment, "") catch {
+                crucibled.Refusal { kind, message, reason } => {
+                    if in_place { remove(it.place) }
+                    fail crucibled.Refusal { kind, message, reason }
+                },
+            }
+        }
+        if in_place {
+            if r.start(id)?.program == "" { fail trouble("the package has no program") }
+            return
+        }
+        r.fits(id, it.part)?
+        remove(it.place)
+        std.sys.Fs.rename(it.part, it.place)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail trouble("${it.place}: $kind"),
+        crucibled.Refusal { kind, message, reason } => fail crucibled.Refusal { kind, message, reason },
+    }
+}
+
+priv fn remove(folder: str) needs { std.sys.Fs } { std.sys.Fs.remove_tree(folder) catch { std.sys.IoError { .. } => () } }
+
+priv fn run(common: crucibled.common.Common, program: str, arguments: Vec<str>, environment: Vec<(str, str)>, before: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let around = crucibled.programs.Around { folder: common.folder.clone(), environment: environment.clone(), patience: PATIENCE_AGENT }
+    let said = crucibled.programs.run(common.places, program, arguments, around) catch { crucibled.programs.Trouble { why, .. } => fail trouble("$before$why") }
+    if said.fine { return }
+    // What went wrong is said at the end.
+    let lines: Vec<str> = []
+    for it in std.text.lines(said.errors) { if std.text.trim(it) != "" { lines.push(it.clone()) } }
+    fail trouble("$before${std.text.join(lines[lines.len().saturating_sub(3)..].to_vec(), "\n")}")
+}

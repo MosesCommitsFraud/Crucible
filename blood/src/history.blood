@@ -1,0 +1,111 @@
+/// The records that the agents' own programs keep of their conversations, and what models cost by the makers' prices.
+/// Which agent has such records is asked in here and nowhere else.
+namespace crucibled.history
+
+/// An account whose program keeps its conversations.
+pub struct Source {
+    pub account: str,
+    pub kind: crucibled.speech.Kind,
+    /// Each model with its name, since the list of an agent says what a short id stands for.
+    pub models: Vec<(str, str)>,
+    pub folders: Vec<str>,
+    /// Only Crucible uses it, or its program is not there.
+    pub inner: bool,
+}
+
+/// None if an agent keeps nothing that can be read.
+pub fn folders(kind: crucibled.speech.Kind, place: crucibled.speech.Place) -> Option<Vec<str>> {
+    match kind { .Claude => .Some(crucibled.claude.records(place)), .Codex => .Some(crucibled.codex.records(place)), .Grok => .Some([crucibled.acp.grok_records(place)]), _ => .None }
+}
+
+/// What the API charges for an answer, in US dollars, if its model has a known price.
+priv fn own_price(kind: crucibled.speech.Kind, answer: crucibled.records.Answer) -> Option<f64> {
+    match kind { .Claude => crucibled.claude.price(answer), .Codex => crucibled.codex.price(answer), .Grok => answer.cost, _ => .None }
+}
+
+pub enum Reader { Claude(crucibled.claude.Reader), Codex(crucibled.codex.Reader), Grok(crucibled.acp.GrokReader) }
+
+pub fn Reader.new(kind: crucibled.speech.Kind) -> Reader {
+    match kind { .Codex => .Codex(crucibled.codex.Reader.new()), .Grok => .Grok(crucibled.acp.GrokReader.new()), _ => .Claude(crucibled.claude.Reader.new()) }
+}
+
+/// Whether a line may say something about use. Far most do not, and are not even parsed.
+pub fn wants(kind: crucibled.speech.Kind, line: [u8]) -> bool {
+    if kind == .Codex {
+        for it in crucibled.codex.MARKS { if has(line, it) { return true } }
+        return false
+    }
+    if kind == .Grok { return has(line, crucibled.acp.GROK_MARK) }
+    has(line, "\"usage\"") || has(line, "\"type\":\"user\"")
+}
+
+priv fn has(line: [u8], mark: str) -> bool { std.bytes.find(line, 0, line.len(), mark) < line.len() }
+
+pub fn Reader.read(move r: Reader, line: str, mut found: crucibled.records.Answers) -> Reader {
+    match move r {
+        .Claude(it) => {
+            it.read(line, mut found)
+            .Claude(it)
+        },
+        .Codex(it) => {
+            it.read(line, mut found)
+            .Codex(it)
+        },
+        .Grok(it) => {
+            it.read(line, mut found)
+            .Grok(it)
+        },
+    }
+}
+
+/// Only of those that Crucible can go on with.
+pub enum Teller { Claude(crucibled.claude.Teller), Codex(crucibled.codex.Teller) }
+
+pub fn Teller.new(kind: crucibled.speech.Kind) -> Teller { if kind == .Codex { .Codex(crucibled.codex.Teller.new()) } else { .Claude(crucibled.claude.Teller.new()) } }
+
+pub fn Teller.read(move t: Teller, line: str, mut past: crucibled.records.Past) -> Teller {
+    match move t {
+        .Claude(it) => {
+            it.read(line, mut past)
+            .Claude(it)
+        },
+        .Codex(it) => {
+            it.read(line, mut past)
+            .Codex(it)
+        },
+    }
+}
+
+/// What everybody's list of prices says beside those of the agents.
+pub fn price(kind: crucibled.speech.Kind, answer: crucibled.records.Answer, listed: crucibled.listed.Prices) -> Option<f64> {
+    if own_price(kind, answer) is .Some(it) { return .Some(it) }
+    listed.price(answer)
+}
+
+/// An answer only to learn a price.
+priv fn sample(model: str, tokens: crucibled.records.Tokens, speed: crucibled.records.Speed, at: u64) -> crucibled.records.Answer {
+    crucibled.records.Answer { key: "", session: "", at, model: model.clone(), effort: .None, folder: .None, tokens, speed, cost: .None, asked: 0 }
+}
+
+/// What each kind of token of a model costs, one of them, if that is known, and whether only the public list knows it.
+pub struct Rates { pub input: f64, pub output: f64, pub read: f64, pub write: f64, pub listed: bool }
+
+pub fn rates(kind: crucibled.speech.Kind, model: str, listed: crucibled.listed.Prices) -> Option<Rates> {
+    let four: Vec<f64> = []
+    // Few enough that no price for a long prompt applies.
+    for tokens in [crucibled.records.Tokens { input: 1000 }, crucibled.records.Tokens { output: 1000 }, crucibled.records.Tokens { cache_read: 1000 }, crucibled.records.Tokens { cache_write: 1000 }] {
+        let .Some(it) = price(kind, sample(model, tokens, .Standard, 0), listed) else { return .None }
+        four.push(it / 1000.0)
+    }
+    let known = own_price(kind, sample(model, crucibled.records.Tokens { input: 1000 }, .Standard, 0)) is .Some(_)
+    .Some(Rates { input: four[0], output: four[1], read: four[2], write: four[3], listed: !known })
+}
+
+/// How many times the usual price an answer of a model costs at that speed, where both are known.
+pub fn faster(kind: crucibled.speech.Kind, model: str, speed: crucibled.records.Speed, at: u64, listed: crucibled.listed.Prices) -> f64 {
+    if speed == .Standard { return 1.0 }
+    let tokens = crucibled.records.Tokens { output: 1000 }
+    let .Some(one) = price(kind, sample(model, tokens, speed, at), listed) else { return 1.0 }
+    let .Some(other) = price(kind, sample(model, tokens, .Standard, at), listed) else { return 1.0 }
+    if one > 0.0 && other > 0.0 { one / other } else { 1.0 }
+}

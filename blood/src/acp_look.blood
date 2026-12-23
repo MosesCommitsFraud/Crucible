@@ -1,0 +1,346 @@
+/// Finds out what one of these programs is and whether it can be used, one question after the other. Which one is next
+/// stands in the notes. As in Rust (`crates/acp/src/provider.rs`).
+namespace crucibled.acp
+
+/// How long one that is not known gets: it may load much before it answers.
+const LONG: u64 = 60_000
+/// How long it is waited for what only comes later or matters little.
+const SOON: u64 = 5_000
+
+fn note(found: crucibled.speech.Found, name: str) -> str {
+    for (key, value) in found.notes { if key == name { return value.clone() } }
+    ""
+}
+
+fn put_down(mut found: crucibled.speech.Found, name: str, value: str) {
+    found.notes.retain { it => it.0 != name }
+    found.notes.push((name.clone(), value.clone()))
+}
+
+/// What is asked in the stage after this one.
+priv fn plan(mut found: crucibled.speech.Found, stage: u64, what: str) { put_down(mut found, "next", "${stage + 1} $what") }
+
+priv fn planned(found: crucibled.speech.Found, stage: u64) -> str {
+    let next = note(found, "next")
+    if std.text.starts_with(next, "$stage ") { next["$stage ".len()..next.len()].clone() } else { "" }
+}
+
+/// The last question to one that is known. It may not even answer.
+priv fn greets(mut found: crucibled.speech.Found, kind: crucibled.speech.Kind, stage: u64) {
+    found.problem = .Some("${crucibled.agents.name_of(kind)} does not answer")
+    plan(mut found, stage, "greet")
+}
+
+/// The first word that looks like a version.
+fn number(said: str) -> Option<str> {
+    for it in std.text.split_whitespace(said) {
+        let from = 0u64
+        while from < it.len() && it.byte(from) == 'v' { from += 1 }
+        if from == it.len() || it.byte(from) < '0' || it.byte(from) > '9' || !std.text.contains(it, ".") { continue }
+        return .Some(it[from..it.len()].clone())
+    }
+    .None
+}
+
+/// Some add a line for people below what they were asked for.
+priv fn answer_in(said: str) -> str {
+    let _ = std.json.Doc.parse(said) catch { std.json.Bad { .. } => return crucibled.speech.first_line(said).clone() }
+    said.clone()
+}
+
+/// What it is started with to speak the protocol.
+fn speaks(kind: crucibled.speech.Kind, start: crucibled.speech.Start, mode: crucibled.model.Mode) -> Vec<str> {
+    match kind {
+        .Grok => match mode {
+            .Full => ["agent", "--always-approve", "stdio"],
+            .Automatic => ["--permission-mode", "auto", "agent", "stdio"],
+            _ => ["--permission-mode", "default", "agent", "stdio"],
+        },
+        .Kiro => ["acp", "--agent-engine=v3", "--auth-method=cli"],
+        .Acp => start.arguments.clone(),
+        _ => ["acp"],
+    }
+}
+
+/// What it always finds in its environment.
+fn usual_environment(kind: crucibled.speech.Kind) -> Vec<str> { if kind == .Antigravity { ["AGY_CLI_DISABLE_AUTO_UPDATE=true"] } else { [] } }
+
+/// It would look for a newer version first.
+priv const STILL: str = "KIRO_NO_AUTO_UPDATE=1"
+
+/// A question for a program that then speaks the protocol.
+fn greeted(kind: crucibled.speech.Kind, start: crucibled.speech.Start) -> crucibled.speech.Question {
+    let it = crucibled.speech.Question.of(speaks(kind, start, .Supervised))
+    it.environment = usual_environment(kind)
+    it.input.push_str(greeting(Agent.new(kind, start, false)))
+    it.talks = true
+    if kind == .Acp { it.patience = LONG }
+    it
+}
+
+priv fn inquiry(kind: crucibled.speech.Kind, words: Vec<str>, more: Vec<str>) -> Option<crucibled.speech.Question> {
+    let it = crucibled.speech.Question.of(words)
+    it.environment = usual_environment(kind)
+    for one in more { it.environment.push(one.clone()) }
+    .Some(it)
+}
+
+fn looked(kind: crucibled.speech.Kind, start: crucibled.speech.Start, stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> {
+    // None of them says what is left of its limits.
+    if stage >= crucibled.speech.LIMITS { return .None }
+    if kind == .Acp { return if stage == 0 { .Some(greeted(kind, start)) } else { .None } }
+    let next = if stage == 0 { "version" } else { planned(found, stage) }
+    if std.text.starts_with(next, "status:") { return inquiry(kind, ["status", "--json"], fx_backend(next[7..next.len()])) }
+    if std.text.starts_with(next, "models:") { return inquiry(kind, ["models", "--json"], fx_backend(next[7..next.len()])) }
+    match next {
+        "version" => inquiry(kind, ["--version"], []),
+        "status" => inquiry(kind, ["status", "--json"], []),
+        "whoami" => inquiry(kind, ["whoami", "--format", "json"], [STILL]),
+        "list" => inquiry(kind, ["chat", "--list-models", "--format", "json"], [STILL]),
+        "models" | "again" => {
+            let it = crucibled.speech.Question.of(["models"])
+            // The one who is not signed in is told so there.
+            it.whole = true
+            .Some(it)
+        },
+        "greet" => .Some(greeted(kind, start)),
+        _ => .None,
+    }
+}
+
+/// Goes on with what a program that is known said to a question.
+fn answered(kind: crucibled.speech.Kind, stage: u64, said: str, mut found: crucibled.speech.Found) {
+    let now = if stage == 0 { "version" } else { planned(found, stage) }
+    if std.text.starts_with(now, "status:") {
+        let id = now[7..now.len()].clone()
+        let said = answer_in(said)
+        let status = parsed(said)
+        let auth = word(status.root(), ["auth"])
+        if auth == "" || auth == "missing" { return fx_goes_on(mut found, stage, id) }
+        return plan(mut found, stage, "models:$id")
+    }
+    if std.text.starts_with(now, "models:") {
+        let id = now[7..now.len()].clone()
+        let said = answer_in(said)
+        let listed = parsed(said)
+        let name = id.clone()
+        for (known, called) in fx_backends() { if known == id { name = called.clone() } }
+        found.models.append_move(fx_models(id, name, listed.root()))
+        return fx_goes_on(mut found, stage, id)
+    }
+    match now {
+        "version" => {
+            if std.text.trim(said) == "" {
+                found.problem = .Some("${crucibled.agents.name_of(kind)} does not start")
+                return
+            }
+            found.version = number(said)
+            match kind {
+                .Antigravity => {
+                    if found.models.len() == 0 { found.models = [antigravity_usual()] }
+                    if antigravity_too_old(found.version ?? "") is .Some(why) { found.problem = .Some(why) } else { greets(mut found, kind, stage) }
+                },
+                .Fx => plan(mut found, stage, "status"),
+                .Grok => plan(mut found, stage, "models"),
+                _ => plan(mut found, stage, "whoami"),
+            }
+        },
+        "status" => {
+            let said = answer_in(said)
+            let status = parsed(said)
+            let full = false
+            if status.root().get("modes") is .Some(modes) && modes.is_array() {
+                for i in 0..modes.len() { if modes.at(i) is .Some(it) && word(it, ["id"]) == "full-access" { full = true } }
+            }
+            // Before 0.0.14 there was none that asks nothing.
+            found.modes.retain { it => it != .Full }
+            if full { found.modes.push(.Full) }
+            found.models = []
+            let source = word(status.root(), ["model_source"])
+            for (id, name) in fx_backends() { if name == source { source = id.clone() } }
+            put_down(mut found, "usual", "$source:${word(status.root(), ["model"])}")
+            plan(mut found, stage, "status:${fx_backends()[0].0}")
+        },
+        "models" | "again" => {
+            let out = is_grok_out(said) && note(found, "keyed") == ""
+            // It says so too when the login only has to be renewed, which it does then.
+            if out && now == "models" { return plan(mut found, stage, "again") }
+            let listed = grok_listed(said)
+            if listed.len() > 0 { found.models = listed }
+            if out { found.problem = .Some("$GROK is not signed in") } else { greets(mut found, kind, stage) }
+        },
+        "whoami" => {
+            let said = answer_in(said)
+            let login = parsed(said)
+            if login.root().is_null() || login.root().get("account") is .Some(it) && it.is_null() {
+                // Its models are not asked for, because that would open a browser to sign in.
+                found.models = []
+                found.problem = .Some("Kiro is not signed in")
+                return
+            }
+            found.email = one(login.root(), "email")
+            if found.email is .Some(it) && std.text.trim(it) != "" { found.who = .Some(std.text.lower(std.text.trim(it))) }
+            plan(mut found, stage, "list")
+        },
+        "list" => {
+            let said = answer_in(said)
+            let listed = parsed(said)
+            found.models = kiro_models(listed.root())
+            greets(mut found, kind, stage)
+        },
+        _ => (),
+    }
+}
+
+/// The backend after this one, or the end of it.
+priv fn fx_goes_on(mut found: crucibled.speech.Found, stage: u64, last: str) {
+    let all: Vec<str> = fx_backends().map { it => it.0.clone() }
+    for own in std.text.lines(note(found, "own")) { all.push(own.clone()) }
+    let at = (all.find_index { it => it == last }) ?? all.len()
+    if at + 1 < all.len() { return plan(mut found, stage, "status:${all[at + 1]}") }
+    let usual = note(found, "usual")
+    let (first, others): (Vec<crucibled.speech.Model>, Vec<crucibled.speech.Model>) = ([], [])
+    for it in found.models { if it.id == usual { first.push(it.clone()) } else { others.push(it.clone()) } }
+    first.append_move(others)
+    found.models = first
+    if found.models.len() == 0 { found.problem = .Some("fx is not signed in") } else { greets(mut found, .Fx, stage) }
+}
+
+/// Takes from the greeting what the agent can do.
+priv fn able(mut found: crucibled.speech.Found, hello: std.json.DocNode, agent: Agent) {
+    found.steer = !(agent.steering(hello) is .None)
+    found.fork = agent.fork(hello, "") is .Some(_)
+    found.resume = is_yes(hello, ["agentCapabilities", "loadSession"]) || has(hello, ["agentCapabilities", "sessionCapabilities", "resume"])
+    let blind = !is_yes(hello, ["agentCapabilities", "promptCapabilities", "image"]) && !agent.sees()
+    for it in mut found.models { it.blind = blind }
+}
+
+/// The answer to what was asked as `id`.
+priv fn is_answer(message: std.json.DocNode, id: u64) -> bool { count_at(message, ["id"]) == Option.Some(id) && !has(message, ["method"]) }
+
+/// Hears how one that is known answers the greeting. That opens no session.
+priv fn hello(kind: crucibled.speech.Kind, start: crucibled.speech.Start, message: std.json.DocNode, mut found: crucibled.speech.Found) -> bool {
+    if !is_answer(message, INITIALIZE) { return false }
+    let .Some(said) = message.get("result") else { return true }
+    let agent = Agent.new(kind, start, false)
+    agent.hears(said)
+    found.problem = .None
+    if agent.known_models() is .Some(models) { found.models = models }
+    able(mut found, said, agent)
+    true
+}
+
+/// What the session that was opened offers so far.
+priv fn offered(found: crucibled.speech.Found) -> Options {
+    let options = Options.new()
+    for it in std.text.lines(note(found, "offers")) {
+        let doc = parsed(it)
+        options.read(doc.root())
+    }
+    options
+}
+
+/// Greets one of which nothing is known, and opens a session to see what that offers. The session is deleted again.
+priv fn meet(start: crucibled.speech.Start, message: std.json.DocNode, late: bool, mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool {
+    let agent = Agent.new(.Acp, start, false)
+    match note(found, "at") {
+        "" => {
+            if !is_answer(message, INITIALIZE) { return false }
+            if !(message.get("result") is .Some(_)) { return true }
+            put_down(mut found, "hello", raw(message, ["result"]))
+            put_down(mut found, "at", "session")
+            out.push_str(request_of(SESSION, "session/new", "{\"cwd\":${std.json.encode(note(found, "temp"))},\"mcpServers\":[]}"))
+            false
+        },
+        "session" => {
+            if !is_answer(message, SESSION) { return false }
+            if code_of(message) == LOCKED {
+                known(start, .None, mut found)
+                return true
+            }
+            put_down(mut found, "offers", raw(message, ["result"]))
+            let native = said(message, ["result", "sessionId"])
+            if native is .Some(native) { put_down(mut found, "native", std.json.encode(native)) }
+            if native is .None || offered(found).models(.None) is .Some(_) { return forgotten(start, mut found, mut out) }
+            // Some only learn their models a little later.
+            put_down(mut found, "at", "models")
+            found.hurry = .Some(SOON)
+            false
+        },
+        "models" => {
+            if !late {
+                if word(message, ["method"]) != "session/update" { return false }
+                put_down(mut found, "offers", "${note(found, "offers")}\n${raw(message, ["params", "update"])}")
+                if offered(found).models(.None) is .None { return false }
+            }
+            forgotten(start, mut found, mut out)
+        },
+        _ => {
+            if !late && !is_answer(message, LOGIN) { return false }
+            known(start, .Some(offered(found).models(agent.thinking()) ?? []), mut found)
+            true
+        },
+    }
+}
+
+/// Has the session deleted, if it can be. False while that goes on.
+priv fn forgotten(start: crucibled.speech.Start, mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool {
+    let doc = parsed(note(found, "hello"))
+    let native = note(found, "native")
+    if native == "" || !has(doc.root(), ["agentCapabilities", "sessionCapabilities", "delete"]) {
+        known(start, .Some(offered(found).models(Agent.new(.Acp, start, false).thinking()) ?? []), mut found)
+        return true
+    }
+    out.push_str(request_of(LOGIN, "session/delete", "{\"sessionId\":$native}"))
+    put_down(mut found, "at", "deleted")
+    found.hurry = .Some(SOON)
+    false
+}
+
+/// Takes what it said about itself, and what the session it was asked for offers, if there was one.
+priv fn known(start: crucibled.speech.Start, session: Option<Vec<crucibled.speech.Model>>, mut found: crucibled.speech.Found) {
+    let doc = parsed(note(found, "hello"))
+    let hello = doc.root()
+    let agent = Agent.new(.Acp, start, false)
+    found.version = if start.version != "" { .Some(start.version.clone()) } else { said(hello, ["agentInfo", "version"]) }
+    found.problem = if session is .None { lacks(agent, hello) } else { .None }
+    found.models = if session is .Some(it) { it.clone() } else { [] }
+    if found.models.len() == 0 { found.models = [crucibled.speech.Model.new(USUAL, "Default")] }
+    able(mut found, hello, agent)
+    let can = able_to(hello)
+    found.lists = can.lists
+    found.forgets = can.forgets
+    if can.leaves { put_down(mut found, "leaves", "yes") }
+    found.signs_in = terminal(start, hello) is .Some(_)
+}
+
+fn hears_out(kind: crucibled.speech.Kind, start: crucibled.speech.Start, stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool {
+    let doc = parsed(std.text.from_utf8_lossy(line))
+    if kind == .Acp { return meet(start, doc.root(), line.len() == 0, mut found, mut out) }
+    hello(kind, start, doc.root(), mut found)
+}
+
+/// What stands in files and in the environment.
+fn look_around(kind: crucibled.speech.Kind, start: crucibled.speech.Start, place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } {
+    match kind {
+        .Acp => {
+            // What it says replaces this.
+            if found.models.len() == 0 { found.signs_in = true }
+            found.problem = .Some("${start.name} does not answer")
+            let temp = place.variable("TMP") ?? place.variable("TEMP") ?? place.home.clone()
+            put_down(mut found, "temp", if std.text.ends_with(temp, "\\") { temp } else { "$temp\\" })
+        },
+        .Grok => {
+            found.signs_in = true
+            if std.text.trim(place.variable("XAI_API_KEY") ?? "") != "" { put_down(mut found, "keyed", "yes") }
+        },
+        .Fx => {
+            found.signs_in = true
+            let folder = place.variable("FX_HOME") ?? ""
+            if folder == "" { folder = "${place.home}\\.fx" }
+            let settings = std.sys.Fs.read_text("$folder\\settings.json") catch { _ => return }
+            put_down(mut found, "own", std.text.join(fx_own(settings), "\n"))
+        },
+        _ => { found.signs_in = true },
+    }
+}

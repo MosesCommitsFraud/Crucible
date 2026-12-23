@@ -20,7 +20,7 @@ pub fn main() -> u8 {
         } catch { std.sys.IoError { .. } => return refuse("$folder cannot be used") }
         let hello = crucibled.hello.Hello { built: built(), ..crucibled.hello.Hello.new("crucibled", VERSION) }
         let about = crucibled.messages.About { version: VERSION, pid: crucibled.win.Sys.own_id(), started: std.sys.Clock.wall().ns.to_u64() / 1_000_000 }
-        let log = std.path.join(folder, "crucibled.log")
+        let log = "$folder\\crucibled.log"
         let git = crucibled.git.Installed.find(folder)
         let failed = try {
             provide { std.tasks.PoolTasks, crucibled.git.Real(move git) } { crucibled.server.serve(crucibled.profile.endpoint(folder), about, hello, folder, log)? }

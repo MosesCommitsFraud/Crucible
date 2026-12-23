@@ -59,6 +59,9 @@ pub shareable extern service Sys {
     fn attribute(list: Option<Raw>, flags: u32, which: u64, value: Option<Raw>, size: u64, before: Option<Raw>, after: Option<Raw>) -> i32 = "UpdateProcThreadAttribute";
     fn forget_attributes(list: Option<Raw>) = "DeleteProcThreadAttributeList";
     fn copy_file(@ptr from: [u16], @ptr to: [u16], only_new: i32) -> i32 = "CopyFileW";
+    fn free_space(@ptr folder: [u16], @ptr mut free: [u64], @ptr mut total: [u64], @ptr mut all: [u64]) -> i32 = "GetDiskFreeSpaceExW";
+    fn execution_state(flags: u32) -> u32 = "SetThreadExecutionState";
+    fn lock_file(file: u64, flags: u32, reserved: u32, low: u32, high: u32, @ptr mut at: [u64]) -> i32 = "LockFileEx";
     fn counter(mut count: i64) -> i32 = "QueryPerformanceCounter";
     fn own_thread() -> u32 = "GetCurrentThreadId";
     fn post(port: u64, bytes: u32, key: u64, overlapped: Option<Raw>) -> i32 = "PostQueuedCompletionStatus";
@@ -70,7 +73,47 @@ pub shareable extern service Sys {
     fn close_key(key: u64) -> i32 = "RegCloseKey";
     fn create_link(@ptr link: [u16], @ptr target: [u16], flags: u32) -> u8 = "CreateSymbolicLinkW";
     fn control(file: u64, what: u32, @ptr input: [u8], length: u32, output: Option<Raw>, room: u32, mut wrote: u32, overlapped: Option<Raw>) -> i32 = "DeviceIoControl";
+    fn find_first(@ptr name: [u16], class: u32, @ptr mut into: [u32], search: u32, filter: Option<Raw>, flags: u32) -> u64 = "FindFirstFileExW";
+    fn find_next(find: u64, @ptr mut into: [u32]) -> i32 = "FindNextFileW";
+    fn find_close(find: u64) -> i32 = "FindClose";
     fn expand(@ptr from: [u16], @ptr mut into: [u16], most: u32) -> u32 = "ExpandEnvironmentStringsW";
+    fn begin_network(version: u16, @ptr mut about: [u64]) -> i32 = "WSAStartup";
+    fn socket(family: i32, kind: i32, protocol: i32, info: Option<Raw>, group: u32, flags: u32) -> u64 = "WSASocketW";
+    fn set_socket(socket: u64, what: u32, mut value: u32) -> i32 = "ioctlsocket";
+    fn join(socket: u64, @ptr address: [u64], length: i32) -> i32 = "connect";
+    fn look_at_socket(@ptr mut all: [u64], count: u32, timeout: i32) -> i32 = "WSAPoll";
+    fn close_socket(socket: u64) -> i32 = "closesocket";
+    // Objects that work on images. A number stands for each. What is negative was refused.
+    fn begin_objects(reserved: u64, how: u32) -> i32 = "CoInitializeEx";
+    fn end_objects() = "CoUninitialize";
+    fn set_object(mut object: u64, to: u64) = "IUnknown_Set";
+    fn memory_stream(@ptr bytes: [u8], length: u32) -> u64 = "SHCreateMemStream";
+    fn stream_size(stream: u64, mut length: u64) -> i32 = "IStream_Size";
+    fn stream_begin(stream: u64) -> i32 = "IStream_Reset";
+    fn stream_read(stream: u64, @ptr mut into: [u8], length: u32) -> i32 = "IStream_Read";
+    fn image_factory(version: u32, mut factory: u64) -> i32 = "WICCreateImagingFactory_Proxy";
+    fn image_decoder(factory: u64, stream: u64, vendor: u64, options: u32, mut decoder: u64) -> i32 = "IWICImagingFactory_CreateDecoderFromStream_Proxy";
+    fn image_frame(decoder: u64, which: u32, mut frame: u64) -> i32 = "IWICBitmapDecoder_GetFrame_Proxy";
+    fn image_size(image: u64, mut width: u32, mut height: u32) -> i32 = "IWICBitmapSource_GetSize_Proxy";
+    fn image_like(@ptr pixels: [u8], image: u64, mut other: u64) -> i32 = "WICConvertBitmapSource";
+    fn image_in_memory(factory: u64, image: u64, when: u32, mut other: u64) -> i32 = "IWICImagingFactory_CreateBitmapFromSource_Proxy";
+    fn image_notes(frame: u64, mut notes: u64) -> i32 = "IWICBitmapFrameDecode_GetMetadataQueryReader_Proxy";
+    fn image_note(notes: u64, @ptr name: [u16], @ptr mut said: [u64]) -> i32 = "IWICMetadataQueryReader_GetMetadataByName_Proxy";
+    fn image_turner(factory: u64, mut turner: u64) -> i32 = "IWICImagingFactory_CreateBitmapFlipRotator_Proxy";
+    fn turn_image(turner: u64, image: u64, how: u32) -> i32 = "IWICBitmapFlipRotator_Initialize_Proxy";
+    fn image_scaler(factory: u64, mut scaler: u64) -> i32 = "IWICImagingFactory_CreateBitmapScaler_Proxy";
+    fn scale_image(scaler: u64, image: u64, width: u32, height: u32, how: u32) -> i32 = "IWICBitmapScaler_Initialize_Proxy";
+    fn image_pixels(image: u64, part: u64, row: u32, length: u32, @ptr mut into: [u8]) -> i32 = "IWICBitmapSource_CopyPixels_Proxy";
+    fn image_of(factory: u64, width: u32, height: u32, @ptr pixels: [u8], row: u32, length: u32, @ptr bytes: [u8], mut image: u64) -> i32 = "IWICImagingFactory_CreateBitmapFromMemory_Proxy";
+    fn image_encoder(factory: u64, @ptr kind: [u8], vendor: u64, mut encoder: u64) -> i32 = "IWICImagingFactory_CreateEncoder_Proxy";
+    fn begin_image(encoder: u64, stream: u64, keeps: u32) -> i32 = "IWICBitmapEncoder_Initialize_Proxy";
+    fn new_frame(encoder: u64, mut frame: u64, mut options: u64) -> i32 = "IWICBitmapEncoder_CreateNewFrame_Proxy";
+    fn set_options(options: u64, count: u32, about: u64, values: u64) -> i32 = "IPropertyBag2_Write_Proxy";
+    fn begin_frame(frame: u64, options: u64) -> i32 = "IWICBitmapFrameEncode_Initialize_Proxy";
+    fn size_frame(frame: u64, width: u32, height: u32) -> i32 = "IWICBitmapFrameEncode_SetSize_Proxy";
+    fn write_frame(frame: u64, image: u64, part: u64) -> i32 = "IWICBitmapFrameEncode_WriteSource_Proxy";
+    fn end_frame(frame: u64) -> i32 = "IWICBitmapFrameEncode_Commit_Proxy";
+    fn end_image(encoder: u64) -> i32 = "IWICBitmapEncoder_Commit_Proxy";
 }
 
 /// What Windows says of a process it started.
@@ -126,6 +169,64 @@ pub fn plain(path: str) -> str {
 priv fn wide(path: str) -> Vec<u16> {
     let path = std.text.replace(plain(path), "/", "\\")
     std.sys.utf8_to_utf16_nul(if path.len() > 240 && !std.text.starts_with(path, "\\\\") { "\\\\?\\$path" } else { path })
+}
+
+/// What lies in a folder.
+@derive(std.Eq, Copy)
+pub enum Lies { File, Folder, Link }
+
+/// `changed` is in milliseconds since 1970.
+pub struct Entry { pub name: str, pub kind: Lies, pub bytes: u64, pub changed: u64 }
+
+/// Whether a tag says that something leads elsewhere, which is so for links and mounted drives. Files that a cloud keeps
+/// have tags as well.
+priv fn is_link(tag: u32) -> bool { tag == 0xA000_000C || tag == 0xA000_0003 }
+
+/// All of a folder with their sizes and times, which Windows tells along with the names. Empty if it cannot be read.
+pub fn entries(folder: str) -> Vec<Entry> needs { Sys } {
+    let all: Vec<Entry> = []
+    // As much as Windows says about one. Its name begins after 44 bytes.
+    let data: Vec<u32> = std.Vec.filled(148, 0u32)
+    let find = Sys.find_first(wide("$folder\\*"), 1, mut data, 0, .None, 2)
+    if find == NO_HANDLE { return all }
+    loop {
+        let letters: Vec<u16> = []
+        for i in 0..260u64 {
+            let pair = data[11 + i / 2]
+            let letter = if i % 2 == 0 { pair & 0xFFFF } else { pair >> 16 }
+            if letter == 0 { break }
+            letters.push(letter.to_u16())
+        }
+        let name = std.utf16.utf16_to_utf8_lossy(letters)
+        if name != "." && name != ".." {
+            let kind: Lies = if data[0] & 0x400 != 0 && is_link(data[9]) { .Link } else if data[0] & 0x10 != 0 { .Folder } else { .File }
+            let ticks = (data[6].to_u64() << 32) | data[5].to_u64()
+            all.push(Entry { name, kind, bytes: (data[7].to_u64() << 32) | data[8].to_u64(), changed: (ticks / 10_000).saturating_sub(11_644_473_600_000) })
+        }
+        if Sys.find_next(find, mut data) == 0 { break }
+    }
+    let _ = Sys.find_close(find)
+    all
+}
+
+/// How many bytes are free for this user on the drive that a folder is on. None if it is not there.
+pub fn free(folder: str) -> Option<u64> needs { Sys } {
+    let (free, total, all): (Vec<u64>, Vec<u64>, Vec<u64>) = ([0], [0], [0])
+    if Sys.free_space(wide(folder), mut free, mut total, mut all) == 0 { .None } else { .Some(free[0]) }
+}
+
+/// Whether the computer has to stay awake from now on. Only the thread that says so can take it back.
+pub fn stay_awake(on: bool) needs { Sys } { let _ = Sys.execution_state(if on { 0x8000_0001 } else { 0x8000_0000 }) }
+
+/// Whether somebody holds the lock on a file. False if there is none.
+pub fn is_locked(path: str) -> bool needs { Sys } {
+    let file = Sys.create_file(wide(path), 0x8000_0000, 7, .None, 3, 0, 0)
+    if file == NO_HANDLE { return false }
+    // Alone and without waiting. Closing it lets go of that again.
+    let at: Vec<u64> = [0, 0, 0, 0]
+    let free = Sys.lock_file(file, 3, 0, 0xFFFF_FFFF, 0xFFFF_FFFF, mut at) != 0
+    let _ = Sys.close_handle(file)
+    !free
 }
 
 /// Copies a file with the time it was changed. False if that does not work.
@@ -216,7 +317,7 @@ priv fn Room.free(r: Room) needs { Sys } {
     let _ = Sys.release(Sys.heap(), 0, raw(r.at))
 }
 
-/// One end of a pipe. Its owner says when it is read and written; what comes of it arrives at the port.
+/// One end of a pipe, or of a connection to a server on this computer. Its owner says when it is read and written; what comes of it arrives at the port.
 pub struct Pipe {
     /// What its arrivals carry.
     pub key: u64,
@@ -225,6 +326,42 @@ pub struct Pipe {
     priv reading: bool,
     priv writing: bool,
     priv open: bool,
+    priv is_socket: bool = false,
+}
+
+/// Neither waits nor says at the port when it is through, so [[Pipe.joined]] has to be asked.
+priv const NOT_WAITING: u32 = 0x8004_667E
+
+/// Begins to connect to a server on this computer, and to none elsewhere.
+pub fn Pipe.connect(mut port: Port, to: u16) -> Pipe needs { Sys } fails { Refused } {
+    if !port.has_network {
+        let about: Vec<u64> = Vec.filled(64, 0u64)
+        if Sys.begin_network(0x0202, mut about) != 0 { fail refused("WSAStartup") }
+        port.has_network = true
+    }
+    // Overlapped, and no process gets it.
+    let socket = Sys.socket(2, 1, 6, .None, 0, 0x81)
+    if socket == NO_HANDLE { fail refused("WSASocketW") }
+    errdefer { let _ = Sys.close_socket(socket) }
+    let key = port.key()
+    if Sys.create_port(socket, port.handle, key, 0) == 0 { fail refused("CreateIoCompletionPort") }
+    let yes: u32 = 1
+    if Sys.set_socket(socket, NOT_WAITING, mut yes) != 0 { fail refused("ioctlsocket") }
+    // The number of the port has its higher byte first, and so has 127.0.0.1.
+    let (high, low) = (to.to_u64() >> 8, to.to_u64() & 0xFF)
+    let _ = Sys.join(socket, [2 | high << 16 | low << 24 | 0x0100_007F << 32, 0], 16)
+    Pipe { key, handle: socket, room: Room.new(PIECE, PIECE)?, reading: false, writing: false, open: true, is_socket: true }
+}
+
+/// Whether the server took the connection. Nothing as long as that is not known.
+pub fn Pipe.joined(p: Pipe) -> Option<bool> needs { Sys } {
+    let all: Vec<u64> = [p.handle, 0x10]
+    if Sys.look_at_socket(mut all, 1, 0) <= 0 { return .None }
+    // It failed, or it can be written to.
+    let said = all[1] >> 16 & 0xFFFF
+    if said & 0x10 == 0 || said & 0x7 != 0 { return .Some(false) }
+    let no: u32 = 0
+    .Some(Sys.set_socket(p.handle, NOT_WAITING, mut no) == 0)
 }
 
 pub fn Pipe.is_writing(p: Pipe) -> bool { p.writing }
@@ -260,7 +397,7 @@ pub fn Pipe.close(mut p: Pipe) needs { Sys } {
     if p.open {
         p.open = false
         let _ = Sys.cancel(p.handle, .None)
-        let _ = Sys.close_handle(p.handle)
+        let _ = if p.is_socket { Sys.close_socket(p.handle) } else { Sys.close_handle(p.handle) }
         p.free_if_done()
     }
 }
@@ -285,7 +422,7 @@ pub fn Pipe.done(mut p: Pipe, it: Arrival) -> Done needs { Sys } {
     if is_read { p.reading = false } else { p.writing = false }
     p.free_if_done()
     if !p.open || it.failed { return .Ended }
-    // An empty read of a pipe says that nothing more comes.
+    // An empty read says that nothing more comes.
     if is_read && it.bytes == 0 { return .Ended }
     if is_read { .Read { bytes: it.bytes } } else { .Written { bytes: it.bytes } }
 }
@@ -294,7 +431,7 @@ pub fn Pipe.done(mut p: Pipe, it: Arrival) -> Done needs { Sys } {
 @derive(Copy)
 pub struct Arrival { pub key: u64, priv note: u64, priv failed: bool, priv bytes: u64 }
 
-pub struct Port { priv handle: u64, priv entries: Vec<u64>, priv keys: u64 }
+pub struct Port { priv handle: u64, priv entries: Vec<u64>, priv keys: u64, priv has_network: bool = false }
 
 /// Arrivals taken at once.
 priv const MOST: u64 = 64
@@ -388,6 +525,16 @@ pub fn Listener.accept(mut l: Listener, mut port: Port) -> Pipe needs { Sys } fa
     let pipe = Pipe { key: l.key, handle: l.next, room: Room.new(PIECE, PIECE)?, reading: false, writing: false, open: true }
     l.offer(mut port, false)?
     pipe
+}
+
+/// So that a JPEG keeps its colors at the edges of letters, and gets no larger than it needs to be.
+pub fn set_jpeg(options: u64) needs { Sys } fails { Refused } {
+    let names = [held(std.sys.utf8_to_utf16_nul("ImageQuality"))?, held(std.sys.utf8_to_utf16_nul("JpegYCrCbSubsampling"))?]
+    // One is a number of four bytes with a point, 0.85, and one of a single byte, which means that nothing is left out.
+    let about = held_words([4 << 32, 0, names[0], 0, 0, 17 << 32, 0, names[1], 0, 0])?
+    let values = held_words([4, 0x3F59_999A, 0, 17, 3, 0])?
+    let _ = Sys.set_options(options, 2, about, values)
+    for it in [names[0], names[1], about, values] { let _ = Sys.release(Sys.heap(), 0, raw(it)) }
 }
 
 /// Something that Windows reads while it starts a process.
@@ -807,6 +954,64 @@ pub fn listen(orders: Vec<Order>, limits: Limits, pace: u64, heard: |[u8]| -> bo
     let ran: Vec<Ran> = []
     for it in move all { ran.push(it.ran) }
     ran
+}
+
+/// Starts a program and talks with it: `heard` gets each of its lines and writes what it is told, until it has had enough.
+/// False if the program ended before that. It is ended in any case.
+pub fn converse(order: Order, patience: u64, heard: |[u8], mut std.bytes.Bytes| -> bool) -> bool needs { Sys, std.sys.Clock } fails { Refused } {
+    let port = Port.new()?
+    defer port.close()
+    let process = Process.start(mut port, order.line, order.folder, order.environment)?
+    let (out, said, wrong) = (order.input.clone(), std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let due = std.sys.Clock.now() + patience * 1_000_000
+    if !process.output.read() { process.output.close() }
+    if !process.errors.read() { process.errors.close() }
+    let (enough, late, seen) = (false, false, 0u64)
+    while !enough && !late && process.output.is_open() {
+        if out.len() > 0 && !process.input.is_writing() && process.input.is_open() && !process.input.write(out) { process.input.close() }
+        let now = std.sys.Clock.now()
+        if now >= due {
+            late = true
+            break
+        }
+        for i in 0..port.wait(.Some((due - now) / 1_000_000 + 1)) catch { Refused { .. } => 0 } {
+            let it = port.arrival(i)
+            if it.key == process.output.key {
+                if process.output.done(it) is .Read { bytes } {
+                    process.output.take(bytes, mut said)
+                    if !process.output.read() { process.output.close() }
+                } else { process.output.close() }
+            } else if it.key == process.errors.key {
+                if process.errors.done(it) is .Read { bytes } {
+                    wrong.clear()
+                    process.errors.take(bytes, mut wrong)
+                    if !process.errors.read() { process.errors.close() }
+                } else { process.errors.close() }
+            } else if it.key == process.input.key {
+                if process.input.done(it) is .Written { bytes } { out.consume(bytes) } else { process.input.close() }
+            } else { let _ = process.ended(it) }
+        }
+        loop {
+            let end = std.bytes.find_byte(said.view_of(), seen, said.len(), 10)
+            if enough || end >= said.len() {
+                seen = said.len()
+                break
+            }
+            if end > 0 && heard(said.view_range(0, end), mut out) { enough = true }
+            said.consume(end + 1)
+            seen = 0
+        }
+    }
+    process.end()
+    process.close()
+    // Windows may still write to its memory.
+    while !process.is_gone() {
+        let got = port.wait(.Some(5000)) catch { Refused { .. } => 0 }
+        if got == 0 { break }
+        for i in 0..got { process.forget(port.arrival(i)) }
+    }
+    if late { fail Refused { what: "the time it may take", code: TIMED_OUT } }
+    enough
 }
 
 priv fn Running.is_over(r: Running) -> bool { !r.ran.whole || r.ended && !r.process.output.is_open() && !r.process.errors.is_open() }

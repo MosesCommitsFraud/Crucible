@@ -1,0 +1,45 @@
+/// Copies of the database, in case it is damaged one day. As in Rust (`apps/daemon/src/backups.rs`).
+namespace crucibled.backups
+
+/// So many stay.
+priv const DAYS: u64 = 3
+/// A daemon that starts often does not make one each time.
+priv const DAY: u64 = 72_000_000
+
+/// When copies were made, the latest first.
+pub fn all(folder: str) -> Vec<u64> needs { crucibled.win.Sys } {
+    let found: Vec<u64> = []
+    for it in crucibled.win.entries("$folder\\backups") {
+        if it.kind != .File || !std.text.starts_with(it.name, "daily-") || !std.text.ends_with(it.name, ".db") { continue }
+        found.push(crucibled.git.number(it.name[6..it.name.len() - 3]))
+    }
+    found.sort_by_key { it => 0xFFFF_FFFF_FFFF_FFFFu64 - it }
+    found
+}
+
+pub fn daily(common: crucibled.common.Common, now: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let known = all(common.folder)
+    if known.len() > 0 && now.saturating_sub(known[0]) < DAY { return }
+    try { make(common, now)? } catch { crucibled.Refusal { message, .. } => crucibled.log.note(common.log, "the database was not backed up: $message") }
+}
+
+priv fn make(common: crucibled.common.Common, now: u64) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let (database, folder) = ("${common.folder}\\blood.db", "${common.folder}\\backups")
+    let size = try {
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.stat(database)?.len
+    } catch { std.sys.IoError { kind, .. } => fail crucibled.git.trouble("$kind") }
+    // With some room left, so that the copy is not what fills the drive.
+    let free = crucibled.disk.free(folder) ?? 0xFFFF_FFFF_FFFF_FFFFu64
+    if free <= size * 2 { fail crucibled.git.trouble("only ${free / 1_000_000} MB are free") }
+    // Until it is copied, what is new stays in the log beside it. A copy that is cut off never has the right name.
+    let _ = common.ask(.Still(true))?
+    let copied = crucibled.win.copy(database, "$folder\\new")
+    let _ = common.ask(.Still(false))?
+    if !copied { fail crucibled.git.trouble("it could not be copied") }
+    try {
+        std.sys.Fs.rename("$folder\\new", "$folder\\daily-$now.db")?
+        let known = all(common.folder)
+        for i in DAYS..std.num.max(DAYS, known.len()) { std.sys.Fs.remove("$folder\\daily-${known[i]}.db")? }
+    } catch { std.sys.IoError { kind, .. } => fail crucibled.git.trouble("$kind") }
+}

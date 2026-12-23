@@ -1,0 +1,229 @@
+/// What models cost where the user says so. A model can also count as another one, such as a preview as what it became.
+namespace crucibled.prices
+
+/// What each kind of token cost, in US dollars.
+@derive(std.Json, Copy)
+pub struct Kinds {
+    pub input: f64 = 0.0,
+    pub output: f64 = 0.0,
+    pub cache_read: f64 = 0.0,
+    pub cache_write: f64 = 0.0,
+    /// How much more it would have been had nothing been read from the cache. Not part of the cost.
+    pub saved: f64 = 0.0,
+}
+
+pub fn Kinds.sum(k: Kinds) -> f64 { k.input + k.output + k.cache_read + k.cache_write }
+
+pub fn Kinds.with(one: Kinds, other: Kinds) -> Kinds {
+    Kinds { input: one.input + other.input, output: one.output + other.output, cache_read: one.cache_read + other.cache_read, cache_write: one.cache_write + other.cache_write, saved: one.saved + other.saved }
+}
+
+/// What was paid for answers that came faster.
+@derive(std.Json, Copy)
+pub struct Speeds {
+    pub fast: f64 = 0.0,
+    pub ultrafast: f64 = 0.0,
+    /// How much less both would have been at the usual speed, where the prices are known.
+    pub premium: f64 = 0.0,
+}
+
+/// What something cost, as far as that is known.
+@derive(Copy)
+pub struct Cost {
+    pub all: Option<f64>,
+    pub kinds: Option<Kinds>,
+    /// Only where it came faster.
+    pub speeds: Option<Speeds>,
+}
+
+/// `times` is how many times the usual price it was.
+priv fn Cost.at(c: Cost, speed: crucibled.records.Speed, times: f64) -> Cost {
+    let cost = c.all ?? 0.0
+    let premium = cost * (1.0 - 1.0 / times)
+    let speeds: Option<Speeds> = match speed {
+        .Standard => .None,
+        .Fast => .Some(Speeds { fast: cost, premium }),
+        .Ultrafast => .Some(Speeds { ultrafast: cost, premium }),
+    }
+    Cost { all: c.all, kinds: c.kinds, speeds }
+}
+
+/// At the price of the user, which is the same at any speed.
+priv fn own(price: crucibled.agents.Price, tokens: crucibled.records.Tokens, speed: crucibled.records.Speed) -> Cost {
+    let part = tokens.cache_read.to_f64() * (price.cache_read ?? price.input) / 1_000_000.0
+    let kinds = Kinds {
+        input: tokens.input.to_f64() * price.input / 1_000_000.0,
+        output: tokens.output.to_f64() * price.output / 1_000_000.0,
+        cache_read: part,
+        cache_write: tokens.cache_write.to_f64() * (price.cache_write ?? price.input) / 1_000_000.0,
+        saved: tokens.cache_read.to_f64() * price.input / 1_000_000.0 - part,
+    }
+    Cost { all: .Some(kinds.sum()), kinds: .Some(kinds), speeds: .None }.at(speed, 1.0)
+}
+
+/// The names a model goes by: the one in the prices of its maker, as the window shows it, and the agent's own.
+pub struct Named { known: str, pub own: str }
+
+pub fn is_date(text: str) -> bool { text.len() == 8 && only_digits(text) }
+
+priv fn only_digits(text: str) -> bool {
+    for i in 0..text.len() { if text.byte(i) < '0' || text.byte(i) > '9' { return false } }
+    true
+}
+
+/// The name in the prices of the maker. Claude Code calls the same one `opus`, `claude-opus-5-5[1m]` and
+/// `claude-opus-5-5-20261001`.
+priv fn maker_name(source: Option<crucibled.history.Source>, model: str) -> str {
+    let base = std.text.split(model, "[")[0].clone()
+    let is_whole = std.text.starts_with(base, "claude-")
+    if is_whole && crucibled.last_cut(base, "-") is .Some((name, date)) && is_date(date) { return name }
+    let .Some(source) = source else { return base }
+    if is_whole || source.kind != .Claude { return base }
+    // The list of the agent says which one a short name stands for, such as "Opus 5.5".
+    let .Some(at) = source.models.find_index { it => it.0 == model || it.0 == base } else { return base }
+    let .Some((family, version)) = crucibled.git.cut(source.models[at].1, " ") else { return base }
+    version = std.text.split(version, " ")[0].clone()
+    for it in std.text.split(version, ".") { if it == "" || !only_digits(it) { return base } }
+    "claude-${std.text.lower(family)}-${std.text.replace(version, ".", "-")}"
+}
+
+pub fn Named.of(source: Option<crucibled.history.Source>, model: str) -> Named { Named { known: maker_name(source, model), own: model.clone() } }
+
+/// What it counts as, where the user says so.
+pub fn Named.counts_as(n: Named, prices: crucibled.agents.Prices) -> Option<str> {
+    let .Some(at) = prices.counts_as.get_cloned(if prices.counts_as.contains(n.known) { n.known.clone() } else { n.own.clone() }) else { return .None }
+    for _ in 0..prices.counts_as.len() {
+        let .Some(next) = prices.counts_as.get_cloned(at) else { break }
+        at = next
+    }
+    .Some(at)
+}
+
+/// The price of the user, for itself or for what it counts as.
+priv fn Named.price(n: Named, other: Option<str>, prices: crucibled.agents.Prices) -> Option<crucibled.agents.Price> {
+    if other is .Some(other) { return prices.own.get_cloned(other) }
+    if prices.own.get_cloned(n.known) is .Some(it) { return .Some(it) }
+    prices.own.get_cloned(n.own)
+}
+
+/// Everything about what a model costs that is the same for all its answers.
+pub struct Rated {
+    kind: Option<crucibled.speech.Kind>,
+    named: Named,
+    /// What it counts as.
+    pub other: Option<str>,
+    /// What the user says it costs.
+    own: Option<crucibled.agents.Price>,
+    pub rates: Option<crucibled.history.Rates>,
+}
+
+pub fn Rated.new(source: Option<crucibled.history.Source>, model: str, prices: crucibled.agents.Prices, listed: crucibled.listed.Prices) -> Rated {
+    let named = Named.of(source, model)
+    let other = named.counts_as(prices)
+    let own = named.price(other, prices)
+    let (kind, rates): (Option<crucibled.speech.Kind>, Option<crucibled.history.Rates>) = (.None, .None)
+    if source is .Some(it) {
+        kind = .Some(it.kind)
+        rates = crucibled.history.rates(it.kind, other ?? model.clone(), listed)
+    }
+    Rated { kind, named, other, own, rates }
+}
+
+/// By which name its price is looked for.
+pub fn Rated.name(r: Rated) -> str { if r.other is .Some(it) { it.clone() } else { r.named.own.clone() } }
+
+/// What each kind of token cost, for `cost` in all or, where nobody named that, at the usual prices.
+priv fn Rated.kinds(r: Rated, tokens: crucibled.records.Tokens, cost: Option<f64>) -> Option<Kinds> {
+    let .Some(it) = r.rates else { return .None }
+    let known = Kinds { input: tokens.input.to_f64() * it.input, output: tokens.output.to_f64() * it.output, cache_read: tokens.cache_read.to_f64() * it.read, cache_write: tokens.cache_write.to_f64() * it.write }
+    let saved = tokens.cache_read.to_f64() * it.input - known.cache_read
+    let (sum, scale) = (known.sum(), 1.0f64)
+    if cost is .Some(cost) && sum > 0.0 { scale = cost / sum }
+    .Some(Kinds { input: known.input * scale, output: known.output * scale, cache_read: known.cache_read * scale, cache_write: known.cache_write * scale, saved: saved * scale })
+}
+
+/// What a turn cost. `said` is what the agent itself said about it, which only counts as long as the user says nothing
+/// else about its model.
+pub fn Rated.turn(r: Rated, tokens: crucibled.records.Tokens, said: Option<f64>, speed: crucibled.records.Speed, at: u64, listed: crucibled.listed.Prices) -> Cost {
+    if r.own is .Some(price) { return own(price, tokens, speed) }
+    let times = if r.kind is .Some(kind) { crucibled.history.faster(kind, r.name(), speed, at, listed) } else { 1.0 }
+    let all: Option<f64> = if r.other is .None { said } else { .None }
+    if all is .None && r.kinds(tokens, .None) is .Some(it) { all = .Some(it.sum() * times) }
+    Cost { all, kinds: r.kinds(tokens, all), speeds: .None }.at(speed, times)
+}
+
+/// The same for an answer in the records of an agent.
+pub fn Rated.answer(r: Rated, answer: crucibled.records.Answer, listed: crucibled.listed.Prices) -> Cost {
+    if r.own is .Some(price) { return own(price, answer.tokens, answer.speed) }
+    let .Some(kind) = r.kind else { return Cost { all: answer.cost, kinds: .None, speeds: .None } }
+    let cost = if r.other is .Some(it) { crucibled.history.price(kind, crucibled.records.Answer { model: it.clone(), cost: .None, ..answer.clone() }, listed) } else { crucibled.history.price(kind, answer, listed) }
+    let kinds: Option<Kinds> = if cost is .Some(_) { r.kinds(answer.tokens, cost) } else { .None }
+    Cost { all: cost, kinds, speeds: .None }.at(answer.speed, crucibled.history.faster(kind, r.name(), answer.speed, answer.at, listed))
+}
+
+/// What one turn used.
+@derive(std.Json)
+pub struct Spent {
+    pub thread: str,
+    /// When the turn began.
+    pub at: u64,
+    pub input: u64,
+    pub output: u64,
+    pub thinking: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    pub cost: Option<f64>,
+    @std.Json(omit_empty: true) pub kinds: Option<Kinds>,
+    @std.Json(omit_empty: true) pub speeds: Option<Speeds>,
+    @std.Json(omit_empty: true) pub using: Option<crucibled.model.Using>,
+    /// The model that its own counts as, where the user says so.
+    @std.Json(omit_empty: true) pub counts_as: Option<str>,
+    @std.Json(omit_empty: true) pub limits: Vec<crucibled.model.Limit>,
+}
+
+/// A thread with its account and its model.
+pub struct Worker { pub thread: str, pub account: str, pub model: Option<str> }
+
+/// What was counted, which models have no price, and whether the public list was of use.
+pub struct Counted<T> { pub all: Vec<T>, pub unpriced: Vec<str>, pub listed: bool }
+
+/// What every turn used. The window adds it up, because it knows the threads and their projects.
+pub fn spent(turns: Vec<crucibled.model.Turn>, workers: Vec<Worker>, sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices, listed: crucibled.listed.Prices) -> Counted<Spent> {
+    let by_thread: std.Map<str, u64> = std.Map.new()
+    for i in 0..workers.len() { by_thread.insert(workers[i].thread.clone(), i) }
+    let counted: Counted<Spent> = Counted { all: [], unpriced: [], listed: false }
+    let (rated, places): (Vec<Rated>, std.Map<str, u64>) = ([], std.Map.new())
+    for turn in turns {
+        let .Some(usage) = turn.usage else { continue }
+        let (model, speed): (Option<str>, str) = (.None, "")
+        let source: Option<crucibled.history.Source> = .None
+        if by_thread.get_cloned(turn.thread) is .Some(at) {
+            model = workers[at].model.clone()
+            if (sources.find_index { it => it.account == workers[at].account }) is .Some(of) { source = .Some(sources[of].clone()) }
+        }
+        if turn.using is .Some(using) {
+            model = using.model.clone()
+            if using.speed is .Some(it) { speed = it.clone() }
+        }
+        let tokens = crucibled.records.Tokens { input: usage.input, output: usage.output, thinking: usage.thinking, cache_read: usage.cache_read, cache_write: usage.cache_write }
+        let speed = crucibled.records.Speed.of(speed)
+        let (cost, counts_as): (Cost, Option<str>) = (Cost { all: usage.cost, kinds: .None, speeds: .None }.at(speed, 1.0), .None)
+        if model is .Some(model) {
+            let key = "${if source is .Some(it) { it.account.clone() } else { "" }} $model"
+            let at = places.get_cloned(key) ?? rated.len()
+            if at == rated.len() {
+                rated.push(Rated.new(source, model, prices, listed))
+                places.insert(key, at)
+            }
+            cost = rated[at].turn(tokens, usage.cost, speed, turn.started, listed)
+            counts_as = rated[at].other.clone()
+            if cost.all is .None && source is .Some(_) { counted.unpriced.push(rated[at].name()) }
+            if rated[at].rates is .Some(it) && it.listed { counted.listed = true }
+        }
+        counted.all.push(Spent {
+            thread: turn.thread.clone(), at: turn.started, input: usage.input, output: usage.output, thinking: usage.thinking, cache_read: usage.cache_read,
+            cache_write: usage.cache_write, cost: cost.all, kinds: cost.kinds, speeds: cost.speeds, using: turn.using.clone(), counts_as, limits: usage.limits.clone(),
+        })
+    }
+    counted
+}

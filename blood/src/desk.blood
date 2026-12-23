@@ -47,6 +47,14 @@ priv fn in_the_way(one: Way, other: Way) -> bool {
 
 pub struct Use { folder: str, way: Way }
 
+pub fn Use.again(u: Use) -> Use { Use { folder: u.folder.clone(), way: u.way } }
+
+/// Where worktrees are made and removed, one after the other.
+pub const PLACES: str = "worktrees"
+
+/// All of a folder, or of [[PLACES]].
+pub fn Use.whole(folder: str) -> Use { Use { folder: if folder == PLACES { folder.clone() } else { crucibled.disk.key(folder) }, way: .Change } }
+
 pub enum Work {
     /// What a client asked.
     Answer { client: u64, id: u64, call: str, payload: std.bytes.Bytes },
@@ -62,6 +70,8 @@ pub enum Work {
     Write { file: str, text: Option<str> },
     /// Removes the folder with all that is in it. It is one that only the daemon writes to.
     Clear,
+    /// Nothing for a worker: whoever runs an errand has the places until they say so.
+    Hold,
     /// Closes a console, which waits until all it said was read.
     Shut { console: u64 },
 }
@@ -85,6 +95,12 @@ pub enum Then {
     Nearly { fresh: bool },
     /// Secrets were read from the password manager, or nothing is read from one place any more.
     Secrets { gone: Option<str> },
+    /// What the registry of agents says. With `again`, a request can be answered now that waited for it.
+    Registry { said: crucibled.registry.Registry, again: Option<std.bytes.Bytes> },
+    /// What was asked can be answered now.
+    Go(std.bytes.Bytes),
+    /// Conversations from before Crucible.
+    Brought(Vec<crucibled.bygone.Story>),
     /// Something to be seen in the turn that waits.
     Heard(crucibled.state.Heard),
     /// What a server said about the pull request of a thread, and which are still to be asked about.
@@ -115,8 +131,23 @@ pub fn Desk.add(mut d: Desk, move place: Place, way: Way, move work: Work) -> u6
     d.last += 1
     let uses: Vec<Use> = [Use { folder: std.text.lower(crucibled.win.plain(place.folder)), way }]
     let places = work is .Make || work is .Answer { call, .. } && call == "remove_worktree"
-    if places { uses.push(Use { folder: "worktrees", way: .Change }) }
+    if places { uses.push(Use.whole(PLACES)) }
     d.waiting.push(Job { number: d.last, place, work, uses })
+    d.last
+}
+
+/// Forgets what was kept of a thread, once nobody keeps anything in its own folder any more.
+pub fn Desk.forget(mut d: Desk, move place: Place, workdir: str) {
+    d.last += 1
+    let uses: Vec<Use> = [Use.whole(place.folder)]
+    if crucibled.disk.key(workdir) != crucibled.disk.key(place.folder) { uses.push(Use.whole(workdir)) }
+    d.waiting.push(Job { number: d.last, place, work: .Forget, uses })
+}
+
+/// Somebody wants to have places for themselves.
+pub fn Desk.hold(mut d: Desk, move uses: Vec<Use>) -> u64 {
+    d.last += 1
+    d.waiting.push(Job { number: d.last, place: Place { folder: "" }, work: .Hold, uses })
     d.last
 }
 
@@ -142,8 +173,8 @@ priv fn clash(one: Vec<Use>, other: Vec<Use>) -> bool {
 
 /// Whether a worktree is being made or removed, or will be.
 pub fn Desk.places(d: Desk) -> bool {
-    let one = Use { folder: "worktrees", way: .Change }
-    d.running.find_index { it => clash(it.1, [Use { folder: one.folder.clone(), way: one.way }]) } is .Some(_) || d.waiting.find_index { it => clash(it.uses, [Use { folder: one.folder.clone(), way: one.way }]) } is .Some(_)
+    let one: Vec<Use> = [Use.whole(PLACES)]
+    d.running.find_index { it => clash(it.1, one) } is .Some(_) || d.waiting.find_index { it => clash(it.uses, one) } is .Some(_)
 }
 
 pub fn Desk.is_busy(d: Desk) -> bool { d.running.len() > 0 }
@@ -275,6 +306,7 @@ priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: cruc
             crucibled.win.close_console(console)
             Done { number }
         },
+        .Hold => Done { number },
         .Prepare { turn } => {
             let fresh = false
             if place.tree is .Some(tree) && tree.is_pending() {

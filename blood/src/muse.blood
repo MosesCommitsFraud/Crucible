@@ -1,40 +1,523 @@
-/// The language of Muse. Not written yet.
+/// The language of Muse Code: a session is one process of `muse serve`, which talks in lines of JSON-RPC. As in Rust
+/// (`crates/muse`).
 namespace crucibled.muse
 
 pub const NAME: str = "Muse Code"
 
-pub fn arguments(spec: crucibled.speech.Spec) -> Vec<str> { [] }
-/// What it finds in its environment besides the usual, as `NAME=value`.
-pub fn environment(spec: crucibled.speech.Spec) -> Vec<str> { [] }
+/// Cannot change anything.
+priv fn reading() -> Vec<str> { ["--disable-shell", "--disable-write"] }
 
-pub struct Muse {
-    priv spec: crucibled.speech.Spec,
+pub fn arguments(spec: crucibled.speech.Spec) -> Vec<str> {
+    let all: Vec<str> = ["serve"]
+    match spec.mode {
+        .ReadOnly => all.append_move(reading()),
+        .Full => all.append_move(["--trust-workspace", "--disable-sandbox"]),
+        _ => all.push("--trust-workspace"),
+    }
+    all
 }
 
-pub fn Muse.new(spec: crucibled.speech.Spec) -> Muse { Muse { spec: spec.clone() } }
+/// What it finds in its environment besides the usual. Crucible updates it itself, and a key left over from elsewhere
+/// must not replace the login.
+pub fn environment(spec: crucibled.speech.Spec) -> Vec<str> { ["MUSE_NO_AUTO_UPDATE=1", "-META_API_KEY"] }
 
-pub fn Muse.start(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) { }
-pub fn Muse.send(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) { }
-pub fn Muse.steer(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) { }
-pub fn Muse.interrupt(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) { }
-pub fn Muse.stop_background(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) { }
-pub fn Muse.answer(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) { }
-pub fn Muse.read(mut c: Muse, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step { crucibled.speech.Step.new() }
-pub fn Muse.busy(c: Muse) -> bool { false }
-pub fn Muse.due(c: Muse) -> Option<u64> { .None }
-pub fn Muse.wake(mut c: Muse, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step { crucibled.speech.Step.new() }
+/// Its sessions are tied to the folder as it is really written.
+pub fn prepare(mut spec: crucibled.speech.Spec) needs { std.sys.Fs } {
+    spec.workdir = std.path.resolve(spec.workdir) catch { std.sys.IoError { .. } => return }
+}
 
-/// Whether the last words of a program that ended mean that it does not have the session to continue.
-pub fn is_lost(said: str) -> bool { crucibled.speech.is_gone(said) }
+/// What an answer is about.
+enum Want {
+    Hello,
+    Open,
+    /// One of the settings of a session that is continued.
+    Setting,
+    Skills,
+    /// The turn with this name.
+    Turn { native: str },
+    /// A message for a running turn.
+    Steer { prompt: crucibled.speech.Prompt },
+    /// Nothing that matters.
+    Nothing,
+}
 
-pub fn undetected() -> crucibled.speech.Found { crucibled.speech.Found.new() }
-pub fn ask(stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { .None }
-pub fn told(stage: u64, said: str, mut found: crucibled.speech.Found) { }
-pub fn hear(stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool { true }
+struct Asked { id: u64, want: Want }
 
-/// What it is started with in a terminal to sign the user in.
-pub fn sign_in(found: crucibled.speech.Found) -> Option<Vec<str>> { .None }
-/// How it is asked to forget the login.
-pub fn leave(found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { .None }
-/// What its files say before it is asked.
-pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } { }
+/// Something of the conversation that is shown.
+priv struct Shown {
+    name: str,
+    id: str,
+    /// All that is known of it, and what of that is needed often.
+    item: str,
+    kind: str,
+    revision: u64,
+    runs: bool,
+    /// What was written of it so far, and which part of it that belongs to.
+    text: str,
+    part: u64,
+}
+
+/// A turn that runs.
+struct Turn {
+    /// Muse's name for it. A turn that only stands for the question of a helper has none.
+    native: Option<str>,
+    /// Set if nobody asked for it.
+    own: Option<str>,
+    compacts: bool,
+    works: bool,
+}
+
+/// A stop that has to be confirmed. When that is up is only known once somebody says what time it is.
+priv struct Ending { patience: u64, at: Option<u64> }
+
+priv struct Helper { name: str, item: str }
+
+/// How long it gets to end a turn that was stopped, in milliseconds.
+priv const PATIENCE: u64 = 20_000
+priv const DAY: u64 = 86_400_000
+
+pub struct Muse {
+    spec: crucibled.speech.Spec,
+    priv last: u64,
+    asked: Vec<Asked>,
+    /// The session, and whether it takes messages.
+    native: str,
+    ready: bool,
+    settings: u64,
+    /// Its skills, by what the user writes to use one.
+    skills: Vec<str>,
+    early: Vec<crucibled.speech.Prompt>,
+    turn: Option<Turn>,
+    /// Turns that Muse began and that end within the user's.
+    priv joined: Vec<str>,
+    interrupted: bool,
+    priv ending: Option<Ending>,
+    priv items: Vec<Shown>,
+    priv todos: Option<str>,
+    /// Helpers that go on after the turn that called them.
+    priv beyond: Vec<crucibled.model.Background>,
+    priv helpers: Vec<Helper>,
+    asks: Vec<Ask>,
+    priv used: crucibled.model.Usage,
+    /// What the session cost by now, and what of that was said before. Unknown for one that is continued.
+    priv cost: Option<f64>,
+    priv counted: Option<f64>,
+    priv context: Option<crucibled.model.Context>,
+    priv limits: Vec<crucibled.model.Limit>,
+}
+
+pub fn Muse.new(spec: crucibled.speech.Spec) -> Muse {
+    Muse {
+        spec: spec.clone(), last: 0, asked: [], native: spec.native.clone() ?? "", ready: false, settings: 0, skills: [], early: [], turn: .None, joined: [],
+        interrupted: false, ending: .None, items: [], todos: .None, beyond: [], helpers: [], asks: [], used: crucibled.model.Usage.new(), cost: .None,
+        counted: if spec.native is .None { .Some(0.0) } else { .None }, context: .None, limits: [],
+    }
+}
+
+/// Asks something of the session. A command without a name gets one.
+fn Muse.ask(mut c: Muse, move want: Want, method: str, move params: Vec<(str, str)>, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    c.last += 1
+    c.asked.push(Asked { id: c.last, want })
+    params.push(("sessionId", std.json.encode(c.native)))
+    if crucibled.wire.value(params, "commandId") is .None { params.push(("commandId", std.json.encode(ids.next()))) }
+    request(mut out, c.last, method, crucibled.wire.object(params))
+}
+
+fn request(mut out: std.bytes.Bytes, id: u64, method: str, params: str) {
+    out.push_str("{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":${std.json.encode(method)},\"params\":$params}\n")
+}
+
+/// Begins a turn, or lets it wait for the running one.
+priv fn Muse.begin(mut c: Muse, prompt: crucibled.speech.Prompt, turn: str, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    let params: Vec<(str, str)> = [
+        ("commandId", std.json.encode(turn)), ("input", c.input(prompt)),
+        // A session that is continued would keep its old folder.
+        ("workspaceRoots", crucibled.wire.texts([c.spec.workdir.clone()])), ("ifBusy", "\"queue\""),
+    ]
+    if c.spec.effort is .Some(effort) { params.push(("reasoningEffort", std.json.encode(effort))) }
+    c.ask(.Turn { native: turn.clone() }, "turn/start", params, mut ids, mut out)
+}
+
+priv fn Muse.input(c: Muse, prompt: crucibled.speech.Prompt) -> str {
+    let words = std.text.trim(prompt.text)
+    let all = std.text.split_whitespace(words)
+    let end = if all.len() == 0 { 0 } else { all[0].len() }
+    let parts: Vec<str> = []
+    let skill = if words != "" && words.byte(0) == '/' { words[1..end].clone() } else { "" }
+    if skill != "" && c.skills.contains(skill) {
+        let call: Vec<(str, str)> = [("type", "\"skill\""), ("selector", std.json.encode(skill))]
+        let rest = std.text.trim(words[end..words.len()])
+        if rest != "" { call.push(("arguments", std.json.encode(rest))) }
+        parts.push(crucibled.wire.object(call))
+    } else if words != "" { parts.push("{\"type\":\"text\",\"text\":${std.json.encode(prompt.text)}}") }
+    for it in prompt.images { parts.push("{\"type\":\"image\",\"mediaType\":\"${it.media}\",\"base64Data\":\"${it.data}\"}") }
+    crucibled.wire.list(parts)
+}
+
+fn Muse.submit(mut c: Muse, prompt: crucibled.speech.Prompt, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    let native = ids.next()
+    let compacts = prompt.compacts() && prompt.images.len() == 0
+    c.turn = .Some(Turn { native: .Some(native.clone()), own: .None, compacts, works: false })
+    if compacts {
+        c.ask(.Turn { native: native.clone() }, "session/compact", [("commandId", std.json.encode(native))], mut ids, mut out)
+    } else { c.begin(prompt, native, mut ids, mut out) }
+}
+
+priv fn Muse.native_of_turn(c: Muse) -> Option<str> { if c.turn is .Some(it) { it.native.clone() } else { .None } }
+priv fn Muse.compacts(c: Muse) -> bool { c.turn is .Some(it) && it.compacts }
+
+/// Whether something belongs to the running turn.
+fn Muse.is_mine(c: Muse, of: std.json.DocNode) -> bool {
+    let .Some(running) = c.turn else { return false }
+    let .Some(named) = of.get("turnId") else { return true }
+    let .Some(name) = named.as_str() else { return true }
+    running.native == Option.Some(name.clone()) || c.joined.contains(name) || running.compacts
+}
+
+fn Muse.work(mut c: Muse, mut step: crucibled.speech.Step) {
+    let .Some(turn) = c.turn.clone() else { return }
+    if turn.works { return }
+    if turn.own is .Some(own) { step.heard.push(.OwnTurn { turn: own.clone() }) }
+    step.heard.push(.Working)
+    c.turn = .Some(Turn { works: true, ..turn })
+}
+
+priv fn Muse.response(mut c: Muse, message: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let .Some(id) = crucibled.speech.count(message, "id") else { return }
+    let .Some(at) = c.asked.find_index { it => it.id == id } else { return }
+    let .Some(asked) = c.asked.try_remove(at) else { return }
+    let error: Option<str> = .None
+    if message.get("error") is .Some(it) && it.is_object() {
+        let said = text(it, "message")
+        error = .Some(if said == "" { "Muse Code refused it without a reason" } else { said })
+    }
+    let nothing = crucibled.wire.parsed("null")
+    let result = message.get("result") ?? nothing.root()
+    match asked.want {
+        .Nothing => (),
+        .Turn { native } => {
+            let refused = if text(result, "status") == "noop" { Option.Some(text(result, "reason")) } else { error }
+            if refused is .Some(why) && c.native_of_turn() == Option.Some(native.clone()) {
+                c.finish(.Failed { error: if why == "" { "There is nothing to compact" } else { why.clone() } }, mut ids, mut out, mut step)
+            }
+        },
+        // The turn ended before it arrived, so it begins one.
+        .Steer { prompt } => if error is .Some(_) { c.begin(prompt, ids.next(), mut ids, mut out) },
+        _ => c.opened(asked.want, result, error, mut ids, mut out, mut step),
+    }
+}
+
+fn Muse.finish(mut c: Muse, move how: crucibled.state.Ended, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let .Some(turn) = std.mem.replace(mut c.turn, Option.None) else { return }
+    // One that failed before it began must still be seen.
+    if !turn.works && turn.own is .Some(own) { step.heard.push(.OwnTurn { turn: own.clone() }) }
+    c.ending = .None
+    c.joined = []
+    c.todos = .None
+    if c.interrupted { how = .Stopped }
+    let before = c.beyond.len()
+    for shown in move std.mem.take(mut c.items) {
+        if shown.kind == "reasoning" && shown.runs {
+            step.heard.push(.Item { id: shown.id.clone(), kind: .Thinking { text: shown.text.clone(), done: true } })
+            continue
+        }
+        if !shown.runs || shown.kind == "agentMessage" || shown.kind == "compaction" { continue }
+        let doc = crucibled.wire.parsed(shown.item)
+        let tool = tool(doc.root(), c.spec.workdir)
+        // One without a session of its own was never begun.
+        let runs = shown.kind == "workflow" || shown.kind == "subagent" && doc.root().get("childSessionId") is .Some(it) && it.is_str()
+        tool.state = match how {
+            .Finished => if runs { .Done } else { .Failed },
+            .Stopped => .Cancelled,
+            .Failed { .. } => .Failed,
+        }
+        if tool.state == .Done {
+            c.beyond.push(crucibled.model.Background { id: shown.name.clone(), call: .Some(tool.call.clone()), file: .None, title: tool.title.clone(), class: tool.class })
+            c.helpers.push(Helper { name: shown.name.clone(), item: shown.item.clone() })
+        }
+        step.heard.push(.Item { id: shown.id.clone(), kind: .Tool(tool) })
+    }
+    if c.beyond.len() != before { step.heard.push(.Background { tasks: c.beyond.clone() }) }
+    // There is no turn left to show them in. One that was answered may still ask about the next part.
+    for ask in move std.mem.take(mut c.asks) {
+        if ask.answered is .Some(_) { c.asks.push(ask) } else { ask.refuse(c.native, "The turn is over", mut ids, mut out) }
+    }
+    let usage = std.mem.replace(mut c.used, crucibled.model.Usage.new())
+    if c.cost is .Some(now) {
+        if c.counted is .Some(before) && now > before { usage.cost = .Some(now - before) }
+        c.counted = c.cost
+    }
+    usage.context = c.context
+    usage.limits = c.limits.clone()
+    step.heard.push(if turn.own is .Some(own) {
+        crucibled.state.Heard.OwnTurnEnded { turn: own.clone(), how, usage: .Some(usage) }
+    } else { crucibled.state.Heard.TurnEnded { how, usage: .Some(usage) } })
+}
+
+/// A turn that nobody asked for began, for instance after a helper is through.
+priv fn Muse.started(mut c: Muse, native: str, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    if c.turn.clone() is .Some(turn) {
+        if turn.native is .None {
+            c.turn = .Some(Turn { native: .Some(native.clone()), ..turn })
+        } else if turn.native != Option.Some(native.clone()) && !turn.compacts && !c.joined.contains(native) { c.joined.push(native.clone()) }
+    } else { c.rouse(.Some(native.clone()), mut ids) }
+    c.work(mut step)
+}
+
+fn Muse.rouse(mut c: Muse, move native: Option<str>, mut ids: crucibled.model.Ids) {
+    c.interrupted = false
+    c.turn = .Some(Turn { native, own: .Some(ids.next()), compacts: false, works: false })
+}
+
+priv fn Muse.item(mut c: Muse, item: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let (name, kind) = (text(item, "itemId"), text(item, "kind"))
+    if (c.helpers.find_index { it => it.name == name }) is .Some(at) {
+        // A helper went on after its turn.
+        if state(item) == .Running { return }
+        let _ = c.helpers.try_remove(at)
+        c.beyond = c.beyond.filter { it => it.id != name }
+        step.heard.push(.Background { tasks: c.beyond.clone() })
+        return
+    }
+    let ours = c.is_mine(item) || kind == "compaction" && c.turn is .Some(_)
+    if kind == "userMessage" || kind == "reminderChild" || !ours || is_hidden(item) { return }
+    let known = c.items.find_index { it => it.name == name }
+    if known is .Some(at) && c.items[at].revision > 0 && crucibled.speech.number(item, "revision") <= c.items[at].revision { return }
+    c.work(mut step)
+    let at = known ?? c.items.len()
+    if known is .None { c.items.push(Shown { name, id: ids.next(), item: "{}", kind: "", revision: 0, runs: false, text: "", part: 0 }) }
+    // Later ones leave out what did not change.
+    c.items[at].item = crucibled.wire.merged(c.items[at].item, item)
+    let doc = crucibled.wire.parsed(c.items[at].item.clone())
+    let whole = doc.root()
+    c.items[at].kind = text(whole, "kind")
+    c.items[at].revision = crucibled.speech.number(whole, "revision")
+    c.items[at].runs = state(whole) == .Running
+    let id = c.items[at].id.clone()
+    if kind == "agentMessage" || kind == "reasoning" {
+        let parts: Vec<str> = []
+        for it in crucibled.speech.strings(item, "summary") { if it != "" { parts.push(it.clone()) } }
+        let said = if parts.len() == 0 { text(item, "text") } else { std.text.join(parts, "\n\n") }
+        if said != "" { c.items[at].text = said }
+        let said = c.items[at].text.clone()
+        if said == "" { return }
+        step.heard.push(.Item { id, kind: if kind == "reasoning" { .Thinking { text: said, done: !c.items[at].runs } } else { .Text { text: said } } })
+    } else if kind == "compaction" {
+        c.compacted(id, whole, mut ids, mut out, mut step)
+    } else { step.heard.push(.Item { id, kind: .Tool(tool(whole, c.spec.workdir)) }) }
+}
+
+priv const COMPACTED: str = "The conversation was compacted."
+
+priv fn Muse.compacted(mut c: Muse, id: str, item: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let state = state(item)
+    if state == .Running { return }
+    let outcome = text(item, "outcome")
+    let good = state == .Done && (outcome == "" || outcome == "compacted")
+    if good { step.heard.push(.Item { id: id.clone(), kind: .Notice { text: COMPACTED } }) }
+    if !c.compacts() { return }
+    let why = named(item, ["failureReason", "reason"])
+    c.finish(if good { .Finished } else { .Failed { error: if why == "" { "Muse Code did not compact the conversation" } else { why } } }, mut ids, mut out, mut step)
+}
+
+priv fn Muse.delta(mut c: Muse, params: std.json.DocNode, mut step: crucibled.speech.Step) {
+    let name = text(params, "itemId")
+    let .Some(at) = c.items.find_index { it => it.name == name } else { return }
+    let more = text(params, "delta")
+    let field = if params.get("field") is .Some(it) && it.is_str() { text(params, "field") } else { "text" }
+    if more == "" || !c.items[at].runs { return }
+    let id = c.items[at].id.clone()
+    if field == "output" || field == "visibleOutput" {
+        let all = crucibled.wire.fields(crucibled.wire.parsed(c.items[at].item).root())
+        crucibled.wire.set(mut all, "visibleOutput", std.json.encode("${crucibled.wire.said(all, "visibleOutput") ?? ""}$more"))
+        c.items[at].item = crucibled.wire.object(all)
+        step.heard.push(.Item { id, kind: .Tool(tool(crucibled.wire.parsed(c.items[at].item).root(), c.spec.workdir)) })
+        return
+    }
+    let of_part = std.text.starts_with(field, "summary.")
+    if field != "text" && !of_part { return }
+    let part = if of_part { std.num.parse_u64(field[8..field.len()]) catch { _ => 0 } } else { 0 }
+    let new = c.items[at].text == ""
+    if !new && part != c.items[at].part { more = "\n\n$more" }
+    c.items[at].part = part
+    c.items[at].text.push(more)
+    if !new {
+        step.heard.push(.Append { id, text: more })
+    } else { step.heard.push(.Item { id, kind: if c.items[at].kind == "reasoning" { .Thinking { text: more, done: false } } else { .Text { text: more } } }) }
+}
+
+priv fn Muse.spent(mut c: Muse, params: std.json.DocNode) {
+    if params.get("usage") is .Some(usage) {
+        let read = crucibled.speech.count(usage, "cacheReadTokens") ?? crucibled.speech.number(usage, "cachedTokens")
+        let written = crucibled.speech.number(usage, "cacheWriteTokens")
+        // Muse counts those as input too.
+        let input = crucibled.speech.number(usage, "inputTokens")
+        c.used.input += input - std.num.min(input, read + written)
+        c.used.output += crucibled.speech.number(usage, "outputTokens")
+        c.used.cache_read += read
+        c.used.cache_write += written
+    }
+    if params.get("cumulative") is .Some(all) && all.get("cost") is .Some(cost) && cost.get("usd") is .Some(cost) && cost.as_f64() is .Some(cost) { c.cost = .Some(cost) }
+}
+
+priv fn limit(window: str, lasts: Option<u64>, said: Option<std.json.DocNode>) -> crucibled.model.Limit {
+    let used: Option<f64> = .None
+    let resets: Option<u64> = .None
+    if said is .Some(said) {
+        if said.get("usedPercent") is .Some(it) && it.as_f64() is .Some(it) { used = .Some(it / 100.0) }
+        resets = crucibled.speech.count(said, "resetsAtMs")
+    }
+    crucibled.model.Limit { window: window.clone(), lasts, used, resets, reached: (used ?? 0.0) >= 1.0 }
+}
+
+priv fn Muse.limited(mut c: Muse, params: std.json.DocNode) {
+    let window = params.get("window")
+    let lasts: Option<u64> = .None
+    if window is .Some(it) && crucibled.speech.count(it, "windowDurationMins") is .Some(it) { lasts = .Some(it * 60_000) }
+    c.limits = [limit("five_hour", lasts, window), limit("seven_day", .Some(7 * DAY), params.get("weekly"))]
+}
+
+priv fn Muse.listed(mut c: Muse, params: std.json.DocNode, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let entries: Vec<(str, str)> = []
+    if params.get("items") is .Some(all) && all.is_array() {
+        for i in 0..all.len() {
+            let .Some(it) = all.at(i) else { continue }
+            let state = text(it, "status")
+            if state != "cancelled" { entries.push((if state == "inProgress" { "in_progress" } else { state }, text(it, "text"))) }
+        }
+    }
+    c.work(mut step)
+    let id = c.todos.clone() ?? ids.next()
+    c.todos = .Some(id.clone())
+    step.heard.push(.Item { id, kind: crucibled.wire.checklist(entries) })
+}
+
+priv fn Muse.notified(mut c: Muse, method: str, params: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    // That is about the account and names no session.
+    if method == "usage/changed" { return c.limited(params) }
+    if text(params, "sessionId") != c.native { return }
+    match method {
+        "view/gap" => step.fatal = .Some("Muse Code lost track of what it told Crucible"),
+        "session/viewHealthChanged" => if text(params, "health") == "unavailable" { step.fatal = .Some(UNSEEN) },
+        "session/contextUsage" => {
+            let .Some(used) = crucibled.speech.count(params, "usedTokens") else { return }
+            c.context = .Some(crucibled.model.Context { used, size: crucibled.speech.count(params, "windowTokens"), compacts: .None })
+            if c.context is .Some(it) { step.heard.push(.Context(it)) }
+        },
+        "turn/started" => c.started(text(params, "turnId"), mut ids, mut step),
+        "item/started" | "item/updated" | "item/completed" => if params.get("item") is .Some(item) { c.item(item, mut ids, mut out, mut step) },
+        "item/delta" => c.delta(params, mut step),
+        "session/tokenUsage" => c.spent(params),
+        "session/todoListChanged" => if c.turn is .Some(_) { c.listed(params, mut ids, mut step) },
+        "approval/requested" | "approval/updated" | "userInput/requested" => c.requested(method, params, mut ids, mut out, mut step),
+        "approval/resolved" => c.settled(text(params, "approvalId"), mut ids, mut out, mut step),
+        "userInput/settled" => c.settled(text(params, "userInputId"), mut ids, mut out, mut step),
+        "turn/completed" => if c.is_mine(params) { c.completed(params, mut ids, mut out, mut step) },
+        _ => (),
+    }
+}
+
+priv fn Muse.completed(mut c: Muse, params: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let name = text(params, "turnId")
+    // One that joined ends before the user's.
+    if (c.native_of_turn() ?? "") != name || c.compacts() {
+        c.joined = c.joined.filter { it => it != name }
+        return
+    }
+    let why = crucibled.speech.some(params.get("error"), "message")
+    if why == "" { why = text(params, "reason") }
+    c.finish(match text(params, "terminal") {
+        "completed" => .Finished,
+        "cancelled" => .Stopped,
+        _ => .Failed { error: if why == "" { "Muse Code stopped" } else { why } },
+    }, mut ids, mut out, mut step)
+}
+
+pub fn Muse.start(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    // Muse sorts its names by time, as these are.
+    if c.native == "" { c.native = ids.next() }
+    c.last = HELLO
+    c.asked.push(Asked { id: HELLO, want: .Hello })
+    hello(mut out, c.brings())
+}
+
+pub fn Muse.send(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) {
+    // If it began one of its own just now, that belongs to the user's.
+    let own = c.native_of_turn()
+    c.turn = .None
+    c.interrupted = false
+    c.ending = .None
+    if !c.ready { return c.early.push(prompt.clone()) }
+    c.submit(prompt, mut ids, mut out)
+    if own is .Some(own) { c.joined.push(own.clone()) }
+}
+
+pub fn Muse.steer(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) {
+    if !c.ready { return c.early.push(prompt.clone()) }
+    let running = c.native_of_turn()
+    if running is .Some(running) && !c.compacts() {
+        c.ask(.Steer { prompt: prompt.clone() }, "turn/steer", [("expectedTurnId", std.json.encode(running)), ("input", c.input(prompt))], mut ids, mut out)
+        return
+    }
+    // The turn is over by now, or takes nothing. It begins one of its own once Muse gets to it.
+    c.begin(prompt, ids.next(), mut ids, mut out)
+}
+
+pub fn Muse.interrupt(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    c.interrupted = true
+    if !c.ready || c.turn is .None { return }
+    // A compaction cannot be stopped, but nobody has to wait for it.
+    let native: Option<str> = if c.compacts() { .None } else { c.native_of_turn() }
+    c.ending = .Some(Ending { patience: if native is .Some(_) { PATIENCE } else { 0 }, at: .None })
+    // It would go on with the other ones first.
+    let turns = c.joined.clone()
+    if native is .Some(it) { turns.push(it.clone()) }
+    for turn in turns { c.ask(.Nothing, "turn/interrupt", [("turnId", std.json.encode(turn))], mut ids, mut out) }
+}
+
+pub fn Muse.stop_background(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) {
+    let .Some(at) = c.helpers.find_index { it => it.name == task } else { return }
+    let doc = crucibled.wire.parsed(c.helpers[at].item)
+    let (method, key) = if text(doc.root(), "kind") == "subagent" { ("subagent/stop", "subagentId") } else { ("workflow/cancel", "workflowRunId") }
+    c.ask(.Nothing, method, [(key, crucibled.speech.written_field(doc.root(), key))], mut ids, mut out)
+}
+
+pub fn Muse.read(mut c: Muse, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step {
+    let step = crucibled.speech.Step.new()
+    let doc = try { std.json.Doc.parse_bytes(line)? } catch { std.json.Bad { .. } => return step }
+    let message = doc.root()
+    if !message.is_object() { return step }
+    let nothing = crucibled.wire.parsed("null")
+    let params = message.get("params") ?? nothing.root()
+    let method = text(message, "method")
+    if message.get("method") is .None || method == "" {
+        c.response(message, mut ids, mut out, mut step)
+    } else if !crucibled.wire.has(message, "id") {
+        c.notified(method, params, mut ids, mut out, mut step)
+    } else {
+        let id = crucibled.speech.written_field(message, "id")
+        if method == "approval/request" || method == "userInput/request" {
+            // It only wants to know that somebody looks. The answer goes the other way.
+            out.push_str("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{}}\n")
+            c.notified("${method}ed", params, mut ids, mut out, mut step)
+        } else { out.push_str("{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32601,\"message\":\"Crucible does not know that\"}}\n") }
+    }
+    step
+}
+
+/// Whether something the agent started goes on without a turn.
+pub fn Muse.busy(c: Muse) -> bool { c.beyond.len() > 0 }
+
+pub fn Muse.due(c: Muse) -> Option<u64> { if c.ending is .Some(it) { .Some(it.at ?? 0) } else { .None } }
+
+pub fn Muse.wake(mut c: Muse, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step {
+    let step = crucibled.speech.Step.new()
+    let .Some(ending) = c.ending.clone() else { return step }
+    let at = ending.at ?? now + ending.patience
+    if at <= now { c.finish(.Stopped, mut ids, mut out, mut step) } else { c.ending = .Some(Ending { at: .Some(at), ..ending }) }
+    step
+}
+
+/// Whether the last words of a program that ended mean that it does not have the session to continue. It says that
+/// while it runs.
+pub fn is_lost(said: str) -> bool { false }

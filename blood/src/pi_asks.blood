@@ -1,0 +1,81 @@
+/// What an extension of Pi asks. Crucible's own asks whether a tool may act.
+namespace crucibled.pi
+
+struct Ask {
+    native: str,
+    id: str,
+    /// The extension goes on without an answer then.
+    until: Option<u64>,
+}
+
+priv fn reply(native: str, name: str, value: str, mut out: std.bytes.Bytes) {
+    out.push_str("${crucibled.wire.object([("type", "\"extension_ui_response\""), ("id", std.json.encode(native)), (name.clone(), value.clone())])}\n")
+}
+
+fn Ask.cancel(a: Ask, mut out: std.bytes.Bytes) { reply(a.native, "cancelled", "true", mut out) }
+
+pub fn Pi.answer(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) {
+    let .Some(at) = c.asks.find_index { it => it.native == native } else { return }
+    let .Some(ask) = c.asks.try_remove(at) else { return }
+    match answer {
+        .Allow | .AllowSession | .AllowAlways => reply(native, "confirmed", "true", mut out),
+        .Deny { .. } | .Saved { .. } => reply(native, "confirmed", "false", mut out),
+        .Choices { choices } => if choices.len() > 0 && choices[0].len() > 0 { reply(native, "value", std.json.encode(choices[0][0]), mut out) } else { ask.cancel(mut out) },
+    }
+}
+
+/// What to ask the user, or the answer if it needs none of them.
+priv enum Asking { User(crucibled.model.RequestKind), Known { yes: bool }, Nothing }
+
+fn Pi.dialog(mut c: Pi, event: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) needs { std.sys.Fs } {
+    let (title, message, native) = (text(event, "title"), text(event, "message"), text(event, "id"))
+    let asking: Asking = match text(event, "method") {
+        "notify" => return c.notice(message, mut ids, mut step),
+        "confirm" => c.permission(title, message),
+        "select" | "input" | "editor" => {
+            let options: Vec<crucibled.model.Choice> = []
+            for it in crucibled.speech.strings(event, "options") { options.push(crucibled.model.Choice { label: it.clone(), description: "" }) }
+            let more = if message == "" { text(event, "placeholder") } else { message }
+            let alone = std.text.trim(more) == ""
+            .User(.Question { questions: [crucibled.model.Question { header: if alone { "" } else { title.clone() }, text: if alone { title.clone() } else { more.clone() }, multiple: false, options }] })
+        },
+        // How its own window looks.
+        _ => .Nothing,
+    }
+    match move asking {
+        .Nothing => (),
+        .Known { yes } => reply(native, "confirmed", if yes { "true" } else { "false" }, mut out),
+        .User(kind) => {
+            // Nobody would see it.
+            if !c.is_running() || c.interrupted { return reply(native, "cancelled", "true", mut out) }
+            c.work(mut step)
+            let patience = crucibled.speech.number(event, "timeout")
+            let ask = Ask { native: native.clone(), id: ids.next(), until: if patience > 0 { .Some(c.now + patience) } else { .None } }
+            step.heard.push(.RequestOpened { id: ask.id.clone(), native: native.clone(), kind })
+            c.asks = c.asks.filter { it => it.native != native }
+            c.asks.push(ask)
+        },
+    }
+}
+
+priv fn Pi.permission(c: Pi, title: str, message: str) -> Asking needs { std.sys.Fs } {
+    let said = crucibled.wire.parsed(message)
+    let about = said.root().get("crucible")
+    let .Some(about) = about else { return other(title, message) }
+    if !about.is_object() { return other(title, message) }
+    // What only reads was not asked about.
+    if c.spec.mode == .ReadOnly { return .Known { yes: false } }
+    let name = text(about, "tool")
+    let nothing = crucibled.wire.parsed("null")
+    let input = about.get("input") ?? nothing.root()
+    // Another extension may have a tool of the same name.
+    if crucibled.speech.is_true(about, "builtin") && is_allowed(c.spec.mode, name, input, c.spec.workdir) { return .Known { yes: true } }
+    let call = text(about, "call")
+    let tool = if (c.calls.find_index { it => it.name == call }) is .Some(at) { c.calls[at].tool.clone() } else { tool("", name, input, c.spec.workdir) }
+    .User(.Permission { tool: tool.name.clone(), class: tool.class, title: tool.title.clone(), input: tool.input.clone(), lasting: false })
+}
+
+/// Of an extension of the user's.
+priv fn other(title: str, message: str) -> Asking {
+    .User(.Permission { tool: title.clone(), class: .Other, title: message.clone(), input: "null", lasting: false })
+}

@@ -1,0 +1,264 @@
+/// As much HTTP as a server on this computer needs. Does no input or output: it writes requests, and reads answers from
+/// whatever pieces they come in.
+namespace crucibled.http
+
+/// Longer answers are refused, so that one cannot take the daemon's memory.
+pub const LONGEST: u64 = 67_108_864
+/// Nothing sends a header this long.
+priv const LINE: u64 = 65_536
+
+/// Why there is no answer.
+@derive(std.Eq, std.Show, Copy)
+pub enum Bad { Unreachable, NoHttp, HungUp, Cut, TooLong }
+
+/// In words, where `name` is whose server it is.
+pub fn Bad.words(b: Bad, name: str) -> str {
+    match b {
+        .Unreachable => "$name cannot be reached",
+        .NoHttp => "$name does not speak HTTP",
+        .HungUp => "$name hung up",
+        .Cut => "the answer was cut off",
+        .TooLong => "the answer is too long",
+    }
+}
+
+/// Writes a request that gets a connection of its own. `login` is name and password, and `body` JSON, or either is
+/// empty.
+pub fn request(mut out: std.bytes.Bytes, method: str, path: str, host: str, login: str, body: str) {
+    out.push_str("$method $path HTTP/1.1\r\nHost: $host\r\n")
+    if login != "" { out.push_str("Authorization: Basic ${std.enc.base64_str(std.bytes.of_str(login), .Standard)}\r\n") }
+    if body != "" { out.push_str("Content-Type: application/json\r\n") }
+    out.push_str("Content-Length: ${body.len()}\r\nConnection: close\r\n\r\n$body")
+}
+
+/// How the end of an answer is known, and how much of it is read.
+@derive(Copy, std.Eq)
+priv enum Left {
+    Status,
+    Headers,
+    /// A line with a size comes next.
+    Chunk,
+    /// So many bytes of a chunk, and the end of its line.
+    Inside { bytes: u64 },
+    Behind,
+    Bytes { bytes: u64 },
+    /// When the server hangs up.
+    Open,
+    Nothing,
+}
+
+pub struct Reply {
+    pub status: u64,
+    /// What was read of the body and not taken away.
+    pub body: std.bytes.Bytes,
+    priv left: Left,
+    /// The body ends when the server hangs up, unless a header says something else.
+    priv then: Left,
+    priv rest: std.bytes.Bytes,
+}
+
+pub fn Reply.new() -> Reply { Reply { status: 0, body: std.bytes.Bytes.new(), left: .Status, then: .Open, rest: std.bytes.Bytes.new() } }
+
+/// Whether it is there as a whole.
+pub fn Reply.is_whole(r: Reply) -> bool { r.left == .Nothing }
+
+/// Takes what came next.
+pub fn Reply.take(mut r: Reply, piece: [u8]) fails { Bad } {
+    r.rest.push_bytes(piece)
+    loop {
+        match r.left {
+            .Status => {
+                let .Some(line) = r.line()? else { return }
+                let words = std.text.split_whitespace(line)
+                if words.len() < 2 { fail Bad.NoHttp }
+                r.status = std.text.parse_u64(words[1]) catch { _ => fail Bad.NoHttp }
+                if r.status == 204 || r.status == 304 { r.then = .Nothing }
+                r.left = .Headers
+            },
+            .Headers => {
+                let .Some(line) = r.line()? else { return }
+                if line == "" {
+                    r.left = r.then
+                    continue
+                }
+                let parts = std.text.splitn(line, ":", 2)
+                if parts.len() < 2 { continue }
+                let name = std.text.lower(parts[0])
+                if name == "content-length" {
+                    let bytes = std.text.parse_u64(std.text.trim(parts[1])) catch { _ => fail Bad.NoHttp }
+                    if bytes > LONGEST { fail Bad.TooLong }
+                    r.then = .Bytes { bytes }
+                } else if name == "transfer-encoding" { r.then = .Chunk }
+            },
+            .Chunk => {
+                let .Some(line) = r.line()? else { return }
+                let bytes = size(line)?
+                if bytes > LONGEST { fail Bad.TooLong }
+                r.left = if bytes == 0 { .Nothing } else { .Inside { bytes } }
+            },
+            .Inside { bytes } => {
+                let more = r.pass(bytes)?
+                if more < bytes {
+                    r.left = .Inside { bytes: bytes - more }
+                    return
+                }
+                r.left = .Behind
+            },
+            .Behind => {
+                let .Some(_) = r.line()? else { return }
+                r.left = .Chunk
+            },
+            .Bytes { bytes } => {
+                let more = r.pass(bytes)?
+                r.left = if more < bytes { .Bytes { bytes: bytes - more } } else { .Nothing }
+                if more < bytes { return }
+            },
+            .Open => {
+                let _ = r.pass(r.rest.len())?
+                return
+            },
+            .Nothing => return,
+        }
+    }
+}
+
+/// The server has hung up.
+pub fn Reply.end(mut r: Reply) fails { Bad } {
+    match r.left {
+        .Nothing => (),
+        .Open => r.left = .Nothing,
+        .Status | .Headers => fail Bad.HungUp,
+        _ => fail Bad.Cut,
+    }
+}
+
+/// Moves up to `most` bytes into the body.
+priv fn Reply.pass(mut r: Reply, most: u64) -> u64 fails { Bad } {
+    let length = std.num.min(most, r.rest.len())
+    if r.body.len() + length > LONGEST { fail Bad.TooLong }
+    r.body.push_bytes(r.rest.view_range(0, length))
+    r.rest.consume(length)
+    length
+}
+
+/// The next line without its end, if it is there as a whole.
+priv fn Reply.line(mut r: Reply) -> Option<str> fails { Bad } {
+    let line = first(mut r.rest)
+    if line is .None && r.rest.len() > LINE { fail Bad.NoHttp }
+    let .Some(line) = line else { return .None }
+    .Some(std.text.trim_end(line.into_str_lossy()))
+}
+
+/// Takes the first line away, with its end.
+priv fn first(mut from: std.bytes.Bytes) -> Option<std.bytes.Bytes> {
+    let length = from.len()
+    let at = std.bytes.find_byte(from, 0, length, 10)
+    if at >= length { return .None }
+    let line = std.bytes.Bytes.with_capacity(at + 1)
+    line.push_bytes(from.view_range(0, at + 1))
+    from.consume(at + 1)
+    .Some(line)
+}
+
+/// The size of a chunk, which may have something behind it that does not matter.
+priv fn size(line: str) -> u64 fails { Bad } {
+    let found = 0u64
+    let digits = 0u64
+    for i in 0..line.len() {
+        let it = line.byte(i)
+        if it == ';' || it == ' ' { break }
+        let digit: u64 = if it >= '0' && it <= '9' { (it - '0').to_u64() } else if (it | 32) >= 'a' && (it | 32) <= 'f' { ((it | 32) - 'a').to_u64() + 10 } else { fail Bad.NoHttp }
+        digits += 1
+        if digits > 15 { fail Bad.TooLong }
+        found = found * 16 + digit
+    }
+    if digits == 0 { fail Bad.NoHttp }
+    found
+}
+
+/// The next thing that a stream of events says, taken away from what was read of it.
+pub fn event(mut body: std.bytes.Bytes) -> Option<std.bytes.Bytes> {
+    while first(mut body) is .Some(line) {
+        if line.len() > 5 && std.text.starts_with(std.text.from_utf8_lossy(line.view_range(0, 5)), "data:") {
+            let line = line
+            line.consume(5)
+            return .Some(line)
+        }
+    }
+    .None
+}
+
+/// A part of an address, with everything written out that means something there.
+pub fn escape(text: str, keep: str) -> str {
+    let escaped = std.bytes.Bytes.with_capacity(text.len())
+    for i in 0..text.len() {
+        let it = text.byte(i)
+        let letter = (it | 32) >= 'a' && (it | 32) <= 'z' || it >= '0' && it <= '9' || it == '-' || it == '_' || it == '.' || it == '~'
+        for at in 0..keep.len() { if keep.byte(at) == it { letter = true } }
+        if letter { escaped.push_byte(it) } else {
+            escaped.push_byte('%')
+            for half in [it >> 4, it & 15] { escaped.push_byte(if half < 10 { '0' + half } else { 'A' + half - 10 }) }
+        }
+    }
+    escaped.into_str_lossy()
+}
+
+/// Reads an answer that comes in pieces of this size.
+priv fn read(answer: str, piece: u64) -> Reply fails { Bad } {
+    let reply = Reply.new()
+    let all = std.bytes.of_str(answer)
+    let from = 0u64
+    while from < all.len() && !reply.is_whole() {
+        let to = std.num.min(from + piece, all.len())
+        reply.take(all[from..to])?
+        from = to
+    }
+    if !reply.is_whole() { reply.end()? }
+    reply
+}
+
+priv fn trouble(answer: str) -> str { try { let _ = read(answer, 7)?; "" } catch { it => it.words("It") } }
+
+test "an answer ends where it says" {
+    for piece in [1u64, 3, 1000] {
+        let one = read("HTTP/1.1 200 OK\r\ncontent-length: 7\r\n\r\n{\"a\":1}and more", piece)?
+        assert one.status == 200 && one.body.into_str_lossy() == "{\"a\":1}"
+        let two = read("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3;x=y\r\n{\"a\r\n4\r\n\":2}\r\n0\r\n\r\n", piece)?
+        assert two.body.into_str_lossy() == "{\"a\":2}"
+        let three = read("HTTP/1.1 204 No Content\r\n\r\n", piece)?
+        assert three.status == 204 && three.body.len() == 0
+        let four = read("HTTP/1.1 404 Not Found\r\n\r\nuntil it hangs up", piece)?
+        assert four.status == 404 && four.body.into_str_lossy() == "until it hangs up"
+        let five = read("HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\n\r\n", piece)?
+        assert five.status == 401 && five.body.len() == 0
+    }
+}
+
+test "what is no answer says why" {
+    assert trouble("HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\n{}") == "the answer was cut off"
+    assert trouble("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n{\"") == "the answer was cut off"
+    assert trouble("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nxyz\r\n") == "It does not speak HTTP"
+    assert trouble("HTTP/1.1 200 OK\r\ncontent-length: 99999999999\r\n\r\n") == "the answer is too long"
+    assert trouble("SSH\r\n") == "It does not speak HTTP" && trouble("") == "It hung up" && trouble("HTTP/1.1 200 OK\r\n") == "It hung up"
+}
+
+priv fn said(mut body: std.bytes.Bytes) -> str { if event(mut body) is .Some(it) { std.text.trim(it.into_str_lossy()) } else { "" } }
+
+test "events may come in pieces" {
+    let reply = Reply.new()
+    reply.take(std.bytes.of_str("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nc\r\n: heartbeat\n\r\n9\r\n\ndata: {\"\r\n"))?
+    assert event(mut reply.body) is .None
+    reply.take(std.bytes.of_str("10\r\na\":1}\n\ndata: {}\n\r\n"))?
+    assert said(mut reply.body) == "{\"a\":1}" && said(mut reply.body) == "{}"
+    assert event(mut reply.body) is .None && !reply.is_whole()
+    reply.take(std.bytes.of_str("0\r\n\r\n"))?
+    assert reply.is_whole()
+}
+
+test "a request says who asks" {
+    let out = std.bytes.Bytes.new()
+    request(mut out, "POST", "/a", "127.0.0.1:1", "opencode:secret", "{\"b\":\"ü\"}")
+    assert out.into_str_lossy() == "POST /a HTTP/1.1\r\nHost: 127.0.0.1:1\r\nAuthorization: Basic b3BlbmNvZGU6c2VjcmV0\r\nContent-Type: application/json\r\nContent-Length: 10\r\nConnection: close\r\n\r\n{\"b\":\"ü\"}"
+}
+
+test "paths are written out" { assert escape("/a b/ü#1.png", "/") == "/a%20b/%C3%BC%231.png" }

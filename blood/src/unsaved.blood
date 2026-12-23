@@ -4,17 +4,43 @@ namespace crucibled.unsaved
 /// The user may have told Git not to name new files, or what changed in the repositories inside.
 priv fn look() -> Vec<str> { ["status", "--porcelain=v1", "--ignored", "--no-renames", "--untracked-files=normal", "--ignore-submodules=none"] }
 
+/// Which files keep a worktree from being removed. Repositories in it that nobody else has always do.
+@derive(Copy, std.Eq)
+pub enum Keep {
+    /// All that no commit has.
+    All,
+    /// The same, except packages that can be fetched again.
+    Any,
+    /// Not those that Git ignores.
+    Changes,
+    /// Only those that Git knows.
+    Tracked,
+}
+
+/// By the name in the settings.
+pub fn Keep.of(name: str) -> Keep { match name { "any" => .Any, "tracked" => .Tracked, _ => .Changes } }
+
+/// `state` is how `git status` marks the file.
+priv fn Keep.matters(k: Keep, state: str, path: str) -> bool {
+    match k {
+        .All => true,
+        .Any => !std.text.split(path, "/").contains("node_modules"),
+        .Changes => state != "!!",
+        .Tracked => state != "!!" && state != "??",
+    }
+}
+
 /// Files that are not committed, also ignored ones such as `.env`, commits that no branch has, and repositories in it
-/// with work of their own. Empty if nothing would be lost.
-pub fn unsaved(folder: str) -> Vec<str> needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+/// with work of their own. Empty if nothing would be lost that matters to `keep`.
+pub fn unsaved(folder: str, keep: Keep) -> Vec<str> needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
     let status = look()
     status.push("-z")
     let ran = crucibled.git.all(folder, [status, ["rev-list", "HEAD", "--not", "--branches", "--remotes", "--tags"]])?
     let files: Vec<str> = []
-    for it in crucibled.git.names(ran[0].whole_text()?) { if it.len() > 3 { files.push(it[3..].clone()) } }
+    for it in crucibled.git.names(ran[0].whole_text()?) { if it.len() > 3 && keep.matters(it[0..2], it[3..]) { files.push(it[3..].clone()) } }
     let commits = crucibled.git.lines(ran[1].text()?).map { it => "commit $it" }
     let places: Vec<str> = []
-    within(folder, mut places, mut files, mut commits)?
+    within(folder, keep, mut places, mut files, mut commits)?
     let all = others(folder, places)?.map { it => "repository $it" }
     all.append_move(files)
     all.append_move(commits)
@@ -23,7 +49,7 @@ pub fn unsaved(folder: str) -> Vec<str> needs { crucibled.git.Git, std.sys.Fs } 
 
 /// Git only sums up the files of the repositories that belong to this one. Their commits that no server has go with the
 /// worktree too, as it has copies of its own.
-priv fn within(folder: str, mut places: Vec<str>, mut files: Vec<str>, mut commits: Vec<str>) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
+priv fn within(folder: str, keep: Keep, mut places: Vec<str>, mut files: Vec<str>, mut commits: Vec<str>) needs { crucibled.git.Git, std.sys.Fs } fails { crucibled.Refusal } {
     if !crucibled.trees.exists(std.path.join(folder, ".gitmodules")) { return }
     let asked = "echo \">$$displaypath\"; git ${std.text.join(look(), " ")}; git rev-list --branches HEAD --not --remotes --tags"
     let place = ""
@@ -33,7 +59,7 @@ priv fn within(folder: str, mut places: Vec<str>, mut files: Vec<str>, mut commi
             places.push(place.clone())
         } else if crucibled.git.is_id(line) { commits.push("commit $line in $place") } else if line.len() > 3 {
             let path = std.text.replace(line[3..].clone(), "\"", "")
-            files.push("$place/$path")
+            if keep.matters(line[0..2], path) { files.push("$place/$path") }
         }
     }
 }
@@ -98,13 +124,29 @@ priv fn is_elsewhere(around: str, folder: str) -> bool needs { crucibled.git.Git
 pub fn remove(repository: str, folder: str, discard: bool) -> Vec<str> needs { crucibled.git.Git, std.sys.Fs, std.sys.Clock, crucibled.win.Sys } fails { crucibled.Refusal } {
     let known = registered(repository, folder)?
     if !discard {
-        let unsaved = unsaved(folder)?
+        let unsaved = unsaved(folder, .All)?
         if unsaved.len() > 0 { return unsaved }
     }
     let aside = set_aside(folder)?
     // Windows keeps what a program still reads.
     if !crucibled.git.run(repository, ["worktree", "remove", "--force", "--", folder.clone()])?.went() { delete(known)? }
     delete(aside)?
+    []
+}
+
+/// The same for a worktree whose repository nobody knows any more, or that is gone itself. Without it, nobody can say what
+/// is saved, so everything in the folder counts as unsaved.
+pub fn remove_leftover(folder: str, discard: bool) -> Vec<str> needs { crucibled.git.Git, std.sys.Fs, std.sys.Clock, crucibled.win.Sys } fails { crucibled.Refusal } {
+    let found = crucibled.git.run(folder, ["rev-parse", "--path-format=absolute", "--git-common-dir"])?
+    // Without its own link, Git would look for a repository around the folder.
+    if crucibled.trees.own_folder(folder) is .Some(_) && found.went() { return remove(found.text()?, folder, discard)? }
+    if !discard {
+        let names: Vec<str> = []
+        for it in crucibled.win.entries(folder) { if it.name != ".git" { names.push(it.name.clone()) } }
+        names.sort()
+        if names.len() > 0 { return names }
+    }
+    try { std.sys.Fs.remove_tree(folder)? } catch { std.sys.IoError { .. } => fail crucibled.git.trouble("could not delete all of $folder") }
     []
 }
 

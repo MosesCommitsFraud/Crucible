@@ -1,0 +1,554 @@
+/// Messages of the Agent Client Protocol as what happens in a thread. Does no input or output, so that recorded sessions
+/// can be played back. As in Rust (`crates/acp/src/translate.rs`).
+namespace crucibled.acp
+
+/// The ids that are given out beforehand.
+const INITIALIZE: u64 = 0
+const SESSION: u64 = 1
+const LOGIN: u64 = 2
+/// What an agent answers that wants a login first.
+const LOCKED: i64 = -32000
+/// What an agent answers to a message for a turn that is over.
+const TOO_LATE: i64 = -32600
+
+/// How long the agent gets for what it does not have to do.
+const PATIENCE: u64 = 2_000
+/// A time that begins once the next one is known: what the user does comes without it.
+const UNDATED: u64 = 0
+
+/// Stands for the prompt of a turn that the agent began without one. No prompt has the id of the greeting.
+const WOKEN: u64 = INITIALIZE
+
+/// What Crucible calls its prompts, before their ids.
+priv const PROMPT: str = "crucible-"
+
+/// A part of the answer that is still being written, if it has an id.
+struct Writing {
+    id: str = "",
+    /// The agent's name for the message it belongs to.
+    message: Option<str>,
+    thinking: bool = false,
+    /// The thought so far.
+    thought: str = "",
+}
+
+struct Call { name: str, id: str, tool: crucibled.model.Tool, touched: Touched }
+
+/// A message that was added to the running turn and may not have been read yet.
+struct Unread {
+    message: crucibled.speech.Prompt,
+    /// The request it went out with, until that is answered.
+    request: Option<u64>,
+    /// The agent's name for it.
+    name: Option<str>,
+}
+
+/// A setting that the agent has not confirmed yet.
+struct Pending { id: u64, wish: Wish, value: str }
+
+pub struct Acp {
+    agent: Agent,
+    spec: crucibled.speech.Spec,
+    /// What this step came to so far.
+    lines: Vec<str>,
+    step: crucibled.speech.Step,
+    now: u64 = 0,
+    next: u64 = LOGIN,
+    native: Option<str>,
+    /// What the agent said about itself, as JSON.
+    hello: str = "{}",
+    steering: Steering,
+    options: Options,
+    /// The settings that are still to be made. Messages wait for them.
+    wishes: Vec<Wish>,
+    setting: Option<Pending>,
+    /// The model it was told to take.
+    model: Option<str>,
+    /// Until when a late setting is waited for.
+    patience: Option<u64>,
+    /// It was told how to sign in because it wanted that.
+    unlocking: bool = false,
+    /// When an old conversation counts as loaded, once the agent repeats it.
+    loading: Option<u64>,
+    ready: bool = false,
+    early: Vec<crucibled.speech.Prompt>,
+    /// It takes no images.
+    blind: bool = false,
+    /// The prompts that are being answered. More than one if messages were added to the turn.
+    prompts: Vec<u64>,
+    /// Those of them that were added.
+    added: Vec<(u64, crucibled.speech.Prompt)>,
+    unread: Vec<Unread>,
+    /// What was read before the agent told its name.
+    read: Vec<str>,
+    compacting: Option<u64>,
+    /// Whether the user waits for the end of a turn.
+    open: bool = false,
+    /// A turn that nobody asked for, with its prompt.
+    own: Option<(str, u64)>,
+    working: bool = false,
+    /// Whether the agent did anything about the prompt yet.
+    began: bool = false,
+    interrupted: bool = false,
+    /// A stop that waits for the agent to begin, and until when.
+    held: Option<u64>,
+    /// When a stopped turn without a prompt is over, unless the agent ends it before.
+    fading: Option<u64>,
+    /// The calls that go on after their turn.
+    beyond: Vec<crucibled.model.Background>,
+    /// Where the session can be branched off once the turn is over.
+    point: Option<str>,
+    /// What the agent calls the prompt that the message belongs to which is being read.
+    prompted: str = "",
+    writing: Writing,
+    calls: Vec<Call>,
+    /// The subagents, each with the call that started it.
+    children: Vec<(str, str)>,
+    plan: str = "",
+    asks: Vec<Ask>,
+    used: crucibled.model.Usage,
+    /// What the session has cost, now and before this turn.
+    cost: f64 = 0.0,
+    before: f64 = 0.0,
+    context: Option<crucibled.model.Context>,
+}
+
+fn Acp.of(agent: Agent, spec: crucibled.speech.Spec) -> Acp {
+    Acp {
+        wishes: agent.wishes(spec), agent: agent.clone(), spec: spec.clone(), lines: [], step: crucibled.speech.Step.new(), native: .None,
+        steering: .None, options: Options.new(), setting: .None, model: .None, patience: .None, loading: .None, early: [],
+        prompts: [], added: [], unread: [], read: [], compacting: .None, own: .None, held: .None, fading: .None, beyond: [], point: .None,
+        writing: Writing { message: .None }, calls: [], children: [], asks: [], used: crucibled.model.Usage.new(), context: .None,
+    }
+}
+
+/// A message as it is sent. `rest` are its other fields.
+fn line(rest: str) -> str { "{\"jsonrpc\":\"2.0\",$rest}\n" }
+
+fn request_of(id: u64, method: str, params: str) -> str { line("\"id\":$id,\"method\":\"$method\",\"params\":$params") }
+
+fn answer_to(native: str, result: str) -> str { line("\"id\":$native,\"result\":$result") }
+
+/// What a client says first.
+fn greeting(agent: Agent) -> str {
+    let abilities = "\"fs\":{\"readTextFile\":false,\"writeTextFile\":false},\"terminal\":false,\"elicitation\":{\"form\":{}}"
+    // Then it offers to sign in in a terminal.
+    if agent.kind == .Acp { abilities.push(",\"auth\":{\"terminal\":true}") }
+    if agent.client() != "" { abilities.push(",\"_meta\":${agent.client()}") }
+    let meta = if agent.greeting() == "" { "" } else { ",\"_meta\":${agent.greeting()}" }
+    let who = "\"clientInfo\":{\"name\":\"crucible\",\"title\":\"Crucible\",\"version\":\"${crucibled.VERSION}\"}"
+    request_of(INITIALIZE, "initialize", "{\"protocolVersion\":1,\"clientCapabilities\":{$abilities},$who$meta}")
+}
+
+/// The details often say more than the message, which may just be "Internal error".
+fn failure(error: std.json.DocNode, name: str) -> str {
+    for said in [word(error, ["data", "message"]), word(error, ["data", "details"]), word(error, ["data"]), word(error, ["message"])] {
+        if said != "" { return said.clone() }
+    }
+    "$name stopped for an unknown reason"
+}
+
+/// The code of an error, or 0.
+fn code_of(message: std.json.DocNode) -> i64 { std.num.parse_i64(raw(message, ["error", "code"])) ?? 0 }
+
+/// Where this session is, as JSON.
+fn Acp.here(c: Acp) -> str { if c.native is .Some(it) { std.json.encode(it) } else { "null" } }
+
+fn Acp.say(mut c: Acp, move heard: crucibled.state.Heard) { c.step.heard.push(heard) }
+
+fn Acp.request(mut c: Acp, method: str, params: str) -> u64 {
+    c.next += 1
+    let line = request_of(c.next, method, params)
+    c.lines.push(line)
+    c.next
+}
+
+priv fn image(it: crucibled.speech.Image) -> str { "{\"type\":\"image\",\"mimeType\":${std.json.encode(it.media)},\"data\":\"${it.data}\"}" }
+
+fn Acp.prompt(mut c: Acp, message: crucibled.speech.Prompt, meta: str) -> u64 {
+    let content: Vec<str> = []
+    if message.text != "" { content.push("{\"type\":\"text\",\"text\":${std.json.encode(message.text)}}") }
+    for it in message.images { content.push(image(it)) }
+    let meta = if meta == "" { c.agent.about_prompt("$PROMPT${c.next + 1}") } else { meta.clone() }
+    let more = if meta == "" { "" } else { ",\"_meta\":$meta" }
+    let id = c.request("session/prompt", "{\"sessionId\":${c.here()},\"prompt\":[${std.text.join(content, ",")}]$more}")
+    c.prompts.push(id)
+    id
+}
+
+/// Begins a turn with this message.
+fn Acp.begin(mut c: Acp, message: crucibled.speech.Prompt) {
+    c.began = false
+    let hello = parsed(c.hello)
+    if message.compacts() && message.images.len() == 0 && c.agent.compacts(hello.root()) is .Some(method) {
+        let id = c.request(method, "{\"sessionId\":${c.here()}}")
+        c.compacting = .Some(id)
+        return
+    }
+    let _ = c.prompt(message, "")
+}
+
+/// An answer to a request of Crucible.
+fn Acp.response(mut c: Acp, id: u64, message: std.json.DocNode, mut ids: crucibled.model.Ids) {
+    let error: Option<str> = .None
+    if message.get("error") is .Some(it) { error = .Some(failure(it, c.agent.name)) }
+    let result = parsed(raw(message, ["result"]))
+    let result = result.root()
+    if c.unlocked(id, code_of(message)) { return }
+    if c.opened(id, result, error, mut ids) { return }
+    if c.compacting == Option.Some(id) {
+        c.compacting = .None
+        let how: crucibled.state.Ended = .Finished
+        if c.interrupted {
+            how = .Stopped
+        } else if error is .Some(error) {
+            how = .Failed { error: error.clone() }
+        } else if raw(result, ["success"]) == "false" {
+            how = .Failed { error: "${c.agent.name} could not compact the conversation" }
+        } else { c.say(crucibled.state.Heard.Item { id: ids.next(), kind: .Notice { text: "The conversation was compacted." } }) }
+        c.finish(how, mut ids)
+        return
+    }
+    if (c.unread.find_index { it => it.request == Option.Some(id) }) is .Some(at) {
+        // Without a name it was not taken, and goes out once the turn is over.
+        let name: Option<str> = if error is .None { one(result, "messageId") } else { .None }
+        let joined = c.steering is .Joins { .. } && error is .None
+        if !joined && name is .Some(name) && c.read.contains(name) {
+            c.read = without_one(c.read, name)
+            joined = true
+        }
+        if joined { let _ = c.unread.try_remove(at) } else {
+            c.unread[at].name = name
+            c.unread[at].request = .None
+        }
+        return
+    }
+    if !c.prompts.contains(id) { return }
+    c.prompts.retain { it => it != id }
+    let added: Option<crucibled.speech.Prompt> = .None
+    for (of, message) in c.added { if of == id { added = .Some(message.clone()) } }
+    c.added.retain { it => it.0 != id }
+    if code_of(message) == TOO_LATE && !c.interrupted && added is .Some(added) {
+        // The turn ended before it got there, so it begins the next one.
+        let _ = c.prompt(added, "")
+        return
+    }
+    if result.get("usage") is .Some(usage) { c.count(usage) }
+    let reason = word(result, ["stopReason"])
+    let how: crucibled.state.Ended = .Finished
+    if reason == "cancelled" || error is .Some(_) && c.interrupted {
+        how = .Stopped
+    } else if error is .Some(error) {
+        how = .Failed { error: error.clone() }
+    } else if c.agent.stopped(reason) is .Some(why) {
+        how = .Failed { error: why }
+    } else {
+        match reason {
+            "max_tokens" => { how = .Failed { error: "The answer reached the model's limit" } },
+            "max_turn_requests" => { how = .Failed { error: "The turn took too many steps" } },
+            "refusal" => { how = .Failed { error: "The model refused to go on" } },
+            _ => (),
+        }
+    }
+    if c.open && c.own is .Some((turn, by)) && by == id {
+        // The user began one meanwhile, which goes on.
+        let turn = turn.clone()
+        c.own = .None
+        if c.working { c.say(crucibled.state.Heard.OwnTurnEnded { turn, how, usage: .None }) }
+        c.working = false
+        return
+    }
+    if how is .Finished {
+        if c.prompts.len() > 0 { return }
+        if c.unread.len() > 0 {
+            let unread: Vec<crucibled.speech.Prompt> = []
+            for it in c.unread { unread.push(it.message.clone()) }
+            c.unread = []
+            if !c.interrupted {
+                let _ = c.prompt(crucibled.speech.Prompt.join(unread), "")
+                return
+            }
+        }
+    }
+    c.finish(how, mut ids)
+}
+
+fn Acp.count(mut c: Acp, usage: std.json.DocNode) {
+    let thought = count_at(usage, ["thoughtTokens"]) ?? 0
+    c.used.input += count_at(usage, ["inputTokens"]) ?? 0
+    c.used.output += (count_at(usage, ["outputTokens"]) ?? 0) + thought
+    c.used.thinking += thought
+    c.used.cache_read += count_at(usage, ["cachedReadTokens"]) ?? (count_at(usage, ["cacheReadTokens"]) ?? 0)
+    c.used.cache_write += count_at(usage, ["cachedWriteTokens"]) ?? (count_at(usage, ["cacheWriteTokens"]) ?? 0)
+}
+
+fn Acp.finish(mut c: Acp, move how: crucibled.state.Ended, mut ids: crucibled.model.Ids) {
+    c.close()
+    if c.own is .Some(_) { c.work() }
+    c.leave()
+    c.open = false
+    c.working = false
+    c.held = .None
+    c.fading = .None
+    c.prompts = []
+    c.added = []
+    c.unread = []
+    c.read = []
+    c.calls = []
+    c.children = []
+    c.plan = ""
+    c.asks = []
+    let cost = c.cost - c.before
+    c.before = c.cost
+    let used = std.mem.replace(mut c.used, crucibled.model.Usage.new())
+    used.cost = if cost > 0.0 { .Some(cost) } else { .None }
+    used.context = c.context
+    if c.point is .Some(at) {
+        let at = at.clone()
+        c.point = .None
+        c.say(crucibled.state.Heard.Reached { at })
+    }
+    if c.own is .Some((turn, _)) {
+        let turn = turn.clone()
+        c.own = .None
+        c.say(crucibled.state.Heard.OwnTurnEnded { turn, how, usage: .Some(used) })
+    } else { c.say(crucibled.state.Heard.TurnEnded { how, usage: .Some(used) }) }
+}
+
+/// What goes on after the turn is no part of it any more.
+priv fn Acp.leave(mut c: Acp) {
+    let before = c.beyond.len()
+    if c.interrupted { c.beyond = [] } else {
+        for i in 0..c.calls.len() {
+            let tool = c.calls[i].tool.clone()
+            if tool.state != .Running || !c.agent.outlives(tool) { continue }
+            let title = if tool.title == "" { tool.name.clone() } else { tool.title.clone() }
+            c.beyond.push(crucibled.model.Background { id: c.calls[i].name.clone(), call: .Some(tool.call.clone()), file: .None, title, class: tool.class })
+            tool.state = .Done
+            c.say(crucibled.state.Heard.Item { id: c.calls[i].id.clone(), kind: .Tool(tool) })
+        }
+    }
+    if c.beyond.len() != before { c.say(crucibled.state.Heard.Background { tasks: c.beyond.clone() }) }
+}
+
+fn Acp.woken(c: Acp) -> bool { if c.own is .Some((_, by)) { by == WOKEN } else { false } }
+
+/// Whether there is no turn that something could belong to.
+fn Acp.idle(c: Acp) -> bool { c.prompts.len() == 0 && !c.woken() }
+
+/// Begins a turn without a prompt if there is none and the agent does so.
+fn Acp.rouse(mut c: Acp, mut ids: crucibled.model.Ids) {
+    if c.idle() && c.ready && !c.interrupted && c.agent.wakes(c.prompted) { c.own = .Some((ids.next(), WOKEN)) }
+}
+
+/// There is no word that the message arrived, so the first sign of work has to do.
+fn Acp.work(mut c: Acp) {
+    c.began = true
+    if c.working { return }
+    c.working = true
+    if c.own is .Some((turn, _)) { c.say(crucibled.state.Heard.OwnTurn { turn: turn.clone() }) }
+    c.say(.Working)
+}
+
+/// Adds what had to wait for the agent to begin.
+priv fn Acp.catch_up(mut c: Acp) {
+    let .Prompt { meta } = c.steering.clone() else { return }
+    for it in move std.mem.take(mut c.unread) {
+        let id = c.prompt(it.message, meta)
+        c.added.push((id, it.message.clone()))
+    }
+}
+
+priv fn Acp.cancel(mut c: Acp) {
+    c.held = .None
+    let meta = c.agent.about_stop()
+    let more = if meta == "" { "" } else { ",\"_meta\":$meta" }
+    c.lines.push(line("\"method\":\"session/cancel\",\"params\":{\"sessionId\":${c.here()}$more}"))
+}
+
+/// Gives what this step came to.
+priv fn Acp.flush(mut c: Acp, mut out: std.bytes.Bytes) {
+    for it in c.lines { out.push_str(it) }
+    c.lines = []
+}
+
+pub fn Acp.start(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) { out.push_str(greeting(c.agent)) }
+
+pub fn Acp.send(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) {
+    c.open = true
+    c.interrupted = false
+    if c.woken() {
+        // The user was faster than the news of that turn, so the rest of it belongs to theirs.
+        c.own = .None
+        c.working = false
+        c.fading = .None
+    }
+    if c.ready { c.begin(prompt) } else { c.early.push(prompt.clone()) }
+    c.flush(mut out)
+}
+
+pub fn Acp.steer(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) {
+    if !c.ready {
+        c.early.push(prompt.clone())
+        return
+    }
+    if c.prompts.len() == 0 && c.compacting is .None {
+        // The turn is over by now, or never had a prompt. The daemon hears of a new one with the first sign of work.
+        let id = c.prompt(prompt, "")
+        let turn = if c.own is .Some((turn, _)) { turn.clone() } else { ids.next() }
+        c.own = .Some((turn, id))
+        c.flush(mut out)
+        return
+    }
+    let request: Option<u64> = .None
+    match c.steering.clone() {
+        .Prompt { meta } => {
+            if (c.began || !c.agent.mixes_prompts()) && c.compacting is .None {
+                let id = c.prompt(prompt, meta)
+                c.added.push((id, prompt.clone()))
+                c.flush(mut out)
+                return
+            }
+        },
+        .Request { method } => if prompt.images.len() == 0 {
+            request = .Some(c.request(method, "{\"sessionId\":${c.here()},\"message\":${std.json.encode(prompt.text)}}"))
+        },
+        .Joins { method } => {
+            let images: Vec<str> = []
+            for it in prompt.images { images.push(image(it)) }
+            let more = if images.len() == 0 { "" } else { ",\"content\":[${std.text.join(images, ",")}]" }
+            request = .Some(c.request(method, "{\"sessionId\":${c.here()},\"text\":${std.json.encode(prompt.text)}$more}"))
+        },
+        .None => (),
+    }
+    c.unread.push(Unread { message: prompt.clone(), request, name: .None })
+    c.flush(mut out)
+}
+
+pub fn Acp.interrupt(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    c.interrupted = true
+    if c.prompts.len() == 0 && c.compacting is .None && !c.woken() { return }
+    if c.woken() && c.prompts.len() == 0 {
+        c.fading = .Some(UNDATED)
+        c.cancel()
+    } else if c.agent.stops_late() && !c.began && c.compacting is .None {
+        if c.held is .None { c.held = .Some(UNDATED) }
+    } else { c.cancel() }
+    for it in move std.mem.take(mut c.asks) { c.lines.push(it.cancel()) }
+    c.flush(mut out)
+}
+
+/// None of these agents lets one of its tasks be stopped alone.
+pub fn Acp.stop_background(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) { }
+
+pub fn Acp.answer(mut c: Acp, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) {
+    let .Some(at) = (c.asks.find_index { it => it.native == native }) else { return }
+    out.push_str(c.asks[at].answer(answer))
+    let _ = c.asks.try_remove(at)
+}
+
+/// Whether the folder has to be looked at decides who may answer a request, and nothing else needs the files.
+pub fn Acp.read(mut c: Acp, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step needs { std.sys.Fs } {
+    c.now = now
+    c.message(line, mut ids)
+    c.flush(mut out)
+    std.mem.replace(mut c.step, crucibled.speech.Step.new())
+}
+
+priv fn Acp.message(mut c: Acp, line: [u8], mut ids: crucibled.model.Ids) needs { std.sys.Fs } {
+    let said = std.text.from_utf8_lossy(line)
+    let doc = parsed(said)
+    let message = doc.root()
+    if !message.is_object() {
+        c.step.fatal = c.agent.refused(said)
+        return
+    }
+    let none = parsed("{}")
+    let params = message.get("params") ?? none.root()
+    c.prompted = word(params, ["_meta", "promptId"])
+    let session = one(params, "sessionId")
+    if c.agent.loads_silently() && !c.ready && c.native is .None && c.spec.native is .Some(_) && session == c.spec.native { c.loading = .Some(c.now + PATIENCE) }
+    let method = word(message, ["method"])
+    if message.get("id") is .Some(id) {
+        let native = crucibled.speech.written(id)
+        match method {
+            "" => if id.as_u64() is .Some(id) { c.response(id, message, mut ids) },
+            "session/request_permission" => c.permit(native, params, mut ids),
+            "elicitation/create" | "session/elicitation" | "_session/elicitation" => c.form(native, params, mut ids),
+            _ => {
+                if c.agent.wants(method, params) is .Some(kind) {
+                    c.asked(native, kind, params, mut ids)
+                } else { c.lines.push(crucibled.acp.line("\"id\":$native,\"error\":{\"code\":-32601,\"message\":${std.json.encode("Crucible does not handle $method")}}")) }
+            },
+        }
+    } else if method != "" && session == c.native {
+        // Agents that this one starts have sessions of their own.
+        let told = c.agent.told(method, params)
+        if method == "session/update" {
+            if params.get("_meta") is .Some(meta) && c.agent.context(meta, c.model) is .Some(context) && c.context != Option.Some(context) {
+                c.context = .Some(context)
+                c.say(crucibled.state.Heard.Context(context))
+            }
+            if params.get("update") is .Some(update) { c.update(update, mut ids) }
+        }
+        c.told(told, mut ids)
+    }
+    if c.held is .Some(_) && c.began { c.cancel() }
+    if c.began && c.unread.len() > 0 && c.agent.mixes_prompts() && !c.interrupted { c.catch_up() }
+}
+
+/// What a notification of the agent's own means for the turn.
+priv fn Acp.told(mut c: Acp, told: Told, mut ids: crucibled.model.Ids) {
+    match told {
+        .None => (),
+        .Done(done) => c.done(done, mut ids),
+        .Over { prompt, answer, cost } => {
+            let doc = parsed(answer)
+            let id = std.num.parse_u64(std.text.strip_prefix(prompt, PROMPT) ?? "") catch { _ => 0u64 }
+            if c.prompts.contains(id) {
+                c.cost = c.cost + cost
+                c.response(id, doc.root(), mut ids)
+            } else if c.woken() && c.agent.wakes(prompt) {
+                c.cost = c.cost + cost
+                let usage = parsed(raw(doc.root(), ["result", "usage"]))
+                c.count(usage.root())
+                let how: crucibled.state.Ended = .Finished
+                if c.interrupted { how = .Stopped } else if doc.root().get("error") is .Some(it) { how = .Failed { error: failure(it, c.agent.name) } }
+                c.finish(how, mut ids)
+            }
+        },
+    }
+}
+
+/// Whether something goes on without a turn.
+pub fn Acp.busy(c: Acp) -> bool { c.beyond.len() > 0 }
+
+pub fn Acp.due(c: Acp) -> Option<u64> {
+    if c.held is .Some(_) { return c.held }
+    if c.fading is .Some(_) { return c.fading }
+    if c.patience is .Some(_) { return c.patience }
+    c.loading
+}
+
+priv fn is_up(at: Option<u64>, now: u64) -> bool { if at is .Some(at) { at <= now } else { false } }
+
+pub fn Acp.wake(mut c: Acp, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step {
+    c.now = now
+    if c.held == Option.Some(UNDATED) { c.held = .Some(now + PATIENCE) }
+    if c.fading == Option.Some(UNDATED) { c.fading = .Some(now + PATIENCE) }
+    if is_up(c.held, now) { c.cancel() }
+    if is_up(c.fading, now) { c.finish(.Stopped, mut ids) }
+    if is_up(c.loading, now) {
+        c.loading = .None
+        let none = parsed("{}")
+        let _ = c.opened(SESSION, none.root(), .None, mut ids)
+    }
+    if is_up(c.patience, now) {
+        // The agent does not say what its model can.
+        let _ = c.wishes.try_remove(0)
+        c.patience = .None
+        c.settle(mut ids)
+    }
+    c.flush(mut out)
+    std.mem.replace(mut c.step, crucibled.speech.Step.new())
+}

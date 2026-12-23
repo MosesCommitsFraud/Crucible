@@ -30,7 +30,7 @@ fn has_logins(k: crucibled.speech.Kind) -> bool { folder_of(k) is .Some(_) }
 
 /// Whether its program keeps one login only, so that there can be no other of its kind.
 fn is_only(k: crucibled.speech.Kind) -> bool {
-    match k { .Claude | .Codex | .Opencode | .Acp => false, _ => true }
+    match k { .Claude | .Codex | .Opencode => false, _ => true }
 }
 
 /// Names the folder with its settings, its login and its conversations, where it takes one.
@@ -60,6 +60,28 @@ fn environment(k: crucibled.speech.Kind, start: crucibled.speech.Start, spec: cr
     }
 }
 
+/// How its server lets the daemon in, if it is one: the name of the login, and the variable that says the password.
+fn login(k: crucibled.speech.Kind, version: str) -> Option<(str, str)> {
+    if k == .Opencode && !crucibled.opencode.is_first(version) { .Some((crucibled.opencode.LOGIN, crucibled.opencode.PASSWORD)) } else { .None }
+}
+
+/// Whether it can use the models that run on this computer. Those are looked for before it starts, and its version has
+/// to be known.
+fn looks_around(k: crucibled.speech.Kind) -> bool { k == .Opencode }
+
+/// What has to be looked up in files or written there before a session starts, and what else the program is started
+/// with last. `folder` is the daemon's.
+fn prepare(k: crucibled.speech.Kind, mut spec: crucibled.speech.Spec, folder: str) -> Vec<str> needs { std.sys.Fs } fails { crucibled.speech.Unready } {
+    match k {
+        .Muse => {
+            crucibled.muse.prepare(mut spec)
+            []
+        },
+        .Pi => crucibled.pi.prepare(spec, folder)?,
+        _ => [],
+    }
+}
+
 fn is_lost(k: crucibled.speech.Kind, said: str) -> bool {
     match k {
         .Claude => crucibled.claude.is_lost(said),
@@ -84,14 +106,14 @@ fn undetected(k: crucibled.speech.Kind) -> crucibled.speech.Found {
 }
 
 /// What its files say of it, before it is asked.
-fn look_in(k: crucibled.speech.Kind, place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } {
+fn look_in(k: crucibled.speech.Kind, start: crucibled.speech.Start, place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } {
     match k {
         .Claude => crucibled.claude.look(place, mut found),
         .Codex => crucibled.codex.look(place, mut found),
         .Opencode => crucibled.opencode.look(place, mut found),
         .Muse => crucibled.muse.look(place, mut found),
         .Pi => crucibled.pi.look(place, mut found),
-        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.look(k, place, mut found),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.look(k, start, place, mut found),
     }
 }
 
@@ -108,26 +130,26 @@ fn ask(k: crucibled.speech.Kind, start: crucibled.speech.Start, stage: u64, foun
 }
 
 /// All that it said to a question.
-fn told(k: crucibled.speech.Kind, stage: u64, said: str, mut found: crucibled.speech.Found) {
+fn told(k: crucibled.speech.Kind, start: crucibled.speech.Start, stage: u64, said: str, mut found: crucibled.speech.Found) {
     match k {
         .Claude => crucibled.claude.told(stage, said, mut found),
         .Codex => crucibled.codex.told(stage, said, mut found),
         .Opencode => crucibled.opencode.told(stage, said, mut found),
         .Muse => crucibled.muse.told(stage, said, mut found),
         .Pi => crucibled.pi.told(stage, said, mut found),
-        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.told(k, stage, said, mut found),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.told(k, start, stage, said, mut found),
     }
 }
 
-/// A line of what it says to one. True once enough is known.
-fn hear(k: crucibled.speech.Kind, stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool {
+/// A line of what it says to one, or nothing when the time is up that was asked for. True once enough is known.
+fn hear(k: crucibled.speech.Kind, start: crucibled.speech.Start, stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool {
     match k {
         .Claude => crucibled.claude.hear(stage, line, mut found, mut out),
         .Codex => crucibled.codex.hear(stage, line, mut found, mut out),
         .Opencode => crucibled.opencode.hear(stage, line, mut found, mut out),
         .Muse => crucibled.muse.hear(stage, line, mut found, mut out),
         .Pi => crucibled.pi.hear(stage, line, mut found, mut out),
-        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.hear(k, stage, line, mut found, mut out),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.hear(k, start, stage, line, mut found, mut out),
     }
 }
 
@@ -141,6 +163,11 @@ fn sign_in(k: crucibled.speech.Kind, start: crucibled.speech.Start, found: cruci
         .Pi => crucibled.pi.sign_in(found),
         .Antigravity | .Fx | .Grok | .Kiro | .Acp => crucibled.acp.sign_in(k, start, found),
     }
+}
+
+/// What it finds in its environment then besides the usual.
+fn sign_in_environment(k: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found) -> Vec<str> {
+    match k { .Acp => crucibled.acp.sign_in_environment(start, found), _ => [] }
 }
 
 /// How it is asked to forget its login, if it can be. What it says then is a stage of its own, [[crucibled.speech.LEAVING]].
@@ -166,19 +193,19 @@ enum Dialect {
     Pi(crucibled.pi.Pi),
 }
 
-/// `limits` are what the account has told before.
-fn Dialect.new(k: crucibled.speech.Kind, spec: crucibled.speech.Spec, limits: Vec<crucibled.model.Limit>) -> Dialect {
+fn Dialect.new(k: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found, spec: crucibled.speech.Spec) -> Dialect {
     match k {
         .Claude => {
             let it = crucibled.claude.Claude.new(spec)
-            it.knows(limits)
+            it.knows(found.limits)
             .Claude(it)
         },
         .Codex => .Codex(crucibled.codex.Codex.new(spec)),
-        .Opencode => .Opencode(crucibled.opencode.OpenCode.new(spec)),
+        // Its first version speaks the common protocol.
+        .Opencode => if crucibled.opencode.is_first(spec.around.version) { .Acp(crucibled.acp.Acp.new(k, start, found, spec)) } else { .Opencode(crucibled.opencode.OpenCode.new(spec)) },
         .Muse => .Muse(crucibled.muse.Muse.new(spec)),
         .Pi => .Pi(crucibled.pi.Pi.new(spec)),
-        .Antigravity | .Fx | .Grok | .Kiro | .Acp => .Acp(crucibled.acp.Acp.new(k, spec)),
+        .Antigravity | .Fx | .Grok | .Kiro | .Acp => .Acp(crucibled.acp.Acp.new(k, start, found, spec)),
     }
 }
 
@@ -362,7 +389,7 @@ fn Dialect.answer(mut d: Dialect, now: u64, mut ids: crucibled.model.Ids, mut ou
     }
 }
 
-fn Dialect.read(mut d: Dialect, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step {
+fn Dialect.read(mut d: Dialect, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step needs { std.sys.Fs } {
     let step = crucibled.speech.Step.new()
     d = match move std.mem.replace(mut d, .None) {
         .None => .None,

@@ -1,0 +1,59 @@
+/// The models of Ollama on this computer, offered to OpenCode as a provider of their own. OpenCode reaches Ollama's server
+/// over its OpenAI-like interface; nothing is written to OpenCode's own settings.
+namespace crucibled.opencode
+
+/// The provider's name in OpenCode, apart from any `ollama` the user set up there.
+const PROVIDER: str = "crucible-ollama"
+/// Settings that OpenCode finds in its environment.
+const CONTENT: str = "OPENCODE_CONFIG_CONTENT"
+
+/// Where Ollama's server listens, by `OLLAMA_HOST` as Ollama reads it, always on this computer.
+pub fn address(host: str) -> str {
+    let host = std.text.trim(host).clone()
+    if host == "" { return "127.0.0.1:11434" }
+    while std.text.starts_with(host, "http://") { host = host[7..host.len()].clone() }
+    while std.text.ends_with(host, "/") { host = host[0..host.len() - 1].clone() }
+    let (name, port) = (host.clone(), "11434")
+    if std.text.contains(host, ":") {
+        let at = std.text.rfind(host, ":") catch { std.NotFound { .. } => 0 }
+        name = host[0..at].clone()
+        port = host[at + 1..host.len()].clone()
+    }
+    "${if name == "" || name == "0.0.0.0" { "127.0.0.1" } else { name }}:$port"
+}
+
+/// The names of the models in Ollama's answer.
+pub fn models_here(answer: str) -> Vec<str> {
+    let doc = crucibled.wire.parsed(answer)
+    let all: Vec<str> = []
+    if doc.root().get("models") is .Some(models) && models.is_array() {
+        for i in 0..models.len() { if models.at(i) is .Some(it) && it.get("name") is .Some(name) && name.as_str() is .Some(name) { all.push(name) } }
+    }
+    all
+}
+
+/// What offers these models beside the `settings` that are to be given already.
+fn offered(local: crucibled.speech.Local, settings: str) -> Vec<str> {
+    if local.models.len() == 0 { return if settings == "" { [] } else { ["$CONTENT=$settings"] } }
+    let models: Vec<(str, str)> = []
+    for it in local.models { crucibled.wire.set(mut models, it, "{\"name\":${std.json.encode("$it (Ollama)")}}") }
+    let provider = crucibled.wire.object([
+        ("npm", "\"@ai-sdk/openai-compatible\""),
+        ("name", "\"Ollama (Crucible)\""),
+        ("options", "{\"baseURL\":${std.json.encode("http://${local.address}/v1")}}"),
+        ("models", crucibled.wire.object(models)),
+    ])
+    let all = crucibled.wire.fields(crucibled.wire.parsed(settings).root())
+    all.push(("provider", "{\"$PROVIDER\":$provider}"))
+    ["$CONTENT=${crucibled.wire.object(all)}"]
+}
+
+test "the models are read from Ollama's answer" {
+    assert models_here("{\"models\":[{\"name\":\"qwen2.5-coder:7b\",\"size\":4683073184},{\"name\":\"llama3.2:latest\"}]}") == ["qwen2.5-coder:7b", "llama3.2:latest"]
+    assert models_here("not json").len() == 0
+}
+
+test "Ollama is asked on this computer" {
+    assert address("") == "127.0.0.1:11434" && address("0.0.0.0:9000") == "127.0.0.1:9000"
+    assert address("http://localhost:11434/") == "localhost:11434" && address("localhost") == "localhost:11434"
+}

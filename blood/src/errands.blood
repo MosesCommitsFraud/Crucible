@@ -5,20 +5,61 @@ namespace crucibled.errands
 /// `known` is what the loop knows that is needed for it.
 pub struct Errand { pub client: u64, pub id: u64, pub call: str, pub payload: std.bytes.Bytes, pub known: Known }
 
-pub enum Known { Nothing, Secrets(Vec<crucibled.agents.SecretReference>), Server(crucibled.servers.Wanted), Looks(Vec<crucibled.watch.Look>) }
+pub enum Known {
+    Nothing,
+    Server(crucibled.servers.Wanted),
+    /// Threads whose pull requests are looked at.
+    Looks(Vec<crucibled.watch.Look>),
+    Secrets(Vec<crucibled.agents.SecretReference>),
+    /// What is being said, the latest first, with its place.
+    Fresh(Vec<(i64, crucibled.model.Item)>),
+    /// The agents that the user has from the registry.
+    Registered(Vec<str>),
+    Costs { sources: Vec<crucibled.history.Source>, prices: crucibled.agents.Prices },
+    Dropped(crucibled.storage.Dropped),
+    Bygone(crucibled.bygone.Asked),
+    Files(Vec<crucibled.model.Attachment>),
+}
 
 /// So many are done at the same time.
 pub const MOST: u64 = 8
 
 /// Takes in what a client asked, if it is something for them. With `within`, another repository of the project is meant.
-pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: Option<str>, mut engine: crucibled.engine.Engine) -> Option<Errand>
+pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: Option<str>, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> Option<Errand>
     needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
-    let kept = std.bytes.Bytes.new()
-    kept.push_bytes(payload)
     let known: Known = match asked.call {
         "quotas" | "add_quota" | "remove_quota" | "secret_stores" | "check_secret" | "keep_key" => .Nothing,
+        "storage" | "clear" | "clean_storage" | "remove_leftover" | "last_storage" | "attach" => .Nothing,
+        "run" => {
+            let body = asked.message.field("body")?
+            let command = body.field("command")?.as_str()?
+            if command != "send" && command != "change_queued" { return .None }
+            let .Some(all) = body.opt_field("attachments")? else { return .None }
+            let files = all.decode<Vec<crucibled.model.Attachment>>()?
+            // A large document takes a while, which nothing else should have to wait for.
+            if !crucibled.documents.has_new("${engine.folder}\\attachments", files) { return .None }
+            .Files(files)
+        },
+        "known_projects" | "bring_threads" | "agent_sessions" | "bring_session" | "forget_session" => {
+            let (project, root) = ("", "")
+            if asked.call != "known_projects" {
+                let named = asked.message.field("project")?.as_str()?
+                project = crucibled.model.id(named) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") }
+                root = engine.project_place(project)?.folder.clone()
+            }
+            let place = agents.temporary()
+            .Bygone(crucibled.bygone.Asked { workers: agents.workers(), project, root, home: engine.home.clone(), temporary: place })
+        },
+        "search_threads" => .Fresh(engine.unsorted()?),
+        "spent" | "spent_elsewhere" | "count_elsewhere" => .Costs { sources: agents.sources(), prices: agents.accounts.prices() },
+        "acp_agents" | "fetch_acp" => .Registered(agents.registered()),
+        "add_account" => {
+            if asked.message.opt_field("acp")? is .Some(it) && it.field("from")?.as_str()? == "registry" { .Nothing } else { return .None }
+        },
         _ => if crucibled.servers.is_about(asked.call) is .Some(of) { .Server(engine.wanted(asked, of, within)?) } else { return .None },
     }
+    let kept = std.bytes.Bytes.new()
+    kept.push_bytes(payload)
     .Some(Errand { client, id: asked.id, call: asked.call.clone(), payload: kept, known })
 }
 
@@ -30,6 +71,14 @@ pub fn Errand.read(all: Vec<crucibled.agents.SecretReference>) -> Errand {
 /// Asks about the pull requests of these threads, one after the other.
 pub fn Errand.look(all: Vec<crucibled.watch.Look>) -> Errand {
     Errand { client: 0, id: 0, call: "look_at_pulls", payload: std.bytes.Bytes.new(), known: .Looks(all.clone()) }
+}
+
+/// Something that nobody asked for.
+pub fn Errand.own(call: str) -> Errand { Errand { client: 0, id: 0, call: call.clone(), payload: std.bytes.Bytes.new(), known: .Nothing } }
+
+/// The worktree of a thread that is gone goes too, if nothing is lost with it.
+pub fn Errand.drop(it: crucibled.storage.Dropped) -> Errand {
+    Errand { client: 0, id: 0, call: "drop_worktree", payload: std.bytes.Bytes.new(), known: .Dropped(it.clone()) }
 }
 
 /// One of them. Ends when there is nothing more to be done and nothing will come.
@@ -95,6 +144,112 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "open_pull" => if e.known is .Server(wanted) { crucibled.servers.open_pull(common, wanted, asked, e.id, mut out)? },
         "look_at_pulls" => if e.known is .Looks(all) && all.len() > 0 {
             return .Looked { thread: all[0].thread.clone(), seen: all[0].seen(common), rest: all[1..all.len()].to_vec() }
+        },
+        "last_storage" => crucibled.storage.said(common, mut out, e.id)?,
+        "storage" => {
+            crucibled.storage.measure(common)?
+            crucibled.storage.said(common, mut out, e.id)?
+        },
+        "clear" => {
+            crucibled.storage.clean_unused(common)?
+            crucibled.storage.said(common, mut out, e.id)?
+        },
+        "clean_storage" => {
+            let bytes = crucibled.storage.clean(common, asked.field("path")?.as_str()?, false)?
+            crucibled.messages.said(mut out, e.id, "cleaned", [("bytes", "$bytes")])?
+        },
+        "remove_leftover" => {
+            let unsaved = crucibled.storage.remove_leftover(common, asked.field("path")?.as_str()?, asked.opt_bool("discard")? ?? false)?
+            crucibled.messages.said(mut out, e.id, "removed_worktree", [("unsaved", std.json.encode(unsaved))])?
+        },
+        "run" => {
+            if e.known is .Files(files) { crucibled.documents.prepare(common, files) }
+            return .Go(e.payload.clone())
+        },
+        "attach" => {
+            let written = asked.field("data")?.as_str()?
+            let data = std.enc.base64_decode_vec(written, .Standard) catch { std.Malformed { .. } => fail crucibled.invalid("the file is not written as base64") }
+            let kept = crucibled.pictures.keep(common.folder, asked.field("name")?.as_str()?, data, asked.opt_bool("whole")? ?? false, asked.opt_bool("file")? ?? false)?
+            crucibled.messages.said(mut out, e.id, "attached", [("attachment", std.json.encode(kept))])?
+        },
+        "known_projects" => {
+            if e.known is .Bygone(it) { crucibled.messages.said(mut out, e.id, "known_projects", [("projects", std.json.encode(crucibled.bygone.projects(common, it)?))])? }
+        },
+        "bring_threads" => {
+            let .Bygone(it) = e.known else { return .Nothing }
+            let (stories, failed) = crucibled.bygone.stories(common, it)?
+            crucibled.messages.said(mut out, e.id, "brought", [("threads", "${stories.len()}"), ("failed", "$failed")])?
+            return .Brought(stories)
+        },
+        "agent_sessions" => {
+            let .Bygone(it) = e.known else { return .Nothing }
+            let (all, next) = crucibled.bygone.sessions(common, it, asked.field("account")?.as_str()?, asked.opt_str("after")?)?
+            crucibled.messages.said(mut out, e.id, "agent_sessions", [("sessions", std.json.encode(all)), ("next", std.json.encode(next))])?
+        },
+        "bring_session" => {
+            let .Bygone(it) = e.known else { return .Nothing }
+            let story = crucibled.bygone.pick(common, it, asked.field("account")?.as_str()?, asked.field("session")?.decode<crucibled.acp.Listed>()?)?
+            crucibled.messages.said(mut out, e.id, "brought", [("threads", if story is .Some(_) { "1" } else { "0" }), ("failed", "0")])?
+            if story is .Some(story) { return .Brought([story]) }
+        },
+        "forget_session" => {
+            let .Bygone(it) = e.known else { return .Nothing }
+            crucibled.bygone.forget(common, it, asked.field("account")?.as_str()?, asked.field("session")?.as_str()?)?
+            crucibled.messages.said(mut out, e.id, "done", [])?
+        },
+        "tidy" => crucibled.rounds.tidy(common)?,
+        "measure" => crucibled.storage.measure(common)?,
+        "drop_worktree" => { if e.known is .Dropped(it) { crucibled.storage.drop(common, it) } },
+        "search_threads" => {
+            let among: Option<Vec<str>> = .None
+            if asked.opt_field("among")? is .Some(list) {
+                let all: Vec<str> = []
+                while list.next_elem()? is .Some(it) {
+                    let id = it.as_str()?
+                    all.push(crucibled.model.id(id) catch { std.Malformed { .. } => fail crucibled.invalid("malformed control message: an id is none") })
+                }
+                among = .Some(all)
+            }
+            let fresh: Vec<(i64, crucibled.model.Item)> = if e.known is .Fresh(all) { all.clone() } else { [] }
+            let (lines, cut) = crucibled.said.search(common, asked.field("words")?.as_str()?, among, fresh)?
+            crucibled.messages.said(mut out, e.id, "said", [("lines", std.json.encode(lines)), ("cut", std.json.encode(cut))])?
+        },
+        "spent" | "spent_elsewhere" | "count_elsewhere" => {
+            let .Costs { sources, prices } = e.known else { return .Nothing }
+            let since = asked.field("since")?.as_u64()?
+            if e.call == "spent" {
+                let (turns, workers) = (crucibled.said.turns(common, since)?, crucibled.said.workers(common)?)
+                let counted = crucibled.prices.spent(turns, workers, sources, prices, crucibled.listed.now(common))
+                if counted.listed { crucibled.listed.use(common) }
+                if crucibled.listed.ask(common, counted.unpriced, crucibled.engine.now()) { counted = crucibled.prices.spent(turns, workers, sources, prices, crucibled.listed.now(common)) }
+                crucibled.messages.said(mut out, e.id, "spent", [("turns", std.json.encode(counted.all))])?
+                return .Nothing
+            }
+            let allow: Option<(str, bool)> = if e.call == "count_elsewhere" { .Some((asked.field("account")?.as_str()?, asked.field("allowed")?.as_bool()?)) } else { .None }
+            let others = sources.filter { it => !it.inner }
+            let own = crucibled.said.natives(common)?
+            let now = crucibled.engine.now()
+            let (records, uses) = crucibled.elsewhere.spent(common, others, own, prices, since, now, allow)?
+            if uses.listed { crucibled.listed.use(common) }
+            if crucibled.listed.ask(common, uses.unpriced, now) { uses = crucibled.elsewhere.spent(common, others, own, prices, since, now, .None)?.1 }
+            crucibled.messages.said(mut out, e.id, "spent_elsewhere", [("records", std.json.encode(records)), ("uses", std.json.encode(uses.all))])?
+        },
+        "acp_agents" | "fetch_acp" => {
+            let registry = crucibled.registry.latest(common, crucibled.engine.now())?
+            let agents: Vec<crucibled.registry.Listed> = []
+            if e.call == "fetch_acp" {
+                let agent = asked.field("agent")?.as_str()?
+                crucibled.registry.install(common, registry, agent)?
+                agents.push(registry.listed(agent)?)
+            } else if e.known is .Registered(all) { agents = registry.search(asked.opt_str("query")? ?? "", all) }
+            crucibled.messages.said(mut out, e.id, "acp_agents", [("agents", std.json.encode(agents))])?
+        },
+        "add_account" => {
+            let registry = crucibled.registry.latest(common, crucibled.engine.now())?
+            // The user may have the program elsewhere.
+            let own = asked.opt_field("setup")? is .Some(setup) && std.text.trim(setup.opt_str("program")? ?? "") != ""
+            if !own { crucibled.registry.install(common, registry, asked.field("acp")?.field("agent")?.as_str()?)? }
+            return .Registry { said: registry, again: .Some(e.payload.clone()) }
         },
         "read_secrets" => {
             if e.known is .Secrets(all) { crucibled.secrets.read(common, all) }

@@ -220,8 +220,22 @@ pub struct Account {
 }
 
 fn Account.start(a: Account) -> crucibled.speech.Start {
-    if a.added is .Some(it) { return it.start.clone() }
-    crucibled.speech.Start.none()
+    let .Some(it) = a.added else { return crucibled.speech.Start.none() }
+    // An agent that is not known is called like its account.
+    let start = crucibled.speech.Start { name: a.name.clone(), method: "", ..it.start.clone() }
+    let doc = std.json.Doc.parse(it.source) catch { std.json.Bad { .. } => return start }
+    if crucibled.speech.text(doc.root(), "from") == "registry" { start.method = crucibled.speech.text(doc.root(), "method") }
+    start
+}
+
+/// What its agent is called in messages.
+fn Account.agent(a: Account) -> str { if a.added is .Some(_) { a.name.clone() } else { name_of(a.kind).clone() } }
+
+/// Its id in the registry, if the user has it from there.
+fn Account.registered(a: Account) -> Option<str> {
+    let .Some(it) = a.added else { return .None }
+    let doc = std.json.Doc.parse(it.source) catch { std.json.Bad { .. } => return .None }
+    if crucibled.speech.text(doc.root(), "from") == "registry" { .Some(crucibled.speech.text(doc.root(), "agent")) } else { .None }
 }
 
 priv fn Account.is_common(a: Account) -> bool { a.kind == .Claude || a.kind == .Codex || a.kind == .Opencode }
@@ -233,7 +247,7 @@ fn Account.problem(a: Account) -> Option<str> {
             if it.known is .Refused { return .Some("${it.name} could not be read from ${it.called}. Check its settings and that it is unlocked") }
         }
     }
-    if a.program is .None { return .Some("${name_of(a.kind)} is not installed") }
+    if a.program is .None { return .Some("${a.agent()} is not installed") }
     a.found.problem.clone()
 }
 
@@ -378,6 +392,9 @@ fn Account.shadow(a: Account, places: Places) -> Option<(str, str)> {
     }
     .Some((if home != "" { places.expanded(home) } else { usual }, places.expanded(shadow)))
 }
+
+/// Whether another login has its conversations as well.
+fn Account.shares(a: Account, places: Places) -> bool { a.own && a.shadow(places) is .Some(_) }
 
 pub fn Accounts.get(a: Accounts, id: str) -> Option<Account> {
     for it in a.all { if it.id == id { return .Some(it.clone()) } }
@@ -641,16 +658,17 @@ fn variable(it: str) -> (str, str) {
     (it[0..at].clone(), it[at + 1..it.len()].clone())
 }
 
-/// The usual environment, with `more` instead of what has the same name there.
+/// The usual environment, with `more` instead of what has the same name there. A name after `-` is left out, unless it is
+/// also in `more` itself.
 pub fn Places.with(p: Places, more: Vec<(str, str)>) -> Vec<str> {
     let all: Vec<str> = []
     for it in p.environment {
         let name = std.text.lower(std.text.split(it, "=")[0])
-        if (more.find_index { one => std.text.lower(one.0) == name }) is .None { all.push(it.clone()) }
+        if (more.find_index { one => std.text.lower(one.0) == name || std.text.lower(one.0) == "-$name" }) is .None { all.push(it.clone()) }
     }
     for at in 0..more.len() {
         let (name, value) = more[at].clone()
-        let again = false
+        let again = std.text.starts_with(name, "-")
         for later in at + 1..more.len() { if std.text.lower(more[later].0) == std.text.lower(name) { again = true } }
         if !again { all.push("$name=$value") }
     }

@@ -1,7 +1,13 @@
-/// `crucibled.log`, for what happens seldom.
+/// `crucibled.log`, for what happens seldom, and the one before it.
 namespace crucibled.log
 
+priv const LARGEST: u64 = 4_194_304
+
+/// Where the one before is.
+pub fn old(path: str) -> str { if std.text.ends_with(path, ".log") { "${path[0..path.len() - 4]}.old.log" } else { "$path.old.log" } }
+
 pub fn note(path: str, text: str) needs { std.sys.Fs, std.sys.Clock } {
+    try { if std.sys.Fs.stat(path)?.len > LARGEST { std.sys.Fs.rename(path, old(path))? } } catch { std.sys.IoError { .. } => () }
     try {
         let file: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Append)?
         defer std.sys.Fs.close_quiet(move file)

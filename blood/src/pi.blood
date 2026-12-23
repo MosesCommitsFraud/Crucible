@@ -1,40 +1,518 @@
-/// The language of Pi. Not written yet.
+/// The language of Pi: a session is one process in its RPC mode, which talks in lines of JSON. As in Rust (`crates/pi`).
 namespace crucibled.pi
 
 pub const NAME: str = "Pi"
 
-pub fn arguments(spec: crucibled.speech.Spec) -> Vec<str> { [] }
-/// What it finds in its environment besides the usual, as `NAME=value`.
-pub fn environment(spec: crucibled.speech.Spec) -> Vec<str> { [] }
-
-pub struct Pi {
-    priv spec: crucibled.speech.Spec,
+pub fn arguments(spec: crucibled.speech.Spec) -> Vec<str> {
+    let all: Vec<str> = ["--mode", "rpc"]
+    if spec.from is .Some(from) { all.append_move(["--fork", from.native.clone()]) } else if spec.native is .Some(native) { all.append_move(["--session", native.clone()]) }
+    all
 }
 
-pub fn Pi.new(spec: crucibled.speech.Spec) -> Pi { Pi { spec: spec.clone() } }
+/// What it finds in its environment besides the usual, as `NAME=value`: what the extension has to know.
+pub fn environment(spec: crucibled.speech.Spec) -> Vec<str> {
+    let servers: Vec<str> = []
+    for it in spec.servers { servers.push(named(it.server(), it.name)) }
+    if spec.crucible is .Some(it) { servers.push(named(it.server(), crucibled.speech.CRUCIBLE)) }
+    ["CRUCIBLE_PI={\"asks\":${spec.mode != .Full},\"servers\":${crucibled.wire.list(servers)},\"note\":${std.json.encode(spec.note)}}"]
+}
 
-pub fn Pi.start(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) { }
-pub fn Pi.send(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) { }
-pub fn Pi.steer(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) { }
-pub fn Pi.interrupt(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) { }
+priv fn named(server: str, name: str) -> str {
+    let all = crucibled.wire.fields(crucibled.wire.parsed(server).root())
+    crucibled.wire.set(mut all, "name", std.json.encode(name))
+    crucibled.wire.object(all)
+}
+
+/// What an answer is about.
+enum Want {
+    /// The places in the session that is branched off.
+    Places,
+    Branch,
+    State,
+    Models,
+    Model,
+    Effort,
+    Commands,
+    /// Where the session is before the first turn.
+    Leaf,
+    /// Whether the message was added to a running turn.
+    Prompt { added: bool, command: bool },
+    Compact,
+    Stop,
+    /// Whether it is through, unless something happened since.
+    Idle { round: u64 },
+    /// Where the session is after the turn.
+    End,
+    /// Nothing that matters.
+    Nothing,
+}
+
+struct Asked { id: u64, want: Want }
+
+/// A part of the answer that is still being written.
+priv struct Writing { at: u64, id: str, text: str, thinking: bool }
+
+priv fn Writing.kind(w: Writing, done: bool) -> crucibled.model.ItemKind {
+    if w.thinking { .Thinking { text: w.text.clone(), done } } else { .Text { text: w.text.clone() } }
+}
+
+struct Call { name: str, id: str, tool: crucibled.model.Tool }
+
+/// A message, and whether it belongs to a running turn.
+priv struct Held { prompt: crucibled.speech.Prompt, added: bool }
+
+/// How long it gets for what it does not have to do, in milliseconds.
+priv const PATIENCE: u64 = 3_000
+/// When to ask again whether it is through.
+priv const AGAIN: u64 = 500
+
+pub struct Pi {
+    spec: crucibled.speech.Spec,
+    /// The time, as it was told last.
+    now: u64,
+    priv last: u64,
+    priv asked: Vec<Asked>,
+    native: Option<str>,
+    /// Whether it said which models it has, and what is known of them: the name, the maker and the id.
+    listed: bool,
+    models: Vec<(str, str, str)>,
+    /// What it uses now: the maker and the id.
+    model: (str, str),
+    effort: Option<str>,
+    window: Option<u64>,
+    /// The place of the session after the last turn.
+    leaf: Option<str>,
+    ready: bool,
+    early: Vec<crucibled.speech.Prompt>,
+    /// Whether the user waits for the end of a turn.
+    open: bool,
+    /// A turn that nobody asked for.
+    priv own: Option<str>,
+    priv working: bool,
+    /// Whether it did anything since the turn began.
+    priv began: bool,
+    /// It said that it is through.
+    priv settled: bool,
+    /// Counts what makes an answer to `Idle` outdated.
+    priv round: u64,
+    priv again: Option<u64>,
+    /// When the turn is over at the latest.
+    priv ending: Option<u64>,
+    interrupted: bool,
+    /// Why the last answer of the model failed.
+    priv failure: Option<str>,
+    /// It takes no messages meanwhile.
+    priv compacting: bool,
+    priv held: Vec<Held>,
+    priv writing: Vec<Writing>,
+    calls: Vec<Call>,
+    asks: Vec<Ask>,
+    priv used: crucibled.model.Usage,
+    priv cost: f64,
+    priv context: Option<crucibled.model.Context>,
+}
+
+pub fn Pi.new(spec: crucibled.speech.Spec) -> Pi {
+    Pi {
+        spec: spec.clone(), now: 0, last: 0, asked: [], native: .None, listed: false, models: [], model: ("", ""), effort: .None, window: .None, leaf: .None, ready: false,
+        early: [], open: false, own: .None, working: false, began: false, settled: false, round: 0, again: .None, ending: .None, interrupted: false, failure: .None,
+        compacting: false, held: [], writing: [], calls: [], asks: [], used: crucibled.model.Usage.new(), cost: 0.0, context: .None,
+    }
+}
+
+/// Asks something. `more` are further fields.
+fn Pi.ask(mut c: Pi, move want: Want, kind: str, more: Vec<(str, str)>, mut out: std.bytes.Bytes) {
+    c.last += 1
+    c.asked.push(Asked { id: c.last, want })
+    let all: Vec<(str, str)> = [("id", "\"crucible-${c.last}\""), ("type", std.json.encode(kind))]
+    all.append_cloned(more)
+    out.push_str("${crucibled.wire.object(all)}\n")
+}
+
+fn Pi.is_running(c: Pi) -> bool { c.open || c.own is .Some(_) }
+
+fn Pi.submit(mut c: Pi, prompt: crucibled.speech.Prompt, added: bool, mut out: std.bytes.Bytes) {
+    if c.compacting { return c.held.push(Held { prompt: prompt.clone(), added }) }
+    c.round += 1
+    let words = std.text.trim(prompt.text)
+    let all = std.text.split_whitespace(words)
+    if prompt.images.len() == 0 && all.len() > 0 && all[0] == crucibled.state.COMPACT {
+        let more: Vec<(str, str)> = []
+        let rest = std.text.trim(words[all[0].len()..words.len()])
+        if rest != "" { more.push(("customInstructions", std.json.encode(rest))) }
+        c.compacting = true
+        return c.ask(.Compact, "compact", more, mut out)
+    }
+    // One sent while it works is read at the next chance, and begins a turn otherwise.
+    let more: Vec<(str, str)> = [("message", std.json.encode(prompt.text)), ("streamingBehavior", "\"steer\"")]
+    if prompt.images.len() > 0 {
+        let images: Vec<str> = []
+        for it in prompt.images { images.push("{\"type\":\"image\",\"mimeType\":\"${it.media}\",\"data\":\"${it.data}\"}") }
+        more.push(("images", crucibled.wire.list(images)))
+    }
+    c.ask(.Prompt { added, command: std.text.starts_with(words, "/") }, "prompt", more, mut out)
+}
+
+/// Asks whether it is through, which only counts if nothing happens until it answers.
+priv fn Pi.check(mut c: Pi, mut out: std.bytes.Bytes) {
+    if !c.is_running() || c.ending is .Some(_) { return }
+    c.again = .None
+    c.round += 1
+    c.ask(.Idle { round: c.round }, "get_state", [], mut out)
+}
+
+priv fn Pi.response(mut c: Pi, message: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    let name = std.text.strip_prefix(text(message, "id"), "crucible-") catch { std.NotFound { .. } => return }
+    let id = std.text.parse_u64(name) catch { _ => return }
+    let .Some(at) = c.asked.find_index { it => it.id == id } else { return }
+    let .Some(asked) = c.asked.try_remove(at) else { return }
+    let nothing = crucibled.wire.parsed("null")
+    let data = message.get("data") ?? nothing.root()
+    let error: Option<str> = .None
+    if !crucibled.speech.is_true(message, "success") {
+        let said = text(message, "error")
+        error = .Some(if said == "" { "Pi refused it without a reason" } else { said })
+    }
+    match asked.want {
+        .Nothing => (),
+        .Prompt { added, command } => {
+            if error is .Some(error) {
+                // Only that message is lost, the turn goes on.
+                if added && c.began { return c.notice(error, mut ids, mut step) }
+                c.failure = .Some(error)
+                return c.end(mut out)
+            }
+            let handled = text(data, "disposition") == "handled" || !crucibled.wire.has(data, "disposition") && command
+            if c.settled || handled && !c.began { c.check(mut out) }
+        },
+        .Compact => {
+            c.free(mut out)
+            if error is .Some(error) && !c.interrupted {
+                c.failure = .Some(error)
+                c.end(mut out)
+            } else { c.check(mut out) }
+        },
+        .Stop => c.check(mut out),
+        .Idle { round } => {
+            if round != c.round || c.ending is .Some(_) { return }
+            let waiting = c.asked.any({ it => it.want is .Prompt { .. } || it.want is .Compact })
+            let busy = crucibled.speech.is_true(data, "isStreaming") || crucibled.speech.is_true(data, "isCompacting") || crucibled.speech.number(data, "pendingMessageCount") > 0
+            if error is .None && (waiting || busy) {
+                c.again = .Some(c.now + AGAIN)
+                return
+            }
+            c.moved(data, mut step)
+            c.end(mut out)
+        },
+        .End => {
+            let leaf = data.get("leafId")
+            let at: Option<str> = if leaf is .Some(it) { it.as_str() } else { .None }
+            if at is .Some(_) { c.leaf = at.clone() }
+            c.finish(at, mut ids, mut out, mut step)
+        },
+        _ => c.opened(asked.want, data, error, mut ids, mut out, mut step),
+    }
+}
+
+/// Messages may go out again.
+priv fn Pi.free(mut c: Pi, mut out: std.bytes.Bytes) {
+    c.compacting = false
+    for it in move std.mem.take(mut c.held) { c.submit(it.prompt, it.added, mut out) }
+}
+
+/// The turn is over but for the place it ended at.
+priv fn Pi.end(mut c: Pi, mut out: std.bytes.Bytes) {
+    if !c.is_running() || c.ending is .Some(_) { return }
+    let more: Vec<(str, str)> = []
+    if c.leaf is .Some(leaf) { more.push(("since", std.json.encode(leaf))) }
+    c.ending = .Some(c.now + PATIENCE)
+    c.ask(.End, "get_entries", more, mut out)
+}
+
+fn Pi.finish(mut c: Pi, leaf: Option<str>, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    c.ending = .None
+    c.again = .None
+    if !c.is_running() { return }
+    c.close(mut step)
+    if c.own is .Some(_) { c.work(mut step) }
+    for ask in move std.mem.take(mut c.asks) { ask.cancel(mut out) }
+    for call in move std.mem.take(mut c.calls) {
+        step.heard.push(.Item { id: call.id.clone(), kind: .Tool(crucibled.model.Tool { state: if c.interrupted { .Cancelled } else { .Failed }, ..call.tool.clone() }) })
+    }
+    let failure = std.mem.replace(mut c.failure, Option.None)
+    let how: crucibled.state.Ended = if c.interrupted { .Stopped } else if failure is .Some(why) { .Failed { error: why.clone() } } else { .Finished }
+    let usage = std.mem.replace(mut c.used, crucibled.model.Usage.new())
+    if c.cost > 0.0 { usage.cost = .Some(c.cost) }
+    c.cost = 0.0
+    usage.context = c.context
+    c.open = false
+    c.working = false
+    c.began = false
+    c.settled = false
+    if leaf is .Some(at) { step.heard.push(.Reached { at: at.clone() }) }
+    step.heard.push(if std.mem.replace(mut c.own, Option.None) is .Some(turn) {
+        crucibled.state.Heard.OwnTurnEnded { turn: turn.clone(), how, usage: .Some(usage) }
+    } else { crucibled.state.Heard.TurnEnded { how, usage: .Some(usage) } })
+}
+
+fn Pi.work(mut c: Pi, mut step: crucibled.speech.Step) {
+    if c.working { return }
+    c.working = true
+    if c.own is .Some(turn) { step.heard.push(.OwnTurn { turn: turn.clone() }) }
+    step.heard.push(.Working)
+}
+
+fn Pi.notice(mut c: Pi, text: str, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    if !c.is_running() || std.text.trim(text) == "" { return }
+    c.work(mut step)
+    step.heard.push(.Item { id: ids.next(), kind: .Notice { text: text.clone() } })
+}
+
+/// Ends the parts that are being written.
+priv fn Pi.close(mut c: Pi, mut step: crucibled.speech.Step) {
+    for it in move std.mem.take(mut c.writing) { if it.thinking { step.heard.push(.Item { id: it.id.clone(), kind: it.kind(true) }) } }
+}
+
+priv fn Pi.write(mut c: Pi, piece: std.json.DocNode, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let at = crucibled.speech.number(piece, "contentIndex")
+    let kind = text(piece, "type")
+    let thinking = std.text.starts_with(kind, "thinking_")
+    if !thinking && !std.text.starts_with(kind, "text_") { return }
+    let known = c.writing.find_index { it => it.at == at }
+    let from: u64 = if thinking { 9 } else { 5 }
+    match kind[from..kind.len()] {
+        // After a lost connection it begins again, and what it wrote before does not count.
+        "start" => if known is .Some(known) {
+            c.writing[known].text = ""
+            step.heard.push(.Item { id: c.writing[known].id.clone(), kind: c.writing[known].kind(false) })
+        },
+        "delta" => {
+            let more = text(piece, "delta")
+            if more == "" { return }
+            if known is .Some(known) {
+                c.writing[known].text.push(more)
+                step.heard.push(.Append { id: c.writing[known].id.clone(), text: more })
+                return
+            }
+            let writing = Writing { at, id: ids.next(), text: more, thinking }
+            step.heard.push(.Item { id: writing.id.clone(), kind: writing.kind(false) })
+            c.writing.push(writing)
+        },
+        "end" => {
+            let .Some(known) = known else { return }
+            let .Some(writing) = c.writing.try_remove(known) else { return }
+            let changed = false
+            if piece.get("content") is .Some(it) && it.as_str() is .Some(whole) && whole != writing.text {
+                writing.text = whole
+                changed = true
+            }
+            if writing.thinking || changed { step.heard.push(.Item { id: writing.id.clone(), kind: writing.kind(true) }) }
+        },
+        _ => (),
+    }
+}
+
+priv fn Pi.is_at(mut c: Pi, used: u64, mut step: crucibled.speech.Step) {
+    let context = crucibled.model.Context { used, size: c.window, compacts: .None }
+    c.context = .Some(context)
+    step.heard.push(.Context(context))
+}
+
+priv fn Pi.spent(mut c: Pi, usage: Option<std.json.DocNode>, mut step: crucibled.speech.Step) {
+    let .Some(usage) = usage else { return }
+    let used = crucibled.speech.number(usage, "totalTokens")
+    if used == 0 || c.context is .Some(it) && it.used == used && it.size == c.window && it.compacts is .None { return }
+    c.is_at(used, mut step)
+}
+
+/// A message is complete, whoever wrote it.
+priv fn Pi.message(mut c: Pi, message: std.json.DocNode, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let role = text(message, "role")
+    if role == "custom" && crucibled.speech.is_true(message, "display") { return c.notice(words(message.get("content")), mut ids, mut step) }
+    if role != "assistant" { return }
+    c.close(mut step)
+    if message.get("usage") is .Some(usage) {
+        c.used.input += crucibled.speech.number(usage, "input")
+        c.used.output += crucibled.speech.number(usage, "output")
+        c.used.cache_read += crucibled.speech.number(usage, "cacheRead")
+        c.used.cache_write += crucibled.speech.number(usage, "cacheWrite")
+        if usage.get("cost") is .Some(cost) && cost.get("total") is .Some(total) { c.cost += total.as_f64() ?? 0.0 }
+        c.spent(.Some(usage), mut step)
+    }
+    // It may try again, and only how the last one ended counts.
+    c.failure = .None
+    if text(message, "stopReason") == "error" {
+        let said = text(message, "errorMessage")
+        c.failure = .Some(if said == "" { "The model reported an error" } else { said })
+    }
+}
+
+priv fn Pi.tool(mut c: Pi, kind: str, event: std.json.DocNode, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let name = text(event, "toolCallId")
+    let known = c.calls.find_index { it => it.name == name }
+    let nothing = crucibled.wire.parsed("null")
+    if kind == "tool_execution_start" { c.close(mut step) }
+    if kind == "tool_execution_start" && known is .None {
+        let tool = tool(name, text(event, "toolName"), event.get("args") ?? nothing.root(), c.spec.workdir)
+        // One that a script of another call made.
+        if event.get("parentToolCallId") is .Some(parent) { tool.parent = parent.as_str() }
+        known = .Some(c.calls.len())
+        c.calls.push(Call { name: name.clone(), id: ids.next(), tool })
+    }
+    let .Some(at) = known else { return }
+    if kind == "tool_execution_update" { fill(mut c.calls[at].tool, event.get("partialResult") ?? nothing.root()) }
+    if kind == "tool_execution_end" {
+        fill(mut c.calls[at].tool, event.get("result") ?? nothing.root())
+        c.calls[at].tool.state = if !crucibled.speech.is_true(event, "isError") { .Done } else if c.interrupted { .Cancelled } else { .Failed }
+    }
+    step.heard.push(.Item { id: c.calls[at].id.clone(), kind: .Tool(c.calls[at].tool.clone()) })
+    if c.calls[at].tool.state != .Running { let _ = c.calls.try_remove(at) }
+}
+
+priv fn Pi.compacted(mut c: Pi, event: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    // One the user asked for ends with the answer to that.
+    if !c.asked.any({ it => it.want is .Compact }) { c.free(mut out) }
+    if !crucibled.wire.has(event, "result") || !c.is_running() { return }
+    if crucibled.speech.is_true(event, "willRetry") { c.failure = .None }
+    c.work(mut step)
+    step.heard.push(.Item { id: ids.next(), kind: .Notice { text: "The conversation was compacted." } })
+    if event.get("result") is .Some(result) && crucibled.speech.count(result, "estimatedTokensAfter") is .Some(used) { c.is_at(used, mut step) }
+}
+
+pub fn Pi.start(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    if c.spec.from is .Some(_) { c.ask(.Places, "get_entries", [], mut out) } else { c.greet(mut out) }
+}
+
+pub fn Pi.send(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) {
+    // If it began one of its own just now, the rest of that belongs to the user's.
+    if c.own is .Some(_) {
+        c.own = .None
+        c.working = false
+    }
+    c.open = true
+    c.interrupted = false
+    c.failure = .None
+    if !c.ready { c.early.push(prompt.clone()) } else { c.submit(prompt, false, mut out) }
+}
+
+pub fn Pi.steer(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, prompt: crucibled.speech.Prompt) {
+    if !c.ready { return c.early.push(prompt.clone()) }
+    if !c.is_running() {
+        // The turn is over by now. The daemon hears of the new one with the first sign of work.
+        c.own = .Some(ids.next())
+        c.interrupted = false
+    }
+    c.submit(prompt, true, mut out)
+}
+
+pub fn Pi.interrupt(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) {
+    c.interrupted = true
+    if !c.is_running() || !c.ready { return }
+    for ask in move std.mem.take(mut c.asks) { ask.cancel(mut out) }
+    c.held = []
+    if c.compacting {
+        // That cannot be stopped. The turn ends anyway, and the next message waits.
+        c.ending = .Some(0)
+        return
+    }
+    // It would begin with what is waiting right after it stopped.
+    c.ask(.Nothing, "clear_queue", [], mut out)
+    c.ask(.Stop, "abort", [], mut out)
+}
+
 pub fn Pi.stop_background(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) { }
-pub fn Pi.answer(mut c: Pi, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) { }
-pub fn Pi.read(mut c: Pi, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step { crucibled.speech.Step.new() }
+
+pub fn Pi.read(mut c: Pi, line: [u8], now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step needs { std.sys.Fs } {
+    c.now = now
+    let step = crucibled.speech.Step.new()
+    let doc = try { std.json.Doc.parse_bytes(line)? } catch { std.json.Bad { .. } => return step }
+    let event = doc.root()
+    if !event.is_object() { return step }
+    let kind = text(event, "type")
+    match kind {
+        "response" => c.response(event, mut ids, mut out, mut step),
+        "extension_ui_request" => c.dialog(event, mut ids, mut out, mut step),
+        "agent_start" => {
+            if !c.is_running() {
+                c.own = .Some(ids.next())
+                c.interrupted = false
+                c.failure = .None
+            }
+            c.began = true
+            c.settled = false
+            c.round += 1
+            c.work(mut step)
+        },
+        "agent_settled" => {
+            c.settled = true
+            c.check(mut out)
+        },
+        "compaction_start" => c.compacting = true,
+        "compaction_end" => c.compacted(event, mut ids, mut out, mut step),
+        "auto_retry_end" => if event.get("success") is .Some(it) && it.as_bool() == Option.Some(false) {
+            if event.get("finalError") is .Some(why) && why.as_str() is .Some(why) { c.failure = .Some(why) }
+        },
+        "extension_error" => {
+            let path = std.text.split(std.text.replace(text(event, "extensionPath"), "\\", "/"), "/")
+            c.notice("${path[path.len() - 1]}: ${text(event, "error")}", mut ids, mut step)
+        },
+        "message_end" => if event.get("message") is .Some(message) && (c.is_running() || text(message, "role") == "custom") { c.message(message, mut ids, mut step) },
+        "message_update" => if c.is_running() {
+            c.work(mut step)
+            c.spent(event.get("usage"), mut step)
+            if event.get("assistantMessageEvent") is .Some(piece) { c.write(piece, mut ids, mut step) }
+        },
+        "tool_execution_start" | "tool_execution_update" | "tool_execution_end" => if c.is_running() {
+            c.work(mut step)
+            c.tool(kind, event, mut ids, mut step)
+        },
+        _ => (),
+    }
+    step
+}
+
+/// Whether something the agent started goes on without a turn. Nothing says so.
 pub fn Pi.busy(c: Pi) -> bool { false }
-pub fn Pi.due(c: Pi) -> Option<u64> { .None }
-pub fn Pi.wake(mut c: Pi, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step { crucibled.speech.Step.new() }
+
+pub fn Pi.due(c: Pi) -> Option<u64> {
+    let next = c.again
+    if c.ending is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
+    for ask in c.asks { if ask.until is .Some(it) { next = .Some(std.num.min(next ?? it, it)) } }
+    next
+}
+
+pub fn Pi.wake(mut c: Pi, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes) -> crucibled.speech.Step {
+    c.now = now
+    let step = crucibled.speech.Step.new()
+    // It went on without an answer.
+    while (c.asks.find_index { it => it.until is .Some(until) && until <= now }) is .Some(at) {
+        if c.asks.try_remove(at) is .Some(ask) { step.heard.push(.RequestClosed { id: ask.id.clone() }) }
+    }
+    if c.ending is .Some(at) && at <= now { c.finish(.None, mut ids, mut out, mut step) }
+    if c.again is .Some(at) && at <= now { c.check(mut out) }
+    step
+}
 
 /// Whether the last words of a program that ended mean that it does not have the session to continue.
 pub fn is_lost(said: str) -> bool { crucibled.speech.is_gone(said) }
 
-pub fn undetected() -> crucibled.speech.Found { crucibled.speech.Found.new() }
-pub fn ask(stage: u64, found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { .None }
-pub fn told(stage: u64, said: str, mut found: crucibled.speech.Found) { }
-pub fn hear(stage: u64, line: [u8], mut found: crucibled.speech.Found, mut out: std.bytes.Bytes) -> bool { true }
-
-/// What it is started with in a terminal to sign the user in.
-pub fn sign_in(found: crucibled.speech.Found) -> Option<Vec<str>> { .None }
-/// How it is asked to forget the login.
-pub fn leave(found: crucibled.speech.Found) -> Option<crucibled.speech.Question> { .None }
-/// What its files say before it is asked.
-pub fn look(place: crucibled.speech.Place, mut found: crucibled.speech.Found) needs { std.sys.Fs } { }
+/// Whether there is something in the file of a session, and where the extension is that Pi needs. It is written to the
+/// folder of the daemon, which only this user may write to.
+pub fn prepare(spec: crucibled.speech.Spec, folder: str) -> Vec<str> needs { std.sys.Fs } fails { crucibled.speech.Unready } {
+    // Pi would begin an empty one in its place and say nothing. Its names for them are paths.
+    let kept: Option<str> = if spec.from is .Some(from) { .Some(from.native.clone()) } else { spec.native.clone() }
+    if kept is .Some(kept) {
+        let path = if std.path.OsPath.from_str(kept).is_absolute() { kept.clone() } else { "${spec.workdir}\\$kept" }
+        let is_file = try { std.sys.Fs.stat(path)?.kind == .File } catch { std.sys.IoError { .. } => false }
+        if !is_file { fail crucibled.speech.Unready { why: "the agent no longer has this session", lost: true } }
+    }
+    let path = "$folder\\pi\\crucible.ts"
+    let known = std.sys.Fs.read_text(path) catch { _ => "" }
+    if known != EXTENSION {
+        try {
+            std.sys.Fs.make_dir_all("$folder\\pi")?
+            std.sys.Fs.write_atomic(path, std.bytes.of_str(EXTENSION))?
+        } catch { std.sys.IoError { kind, .. } => fail crucibled.speech.Unready { why: "the extension for Pi cannot be written: $kind", lost: false } }
+    }
+    ["--extension", path]
+}

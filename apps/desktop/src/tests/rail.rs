@@ -1,7 +1,8 @@
 //! The bar with the projects at the left of the window.
 
 use super::*;
-use crate::sidebar::{RailState, rail_states};
+use crate::overview::Status;
+use crate::sidebar::rail_states;
 
 fn harbor() -> Window {
     let mut window = Window::sized(SIZE, |app| {
@@ -115,8 +116,8 @@ fn a_tile_says_what_is_most_important_in_its_project() {
     let states = rail_states(&window.rt.state);
     let of = |name: &str| states.get(&named(&window, name)).and_then(|it| it.state);
     // One waits, one failed. The one that waits counts.
-    assert_eq!(of("harbor-api"), Some(RailState::Waits));
-    assert_eq!(of("fieldnotes"), Some(RailState::News));
+    assert_eq!(of("harbor-api"), Some(Status::Permission));
+    assert!(matches!(of("fieldnotes"), Some(Status::Idle(_))));
     // Work goes on around the tile, whatever else there is to say.
     let light = |name: &str| has(&window, &format!("/projects/{}/works", named(&window, name)));
     assert!(light("harbor") && !light("fieldnotes"));
@@ -129,7 +130,7 @@ fn a_tile_says_what_is_most_important_in_its_project() {
         .into_iter()
         .find(|it| path.starts_with("/projects") && it.path.ends_with(path.trim_end_matches("/badge")));
     let label = label.and_then(|it| it.label).unwrap_or_default();
-    assert_eq!(label, format!("harbor-api, {}", texts().needs_you));
+    assert_eq!(label, format!("harbor-api, {}", texts().status_permission));
 }
 
 #[test]

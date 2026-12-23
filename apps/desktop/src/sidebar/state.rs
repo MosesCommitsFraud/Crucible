@@ -11,7 +11,7 @@ use crate::overview::{self, Status};
 
 /// The one state of a thread, unless nothing happens in it. Each has a shape of its own, so that the colour is never
 /// needed to tell them apart.
-fn sign(
+pub fn sign(
     status: Status,
     unread: bool,
     goal: bool,

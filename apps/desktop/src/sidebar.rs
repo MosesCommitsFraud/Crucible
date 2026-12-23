@@ -30,7 +30,7 @@ pub use layout::{Below, Layout};
 pub use menu::{LEAD as MENU_LEAD, Submenu, item as menu_item};
 pub use rail::rail;
 #[cfg(test)]
-pub use rail::{State as RailState, states as rail_states};
+pub use rail::states as rail_states;
 pub use row::titled as title_of;
 pub use scope::Scope;
 pub use state::{slot as state_slot, word as state_word};

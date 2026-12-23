@@ -71,6 +71,13 @@ fn Kept.film_of_agent(mut k: Kept, place: Place, named: Option<str>, last: Optio
     k.films.try_remove(at)
 }
 
+/// The browsers that nobody watches, and that were not used for long.
+fn Kept.idle(k: Kept, now: u64) -> Vec<Place> {
+    let all: Vec<Place> = []
+    for it in k.used { if it.watched == 0 && now.saturating_sub(it.at) >= IDLE { all.push(it.place.clone()) } }
+    all
+}
+
 /// Forgets the recordings of the user whose tab is gone, and says which flows make them.
 fn Kept.drop_films(mut k: Kept, place: Place, all: Vec<Tab>) -> Vec<u64> {
     let (gone, kept): (Vec<u64>, Vec<Film>) = ([], [])
@@ -80,4 +87,14 @@ fn Kept.drop_films(mut k: Kept, place: Place, all: Vec<Tab>) -> Vec<u64> {
     }
     k.films = kept
     gone
+}
+
+test "a browser that nobody uses is idle, but not one that a window watches" {
+    let kept = Kept.new()
+    let (watched, left): (Place, Place) = (.Project(.Some("one")), .Own("two"))
+    kept.use_at(watched, 1, 5)
+    kept.use_at(left, 0, 5)
+    assert kept.idle(5 + IDLE / 2).len() == 0 && kept.idle(5 + IDLE) == [left.clone()]
+    kept.use_at(watched, -1, 9)
+    assert kept.idle(5 + IDLE) == [left.clone()] && kept.idle(9 + IDLE).len() == 2
 }

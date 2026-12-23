@@ -107,6 +107,12 @@ struct Kept {
     seen: Vec<str>,
 }
 
+fn Kept.new() -> Kept {
+    Kept {
+        running: [], alive: [], last: [], held: [], used: [], stays: [], dialogs: [], films: [], videos: crucibled.overview.Videos {}, shots: 1, wishes: [], seen: [],
+    }
+}
+
 pub struct Browsers {
     folder: str,
     /// Where pictures for agents go.
@@ -145,9 +151,7 @@ struct Ack { conn: u64, session: str, number: i64 }
 pub fn Browsers.open(data: str, bell: crucibled.win.Bell) -> Browsers {
     Browsers {
         folder: "$data\\browser", shots: "$data\\browser-pictures",
-        kept: std.sync.Mutex.new(Kept {
-            running: [], alive: [], last: [], held: [], used: [], stays: [], dialogs: [], films: [], videos: crucibled.overview.Videos {}, shots: 1, wishes: [], seen: [],
-        }),
+        kept: std.sync.Mutex.new(Kept.new()),
         launching: std.sync.Mutex.new(false),
         staying: std.sync.Mutex.new(false),
         filming: std.sync.Mutex.new(false),
@@ -239,3 +243,16 @@ fn missing(said: str) -> crucibled.Refusal { crucibled.Refusal { kind: "not_foun
 
 /// What goes wrong with files, in words.
 fn trouble(it: std.sys.IoError) -> crucibled.Refusal { internal("${it.kind}") }
+
+test "a thread that another agent started has a browser of its own unless logins are shared" {
+    let project: Option<str> = .Some("p")
+    assert Place.of(project, "t", false, false) == Place.Project(project.clone()) && Place.of(project, "t", true, false) == Place.Own("t")
+    assert Place.of(project, "t", true, true) == Place.Project(project.clone())
+}
+
+test "a profile is the same in all projects" {
+    let (one, all): (Place, Place) = (.Project(.Some("p")), .Project(.None))
+    assert one.with(.Usual) == one && one.with(.Named("n")) == all.with(.Named("n")) && one.with(.Incognito) == Place.Incognito
+    assert Place.Own("t").with(.Named("n")) == Place.Own("t")
+    for it in [one, all, Place.Own("t"), Place.Named("n"), Place.Incognito, Place.Pages] { assert Place.read(it.write()) == it }
+}

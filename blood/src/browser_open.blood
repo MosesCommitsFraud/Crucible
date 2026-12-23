@@ -178,11 +178,7 @@ priv fn sweep(folder: str, today: u64, kept: u64) needs { crucibled.win.Sys, std
 
 /// Stops browsers nobody uses, and deletes old pictures.
 fn Flow.tidy(mut f: Flow, b: Browsers, now: u64, today: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
-    let idle = b.kept.with { mut it =>
-        let idle: Vec<Place> = []
-        for u in it.used { if u.watched == 0 && now.saturating_sub(u.at) >= IDLE { idle.push(u.place.clone()) } }
-        idle
-    }
+    let idle = b.kept.with { mut it => it.idle(now) }
     for place in idle {
         let stopped = b.launching.with { mut _ =>
             let stopped = b.running(place)
@@ -294,4 +290,12 @@ priv fn file_address(path: str) -> str {
         if plain { out.push_byte(it) } else { out.push_str("%${std.text.upper(std.enc.hex_str([it]))}") }
     }
     out.finish()
+}
+
+test "a written address gets a scheme" {
+    for (written, meant) in [
+        ("localhost:3000", "http://localhost:3000"), (" 127.0.0.1:8080/api?x=1 ", "http://127.0.0.1:8080/api?x=1"),
+        ("app.localhost/", "http://app.localhost/"), ("example.com", "https://example.com"), ("http://example.com", "http://example.com"),
+        ("about:blank", "about:blank"), (r"C:\my site\ä#1.html", "file:///C:/my%20site/%C3%A4%231.html"),
+    ] { assert address(written) == meant }
 }

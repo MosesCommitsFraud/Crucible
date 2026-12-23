@@ -188,6 +188,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         if terminals.wake(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         show(mut clients, mut terminals, mut port, mut engine)
         hands.serve(mut terminals)
+        hands.read(common, mut agents, mut port, engine)
         hands.give(jobs, errands, stops)
         spread(mut clients, mut engine)
         if engine.broken { return hands.is_busy() }
@@ -210,6 +211,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
                         clients[at].write()
                     }
                 }
+                hands.read(common, mut agents, mut port, engine)
                 hands.give(jobs, errands, stops)
                 continue
             }
@@ -223,6 +225,7 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
             hands.work(mut agents, mut port, mut engine)
             show(mut clients, mut terminals, mut port, mut engine)
             hands.serve(mut terminals)
+            hands.read(common, mut agents, mut port, engine)
             hands.give(jobs, errands, stops)
             if ending is .Some(key) && key == arrival.key && !engine.broken {
                 // Said while somebody may still hear it.

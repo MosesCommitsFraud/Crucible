@@ -64,9 +64,13 @@ fn Setup.is_unused(s: Setup) -> bool {
 priv const WINDOW: str = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 
 /// What its program finds in its environment.
-fn Setup.environment(s: Setup) -> Vec<(str, str)> {
+fn Account.environment(a: Account) -> Vec<(str, str)> {
+    let s = a.setup
     let all: Vec<(str, str)> = []
-    for it in s.variables { if it.from is .None { all.push((it.name.clone(), it.value.clone())) } }
+    for it in s.variables {
+        if it.from is .None { all.push((it.name.clone(), it.value.clone())) }
+        for one in a.secrets { if one.name == it.name && one.known is .Is(secret) { all.push((it.name.clone(), secret.clone())) } }
+    }
     // After the others, since the field says it more clearly.
     if std.text.trim(s.window) != "" { all.push((WINDOW, std.text.trim(s.window))) }
     all
@@ -191,6 +195,10 @@ struct Added { @std.Json(raw: true) pub source: str, pub start: crucibled.speech
 @derive(std.Json)
 struct Known { pub id: str, pub provider: str, pub name: str, @std.Json(omit_empty: true) pub acp: Option<Added> }
 
+/// A variable that is read from a password manager, and what the user calls that.
+@derive(std.Eq)
+struct Elsewhere { name: str, called: str, known: crucibled.secrets.Known }
+
 /// One login of one agent.
 pub struct Account {
     pub id: str,
@@ -203,6 +211,8 @@ pub struct Account {
     priv added: Option<Added>,
     /// Where its program is, if it is installed.
     program: Option<str>,
+    /// What is known of the variables that are read from a password manager.
+    secrets: Vec<Elsewhere> = [],
     /// It was asked at least once.
     asked: bool = false,
     /// Why what was wanted of it last did not work.
@@ -218,7 +228,10 @@ priv fn Account.is_common(a: Account) -> bool { a.kind == .Claude || a.kind == .
 
 fn Account.problem(a: Account) -> Option<str> {
     if !a.setup.is_unused() {
-        for it in a.setup.variables { if it.from is .Some(_) { return .Some("${it.name} could not be read. Check its settings and that it is unlocked") } }
+        for it in a.secrets {
+            if it.known is .Unread { return .Some("${it.name} is still being read from ${it.called}") }
+            if it.known is .Refused { return .Some("${it.name} could not be read from ${it.called}. Check its settings and that it is unlocked") }
+        }
     }
     if a.program is .None { return .Some("${name_of(a.kind)} is not installed") }
     a.found.problem.clone()
@@ -513,6 +526,42 @@ fn Accounts.set_up(mut a: Accounts, id: str, setup: Setup) -> bool needs { std.s
     a.keep()?
     a.all[at].setup = setup.clone()
     setup.told() != known.told()
+}
+
+/// What is read from elsewhere for an account.
+fn Account.references(a: Account) -> Vec<SecretReference> {
+    let all: Vec<SecretReference> = []
+    for it in a.setup.variables { if it.from is .Some(from) { all.push(from.clone()) } }
+    all
+}
+
+/// What is known of it now. True if that is something else than before.
+fn Account.learn(mut a: Account, common: crucibled.common.Common) -> bool {
+    let now: Vec<Elsewhere> = []
+    for it in a.setup.variables {
+        let .Some(from) = it.from else { continue }
+        now.push(Elsewhere { name: it.name.clone(), called: common.secrets.with { mut s => s.called(from.store) }, known: crucibled.secrets.known(common, from) })
+    }
+    let new = now != a.secrets
+    a.secrets = now
+    new
+}
+
+/// Takes away the variables that read from there.
+fn Accounts.forget_secrets(mut a: Accounts, store: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let changed = false
+    for at in 0..a.all.len() {
+        let it = a.all[at].clone()
+        let left: Vec<Variable> = []
+        for one in it.setup.variables { if !(one.from is .Some(from) && from.store == store) { left.push(one.clone()) } }
+        if left.len() == it.setup.variables.len() { continue }
+        it.setup.variables = left
+        a.all[at].setup = it.setup.clone()
+        changed = true
+        let _ = a.kept.accounts.remove(it.id)
+        if it.setup != Setup.new() { a.kept.accounts.insert(it.id.clone(), it.setup.clone()) }
+    }
+    if changed { a.keep()? }
 }
 
 /// With everything its program has kept for it, which a worker removes. Returns that folder.

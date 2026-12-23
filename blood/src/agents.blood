@@ -115,24 +115,64 @@ pub struct Agents {
     priv probes: Vec<Probe>,
     /// Agents that nothing starts with at the moment, because their program or its login changes.
     priv held: Vec<crucibled.speech.Kind>,
+    /// Accounts whose secrets have to be known before their program is looked at.
+    priv unread: Vec<str>,
 }
 
 /// Finds the programs, but starts none yet. `folder` is the daemon's.
 pub fn Agents.new(folder: str, log: str) -> Agents needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
     let places = Places.new()
     let accounts = Accounts.open(folder, log, places)
-    Agents { sessions: [], leaving: [], accounts, places, ids: crucibled.model.Ids.new(), probes: [], held: [] }
+    Agents { sessions: [], leaving: [], accounts, places, ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [] }
 }
 
 /// Whether it is still being found out what an account is, or any of them.
 pub fn Agents.is_looking(a: Agents, account: Option<str>) -> bool {
-    let .Some(id) = account else { return a.probes.len() > 0 }
-    (a.probes.find_index { it => it.account == id }) is .Some(_)
+    let .Some(id) = account else { return a.probes.len() > 0 || a.unread.len() > 0 }
+    (a.probes.find_index { it => it.account == id }) is .Some(_) || a.unread.contains(id)
 }
 
 /// Asks all programs again what they are, apart from those that are not used.
 pub fn Agents.look(mut a: Agents, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs } {
-    for at in 0..a.accounts.all.len() { if !a.accounts.all[at].setup.is_unused() { a.look_at(at, 0, mut port, now) } }
+    for at in 0..a.accounts.all.len() { if !a.accounts.all[at].setup.is_unused() { a.look_once(at, mut port, now) } }
+}
+
+/// Says what has to be read from a password manager before some of them can be looked at, and looks at those for which
+/// it was.
+pub fn Agents.learn(mut a: Agents, common: crucibled.common.Common, mut port: crucibled.win.Port, now: u64) -> Vec<SecretReference> needs { crucibled.win.Sys, std.sys.Fs } {
+    let all: Vec<SecretReference> = []
+    for id in move std.mem.take(mut a.unread) {
+        let .Some(at) = a.accounts.all.find_index { it => it.id == id } else { continue }
+        let _ = a.accounts.all[at].learn(common)
+        let missing = 0u64
+        for it in a.accounts.all[at].references() {
+            if crucibled.secrets.known(common, it) != crucibled.secrets.Known.Unread { continue }
+            missing += 1
+            all.push(it.clone())
+        }
+        if missing > 0 { a.unread.push(id) } else { a.look_at(at, 0, mut port, now) }
+    }
+    all
+}
+
+/// More was read from a password manager, or nothing is read from one of them any more. Whoever starts in another way now
+/// is looked at again.
+pub fn Agents.told_secrets(mut a: Agents, gone: Option<str>, common: crucibled.common.Common, engine: crucibled.engine.Engine) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if gone is .Some(store) { a.accounts.forget_secrets(store) catch { crucibled.Refusal { message, .. } => crucibled.log.note(common.log, message) } }
+    for at in 0..a.accounts.all.len() {
+        let id = a.accounts.all[at].id.clone()
+        if !a.accounts.all[at].learn(common) || a.accounts.all[at].setup.is_unused() { continue }
+        a.close_resting(id, engine)
+        a.forget_probe(id)
+        if !a.unread.contains(id) { a.unread.push(id) }
+    }
+}
+
+/// Looks at one of them, once its secrets are known.
+priv fn Agents.look_once(mut a: Agents, at: u64, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs } {
+    if a.accounts.all[at].references().len() == 0 { return a.look_at(at, 0, mut port, now) }
+    let id = a.accounts.all[at].id.clone()
+    if !a.unread.contains(id) { a.unread.push(id) }
 }
 
 /// Asks them what is left of their limits, as far as they can say that without a turn.
@@ -206,13 +246,13 @@ priv fn Agents.ask(mut a: Agents, account: str, stage: u64, move found: crucible
 priv fn Agents.place(a: Agents, it: Account) -> crucibled.speech.Place {
     let environment: Vec<(str, str)> = []
     for one in a.places.environment { environment.push(variable(one)) }
-    for one in it.setup.environment() { environment.push(one.clone()) }
+    for one in it.environment() { environment.push(one.clone()) }
     crucibled.speech.Place { folder: it.folder(a.accounts.folder, a.places), home: a.places.home.clone(), environment }
 }
 
 /// What the program of an account finds in its environment besides the usual.
 priv fn Agents.environment(a: Agents, it: Account) -> Vec<(str, str)> {
-    let more = it.setup.environment()
+    let more = it.environment()
     if it.added is .Some(added) { for one in added.start.variables { if one.len() == 2 { more.push((one[0].clone(), one[1].clone())) } } }
     // Last, so that nothing else takes an account to the login of another.
     if folder_of(it.kind) is .Some(name) && it.folder(a.accounts.folder, a.places) is .Some(folder) { more.push((name, folder)) }
@@ -324,7 +364,7 @@ pub fn Agents.answer(mut a: Agents, asked: crucibled.messages.Asked, mut port: c
                     },
                 }
             }
-            a.look_at(a.accounts.at(id)?, 0, mut port, now)
+            a.look_once(a.accounts.at(id)?, mut port, now)
             .Accounts { after: .Some(id), all: false }
         },
         "rename_account" => {
@@ -339,7 +379,7 @@ pub fn Agents.answer(mut a: Agents, asked: crucibled.messages.Asked, mut port: c
             if a.accounts.all[at].setup.is_unused() { return .Accounts { after: .None, all: false } }
             // An answer from before does not count.
             a.forget_probe(id)
-            a.look_at(at, 0, mut port, now)
+            a.look_once(at, mut port, now)
             .Accounts { after: .Some(id), all: false }
         },
         "sign_out_account" => {

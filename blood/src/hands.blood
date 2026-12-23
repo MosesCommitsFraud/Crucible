@@ -14,9 +14,13 @@ pub struct Hands {
     /// What waits to be given to those who run errands, and how many they still are at.
     priv errands: Vec<crucibled.errands.Errand>,
     priv away: u64,
+    /// What was read from the password manager is news for the agents, and from where nothing is any more.
+    priv news: Vec<Option<str>>,
+    /// It is being asked.
+    priv asking: bool,
 }
 
-pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [], errands: [], away: 0 } }
+pub fn Hands.new() -> Hands { Hands { desk: crucibled.desk.Desk.new(), preparing: [], unbegun: [], stopped: [], errands: [], away: 0, news: [], asking: false } }
 
 /// Keeping the files takes at most so long. After that, the agent begins without it.
 priv const PATIENCE: u64 = 10_000
@@ -103,6 +107,19 @@ priv fn Hands.holds(mut h: Hands, effect: crucibled.state.Effect, mut engine: cr
     }
 }
 
+/// Has read what the agents need from a password manager, and tells them.
+pub fn Hands.read(mut h: Hands, common: crucibled.common.Common, mut agents: crucibled.agents.Agents, mut port: crucibled.win.Port, engine: crucibled.engine.Engine)
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    for gone in move std.mem.take(mut h.news) {
+        h.asking = false
+        agents.told_secrets(gone, common, engine)
+    }
+    let wanted = agents.learn(common, mut port, crucibled.engine.now())
+    if wanted.len() == 0 || h.asking { return }
+    h.asking = true
+    h.errands.push(crucibled.errands.Errand.read(wanted))
+}
+
 /// Makes the folder ready first, if there is something to do in it.
 priv fn Hands.prepare(mut h: Hands, thread: str, turn: str, text: str, attachments: Vec<crucibled.model.Attachment>, engine: crucibled.engine.Engine) -> bool needs { std.sys.Fs, std.sys.Clock } {
     let .Some(place) = engine.known_place(thread) else { return false }
@@ -148,7 +165,7 @@ pub fn Hands.done(mut h: Hands, it: crucibled.desk.Done, mut agents: crucibled.a
     if it.said != "" { crucibled.log.note(engine.log, it.said) }
     match it.then {
         .Nothing => (),
-        .Secrets { gone } => (),
+        .Secrets { gone } => h.news.push(gone.clone()),
         .Restored { folder } => engine.restored(folder),
         .Branched { thread, was, branch } => engine.branched(thread, was, branch),
         .RanOn { thread, branch } => engine.ran_on(thread, branch),

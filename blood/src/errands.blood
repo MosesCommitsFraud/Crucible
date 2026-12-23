@@ -5,7 +5,7 @@ namespace crucibled.errands
 /// `known` is what the loop knows that is needed for it.
 pub struct Errand { pub client: u64, pub id: u64, pub call: str, pub payload: std.bytes.Bytes, pub known: Known }
 
-pub enum Known { Nothing }
+pub enum Known { Nothing, Secrets(Vec<crucibled.agents.SecretReference>) }
 
 /// So many are done at the same time.
 pub const MOST: u64 = 8
@@ -19,6 +19,11 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8]) -> Optio
         _ => return .None,
     }
     .Some(Errand { client, id: asked.id, call: asked.call.clone(), payload: kept, known })
+}
+
+/// Reads all that was not read yet, which nobody asked for.
+pub fn Errand.read(all: Vec<crucibled.agents.SecretReference>) -> Errand {
+    Errand { client: 0, id: 0, call: "read_secrets", payload: std.bytes.Bytes.new(), known: .Secrets(all.clone()) }
 }
 
 /// One of them. Ends when there is nothing more to be done and nothing will come.
@@ -77,6 +82,10 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "keep_key" => {
             let key = if asked.opt_field("from")? is .Some(from) { crucibled.secrets.check(common, from.decode<crucibled.agents.SecretReference>()?)? } else { asked.opt_str("key")? ?? "" }
             crucibled.messages.said(mut out, e.id, "key_kept", [("file", std.json.encode(crucibled.keys.keep(common.folder, key)?))])?
+        },
+        "read_secrets" => {
+            if e.known is .Secrets(all) { crucibled.secrets.read(common, all) }
+            return .Secrets { gone: .None }
         },
         _ => fail crucibled.unknown(e.call),
     }

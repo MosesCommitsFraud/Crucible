@@ -92,7 +92,7 @@ def answer(line):
         result = {"rateLimits": limits(25), "rateLimitsByLimitId": {"codex": limits(25), "codex_small": limits(5.5, "codex_small")},
                   "rateLimitResetCredits": {"availableCount": 2, "credits": [{"status": "available", "expiresAt": 2000000100}, {"status": "used", "expiresAt": 5}]}}
     elif method == "skills/list":
-        path = "/home/.codex/skills/tidy/SKILL.md"
+        path = "/x/.codex/skills/tidy/SKILL.md"
         result = {"data": [{"cwd": os.getcwd(), "errors": [], "skills": [
             {"name": "tidy", "description": "Tidies up", "enabled": True, "path": path, "scope": "user"},
             {"name": "off", "description": "Not used", "enabled": False, "path": path, "scope": "user"},

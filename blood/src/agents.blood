@@ -16,6 +16,8 @@ priv struct Session {
     account: str,
     kind: crucibled.speech.Kind,
     spec: crucibled.speech.Spec,
+    /// What its agent is called in messages.
+    name: str,
     process: crucibled.win.Process,
     dialect: Dialect,
     talk: Talk,
@@ -101,7 +103,13 @@ priv struct Probe {
     process: crucibled.win.Process,
     talk: Talk,
     found: crucibled.speech.Found,
+    /// What it says went wrong, if that counts as well.
+    errors: Option<std.bytes.Bytes>,
     due: u64,
+    /// The adapter is told when that time is up.
+    hurried: bool,
+    /// It said enough.
+    done: bool,
     code: Option<u32>,
 }
 
@@ -157,7 +165,7 @@ priv fn Agents.look_at(mut a: Agents, at: u64, stage: u64, mut port: crucibled.w
     // What is not said again is not so any more. Models and limits stay until there are others.
     found.limits = []
     if stage == 0 { found = crucibled.speech.Found { version: .None, problem: .None, plan: .None, email: .None, endpoint: .None, who: .None, notes: [], ..found.clone() } }
-    if stage == 0 { look_in(it.kind, a.place(it), mut found) }
+    if stage == 0 { look_in(it.kind, it.start(), a.place(it), mut found) }
     a.ask(id, stage, move found, mut port, now)
 }
 
@@ -182,7 +190,7 @@ priv fn Agents.ask(mut a: Agents, account: str, stage: u64, move found: crucible
     let process = try { crucibled.win.Process.start(mut port, crucibled.speech.line(program, question.arguments), a.accounts.folder, a.places.with(more))? } catch {
         crucibled.win.Refused { .. } => {
             let found = found
-            found.problem = .Some("${name_of(it.kind)} does not start")
+            if found.problem is .None { found.problem = .Some("${it.agent()} does not start") }
             found.limits = a.accounts.all[at].found.limits.clone()
             a.accounts.all[at].found = found
             return
@@ -193,7 +201,10 @@ priv fn Agents.ask(mut a: Agents, account: str, stage: u64, move found: crucible
     if talk.out.len() > 0 { talk.write(mut process.input) } else { process.input.close() }
     if !process.output.read() { process.output.close() }
     if !process.errors.read() { process.errors.close() }
-    a.probes.push(Probe { account: account.clone(), stage, talks: question.talks, process, talk, found, due: now + question.patience, code: .None })
+    let errors: Option<std.bytes.Bytes> = if question.whole { .Some(std.bytes.Bytes.new()) } else { .None }
+    a.probes.push(Probe {
+        account: account.clone(), stage, talks: question.talks, process, talk, found, errors, due: now + question.patience, hurried: false, done: false, code: .None,
+    })
 }
 
 /// Where the program of an account keeps its files.
@@ -206,8 +217,10 @@ priv fn Agents.place(a: Agents, it: Account) -> crucibled.speech.Place {
 
 /// What the program of an account finds in its environment besides the usual.
 priv fn Agents.environment(a: Agents, it: Account) -> Vec<(str, str)> {
-    let more = it.setup.environment()
-    if it.added is .Some(added) { for one in added.start.variables { if one.len() == 2 { more.push((one[0].clone(), one[1].clone())) } } }
+    let more: Vec<(str, str)> = []
+    for one in it.start().variables { if one.len() == 2 { more.push((one[0].clone(), one[1].clone())) } }
+    // The user knows better than the registry.
+    more.append_move(it.setup.environment())
     // Last, so that nothing else takes an account to the login of another.
     if folder_of(it.kind) is .Some(name) && it.folder(a.accounts.folder, a.places) is .Some(folder) { more.push((name, folder)) }
     more
@@ -216,18 +229,18 @@ priv fn Agents.environment(a: Agents, it: Account) -> Vec<(str, str)> {
 /// Takes in what a probe heard. False if this is for none.
 priv fn Agents.probed(mut a: Agents, it: crucibled.win.Arrival, mut port: crucibled.win.Port, now: u64) -> bool needs { crucibled.win.Sys, std.sys.Fs } {
     let .Some(at) = a.probes.find_index { p => p.process.has(it) } else { return false }
-    let kind = a.kind_of(a.probes[at].account)
-    if a.probes[at].heard(it, kind) { a.next(at, mut port, now) }
+    let (kind, start) = a.kind_of(a.probes[at].account)
+    if a.probes[at].heard(it, kind, start, now) { a.next(at, mut port, now) }
     true
 }
 
-priv fn Agents.kind_of(a: Agents, account: str) -> crucibled.speech.Kind {
-    for it in a.accounts.all { if it.id == account { return it.kind } }
-    .Acp
+priv fn Agents.kind_of(a: Agents, account: str) -> (crucibled.speech.Kind, crucibled.speech.Start) {
+    for it in a.accounts.all { if it.id == account { return (it.kind, it.start()) } }
+    (.Acp, crucibled.speech.Start.none())
 }
 
 /// Whether there is nothing more to hear.
-priv fn Probe.heard(mut p: Probe, it: crucibled.win.Arrival, kind: crucibled.speech.Kind) -> bool needs { crucibled.win.Sys } {
+priv fn Probe.heard(mut p: Probe, it: crucibled.win.Arrival, kind: crucibled.speech.Kind, start: crucibled.speech.Start, now: u64) -> bool needs { crucibled.win.Sys } {
     if it.key == p.process.input.key {
         if p.process.input.done(it) is .Written { bytes } { p.talk.sent += bytes } else { p.process.input.close() }
         p.talk.write(mut p.process.input)
@@ -238,36 +251,67 @@ priv fn Probe.heard(mut p: Probe, it: crucibled.win.Arrival, kind: crucibled.spe
             if !p.process.output.read() { p.process.output.close() }
         } else { p.process.output.close() }
     } else if it.key == p.process.errors.key {
-        if !(p.process.errors.done(it) is .Read { .. }) || !p.process.errors.read() { p.process.errors.close() }
+        if p.process.errors.done(it) is .Read { bytes } {
+            if std.mem.replace(mut p.errors, Option.None) is .Some(errors) {
+                p.process.errors.take(bytes, mut errors)
+                p.errors = .Some(errors)
+            }
+            if !p.process.errors.read() { p.process.errors.close() }
+        } else { p.process.errors.close() }
     } else if p.process.ended(it) is .Some(code) { p.code = .Some(code) }
     if p.talks {
         let from = 0u64
-        let enough = false
         for end in p.talk.lines() {
-            if !enough { enough = hear(kind, p.stage, p.talk.rest.view_range(from, end), mut p.found, mut p.talk.out) }
+            if !p.done && end > from { p.done = hear(kind, start, p.stage, p.talk.rest.view_range(from, end), mut p.found, mut p.talk.out) }
             from = end + 1
         }
         p.talk.done(from)
-        if enough { return true }
+        if p.done { return true }
+        p.hurry(now)
         p.talk.write(mut p.process.input)
     }
-    p.code is .Some(_) && !p.process.output.is_open()
+    p.code is .Some(_) && !p.process.output.is_open() && (p.errors is .None || !p.process.errors.is_open())
+}
+
+/// Gives it as much time as the adapter asked for.
+priv fn Probe.hurry(mut p: Probe, now: u64) {
+    if std.mem.replace(mut p.found.hurry, Option.None) is .Some(rest) {
+        p.due = now + rest
+        p.hurried = true
+    }
+}
+
+/// Whether it is over, now that its time is up.
+priv fn Probe.late(mut p: Probe, kind: crucibled.speech.Kind, start: crucibled.speech.Start, now: u64) -> bool needs { crucibled.win.Sys } {
+    if !p.hurried { return true }
+    p.hurried = false
+    p.done = hear(kind, start, p.stage, [], mut p.found, mut p.talk.out)
+    if p.done { return true }
+    p.hurry(now)
+    p.talk.write(mut p.process.input)
+    !p.hurried
 }
 
 /// Goes on after a question, or with what to do after the last one.
 priv fn Agents.next(mut a: Agents, at: u64, mut port: crucibled.win.Port, now: u64) needs { crucibled.win.Sys, std.sys.Fs } {
     let probe = a.probes.swap_remove(at) catch { std.NotFound { .. } => return }
-    let Probe { account, stage, talks, process, talk, found, code, .. } = move probe
+    let Probe { account, stage, talks, process, talk, found, errors, done, code, .. } = move probe
     a.leave_alone(process)
-    let kind = a.kind_of(account)
+    let (kind, start) = a.kind_of(account)
     if stage == crucibled.speech.LEAVING {
         a.release(kind)
         let .Some(it) = a.accounts.all.find_index { it => it.id == account } else { return }
-        let why: Option<str> = if talks { found.problem.clone() } else if code == Option.Some(0) { .None } else { .Some("it failed") }
+        let why: Option<str> = if talks && done { found.problem.clone() } else if talks {
+            .Some("${a.accounts.all[it].agent()} ${if code is .Some(_) { "ended without an answer" } else { "does not answer" }}")
+        } else if code == Option.Some(0) { .None } else { .Some("it failed") }
         a.accounts.all[it].refused = if why is .Some(why) { .Some("could not sign out: $why") } else { .None }
         return a.look_at(it, 0, mut port, now)
     }
-    if !talks { told(kind, stage, talk.rest.into_str_lossy(), mut found) }
+    if !talks {
+        let said = talk.rest.into_str_lossy()
+        if errors is .Some(errors) { said = if code == Option.Some(0) { "$said\n${errors.into_str_lossy()}" } else { "" } }
+        told(kind, start, stage, said, mut found)
+    }
     a.ask(account, stage + 1, found, mut port, now)
 }
 
@@ -513,7 +557,7 @@ priv fn Agents.open(mut a: Agents, record: crucibled.model.Thread, mut port: cru
     let .Some(account) = a.accounts.get(record.account) else { fail Failed { why: "this account is not available" } }
     if account.setup.is_off_in(record.project) { fail Failed { why: "this account is switched off in the settings" } }
     if a.held.contains(account.kind) { fail Failed { why: "this agent is being updated" } }
-    let .Some(program) = account.program else { fail Failed { why: "${name_of(account.kind)} is not installed" } }
+    let .Some(program) = account.program else { fail Failed { why: "${account.agent()} is not installed" } }
     if !(std.sys.Fs.exists(record.workdir) catch { std.sys.IoError { .. } => false }) { fail Failed { why: "the folder ${record.workdir} does not exist" } }
     let arguments = arguments(account.kind, account.start(), spec)
     arguments.append_move(words(account.setup.arguments) ?? [])
@@ -521,7 +565,7 @@ priv fn Agents.open(mut a: Agents, record: crucibled.model.Thread, mut port: cru
     for one in environment(account.kind, account.start(), spec) { more.push(variable(one)) }
     more.push(("CRUCIBLE_THREAD", record.id.clone()))
     let process = try { crucibled.win.Process.start(mut port, crucibled.speech.line(program, arguments), record.workdir, a.places.with(more))? } catch {
-        crucibled.win.Refused { what, code } => fail Failed { why: "${name_of(account.kind)} does not start ($what: $code)" },
+        crucibled.win.Refused { what, code } => fail Failed { why: "${account.agent()} does not start ($what: $code)" },
     }
     if !process.output.read() { process.output.close() }
     if !process.errors.read() { process.errors.close() }
@@ -529,7 +573,7 @@ priv fn Agents.open(mut a: Agents, record: crucibled.model.Thread, mut port: cru
     let dialect = Dialect.new(account.kind, account.start(), account.found, spec)
     dialect.start(mut a.ids, mut talk.out)
     a.sessions.push(Session {
-        thread: record.id.clone(), account: account.id.clone(), kind: account.kind, dialect, spec, process, talk, errors: std.bytes.Bytes.new(), code: .None,
+        thread: record.id.clone(), account: account.id.clone(), kind: account.kind, name: account.agent(), dialect, spec, process, talk, errors: std.bytes.Bytes.new(), code: .None,
         held: .None, told: 0, stopping: .None, used: now, models: .None,
     })
 }
@@ -595,7 +639,7 @@ priv fn Session.heard(mut s: Session, it: crucibled.win.Arrival, now: u64, mut i
     if s.process.output.is_open() || s.process.errors.is_open() { return .None }
     let said = std.text.trim(std.mem.take(mut s.errors).into_str_lossy())
     if is_lost(s.kind, said) { return .Some(crucibled.state.Heard.Lost { error: .Some(said) }) }
-    .Some(crucibled.state.Heard.Exited { error: .Some(if said == "" { "${name_of(s.kind)} ended unexpectedly (exit code: $code)" } else { said }) })
+    .Some(crucibled.state.Heard.Exited { error: .Some(if said == "" { "${s.name} ended unexpectedly (exit code: $code)" } else { said }) })
 }
 
 /// Reads the lines that are whole. Why the session cannot go on, if it said so.
@@ -691,8 +735,10 @@ pub fn Agents.wake(mut a: Agents, mut port: crucibled.win.Port, mut engine: cruc
     }
     for it in a.sessions { if it.dialect.due() is .Some(due) { next = sooner(next, due - now) } }
     while (a.probes.find_index { it => now >= it.due }) is .Some(at) {
+        let (kind, start) = a.kind_of(a.probes[at].account)
+        if !a.probes[at].late(kind, start, now) { continue }
         // Whoever says nothing at all does not work. What it was asked later may be too new for it.
-        if a.probes[at].stage == 0 { a.probes[at].found.problem = .Some("${name_of(a.kind_of(a.probes[at].account))} does not start") }
+        if a.probes[at].stage == 0 && a.probes[at].found.problem is .None && !a.probes[at].done { a.probes[at].found.problem = .Some("${name_of(kind)} does not start") }
         a.probes[at].talk.rest.clear()
         a.next(at, mut port, now)
     }

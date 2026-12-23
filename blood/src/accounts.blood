@@ -210,9 +210,16 @@ pub struct Account {
 }
 
 fn Account.start(a: Account) -> crucibled.speech.Start {
-    if a.added is .Some(it) { return it.start.clone() }
-    crucibled.speech.Start.none()
+    let .Some(it) = a.added else { return crucibled.speech.Start.none() }
+    // An agent that is not known is called like its account.
+    let start = crucibled.speech.Start { name: a.name.clone(), method: "", ..it.start.clone() }
+    let doc = std.json.Doc.parse(it.source) catch { std.json.Bad { .. } => return start }
+    if crucibled.speech.text(doc.root(), "from") == "registry" { start.method = crucibled.speech.text(doc.root(), "method") }
+    start
 }
+
+/// What its agent is called in messages.
+fn Account.agent(a: Account) -> str { if a.added is .Some(_) { a.name.clone() } else { name_of(a.kind).clone() } }
 
 priv fn Account.is_common(a: Account) -> bool { a.kind == .Claude || a.kind == .Codex || a.kind == .Opencode }
 
@@ -220,7 +227,7 @@ fn Account.problem(a: Account) -> Option<str> {
     if !a.setup.is_unused() {
         for it in a.setup.variables { if it.from is .Some(_) { return .Some("${it.name} could not be read. Check its settings and that it is unlocked") } }
     }
-    if a.program is .None { return .Some("${name_of(a.kind)} is not installed") }
+    if a.program is .None { return .Some("${a.agent()} is not installed") }
     a.found.problem.clone()
 }
 

@@ -20,10 +20,12 @@ PAGE = "https://dev.azure.com/work/My%20Project/"
 
 class Daemon(forge["Daemon"]):
     def __init__(self, name, program):
-        # Windows looks beside a program first, and only then in its own folder, where the real `curl` is.
+        # The one in Rust lets Windows look, which begins beside the program. The other begins in the folder of Windows,
+        # which is one of ours for it.
         self.programs = os.path.join(forge["turns"]["base"]["ROOT"], name + "-programs")
         os.makedirs(self.programs)
         shutil.copy(os.path.join(STAND_IN, "curl.exe"), self.programs)
+        shutil.copytree(self.programs, os.path.join(self.programs, "windows", "System32"))
         with open(os.path.join(self.programs, "az.cmd"), "w") as file:
             file.write('@"%STAND_IN_PYTHON%" "%STAND_IN_AZ%" %*\n')
         super().__init__(name, shutil.copy(program, os.path.join(self.programs, "crucibled.exe")))
@@ -32,6 +34,8 @@ class Daemon(forge["Daemon"]):
         # Should the real one be found all the same, it asks a proxy that is not there.
         environment.update(STAND_IN_AZ=script, STAND_IN_CURL=script, PATH=self.programs + ";" + environment["PATH"], HTTPS_PROXY="http://127.0.0.1:9", HTTP_PROXY="http://127.0.0.1:9", ALL_PROXY="http://127.0.0.1:9")
         environment.pop("NO_PROXY", None)
+        if name == "blood":
+            environment.update({key: os.path.join(self.programs, "windows") for key in environment if key.upper() == "SYSTEMROOT"})
         self.git("remote", "set-url", "origin", ADDRESS)
         self.git("switch", "-qc", "theirs")
         commits = [self.git("rev-parse", "HEAD").strip()]
@@ -43,6 +47,12 @@ class Daemon(forge["Daemon"]):
         self.git("push", "-q", self.server, "theirs:refs/pull/8/merge")
         self.git("switch", "-q", "main")
         environment["STAND_IN_COMMITS"] = " ".join(commits)
+
+    def even(self, it, key=""):
+        if isinstance(it, str):
+            # One takes the number from the answer, which may have none.
+            it = it.replace("/pullrequests/0/", "/pullrequests/7/")
+        return super().even(it, key)
 
 
 def story(d):

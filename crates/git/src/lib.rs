@@ -12,6 +12,7 @@ mod naming;
 mod outgoing;
 mod picking;
 mod remotes;
+mod removal;
 mod revision;
 mod search;
 mod steps;
@@ -19,6 +20,7 @@ mod study;
 mod summary;
 mod sync;
 mod template;
+mod unsaved;
 
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -37,12 +39,13 @@ pub use credits::{credits_agent, without_credits};
 pub use handover::{Packed, pack, unpack};
 pub use history::{Logged, history};
 pub use hooks::{Ear, Heard, nobody};
-pub use naming::{drop_branch, free_name, has_branch, rename};
+pub use naming::{drop_branch, free_name, has_branch, pushed, rename};
 pub use outgoing::{
     Commit, Outgoing, beyond, branch, commit_all, fit_to_push, origin, outgoing, push, push_first,
 };
 pub use picking::{Touched, commit_some, touched};
 pub use remotes::{add_remote, remotes};
+pub use removal::{remove_leftover, remove_worktree};
 pub use revision::{Kind, Named, file_at, files_at, names, resolve};
 pub use search::{Line, Strictly, search};
 pub use steps::{Step, go_back, steps};
@@ -50,6 +53,7 @@ pub use study::{Differing, Part, Study, Wanted, find};
 pub use summary::{Summary, branch_summary, recent_titles, uncommitted_summary};
 pub use sync::{Tracking, bring, catch_up, fetch, forward, server_tip, sync, take_branch, tracking};
 pub use template::pull_template;
+pub use unsaved::{Keeping, unsaved, unsaved_but};
 
 /// The branch a folder is on, if it belongs to a repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -248,78 +252,6 @@ async fn make_worktree(
     Ok(())
 }
 
-/// What would be lost with this worktree: files that are not committed, also ignored ones such as `.env`, and
-/// commits that no branch has. Empty if nothing would.
-pub async fn unsaved(folder: &Path) -> Result<Vec<String>> {
-    let files = status(folder).await?.into_iter().map(|it| it.1);
-    Ok(files.chain(on_no_branch(folder).await?).collect())
-}
-
-/// Like [`status`], for the repositories inside this one that belong to it, whose files Git only sums up. Their commits
-/// that no server has go with the worktree too, as it has copies of its own.
-async fn inside(folder: &Path) -> Result<(Vec<(String, String)>, Vec<String>)> {
-    const LOOK: &str = r#"echo ">$displaypath"; git status --porcelain=v1 --ignored --no-renames;
-        git rev-list --branches HEAD --not --remotes --tags"#;
-    let (mut files, mut commits) = (Vec::new(), Vec::new());
-    if !folder.join(".gitmodules").exists() {
-        return Ok((files, commits));
-    }
-    let output = run(folder, ["submodule", "foreach", "--quiet", "--recursive", LOOK]).await?;
-    let said = String::from_utf8_lossy(&output.stdout).into_owned();
-    done(output)?;
-    let mut place = String::new();
-    for line in said.lines() {
-        if let Some(path) = line.strip_prefix('>') {
-            place = path.to_owned();
-        } else if matches!(line.len(), 40 | 64) && line.bytes().all(|it| it.is_ascii_hexdigit()) {
-            commits.push(format!("commit {line} in {place}"));
-        } else if let (Some(state), Some(path)) = (line.get(..2), line.get(3..)) {
-            files.push((state.to_owned(), format!("{place}/{}", path.trim_matches('"'))));
-        }
-    }
-    Ok((files, commits))
-}
-
-/// What no commit has, each with two letters for its state.
-async fn status(folder: &Path) -> Result<Vec<(String, String)>> {
-    let output = run(folder, ["status", "--porcelain=v1", "-z", "--ignored", "--no-renames"]).await?;
-    let files = String::from_utf8_lossy(&output.stdout).into_owned();
-    done(output)?;
-    let entries = files.split('\0').filter_map(|it| Some((it.get(..2)?.to_owned(), it.get(3..)?.to_owned())));
-    Ok(entries.chain(inside(folder).await?.0).collect())
-}
-
-async fn on_no_branch(folder: &Path) -> Result<Vec<String>> {
-    let lost = run(folder, ["rev-list", "HEAD", "--not", "--branches", "--remotes", "--tags"]).await?;
-    let commits = text(&lost.stdout).lines().map(|it| format!("commit {it}")).collect();
-    done(lost)?;
-    let commits: Vec<String> = commits;
-    Ok(commits.into_iter().chain(inside(folder).await?.1).collect())
-}
-
-/// Which files keep a worktree from being removed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Keeping {
-    /// All that no commit has, except packages that can be fetched again.
-    Any,
-    /// Not those that Git ignores.
-    Changes,
-    /// Only those that Git knows.
-    Tracked,
-}
-
-/// Like [`unsaved`], but files that do not matter to the user are left out.
-pub async fn unsaved_but(folder: &Path, keeping: Keeping) -> Result<Vec<String>> {
-    let matters = |state: &str, path: &str| match keeping {
-        Keeping::Any => !path.split('/').any(|it| it == "node_modules"),
-        Keeping::Changes => state != "!!",
-        Keeping::Tracked => !matches!(state, "!!" | "??"),
-    };
-    let mut unsaved = status(folder).await?;
-    unsaved.retain(|(state, path)| matters(state, path));
-    Ok(unsaved.into_iter().map(|it| it.1).chain(on_no_branch(folder).await?).collect())
-}
-
 /// Whether nothing was committed in a worktree that is not where work on it began anyway: at the branch `base`, at
 /// what `repository` is on, or at the main branch of the server.
 pub async fn adds_nothing(repository: &Path, folder: &Path, base: Option<&str>) -> Result<bool> {
@@ -374,59 +306,6 @@ pub async fn ignored_files(folder: &Path) -> Result<Vec<String>> {
         names.split_terminator('\0').filter(|it| !it.ends_with('/')).map(str::to_owned).collect();
     files.sort();
     Ok(files)
-}
-
-/// Removes a worktree and keeps its branch. Returns what is not saved, and then removes nothing unless
-/// `discard` says that it may be lost.
-pub async fn remove_worktree(repository: &Path, folder: &Path, discard: bool) -> Result<Vec<String>> {
-    if !discard {
-        let unsaved = unsaved(folder).await?;
-        if !unsaved.is_empty() {
-            return Ok(unsaved);
-        }
-    }
-    let mut arguments: Vec<&OsStr> = vec!["worktree".as_ref(), "remove".as_ref()];
-    // Git never removes one with other repositories in it on its own. That nothing is lost was looked at above.
-    if discard || folder.join(".gitmodules").exists() {
-        arguments.push("--force".as_ref());
-    }
-    arguments.push(folder.as_os_str());
-    let link = std::fs::read_to_string(folder.join(".git")).unwrap_or_default();
-    let known = link.trim().strip_prefix("gitdir: ").map(|it| folder.join(it));
-    let removed = done(run(repository, arguments).await?);
-    // Windows keeps what a program still uses, in the folder or in what Git knows about it. Git has agreed by then.
-    let began = |it: &str| it.trim_start_matches("git: ").starts_with("error: failed to delete");
-    if let (Err(error), Some(known)) = (&removed, known)
-        && error.to_string().lines().any(began)
-    {
-        clone::remove(folder).await?;
-        clone::remove(&known).await?;
-        return Ok(Vec::new());
-    }
-    removed.map(|()| Vec::new())
-}
-
-/// The same for a worktree whose repository nobody knows any more, or that is gone itself. Without it, nobody can say
-/// what is saved, so everything in the folder counts as unsaved.
-pub async fn remove_leftover(folder: &Path, discard: bool) -> Result<Vec<String>> {
-    // Without its own link, Git would look for a repository around the folder.
-    let linked = folder.join(".git").is_file();
-    let found = run(folder, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).await?;
-    if linked && found.status.success() {
-        return remove_worktree(Path::new(&text(&found.stdout)), folder, discard).await;
-    }
-    if !discard {
-        let entries = std::fs::read_dir(folder)?.flatten().map(|it| it.file_name());
-        let mut names: Vec<_> = entries.map(|it| it.to_string_lossy().into_owned()).collect();
-        names.retain(|it| it != ".git");
-        names.sort();
-        if !names.is_empty() {
-            return Ok(names);
-        }
-    }
-    std::fs::remove_dir_all(folder)
-        .with_context(|| format!("could not delete all of {}", folder.display()))?;
-    Ok(Vec::new())
 }
 
 /// What changed in a folder, as a patch.
@@ -1068,6 +947,10 @@ async fn finished(mut command: Command) -> Result<Output> {
 fn git(folder: &Path) -> Command {
     let mut command = Command::new("git");
     command.arg("-C").arg(folder);
+    // Unless it is told to, Git passes over files whose path is longer than Windows once allowed, without failing.
+    // They would count as saved then.
+    #[cfg(windows)]
+    command.args(["-c", "core.longpaths=true"]);
     // Set when the daemon itself was started from a Git hook; they would point to the wrong repository.
     for variable in [
         "GIT_DIR",

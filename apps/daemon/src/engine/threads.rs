@@ -216,6 +216,7 @@ impl Worker {
 
     /// Notes what is to happen once the turn that runs in the thread has ended.
     pub(super) fn note_afterwards(&mut self, thread: ThreadId, what: Afterwards) -> Result<(), Failure> {
+        self.only_reads(thread)?;
         if self.state.active_turn(thread).is_none() {
             return Err(Failure::new(FailureKind::Conflict, "this belongs to a running turn"));
         }

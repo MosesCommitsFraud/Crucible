@@ -526,7 +526,6 @@ texts! {
     checkout_tree_begins: "Worktree wird vorbereitet...", "Preparing worktree...";
     search_pulls: "Pull Requests suchen", "Search pull requests";
     search_pulls_or: "Pull Requests suchen, oder label:bug", "Search pull requests, or label:bug";
-    sort_list: "Sortieren", "Sort";
     sort_pulls: "Pull Requests sortieren", "Sort pull requests";
     sort_ready: "Bereit zum Mergen", "Merge readiness";
     sort_blocked: "Wartet auf mich", "Blocked on me";
@@ -537,7 +536,6 @@ texts! {
     sort_smallest: "Kleinste zuerst", "Smallest shown";
     filters: "Filter", "Filters";
     filter_all: "Alle", "All";
-    filter_provider: "Nach Anbieter filtern", "Filter by provider";
     filter_state: "Nach Zustand filtern", "Filter by state";
     filter_part: "Nach Beteiligung filtern", "Filter by involvement";
     filter_host: "Nach Server filtern", "Filter by host";
@@ -556,7 +554,7 @@ texts! {
     pull_draft_word: "Entwurf", "Draft";
     pulls_reviewing: "Zu prüfen", "Reviewing";
     pulls_authored: "Von mir", "Authored";
-    review_requested: "Review angefragt", "Review requested";
+    review_requested: "Wartet auf dein Review", "Needs your review";
     other_pulls: "Andere", "Others";
     drafts_only: "Nur Entwürfe", "Drafts only";
     hide_drafts: "Ohne Entwürfe", "Hide drafts";
@@ -605,7 +603,6 @@ texts! {
     save_pull_view: "Ansicht speichern", "Save PR view";
     rename_pull_view: "Ansicht umbenennen", "Rename PR view";
     example_pull_view: "PRs, die mein Review brauchen", "PRs Requesting My Review";
-    views: "Ansichten", "Views";
     view_changed: "Geänderte Ansicht", "Modified view";
     save_view: "Aktuelle Ansicht speichern…", "Save current view…";
     update_view: "Gespeicherte Ansicht aktualisieren", "Update saved view";
@@ -629,7 +626,6 @@ texts! {
     ready_to_merge: "Bereit zum Mergen", "Ready to merge";
     waits_failing: "Checks fehlgeschlagen", "Checks failing";
     waits_running: "Checks laufen", "Checks running";
-    waits_passing: "Checks erfolgreich", "Checks passing";
     checks: "Checks", "Checks";
     remarks: "Kommentare", "Comments";
     discussions: "Diskussionen an Zeilen", "Discussions on lines";
@@ -835,7 +831,6 @@ texts! {
     filter_comments: "Kommentare filtern", "Filter comments";
     bot_comments: "Kommentare von Bots", "Bot comments";
     settled_comments: "Erledigte oder verworfene", "Resolved or dismissed";
-    comments_name: "Kommentare", "Comments";
     oldest_first: "Älteste zuerst", "Oldest first";
     newest_first: "Neueste zuerst", "Newest first";
     show_oldest_comments: "Älteste Kommentare zuerst zeigen", "Show oldest comments first";
@@ -846,6 +841,12 @@ texts! {
     only_comment_hidden: "Der Filter blendet den einzigen Kommentar aus.", "The only comment is hidden by the filter.";
     show_older: "{} ältere Unterhaltungen anzeigen ({} ausgeblendet)", "Show {} older conversations ({} hidden)";
     show_recent_only: "Nur 10 neueste Unterhaltungen anzeigen", "Show only 10 recent conversations";
+    opened_this: "hat den Pull Request geöffnet", "opened this pull request";
+    approved_this: "hat freigegeben", "approved";
+    refused_this: "hat Änderungen verlangt", "requested changes";
+    dismissed_this: "Review verworfen", "review dismissed";
+    branch_behind: "Nicht aktuell", "Behind";
+    branch_conflicts: "Hat Konflikte", "Has conflicts";
     pull_was_opened: "Pull Request geöffnet", "Pull request opened";
     pull_was_merged: "Pull Request gemergt", "Pull request merged";
     pull_was_closed: "Pull Request geschlossen", "Pull request closed";
@@ -1850,6 +1851,8 @@ texts! {
     issues_assigned: "Mir zugewiesen", "Assigned to me";
     issues_authored: "Von mir geöffnet", "Opened by me";
     issues_mentioned: "Erwähnen mich", "Mentioning me";
+    issues_tab_assigned: "Zugewiesen", "Assigned";
+    issues_tab_mentioned: "Erwähnt", "Mentioned";
     sort_issues: "Issues sortieren", "Sort issues";
     filter_tracker: "Nach Herkunft filtern", "Filter by tracker";
     filter_projects: "Projekte", "Projects";
@@ -4485,6 +4488,7 @@ texts! {
     replies: ("1 Antwort", "{n} Antworten"), ("1 reply", "{n} replies");
     authors: ("1 Person", "{n} Personen"), ("1 author", "{n} authors");
     approvals: ("1 Freigabe", "{n} Freigaben"), ("1 approval", "{n} approvals");
+    commits_added: ("hat 1 Commit hinzugefügt", "hat {n} Commits hinzugefügt"), ("added 1 commit", "added {n} commits");
     commits_count: ("1 Commit", "{n} Commits"), ("1 commit", "{n} commits");
     labels_count: ("1 Label", "{n} Labels"), ("1 label", "{n} labels");
     projects_count: ("1 Projekt", "{n} Projekte"), ("1 project", "{n} projects");

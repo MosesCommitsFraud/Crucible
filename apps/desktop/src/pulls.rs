@@ -1,5 +1,6 @@
 //! One pull request beside the list of them: what is known of it, and what the user does with it.
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use crucible_diff::{Review, Talk};
@@ -28,7 +29,7 @@ const COPIED: Time = 2_000;
 /// From how far down on the name of the pull request is out of sight, and how much there has to be below. The head
 /// gets lower then, and without this much it would grow back at once.
 const PASSED: f32 = 24.0;
-const ENOUGH: f32 = 160.0;
+const ENOUGH: f32 = 200.0;
 
 #[derive(Default)]
 pub struct Pulls {
@@ -70,8 +71,9 @@ pub struct Pulls {
     /// Remarks of programs are left out, and what is settled or was set aside.
     pub no_bots: bool,
     pub no_settled: bool,
-    /// The oldest come first, among the comments and in the timeline.
-    pub oldest: bool,
+    /// The newest comments come first.
+    pub newest: bool,
+    /// The oldest come first in the timeline.
     pub oldest_event: bool,
     /// How many more times ten comments are shown.
     pub further: usize,
@@ -95,6 +97,8 @@ pub struct Pulls {
     pub behind: bool,
     /// Its branch is being brought here, and what the thread on it is told.
     pub starting: Option<(Start, String)>,
+    /// Its page has room for what stands at the right of it.
+    pub roomy: Cell<bool>,
     /// The branch just came, and the field of the new thread is to get the keys.
     pub brought: bool,
 }
@@ -283,6 +287,17 @@ impl App {
         self.place_ticks();
         self.look_at_check();
         self.look_at_artifacts();
+        self.look_at_kinds();
+    }
+
+    /// Where there is room for it, the page says what the changed lines are for.
+    pub fn look_at_kinds(&mut self) {
+        let shown = self.pulls.desk.large || self.pulls.roomy.get();
+        let some = self.pulls.known().is_some_and(|it| it.files > 0);
+        let Some(of) = self.pulls.viewing.filter(|_| shown && some) else { return };
+        if let Some(updated) = self.viewed_pull().map(|it| it.updated) {
+            self.want_kinds(of, updated);
+        }
     }
 
     /// The talks stand below their lines in the changes, too.

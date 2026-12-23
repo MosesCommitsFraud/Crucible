@@ -113,7 +113,7 @@ fn content(app: &App, look: &Look, lights: f32, buttons: f32, end: Option<El>, l
             let size = [app.panel_width() - 1.0, app.tall.get() - look.bar];
             pull_page::page(app, look, size, layer)
         }
-        Tab::Issue(..) => issue_page::page(app, look, layer),
+        Tab::Issue(..) => issue_page::page(app, look, app.panel_width() - 1.0, layer),
     };
     let tabs = strip::strip(app, look, lights, buttons, end, layer);
     col().key("beside").w_full().h_full().min_w(0.0).child(tabs).child(shown)

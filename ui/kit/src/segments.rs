@@ -14,11 +14,12 @@ pub struct Segments<'a> {
     chosen: Option<usize>,
     help: Vec<String>,
     signs: &'a [&'static Icon],
+    quiet: bool,
 }
 
 impl<'a> Segments<'a> {
     pub fn new(key: &'a str, label: &'a str, names: &'a [&'a str], chosen: Option<usize>) -> Self {
-        Self { key, label, names, chosen, help: Vec::new(), signs: &[] }
+        Self { key, label, names, chosen, help: Vec::new(), signs: &[], quiet: false }
     }
 
     /// What each says while the pointer rests on it.
@@ -34,13 +35,19 @@ impl<'a> Segments<'a> {
         self
     }
 
+    /// Without a groove and in smaller letters, for the parts of a page.
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+
     pub fn build<S: 'static>(
         self,
         look: &Look,
         pick: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
     ) -> El {
         let (t, paint) = (&look.theme.t, look.theme.segmented());
-        let count = self.names.len();
+        let (count, quiet) = (self.names.len(), self.quiet);
         let of = |at: usize| format!("{}-{at}", self.key);
         let choices = self.names.iter().enumerate().map(|(at, name)| {
             let chosen = self.chosen == Some(at);
@@ -50,12 +57,19 @@ impl<'a> Segments<'a> {
             let ink = if chosen { paint.active_ink } else { paint.inactive_ink };
             let face = match self.signs.get(at) {
                 Some(sign) => icon(sign, 14.0).color(ink.alpha(0.8 * ink.a)).a11y_hidden(),
-                None => text((*name).to_owned()).font(font::UI_MEDIUM).color(ink),
+                None => {
+                    let font = if quiet { font::SMALL_MEDIUM } else { font::UI_MEDIUM };
+                    text((*name).to_owned()).font(font).color(ink)
+                }
             };
             let it = row()
                 .key(of(at))
                 .h(HEIGHT - 4.0)
-                .px(if self.signs.is_empty() { 11.0 } else { 9.0 })
+                .px(match (quiet, self.signs.is_empty()) {
+                    (true, _) => 10.0,
+                    (false, true) => 11.0,
+                    (false, false) => 9.0,
+                })
                 .center()
                 .radius(6.0)
                 .cursor(Cursor::Pointer)
@@ -81,7 +95,10 @@ impl<'a> Segments<'a> {
                 Some(help) => it.help(help.clone()),
                 None => it,
             };
-            if chosen {
+            if quiet {
+                let veil = |share: f32| t.foreground.alpha(t.foreground.a * share);
+                if chosen { it.fill(veil(0.07)) } else { it.hover(veil(0.04)) }
+            } else if chosen {
                 let shadow =
                     Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.1), ..Shadow::default() };
                 it.fill(paint.indicator_fill).box_shadow(shadow)
@@ -94,13 +111,13 @@ impl<'a> Segments<'a> {
             }
         });
         let active = of(self.chosen.unwrap_or(0));
-        row()
-            .key(self.key.to_owned())
-            .h(HEIGHT)
-            .padding(2.0)
-            .gap(2.0)
-            .radius(8.0)
-            .fill(paint.track_fill)
+        let place = row().key(self.key.to_owned()).gap(2.0);
+        let place = if quiet {
+            place.h(HEIGHT - 4.0)
+        } else {
+            place.h(HEIGHT).padding(2.0).radius(8.0).fill(paint.track_fill)
+        };
+        place
             .role("radiogroup")
             .label(self.label.to_owned())
             .focus_group()

@@ -1,12 +1,12 @@
 //! The page around the list: the search, the filters, and what stands there while there is nothing to list.
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::{Button, Kind, Look, Segments, Size};
 use crucible_theme::{font, icons};
 use rune::{El, LoopSpec, ScrollSpec, Tx, col, icon, row, text};
 
-use super::{Group, MOST, STEP, Shown, filters, row as rows};
+use super::{Group, MOST, Part, STEP, Shown, filters, row as rows};
 use crate::app::App;
-use crate::pull_list::page::{NARROW, SIDE, Search, WIDEST, apart, ghosts, is_narrow, stale};
+use crate::pull_list::page::{Search, WIDEST, bar, ghosts, side, stale};
 use crate::reason;
 use crate::views;
 use crate::way::Board;
@@ -39,7 +39,7 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
     } else if shown.groups.is_empty() {
         nothing(look, texts.no_trackers, texts.no_trackers_why, None)
     } else {
-        let wide = room.min(WIDEST) - 2.0 * SIDE;
+        let wide = room.min(WIDEST) - 2.0 * side(room);
         let old = shown.stale.map(|it| {
             let said = texts.stale_issues.replacen("{}", &reason::said(it, texts), 1);
             let retry = Button::new(texts.retry).kind(Kind::Outline).size(Size::Xs);
@@ -54,10 +54,10 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
         .key("middle")
         .w_full()
         .max_w(WIDEST)
-        .px(SIDE)
-        .pt(24.0)
+        .px(side(room))
+        .pt(16.0)
         .pb(48.0)
-        .gap(16.0)
+        .gap(20.0)
         .child(tools(app, look, room, &shown, layer))
         .child(list);
     views::dialog::<super::Wanted>(app, look, layer);
@@ -80,27 +80,27 @@ fn tools(app: &App, look: &Look, room: f32, shown: &Shown, layer: &mut Vec<El>) 
         typed: App::typed_issues,
         ask: App::look_at_issues,
     };
-    let search = search.build(look);
-    let search = if room < NARROW { search.w_full() } else { search.w(0.0).min_w(192.0).grow(1.0) };
     let busy = list.refreshing;
-    let again = Button::sign(&icons::REFRESH, texts.refresh_issues).kind(Kind::Outline).size(Size::Usual);
+    let again = Button::sign(&icons::REFRESH, texts.refresh_issues).kind(Kind::GhostMuted).size(Size::Sm);
     let again = again.enabled(!busy).build(look, App::refresh_issues).key("again");
     let again = if busy { again.looping(LoopSpec::rotation(1.0)) } else { again };
-    let new = Button::new(texts.issue_new).glyph(&icons::PLUS).kind(Kind::Outline);
+    let new = Button::sign(&icons::PLUS, texts.issue_new).kind(Kind::GhostMuted).size(Size::Sm);
     let new = (!app.issue_targets().is_empty()).then(|| new.build(look, App::write_issue).key("new"));
-    row()
-        .key("tools")
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .flex_wrap()
-        .child(search)
-        .child(filters::sort(app, look, layer))
-        .child(filters::menu(app, look, layer))
-        .child(views::menu::<super::Wanted>(app, look, layer))
-        .children(filters::host(app, look, layer))
-        .child(again)
-        .children(new)
+    let parts = [Part::Everyone, Part::Assigned, Part::Authored, Part::Mentioned];
+    let names =
+        [texts.filter_all, texts.issues_tab_assigned, texts.pulls_authored, texts.issues_tab_mentioned];
+    let at = parts.iter().position(|it| *it == list.wanted.part);
+    let tabs = Segments::new("issues-part", texts.filter_part, &names, at).quiet();
+    let tabs = tabs.build(look, move |app: &mut App, at, _: &mut Tx| {
+        app.want_issues(|page| page.part = parts[at]);
+    });
+    let signs = [
+        filters::sort(app, look, layer),
+        filters::menu(app, look, layer),
+        views::menu::<super::Wanted>(app, look, layer),
+    ];
+    let signs = signs.into_iter().chain(filters::host(app, look, layer)).chain([again]).chain(new);
+    bar(tabs, search.build(look), signs.collect(), room.min(WIDEST) - 2.0 * side(room))
 }
 
 fn nothing(look: &Look, title: &str, why: &str, button: Option<El>) -> El {
@@ -121,8 +121,9 @@ fn group(app: &App, group: &Group, several: bool, wide: f32, look: &Look) -> El 
     let heading = row()
         .key("heading")
         .w_full()
+        .h(28.0)
         .px(12.0)
-        .gap(6.0)
+        .gap(8.0)
         .center_y()
         .role("heading")
         .child(icon(keeper.sign(), 14.0).color(t.muted_foreground).a11y_hidden())
@@ -150,9 +151,8 @@ fn group(app: &App, group: &Group, several: bool, wide: f32, look: &Look) -> El 
     let mut scopes: Vec<_> = group.entries.iter().map(|it| rows::scope(it).to_lowercase()).collect();
     scopes.sort();
     scopes.dedup();
-    let shows = rows::Shows { scope: scopes.len() > 1, keeper: several.then_some(keeper) };
-    let wide = (wide, is_narrow(wide + 2.0 * SIDE));
-    let lines = apart(group.entries.iter().map(|it| rows::line(app, it, shows, wide, look)), look);
+    let shows = (scopes.len() > 1, several.then_some(keeper));
+    let lines = (!group.entries.is_empty()).then(|| rows::lines(&group.entries, shows, wide, look));
     let can_grow = group
         .more
         .iter()

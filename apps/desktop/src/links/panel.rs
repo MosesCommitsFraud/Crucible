@@ -77,16 +77,17 @@ fn called(item: &LinkedItem) -> String {
 
 fn line(app: &App, key: LinkKey, item: &LinkedItem, room: f32, look: &Look) -> El {
     let project = key.project;
-    let room = (room, pull_list::page::is_narrow(room));
     let line = match item {
         LinkedItem::Pull(pull) => {
             let entry = pull_list::order::Entry { project, pull };
-            pull_list::row::line(app, &entry, "", room, look)
+            let under = pull_list::order::Kind::Only;
+            let shows = pull_list::row::Shows { words: "", under, several: false, room };
+            pull_list::row::line(app, &entry, shows, look)
         }
         LinkedItem::Issue(issue) => {
             let keeper = app.keeper(project);
-            let shows = Shows { scope: true, keeper: keeper.as_ref() };
-            issue_list::row::line(app, &issue_list::Entry { project, issue }, shows, room, look)
+            let shows = Shows { scope: true, keeper: keeper.as_ref(), room };
+            issue_list::row::line(app, &issue_list::Entry { project, issue }, shows, look)
         }
     };
     let said = look.texts.actions_for.replacen("{}", &called(item), 1);

@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, Kind, Look, Size, separator, well};
 use crucible_theme::{font, icons};
-use rune::{El, TextEdit, Tx, col, icon, row, text};
+use rune::{El, TextEdit, Tx, col, row, text};
 use rune_kit::{Menu, MenuItem, MenuState, TextInput};
 use serde::{Deserialize, Serialize};
 
@@ -127,20 +127,17 @@ pub fn rule(look: &Look) -> El {
 }
 
 pub fn menu<T: Viewed>(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let (t, texts, said) = (&look.theme.t, look.texts, T::said(look));
+    let (texts, said) = (look.texts, T::said(look));
     let views = T::views(app);
     let shown = views.shown(T::now(app));
-    let name = shown.map_or(texts.views, |it| it.0.name.as_str());
-    let arrow = icon(&icons::CHEVRON_DOWN, 12.0).color(t.muted_foreground).mx(-2.0).a11y_hidden();
     let changed = shown.is_some_and(|it| it.1);
     let star = changed.then(|| text("*").key("changed").font(font::UI_MEDIUM).label(texts.view_changed));
-    let face = Button::new(name)
-        .glyph(&icons::BOOKMARK)
-        .kind(Kind::Outline)
-        .help(name)
-        .said(said.all)
-        .on(views.menu.is_open());
-    let face = face.face(look).max_w(224.0).children(star).child(arrow);
+    let face = match shown {
+        Some((view, _)) => Button::new(&view.name).glyph(&icons::BOOKMARK).help(&view.name).said(said.all),
+        None => Button::sign(&icons::BOOKMARK, said.all),
+    };
+    let face = face.kind(Kind::GhostMuted).size(Size::Sm).on(views.menu.is_open());
+    let face = face.face(look).max_w(160.0).children(star);
     // Nothing is a line between them.
     let mut entries: Vec<Option<MenuItem>> = Vec::new();
     for view in &views.kept {

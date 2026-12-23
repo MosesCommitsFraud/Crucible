@@ -17,7 +17,7 @@ use crate::reason;
 use crate::usage::grouped;
 
 /// A kind of file, and the lines that came and went in it.
-type Part = (&'static str, (u64, u64));
+pub type Part = (&'static str, (u64, u64));
 
 const HINT: TextStyle = TextStyle::new(12.0, 400.0).lh(16.5);
 /// How high the words of a line are.
@@ -49,8 +49,9 @@ pub fn listing(words: El, of: Of, said: &str, look: &Look) -> El {
         .key(checks_key(of))
         .h(size::TARGET)
         .my(-0.5 * (size::TARGET - WORDS))
-        .min_w(0.0)
-        .shrink()
+        .min_w(size::TARGET)
+        .mx(-0.5 * (size::TARGET - 14.0))
+        .justify_center()
         .center_y()
         .radius(4.0)
         .cursor(Cursor::Pointer)
@@ -128,12 +129,17 @@ fn lines_hint(app: &App, place: Place, of: Of, look: &Look, layer: &mut Vec<El>)
         .build_overlay(&look.theme.kit, layer);
 }
 
+/// The kinds of files that it changes, by their names.
+pub fn parts(kinds: &Kinds, look: &Look) -> impl Iterator<Item = Part> {
+    let texts = look.texts;
+    let names = [texts.kind_code, texts.kind_tests, texts.kind_mocks, texts.kind_made, texts.kind_docs];
+    names.into_iter().zip(*kinds).filter(|(_, lines)| *lines != (0, 0))
+}
+
 /// Three columns, each as wide as its widest words.
 fn split(kinds: &Kinds, total: (u64, u64), look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
-    let names = [texts.kind_code, texts.kind_tests, texts.kind_mocks, texts.kind_made, texts.kind_docs];
-    let rows = names.into_iter().zip(*kinds).filter(|(_, lines)| *lines != (0, 0));
-    let rows: Vec<_> = rows.chain([(texts.lines_total, total)]).collect();
+    let rows: Vec<_> = parts(kinds, look).chain([(texts.lines_total, total)]).collect();
     let last = rows.len() - 1;
     let column = |key: &'static str, cell: &dyn Fn(&Part) -> El| {
         let cells = rows.iter().enumerate().map(|(at, it)| {

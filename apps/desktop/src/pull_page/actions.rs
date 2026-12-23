@@ -58,7 +58,7 @@ pub fn actions(
         .children(private)
         .children(key.and_then(|it| linked_from(app, it, look)))
         .children(detail.and_then(|it| approve(app, pull, it, !can_merge(pull, it), wide >= 480.0, look)))
-        .children(first(app, pull, detail, look, wide >= 480.0))
+        .children(first(app, pull, detail, look, wide))
         .children(
             (waits_for_all(pull) && !is_own(app)).then(|| places(app, pull, look, wide >= 560.0, layer)),
         )
@@ -88,8 +88,8 @@ fn can_merge(pull: &Pull, detail: &PullDetail) -> bool {
 }
 
 /// The next step: what most people want of it as it is now.
-fn first(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, words: bool) -> Option<El> {
-    let texts = look.texts;
+fn first(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, wide: f32) -> Option<El> {
+    let (texts, words) = (look.texts, wide >= 480.0);
     match pull.state {
         PullState::Merged => return Some(badge(look, Tone::Info, texts.pulls_merged, false).key("state")),
         PullState::Closed => return Some(badge(look, Tone::Error, texts.pulls_closed, false).key("state")),
@@ -138,6 +138,8 @@ fn first(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, words
         (_, true) if asks => texts.merge_auto_sure,
         (_, true) => texts.merge_auto,
         (_, false) if asks => texts.merge_sure,
+        // How it is merged is said where there is room for it.
+        (_, false) if wide >= 640.0 => way_words(way, look),
         (_, false) => texts.merge,
     };
     let glyph = if asks { &icons::CHECK } else { &icons::GIT_MERGE };
@@ -228,6 +230,11 @@ fn more(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, layer:
             item(&icons::HASH, texts.copy_pull_number)
                 .on_select_tx(move |_: &mut App, tx| tx.copy(format!("#{number}"))),
         );
+    let checkout = super::head::command(pull).map(|command| {
+        let item = item(&icons::PROMPT, texts.copy_checkout).description(command.clone());
+        item.on_select_tx(move |_: &mut App, tx| tx.copy(command.clone()))
+    });
+    let menu = checkout.into_iter().fold(menu, Menu::item);
     // That of the chat's own branch belongs to it anyway.
     let link = key(app).filter(|_| !is_own(app)).map(|key| {
         let (linked, name) = app.link_words(key, texts);

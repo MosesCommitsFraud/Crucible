@@ -1,6 +1,7 @@
 //! One pull request beside the list: who wrote it, what it says, how its checks went and what it changes.
 
 mod actions;
+mod activity;
 pub mod approve;
 mod artifacts;
 pub mod asks;
@@ -12,6 +13,7 @@ mod head;
 pub mod inline;
 mod log;
 mod people;
+mod rail;
 pub mod remarks;
 mod summary;
 mod timeline;
@@ -35,6 +37,7 @@ fn grown(look: &Look) -> Color {
 }
 
 pub fn page(app: &App, look: &Look, [wide, high]: [f32; 2], layer: &mut Vec<El>) -> El {
+    app.pulls.roomy.set(crate::desk::rail::width(wide).is_some());
     let page = col().key("pull-page").w_full().grow(1.0).min_h(0.0);
     let detail = app.pulls.detail.as_ref();
     let known = detail.and_then(|it| it.as_ref().ok());
@@ -49,12 +52,14 @@ pub fn page(app: &App, look: &Look, [wide, high]: [f32; 2], layer: &mut Vec<El>)
         (PullTab::Guide, _) => guide::guide(app, pull, look, wide),
         (_, None) => ghosts(look),
         (_, Some(Err(failure))) => unavailable(On::Pull, failure, look),
-        (PullTab::Summary, Some(Ok(detail))) => summary::summary(app, pull, detail, look, layer),
+        (PullTab::Summary, Some(Ok(detail))) => summary::summary(app, pull, detail, look, wide, layer),
         (PullTab::Timeline, Some(Ok(detail))) => timeline::timeline(app, pull, detail, look, layer),
         (PullTab::Checks, Some(Ok(detail))) => checks::checks(app, pull, detail, look),
         (PullTab::Artifacts, Some(Ok(_))) => artifacts::artifacts(app, pull, look),
     };
-    let compose = known.map(|it| compose::compose(app, pull, it, look, [wide, high], layer));
+    let compose = known
+        .filter(|_| !compose::is_docked(app))
+        .map(|it| compose::compose(app, pull, it, look, [wide, high], layer));
     crate::suggest::popup::popup(app, look, layer);
     page.child(head::head(app, pull, known, look, wide, layer))
         .children(code::moved(app, pull, look))
@@ -82,23 +87,26 @@ fn tabs(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, wide: 
     let names: Vec<&str> = all.iter().map(name).collect();
     let at = all.iter().position(|it| *it == app.pulls.tab);
     let tabs = Segments::new("pull-tab", texts.pull_tabs, &names, at)
+        .quiet()
         .build(look, move |app: &mut App, at, _: &mut Tx| app.show_pull_tab(all[at]));
-    let tab = |it: &&str| rune::text::measure(it, &[], font::UI_MEDIUM, None).0 + 24.0;
-    let room = wide - 2.0 * SIDE - 10.0 - names.iter().map(tab).sum::<f32>();
+    let tab = |it: &&str| rune::text::measure(it, &[], font::SMALL_MEDIUM, None).0 + 22.0;
+    let room = wide - 2.0 * SIDE - 8.0 - names.iter().map(tab).sum::<f32>();
     let beside = match (app.pulls.tab, detail) {
         (PullTab::Summary, Some(detail)) if detail.can.allow_runs => Some(allow_runs(app, look, room)),
-        (PullTab::Summary, Some(detail)) if wide >= 480.0 => Some(standing(&detail.checks, look)),
+        (PullTab::Summary, Some(detail)) if wide >= 480.0 && !summary::has_rail(app, wide) => {
+            Some(standing(&detail.checks, look))
+        }
         (PullTab::Timeline, Some(detail)) => Some(timeline::counts(app, pull, detail, look, room)),
         _ => None,
     };
     row()
         .key("tabs")
         .w_full()
-        .h(46.0)
+        .h(40.0)
         .px(SIDE)
+        .pb(12.0)
         .gap(8.0)
         .center_y()
-        .border_sides([1.0, 0.0, 1.0, 0.0], line(look))
         .child(tabs)
         .child(spacer())
         .children(beside)

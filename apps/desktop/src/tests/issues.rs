@@ -231,7 +231,7 @@ fn a_title_is_written_anew_where_it_stands() {
 fn a_new_issue_gets_its_labels_and_a_target_before_it_is_sent() {
     let mut window = shown("harbor-issues");
     let texts = texts();
-    window.click("/middle/tools/new");
+    window.click("/tools/ends/signs/new");
     window.settle();
     assert!(window.rt.state.issues.creating.is_some());
     // The keyboard is in the title.
@@ -300,7 +300,7 @@ fn a_new_issue_starts_from_a_template_of_the_project() {
         window.rt.update(|app, _| app.show_issues());
         let url = "https://github.com/anna/project/issues/1";
         known(&mut window, project, vec![Issue { number: 1, url: url.into(), ..Issue::default() }]);
-        window.click("/middle/tools/new");
+        window.click("/tools/ends/signs/new");
         // The templates are read from the folder by the daemon, without the forge.
         window.until(|app| app.issues.creating.as_ref().is_some_and(|it| !it.templates.is_empty()));
         window.click("/issue-template-trigger");
@@ -328,7 +328,7 @@ fn work_on_an_issue_starts_in_a_worktree_and_tells_what_was_said() {
         let (number, title) = (7, "Crash on start".to_owned());
         let issue = Issue { number, title, labels: vec!["bug".into()], ..Issue::default() };
         known(&mut window, project, vec![issue]);
-        assert!(window.shows("Crash on start") && window.shows("bug"));
+        assert!(window.shows("Crash on start"));
         window.click(&format!("/issue-{project}-7"));
         window.settle();
         let remark =
@@ -363,4 +363,22 @@ fn an_issue_of_an_older_daemon_can_still_be_commented_and_closed() {
     assert!(there(&window, "/issue-composer") && there(&window, "/issue-state-trigger"));
     // It does not take labels or another description.
     assert!(!there(&window, "/description/edit") && !there(&window, "/choose-Labels"));
+}
+
+#[test]
+fn what_belongs_to_an_issue_stands_at_its_right_once_there_is_room() {
+    let texts = texts();
+    let mut window = shown("harbor-issue-more");
+    let there = |window: &Window, end: &str| {
+        window.rt.elements().iter().filter(|it| !it.exiting && it.path.ends_with(end)).count()
+    };
+    assert_eq!((there(&window, "/sides/rail"), there(&window, "/head/people")), (0, 1));
+    window.click("/strip/size");
+    window.settle();
+    assert_eq!((there(&window, "/sides/rail"), there(&window, "/head/people")), (1, 0));
+    assert!(window.shows(texts.issue_parts) && window.shows("1/2") && window.shows(texts.linked_pulls));
+    // Its state is changed there.
+    window.click("/issue-state-trigger");
+    window.settle();
+    assert!(window.shows(texts.issue_done));
 }

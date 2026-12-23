@@ -42,6 +42,19 @@ Stand 23.12.2026. Anlass: Vor dem ersten Release soll Crucible an einigen Stelle
 - Die Leiste nimmt 60 Punkt. Damit daneben alles bleibt wie bisher, öffnet sich das Fenster 1340 statt 1280 Punkt breit, und das kleinste ist 780 statt 720 Punkt breit.
 - Der Filter über der Liste ist mit der Leiste nur da, wo es mehrere Computer gibt, oder solange die Liste auf mehrere Projekte beschränkt ist.
 
+## Pull Requests und Issues
+
+**Entschieden:** Die Listen und die Seiten eines Pull Requests und eines Issues sehen aus wie in [refined-t3code](https://github.com/giovaborgogno/refined-t3code). Dessen Seitenleiste kommt nicht dazu.
+
+**Abgeleitet:**
+
+- Jeder Eintrag steht in einer Zeile von 36 px, in Gruppen, die sich einklappen lassen. Ein Vorsatz wie „fix(cart):“ ist leiser als der Rest des Titels.
+- Ab 672 Punkt Breite stehen Zustand, Reviewer, Checks, Branch, Dateien und Labels rechts neben dem Gespräch. Auf schmaleren Seiten stehen sie darüber.
+- Kommentare sind Karten, Ereignisse einzelne Zeilen dazwischen, das älteste zuerst. Das Feld für einen Kommentar bleibt unten stehen.
+- Labels stehen nur auf der Seite, nicht in der Liste.
+- In den Glas-Themes scheint das Bild auch durch diese Seiten. Die Überschriften der Abschnitte scrollen dort mit, denn oben stehend müssten sie den Text unter sich mit einem Balken verdecken.
+- Wer etwas gemergt oder geschlossen hat und ob ein Review vom Team statt von einem selbst gewünscht ist, sagt der Dienst nicht. Deshalb steht beides nirgends.
+
 ## Die Seite über Crucible
 
 **Entschieden:** Sie sieht wieder aus wie vor dem Umbau: oben das Zeichen, der Name, ein Satz und die Version zum Kopieren, darunter die Angaben und die Arbeit anderer.

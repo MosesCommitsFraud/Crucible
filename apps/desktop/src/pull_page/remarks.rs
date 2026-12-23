@@ -10,7 +10,7 @@ use super::asks;
 use crate::app::App;
 use crate::desk::panel::{line, quiet, small, who};
 use crate::desk::reactions::reactions;
-use crate::desk::{On, words};
+use crate::desk::{On, talk, words};
 use crate::overview;
 use crate::pull_list::filters::face;
 use crate::pull_list::row::good;
@@ -45,6 +45,15 @@ impl Outcome {
         }
     }
 
+    /// The same after the name of who decided.
+    pub fn did(self, look: &Look) -> &'static str {
+        match self {
+            Self::Approved => look.texts.approved_this,
+            Self::Refused => look.texts.refused_this,
+            Self::Dismissed => look.texts.dismissed_this,
+        }
+    }
+
     /// The same of one that was before the newest commit.
     pub fn stale(self, look: &Look) -> &'static str {
         match self {
@@ -70,11 +79,20 @@ impl Outcome {
         }
     }
 
+    /// The same in a circle of its own.
+    pub fn glyph(self) -> &'static Icon {
+        match self {
+            Self::Approved => &icons::CIRCLE_CHECK,
+            Self::Refused => &icons::CIRCLE_X,
+            Self::Dismissed => &icons::CIRCLE_DASHED,
+        }
+    }
+
     fn badge(self, look: &Look) -> El {
         let (tone, glyph) = match self {
-            Self::Approved => (Tone::Success, &icons::CIRCLE_CHECK),
-            Self::Refused => (Tone::Error, &icons::CIRCLE_X),
-            Self::Dismissed => (Tone::Outline, &icons::CIRCLE_DASHED),
+            Self::Approved => (Tone::Success, self.glyph()),
+            Self::Refused => (Tone::Error, self.glyph()),
+            Self::Dismissed => (Tone::Outline, self.glyph()),
         };
         let t = &look.theme.t;
         let ink = match self {
@@ -257,15 +275,7 @@ fn card(
     };
     let chat = to_chat(app, it, talk, quiet(texts.add_to_chat, &icons::MESSAGE_SQUARE_PLUS), look);
     // The reactions stand a little higher than the rest.
-    let head = row()
-        .key("head")
-        .w_full()
-        .min_h(44.0)
-        .px(12.0)
-        .py(10.0)
-        .gap(8.0)
-        .items_start()
-        .fill(t.muted.alpha(t.muted.a * 0.25))
+    let head = talk::card_head(look)
         .child(identity(app, it, look).mt(7.0))
         .child(spacer())
         .children(said.map(|it| it.mt(8.0)))
@@ -277,17 +287,7 @@ fn card(
     let place = talk.map(|it| col().key("place").w_full().px(12.0).pt(8.0).child(location(it, look)));
     let words = words::words(app, On::Pull, it, look)
         .map(|it| col().key("body").w_full().px(12.0).py(12.0).child(it));
-    col()
-        .key(format!("card-{}", it.id))
-        .w_full()
-        .radius(size::CONTROL_RADIUS)
-        .border(1.0, line(look))
-        .padding(1.0)
-        .hover_group()
-        .role("article")
-        .child(head)
-        .children(place)
-        .children(words)
+    talk::card(format!("card-{}", it.id), look).child(head).children(place).children(words)
 }
 
 /// Something that was said: a remark, or a discussion with its answers.

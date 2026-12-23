@@ -95,14 +95,9 @@ impl Wanted {
         }
     }
 
-    /// How many filters are set.
+    /// How many filters are set. Whose they are stands beside the search.
     fn filters(&self) -> usize {
-        let set = [
-            self.state != State::Open,
-            self.part != Part::Everyone,
-            !self.hidden.is_empty(),
-            self.assignee.is_some(),
-        ];
+        let set = [self.state != State::Open, !self.hidden.is_empty(), self.assignee.is_some()];
         set.into_iter().filter(|it| *it).count() + self.labels.len()
     }
 }

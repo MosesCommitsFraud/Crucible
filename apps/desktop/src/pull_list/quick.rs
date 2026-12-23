@@ -154,13 +154,19 @@ impl App {
             return;
         }
         quick.pointed = Some((place, of));
-        if quick.kinds.get(&of).is_some_and(|it| it.0 == pull.updated) {
+        self.want_kinds(of, pull.updated);
+    }
+
+    /// Asks what its changed lines are for, once for each time that it was changed.
+    pub fn want_kinds(&mut self, of: Of, updated: Time) {
+        let quick = &mut self.pull_list.quick;
+        if quick.kinds.get(&of).is_some_and(|it| it.0 == updated) {
             return;
         }
         if let Some(link) = &self.link {
-            link.pull_kinds(project, pull.number);
+            link.pull_kinds(of.0, of.1);
         }
-        quick.kinds.insert(of, (pull.updated, None));
+        quick.kinds.insert(of, (updated, None));
     }
 
     pub fn pull_kinds_known(&mut self, of: Of, kinds: Option<Kinds>) {

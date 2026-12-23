@@ -2,17 +2,17 @@
 
 use std::collections::BTreeMap;
 
-use crucible_kit::{Button, Kind, Look, Texts};
+use crucible_kit::{Button, Kind, Look, Size, Texts};
 use crucible_proto::{Label, ProjectId};
-use crucible_theme::{font, icons, size};
-use rune::{El, Icon, TextEdit, Tx, el, icon, row, text};
+use crucible_theme::{icons, size};
+use rune::{El, Icon, TextEdit, Tx, el, icon, row};
 use rune_kit::{Menu, MenuEntry, MenuItem, MenuState, Placement};
 
 use super::{IssueList, Part, State, Wanted};
 use crate::app::App;
 use crate::emblem::emblem;
 use crate::overview;
-use crate::pull_list::filters::{face, label_color, lead, nobody, search_line, sign};
+use crate::pull_list::filters::{face, funnel, label_color, lead, nobody, search_line, sign};
 use crate::views::{GAP, rule};
 
 /// The menus that open.
@@ -94,7 +94,7 @@ pub fn sort(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         choice(&icons::CALENDAR_ARROW_DOWN, texts.sort_newest, newest, |page| page.newest = true),
     ];
     let said = format!("{}: {}", texts.sort_issues, choices[usize::from(newest)].name);
-    let face = Button::new(texts.sort_list).glyph(&icons::ARROW_DOWN_UP).kind(Kind::Outline).said(&said);
+    let face = Button::sign(&icons::ARROW_DOWN_UP, &said).kind(Kind::GhostMuted).size(Size::Sm);
     let menu = Menu::new("issues-by-sort")
         .label(texts.sort_issues)
         .trigger(face.on(state(app, SORT).is_open()).face(look))
@@ -110,10 +110,10 @@ fn hosts(app: &App) -> Vec<super::Keeper> {
     by_host.into_values().collect()
 }
 
-/// Which host is shown.
+/// Which host is shown, once there are several.
 pub fn host(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let (texts, chosen, all) = (look.texts, app.issue_list.wanted.host.clone(), hosts(app));
-    if all.is_empty() && chosen.is_none() {
+    if all.len() < 2 && chosen.is_none() {
         return None;
     }
     let mut choices =
@@ -130,7 +130,11 @@ pub fn host(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     }));
     let now = choices.iter().find(|it| it.on).unwrap_or(&choices[0]);
     let said = format!("{}: {}", texts.filter_tracker, now.name);
-    let face = Button::new(&now.name).glyph(now.glyph).sign_size(14.0).kind(Kind::Outline).said(&said);
+    let face = match app.issue_list.wanted.host {
+        Some(_) => Button::new(&now.name).glyph(now.glyph).sign_size(14.0).said(&said),
+        None => Button::sign(now.glyph, &said),
+    };
+    let face = face.kind(Kind::GhostMuted).size(Size::Sm);
     let menu = Menu::new("issues-by-host")
         .label(texts.filter_tracker)
         .trigger(face.on(state(app, HOST).is_open()).face(look).max_w(224.0))
@@ -165,14 +169,8 @@ impl IssueList {
 
 /// The menu with all filters, each with its values beside it.
 pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
-    let count = app.issue_list.wanted.filters();
-    let pill = (count > 0).then(|| {
-        let count = text(count.to_string()).font(font::SMALL).color(t.muted_foreground);
-        row().key("count").px(6.0).radius(8.0).fill(t.muted).child(count)
-    });
-    let open = state(app, FILTERS).is_open();
-    let face = Button::new(texts.filters).glyph(&icons::LIST_FILTER).kind(Kind::Outline).on(open).face(look);
+    let texts = look.texts;
+    let face = funnel(app.issue_list.wanted.filters(), state(app, FILTERS).is_open(), look);
     let simple = |name: &'static str, choices: Vec<Choice>| {
         let now = choices.iter().position(|it| it.on).unwrap_or(0);
         let (glyph, value) = (choices[now].glyph, choices[now].name.clone());
@@ -182,7 +180,7 @@ pub fn menu(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     };
     Menu::new("issues-by-filters")
         .label(texts.filters)
-        .trigger(face.children(pill))
+        .trigger(face)
         .placement(Placement::BottomEnd)
         .gutter(GAP)
         .open_state(state(app, FILTERS), |app: &mut App| &mut app.issue_list.menus[FILTERS])

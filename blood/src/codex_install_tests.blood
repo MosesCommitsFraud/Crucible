@@ -1,0 +1,51 @@
+/// What Codex's short-lived server says of an account.
+namespace crucibled.codex
+
+/// What comes of lines that are heard one after the other, and whether it was enough at each.
+priv fn heard(stage: u64, lines: Vec<str>, mut found: crucibled.speech.Found) -> Vec<bool> {
+    let out = std.bytes.Bytes.new()
+    let all: Vec<bool> = []
+    for line in lines { all.push(hear(stage, line, mut found, mut out)) }
+    all
+}
+
+test "an account is known once everything is answered" {
+    let found = undetected()
+    told(0, "codex-cli 0.179.0\n", mut found)
+    assert found.version == Option.Some("0.179.0") && found.problem is .None
+    let .Some(question) = ask(1, found) else { assert false; return }
+    assert question.arguments == ["app-server"] && question.talks && lines_of(question.input).len() == 5
+    let enough = heard(1, [
+        "{\"id\":0,\"result\":{}}",
+        "{\"method\":\"account/updated\",\"params\":{}}",
+        "{\"id\":2,\"result\":{\"requiresOpenaiAuth\":true,\"account\":{\"type\":\"chatgpt\",\"email\":\"Me@example.com\",\"planType\":\"prolite\"}}}",
+        "{\"id\":5,\"result\":{\"rateLimits\":{\"primary\":{\"usedPercent\":12,\"windowDurationMins\":300}},\"rateLimitResetCredits\":{\"availableCount\":2,\"credits\":[{\"status\":\"available\",\"expiresAt\":1800000200},{\"status\":\"available\",\"expiresAt\":1800000100},{\"status\":\"used\",\"expiresAt\":5}]}}}",
+        "{\"id\":1,\"result\":{\"data\":[{\"model\":\"gpt-6\",\"isDefault\":true,\"supportedReasoningEfforts\":[{\"reasoningEffort\":\"high\"}]}]}}",
+    ], mut found)
+    assert enough == [false, false, false, false, true]
+    assert found.plan == Option.Some("ChatGPT Pro 100 Subscription") && found.email == Option.Some("Me@example.com") && found.who == Option.Some("me@example.com prolite")
+    assert found.efforts == ["high"] && found.models.len() == 1 && found.limits.len() == 1
+    assert found.resets == Option.Some(crucibled.speech.Resets { left: 2, expires: .Some(1_800_000_100_000) })
+    assert ask(2, found) is .None && leave(found) is .Some(_)
+}
+
+test "a login that is missing is a problem, and so is a program that says nothing" {
+    let found = undetected()
+    assert heard(1, ["{\"id\":0,\"result\":{}}", "{\"id\":2,\"result\":{\"requiresOpenaiAuth\":true,\"account\":null}}"], mut found) == [false, false]
+    assert found.problem == Option.Some("Codex is not signed in") && leave(found) is .None
+    // With a key for the API there is no person to sign out.
+    let _ = heard(1, ["{\"id\":2,\"result\":{\"requiresOpenaiAuth\":true,\"account\":{\"type\":\"apiKey\"}}}"], mut found)
+    assert found.problem is .None && found.plan == Option.Some("OpenAI API Key") && leave(found) is .None
+    told(0, " \n", mut found)
+    assert found.problem == Option.Some("Codex does not start") && ask(1, found) is .None
+}
+
+test "a credit is used up under one name" {
+    let found = undetected()
+    assert ask(crucibled.speech.RESET, found) is .None
+    note(mut found, CREDIT_KEY, "k1")
+    let .Some(question) = ask(crucibled.speech.RESET, found) else { assert false; return }
+    assert field(lines_of(question.input)[3], ["params", "idempotencyKey"]) == "\"k1\""
+    assert heard(crucibled.speech.RESET, ["{\"id\":1,\"result\":{}}", "{\"id\":7,\"result\":{\"outcome\":\"alreadyRedeemed\"}}"], mut found) == [false, true]
+    assert noted(found, RESET_TO) == Option.Some("again")
+}

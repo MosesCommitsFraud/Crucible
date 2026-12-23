@@ -1,0 +1,10 @@
+/// `crucibled.log`, for what happens seldom.
+namespace crucibled.log
+
+pub fn note(path: str, text: str) needs { std.sys.Fs, std.sys.Clock } {
+    try {
+        let file: std.os.Fd = std.sys.Fs.open(path, std.sys.OpenHow.Append)?
+        defer std.sys.Fs.close_quiet(move file)
+        std.sys.Fs.write_all(file, "${std.time.format_rfc3339(std.sys.Clock.wall())} $text\n")?
+    } catch { std.sys.IoError { .. } => () }
+}

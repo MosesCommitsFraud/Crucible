@@ -1,0 +1,25 @@
+namespace crucibled.messages
+
+priv fn told(call: str) -> str fails { std.json.Bad, crucibled.frame.TooLarge, std.Malformed } {
+    let out = std.bytes.Bytes.new()
+    answer(read("{\"id\":7,\"call\":\"$call\"}")?, About { version: "1", pid: 2, started: 3, log: "" }, mut out)
+    let decoder = crucibled.frame.Decoder.new(crucibled.frame.MAX_PAYLOAD)
+    decoder.push(out)
+    let .Some(found) = decoder.next()? else { return "" }
+    std.text.from_utf8_slice(decoder.payload(found))?
+}
+
+test "a request is answered with its number" {
+    assert told("shutdown")? == "{\"message\":\"response\",\"id\":7,\"ok\":{\"reply\":\"shutting_down\"}}"
+    assert told("status")?.starts_with("{\"message\":\"response\",\"id\":7,\"ok\":{\"reply\":\"status\",\"version\":\"1\",\"pid\":2,\"started\":3,\"threads\":0,")
+}
+
+test "what this daemon does not know is refused, and the connection goes on" {
+    assert told("nonsense")? == "{\"message\":\"response\",\"id\":7,\"err\":{\"kind\":\"invalid\",\"message\":\"the daemon in Blood does not know `nonsense` yet\"}}"
+}
+
+test "a new installation has nothing, and says how it is set" {
+    let text = told("subscribe")?
+    assert text.contains("\"reply\":\"snapshot\",\"seq\":0,\"overview\":{\"projects\":[],\"threads\":[],")
+    assert text.contains("\"idle\":null,\"settled\":null,\"unchanged\":false,\"keep\":\"changes\"},\"shots\":1,\"logs\":null}")
+}

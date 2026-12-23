@@ -1,0 +1,33 @@
+/// The backend of Crucible in Blood. See `docs/blood.md`.
+Package {
+    name: "crucibled"
+    version: "0.0.1"
+    src: "src"
+    entry: "crucibled.main"
+    ffi: Ffi {
+        symbols: [
+            "CreateNamedPipeW",
+            "ConnectNamedPipe",
+            "CreateIoCompletionPort",
+            "GetQueuedCompletionStatusEx",
+            "ReadFile",
+            "WriteFile",
+            "CancelIoEx",
+            "CloseHandle",
+            "GetLastError",
+            "GetProcessHeap",
+            "HeapAlloc",
+            "HeapFree",
+            "GetCurrentProcess",
+            "GetCurrentProcessId",
+            "OpenProcessToken",
+            "GetTokenInformation",
+            "ConvertSidToStringSidW",
+            "ConvertStringSecurityDescriptorToSecurityDescriptorW",
+            "LocalFree",
+            "lstrlenW",
+            "memcpy",
+        ]
+        windows: Link { libs: ["advapi32"] }
+    }
+}

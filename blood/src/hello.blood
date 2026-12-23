@@ -1,0 +1,52 @@
+/// The handshake. Each side names the range of protocol versions it speaks; both use the newest in common.
+namespace crucibled.hello
+
+/// The protocol version of this build.
+pub const PROTOCOL: u32 = 1
+/// The oldest version this build still speaks.
+pub const OLDEST: u32 = 1
+
+/// The first message in each direction.
+@derive(std.Json)
+pub struct Hello {
+    pub protocol: u32,
+    pub oldest: u32,
+    /// Program and version, for logs and the update page.
+    pub program: str,
+    pub version: str,
+    @std.Json(default) pub capabilities: Vec<str>,
+    /// The largest frame payload this side accepts.
+    pub max_payload: u32,
+    /// From when the file of the program is, in milliseconds since 1970.
+    @std.Json(default) pub built: Option<u64>,
+}
+
+/// What both sides agreed on.
+pub struct Agreed { pub protocol: u32, pub capabilities: Vec<str>, pub max_payload: u32 }
+
+@derive(Copy, std.Eq, std.Show)
+pub struct Incompatible { pub ours: u32, pub theirs: u32 }
+
+pub fn Hello.new(program: str, version: str) -> Hello {
+    Hello {
+        protocol: PROTOCOL,
+        oldest: OLDEST,
+        program: program.clone(),
+        version: version.clone(),
+        capabilities: ["terminals"],
+        max_payload: crucibled.frame.MAX_PAYLOAD,
+        built: .None,
+    }
+}
+
+pub fn Hello.agree(ours: Hello, theirs: Hello) -> Agreed fails { Incompatible } {
+    let protocol = std.num.min(ours.protocol, theirs.protocol)
+    if protocol < std.num.max(ours.oldest, theirs.oldest) {
+        fail Incompatible { ours: ours.protocol, theirs: theirs.protocol }
+    }
+    Agreed {
+        protocol,
+        capabilities: ours.capabilities.filter { it => theirs.capabilities.contains(it) },
+        max_payload: std.num.min(ours.max_payload, theirs.max_payload),
+    }
+}

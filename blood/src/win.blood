@@ -1,0 +1,254 @@
+/// What the daemon asks of Windows: a pipe that belongs to this user alone, and one place where everything that is
+/// done arrives (a completion port).
+namespace crucibled.win
+
+/// A pointer or handle as Windows takes it.
+@derive(Copy)
+@repr(transparent)
+pub struct Raw { priv addr: u64 }
+
+priv fn raw(addr: u64) -> Option<Raw> {
+    if addr == 0 { .None } else { .Some(Raw { addr }) }
+}
+
+priv fn addr(it: Option<Raw>) -> u64 {
+    match it { .Some(found) => found.addr, .None => 0 }
+}
+
+@derive(Copy)
+@repr(C)
+pub struct Count { priv value: u32 }
+
+@target(os: "windows")
+pub shareable extern service Sys {
+    fn create_named_pipe(@ptr name: [u16], open_mode: u32, pipe_mode: u32, instances: u32, out_size: u32, in_size: u32, timeout: u32, @ptr security: Option<[u64]>) -> u64 = "CreateNamedPipeW";
+    fn connect_named_pipe(pipe: u64, overlapped: Option<Raw>) -> i32 = "ConnectNamedPipe";
+    fn create_port(file: u64, port: u64, key: u64, threads: u32) -> u64 = "CreateIoCompletionPort";
+    fn wait(port: u64, @ptr mut entries: [u64], most: u32, mut got: u32, timeout: u32, alertable: i32) -> i32 = "GetQueuedCompletionStatusEx";
+    fn read_file(file: Option<Raw>, buffer: Option<Raw>, length: u32, mut read: Option<Count>, overlapped: Option<Raw>) -> i32 = "ReadFile";
+    fn write_file(file: Option<Raw>, buffer: Option<Raw>, length: u32, mut written: Option<Count>, overlapped: Option<Raw>) -> i32 = "WriteFile";
+    fn cancel(file: u64, overlapped: Option<Raw>) -> i32 = "CancelIoEx";
+    fn close_handle(handle: u64) -> i32 = "CloseHandle";
+    fn last_error() -> u32 = "GetLastError";
+    fn heap() -> u64 = "GetProcessHeap";
+    fn allocate(heap: u64, flags: u32, bytes: u64) -> Option<Raw> = "HeapAlloc";
+    fn release(heap: u64, flags: u32, memory: Option<Raw>) -> i32 = "HeapFree";
+    fn own_process() -> Option<Raw> = "GetCurrentProcess";
+    fn own_id() -> u32 = "GetCurrentProcessId";
+    fn open_token(process: Option<Raw>, access: u32, mut token: u64) -> i32 = "OpenProcessToken";
+    fn token_information(token: u64, class: u32, @ptr mut into: [u64], length: u32, mut needed: u32) -> i32 = "GetTokenInformation";
+    fn identifier_text(identifier: Option<Raw>, mut text: u64) -> i32 = "ConvertSidToStringSidW";
+    fn descriptor(@ptr text: [u16], revision: u32, mut descriptor: u64, length: Option<Raw>) -> i32 = "ConvertStringSecurityDescriptorToSecurityDescriptorW";
+    fn local_free(memory: u64) -> u64 = "LocalFree";
+    fn wide_length(text: Option<Raw>) -> i32 = "lstrlenW";
+    fn copy_out(@ptr mut into: [u8], from: Option<Raw>, length: std.ffi.CSize) -> Option<Raw> = "memcpy";
+    fn copy_in(into: Option<Raw>, @ptr from: [u8], length: std.ffi.CSize) -> Option<Raw> = "memcpy";
+}
+
+/// What Windows refused, and with which number.
+@derive(std.Eq, std.Show)
+pub struct Refused { pub what: str, pub code: u32 }
+
+priv const NO_HANDLE: u64 = 0xFFFF_FFFF_FFFF_FFFF
+priv const PENDING: u32 = 997
+priv const ALREADY_CONNECTED: u32 = 535
+priv const FOREVER: u32 = 0xFFFF_FFFF
+
+priv fn refused(what: str) -> Refused needs { Sys } {
+    Refused { what: what.clone(), code: Sys.last_error() }
+}
+
+/// The user this process runs as, as Windows writes it: `S-1-5-21-…`.
+pub fn user() -> str needs { Sys } fails { Refused } {
+    let token: u64 = 0
+    if Sys.open_token(Sys.own_process(), 8, mut token) == 0 { fail refused("OpenProcessToken") }
+    defer { let _ = Sys.close_handle(token) }
+    // More than the longest identifier needs. It starts with a pointer to the identifier, which is behind it.
+    let found: Vec<u64> = Vec.filled(32, 0u64)
+    let needed: u32 = 0
+    if Sys.token_information(token, 1, mut found, 256, mut needed) == 0 { fail refused("GetTokenInformation") }
+    let text: u64 = 0
+    if Sys.identifier_text(raw(found[0]), mut text) == 0 { fail refused("ConvertSidToStringSidW") }
+    defer { let _ = Sys.local_free(text) }
+    let length = Sys.wide_length(raw(text)).to_u64()
+    let wide = std.bytes.Bytes.zeroed(length * 2)
+    let _ = Sys.copy_out(mut wide.slice_mut(0, length * 2), raw(text), std.ffi.CSize.from_u64(length * 2))
+    let said = std.bytes.Bytes.with_capacity(length)
+    // Only letters, digits and dashes.
+    for i in 0..length { said.push_byte(wide.byte(i * 2)) }
+    said.into_str_lossy()
+}
+
+/// Room that stays where it is while Windows reads into it or writes from it: what it needs to know about each of the
+/// two (32 bytes), and as many bytes for both.
+@derive(Copy)
+priv struct Room { at: u64 }
+
+/// How much is read or written at once.
+pub const PIECE: u64 = 65536
+priv const NOTE: u64 = 32
+
+priv fn Room.new() -> Room needs { Sys } fails { Refused } {
+    // Zeroed.
+    let at = addr(Sys.allocate(Sys.heap(), 8, NOTE * 2 + PIECE * 2))
+    if at == 0 { fail Refused { what: "HeapAlloc", code: 8 } }
+    Room { at }
+}
+
+priv fn Room.incoming(r: Room) -> u64 { r.at + NOTE * 2 }
+priv fn Room.outgoing(r: Room) -> u64 { r.at + NOTE * 2 + PIECE }
+priv fn Room.free(r: Room) needs { Sys } {
+    let _ = Sys.release(Sys.heap(), 0, raw(r.at))
+}
+
+/// One end of a pipe. Its owner says when it is read and written; what comes of it arrives at the port.
+pub struct Pipe {
+    /// What its arrivals carry.
+    pub key: u64,
+    priv handle: u64,
+    priv room: Room,
+    priv reading: bool,
+    priv writing: bool,
+    priv open: bool,
+}
+
+pub fn Pipe.is_writing(p: Pipe) -> bool { p.writing }
+pub fn Pipe.is_open(p: Pipe) -> bool { p.open }
+
+/// Starts reading. False if the other side is gone.
+pub fn Pipe.read(mut p: Pipe) -> bool needs { Sys } {
+    let count: Option<Count> = .None
+    let done = Sys.read_file(raw(p.handle), raw(p.room.incoming()), PIECE.to_u32(), mut count, raw(p.room.at))
+    p.reading = done != 0 || Sys.last_error() == PENDING
+    p.reading
+}
+
+/// Appends what was read to `into`.
+pub fn Pipe.take(p: Pipe, length: u64, mut into: std.bytes.Bytes) needs { Sys } {
+    let at = into.len()
+    into.resize(at + length, 0)
+    let _ = Sys.copy_out(mut into.slice_mut(at, at + length), raw(p.room.incoming()), std.ffi.CSize.from_u64(length))
+}
+
+/// Starts writing at most [[PIECE]] of `bytes`. False if the other side is gone.
+pub fn Pipe.write(mut p: Pipe, bytes: [u8]) -> bool needs { Sys } {
+    let length = std.num.min(bytes.len(), PIECE)
+    let _ = Sys.copy_in(raw(p.room.outgoing()), bytes, std.ffi.CSize.from_u64(length))
+    let count: Option<Count> = .None
+    let done = Sys.write_file(raw(p.handle), raw(p.room.outgoing()), length.to_u32(), mut count, raw(p.room.at + NOTE))
+    p.writing = done != 0 || Sys.last_error() == PENDING
+    p.writing
+}
+
+/// Ends the connection. What was begun still arrives at the port, and the room is needed until then.
+pub fn Pipe.close(mut p: Pipe) needs { Sys } {
+    if p.open {
+        p.open = false
+        let _ = Sys.cancel(p.handle, .None)
+        let _ = Sys.close_handle(p.handle)
+        p.free_if_done()
+    }
+}
+
+/// Whether nothing of it is left.
+pub fn Pipe.is_gone(p: Pipe) -> bool { p.room.at == 0 }
+
+priv fn Pipe.free_if_done(mut p: Pipe) needs { Sys } {
+    if !p.open && !p.reading && !p.writing && p.room.at != 0 {
+        p.room.free()
+        p.room = Room { at: 0 }
+    }
+}
+
+/// What was done.
+@derive(Copy, std.Eq, std.Show)
+pub enum Done { Read { bytes: u64 }, Written { bytes: u64 }, Ended }
+
+/// What an [[Arrival]] with its key means for this pipe.
+pub fn Pipe.done(mut p: Pipe, it: Arrival) -> Done needs { Sys } {
+    let is_read = it.note == p.room.at
+    if is_read { p.reading = false } else { p.writing = false }
+    p.free_if_done()
+    if !p.open || it.failed { return .Ended }
+    // An empty read of a pipe says that nothing more comes.
+    if is_read && it.bytes == 0 { return .Ended }
+    if is_read { .Read { bytes: it.bytes } } else { .Written { bytes: it.bytes } }
+}
+
+/// Something that was begun is done.
+@derive(Copy)
+pub struct Arrival { pub key: u64, priv note: u64, priv failed: bool, priv bytes: u64 }
+
+pub struct Port { priv handle: u64, priv entries: Vec<u64> }
+
+/// Arrivals taken at once.
+priv const MOST: u64 = 64
+
+pub fn Port.new() -> Port needs { Sys } fails { Refused } {
+    let handle = Sys.create_port(NO_HANDLE, 0, 0, 1)
+    if handle == 0 { fail refused("CreateIoCompletionPort") }
+    Port { handle, entries: Vec.filled(MOST * 4, 0u64) }
+}
+
+/// Waits until something is done. How many there are.
+pub fn Port.wait(mut p: Port) -> u64 needs { Sys } fails { Refused } {
+    let got: u32 = 0
+    if Sys.wait(p.handle, mut p.entries, MOST.to_u32(), mut got, FOREVER, 0) == 0 { fail refused("GetQueuedCompletionStatusEx") }
+    got.to_u64()
+}
+
+pub fn Port.arrival(p: Port, i: u64) -> Arrival {
+    let at = i * 4
+    Arrival { key: p.entries[at], note: p.entries[at + 1], failed: (p.entries[at + 2] & 0xFFFF_FFFF) != 0, bytes: p.entries[at + 3] & 0xFFFF_FFFF }
+}
+
+/// Offers pipes under one name. There is always one that nobody has taken yet.
+pub struct Listener { priv name: Vec<u16>, priv rights: Vec<u16>, priv next: u64, priv key: u64, priv room: Room, priv ready: bool }
+
+/// The key of the arrival that says somebody took the pipe offered now.
+pub fn Listener.key(l: Listener) -> u64 { l.key }
+
+/// Fails if another process already offers this pipe.
+pub fn Listener.bind(name: str, port: Port) -> Listener needs { Sys } fails { Refused } {
+    let user = user()?
+    let listener = Listener {
+        name: std.sys.utf8_to_utf16_nul(name),
+        // Its owner is this user, also if the process runs as administrator, and only they can open it.
+        rights: std.sys.utf8_to_utf16_nul("O:${user}D:P(A;;GA;;;${user})"),
+        next: 0,
+        key: 0,
+        room: Room.new()?,
+        ready: false,
+    }
+    listener.offer(port, true)?
+    listener
+}
+
+priv fn Listener.offer(mut l: Listener, port: Port, first: bool) needs { Sys } fails { Refused } {
+    let descriptor: u64 = 0
+    if Sys.descriptor(l.rights, 1, mut descriptor, .None) == 0 { fail refused("the rights of the pipe") }
+    defer { let _ = Sys.local_free(descriptor) }
+    // In both directions, not waiting, and the first one if it has to be.
+    let mode: u32 = if first { 0x4008_0003 } else { 0x4000_0003 }
+    // Bytes, not from other computers, as many as there are clients.
+    l.next = Sys.create_named_pipe(l.name, mode, 8, 255, PIECE.to_u32(), PIECE.to_u32(), 0, .Some([24, descriptor, 0]))
+    if l.next == NO_HANDLE { fail refused("CreateNamedPipeW") }
+    // Only once for each pipe, so it has its own key from the start.
+    l.key += 1
+    if Sys.create_port(l.next, port.handle, l.key, 0) == 0 { fail refused("CreateIoCompletionPort") }
+    l.ready = false
+    if Sys.connect_named_pipe(l.next, raw(l.room.at)) == 0 {
+        let code = Sys.last_error()
+        if code == ALREADY_CONNECTED { l.ready = true } else if code != PENDING { l.ready = true }
+    }
+}
+
+/// Whether a client was there already, so that nothing arrives for it.
+pub fn Listener.is_ready(l: Listener) -> bool { l.ready }
+
+/// The pipe a client has taken. The next one is offered under another key.
+pub fn Listener.accept(mut l: Listener, port: Port) -> Pipe needs { Sys } fails { Refused } {
+    let pipe = Pipe { key: l.key, handle: l.next, room: Room.new()?, reading: false, writing: false, open: true }
+    l.offer(port, false)?
+    pipe
+}

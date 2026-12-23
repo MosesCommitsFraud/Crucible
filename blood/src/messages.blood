@@ -1,0 +1,132 @@
+/// What clients ask, and what they are told. Control messages are JSON.
+namespace crucibled.messages
+
+/// What every client needs to know about this daemon.
+pub struct About { pub version: str, pub pid: u32, pub started: u64, pub log: str }
+
+/// What was asked, as far as this daemon knows it.
+@derive(std.Eq, std.Show)
+pub enum Call { Subscribe, Status, Accounts, Upkeep, Quotas, Clones, Shutdown, Other { name: str } }
+
+pub struct Asked { pub id: u64, pub call: Call }
+
+pub fn read(payload: [u8]) -> Asked fails { std.json.Bad } {
+    let message = std.json.Cursor.new(payload)
+    let name = message.field("call")?.as_str()?
+    let id = message.field("id")?.as_u64()?
+    let call: Call = if name == "subscribe" { .Subscribe }
+        else if name == "status" { .Status }
+        else if name == "accounts" { .Accounts }
+        else if name == "upkeep" { .Upkeep }
+        else if name == "quotas" { .Quotas }
+        else if name == "clones" { .Clones }
+        else if name == "shutdown" { .Shutdown }
+        else { .Other { name } }
+    Asked { id, call }
+}
+
+/// One control frame at the end of what goes out. Its length is known once the JSON is written.
+priv struct Letter { start: u64, w: std.json.Writer }
+
+priv fn Letter.begin(mut out: std.bytes.Bytes) -> Letter {
+    let start = out.len()
+    out.push_u32_le(0)
+    out.push_u32_le(crucibled.frame.CONTROL)
+    Letter { start, w: std.json.Writer.from_bytes(std.mem.take(mut out)) }
+}
+
+priv fn Letter.end(move l: Letter, mut out: std.bytes.Bytes) {
+    let start = l.start
+    out = l.w.finish_bytes()
+    out.put_u32_le(start, (out.len() - start - crucibled.frame.HEADER).to_u32())
+}
+
+/// Begins the answer to request `id`: an object, and in it one named `outcome`.
+priv fn Letter.response(mut out: std.bytes.Bytes, id: u64, outcome: str) -> Letter {
+    let l = Letter.begin(mut out)
+    l.w.begin_object()
+    l.w.field_str("message", "response")
+    l.w.field_u64("id", id)
+    l.w.key(outcome)
+    l.w.begin_object()
+    l
+}
+
+priv fn Letter.reply(mut out: std.bytes.Bytes, id: u64, name: str) -> Letter {
+    let l = Letter.response(mut out, id, "ok")
+    l.w.field_str("reply", name)
+    l
+}
+
+/// An answer with a list that has nothing in it.
+priv fn none(mut out: std.bytes.Bytes, id: u64, name: str, list: str) {
+    let l = Letter.reply(mut out, id, name)
+    l.w.key(list)
+    l.w.begin_array()
+    l.w.end_array()
+    l.respond(mut out)
+}
+
+priv fn Letter.respond(move l: Letter, mut out: std.bytes.Bytes) {
+    l.w.end_object()
+    l.w.end_object()
+    l.end(mut out)
+}
+
+pub fn greeting(hello: crucibled.hello.Hello, mut out: std.bytes.Bytes) {
+    let l = Letter.begin(mut out)
+    l.w.value(hello)
+    l.end(mut out)
+}
+
+/// Answers what does not change anything.
+pub fn answer(asked: Asked, about: About, mut out: std.bytes.Bytes) {
+    match asked.call {
+        .Subscribe => {
+            let l = Letter.reply(mut out, asked.id, "snapshot")
+            l.w.field_u64("seq", 0)
+            l.w.field("overview", crucibled.overview.Overview.empty())
+            l.respond(mut out)
+            let l = Letter.begin(mut out)
+            l.w.begin_object()
+            l.w.field_str("message", "terminals")
+            l.w.key("terminals")
+            l.w.begin_array()
+            l.w.end_array()
+            l.w.end_object()
+            l.end(mut out)
+        },
+        .Status => {
+            let l = Letter.reply(mut out, asked.id, "status")
+            l.w.field_str("version", about.version)
+            l.w.field_u64("pid", about.pid.to_u64())
+            l.w.field_u64("started", about.started)
+            for name in ["threads", "active_turns", "open_requests", "terminals"] { l.w.field_u64(name, 0) }
+            l.w.field_bool("agents_paused", false)
+            l.w.field_u64("tasks_at_once", 6)
+            l.w.field_u64("held", 0)
+            l.respond(mut out)
+        },
+        .Accounts => none(mut out, asked.id, "accounts", "accounts"),
+        .Quotas => none(mut out, asked.id, "quotas", "sources"),
+        .Clones => none(mut out, asked.id, "clones", "clones"),
+        .Upkeep => {
+            let l = Letter.reply(mut out, asked.id, "upkeep")
+            l.w.key("upkeep")
+            l.w.begin_object()
+            l.w.field_u64("every", 300)
+            l.w.field_bool("updates", true)
+            l.w.field_bool("installs", false)
+            l.w.end_object()
+            l.w.field_null("checked")
+            l.respond(mut out)
+        },
+        .Shutdown => Letter.reply(mut out, asked.id, "shutting_down").respond(mut out),
+        .Other { name } => {
+            let l = Letter.response(mut out, asked.id, "err")
+            l.w.field_str("kind", "invalid")
+            l.w.field_str("message", "the daemon in Blood does not know `$name` yet")
+            l.respond(mut out)
+        },
+    }
+}

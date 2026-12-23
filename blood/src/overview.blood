@@ -1,0 +1,106 @@
+/// The state a window starts with. Until there are threads, that is what a new installation is set to.
+namespace crucibled.overview
+
+@derive(std.Json)
+pub struct Chores { pub way: str, pub fetch: u32, pub locked: bool, pub saving: bool, pub battery: bool }
+
+@derive(std.Json)
+pub struct Terms {
+    pub settle: u32,
+    pub merged: bool,
+    pub keep_pulls: bool,
+    pub clean: u32,
+    pub forget: u32,
+    pub resume: bool,
+    pub put_off: bool,
+    pub carry_on: bool,
+    pub awake: bool,
+    pub chores: Chores,
+    pub idle: str,
+}
+
+@derive(std.Json)
+pub struct Videos { pub smooth: bool, pub keys: bool, pub presses: bool }
+
+@derive(std.Json)
+pub struct Defaults {
+    @std.Json(raw) pub start: str,
+    @std.Json(raw) pub later: str,
+    pub folder: str,
+    pub by_host: bool,
+    pub videos: Videos,
+}
+
+@derive(std.Json)
+pub struct Clearing {
+    pub deleted: bool,
+    pub merged: bool,
+    pub idle: Option<u32>,
+    pub settled: Option<u32>,
+    pub unchanged: bool,
+    pub keep: str,
+}
+
+@derive(std.Json)
+pub struct Trees {
+    pub folder: str,
+    pub remote: bool,
+    pub submodules: str,
+    pub clearing: Clearing,
+    pub shots: u32,
+    pub logs: Option<u32>,
+}
+
+@derive(std.Json)
+pub struct Repos { pub pull: bool, pub strip: bool, pub way: str }
+
+@derive(std.Json)
+pub struct Overview {
+    /// What is in these four comes with the state, in the next stage.
+    @std.Json(raw) pub projects: str,
+    @std.Json(raw) pub threads: str,
+    @std.Json(raw) pub turns: str,
+    @std.Json(raw) pub requests: str,
+    pub terms: Terms,
+    pub defaults: Defaults,
+    pub trees: Trees,
+    pub repos: Repos,
+}
+
+pub fn Overview.empty() -> Overview {
+    Overview {
+        projects: "[]",
+        threads: "[]",
+        turns: "[]",
+        requests: "[]",
+        terms: Terms {
+            settle: 7,
+            merged: true,
+            keep_pulls: false,
+            clean: 3,
+            forget: 30,
+            resume: false,
+            put_off: false,
+            carry_on: true,
+            awake: true,
+            chores: Chores { way: "balanced", fetch: 30, locked: true, saving: true, battery: false },
+            idle: "returning",
+        },
+        defaults: Defaults {
+            start: "{}",
+            later: "[{\"after\":60},{\"after\":180},{\"at\":[\"today\",1080]},{\"at\":[\"tomorrow\",540]},{\"at\":[\"monday\",540]}]",
+            folder: "",
+            by_host: false,
+            videos: Videos { smooth: false, keys: false, presses: false },
+        },
+        trees: Trees {
+            folder: "",
+            remote: true,
+            submodules: "all",
+            clearing: Clearing { deleted: false, merged: false, idle: .None, settled: .None, unchanged: false, keep: "changes" },
+            shots: 1,
+            logs: .None,
+        },
+        repos: Repos { pull: false, strip: true, way: "last" },
+    }
+}

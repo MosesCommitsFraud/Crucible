@@ -1,0 +1,32 @@
+/// Where one installation keeps its data, and the address that follows from it.
+namespace crucibled.profile
+
+/// Names the data folder. The daemon in Blood has none of its own that it would take without being told.
+pub const DATA: str = "CRUCIBLE_DATA"
+
+@overflow(wrap)
+pub fn fingerprint(bytes: [u8]) -> u64 {
+    let hash: u64 = 0xcbf2_9ce4_8422_2325
+    for byte in bytes { hash = (hash ^ byte.to_u64()) * 0x0100_0000_01b3 }
+    hash
+}
+
+priv fn hex16(value: u64) -> str {
+    let text = std.bytes.Bytes.with_capacity(16)
+    for i in 0u64..16 {
+        let digit = ((value >> (60 - i * 4)) & 15).to_u8()
+        text.push_byte(if digit < 10 { '0' + digit } else { 'a' + digit - 10 })
+    }
+    text.into_str_lossy()
+}
+
+/// The folder as Windows writes it, without a separator at its end.
+pub fn written(folder: str) -> str {
+    let same = folder.replace("/", "\\")
+    if same.ends_with("\\") && same.len() > 3 { same[0..same.len() - 1].clone() } else { same }
+}
+
+/// The name of the pipe.
+pub fn endpoint(folder: str) -> str {
+    "\\\\.\\pipe\\crucible-${hex16(fingerprint(std.text.lower(folder)))}"
+}

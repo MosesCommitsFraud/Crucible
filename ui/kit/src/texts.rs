@@ -60,7 +60,6 @@ texts! {
     go_on: "Weiter", "Continue";
     go_to_file: "Gehe zu Datei", "Go to file";
     palette_files: "Dateien durchsuchen…", "Search files…";
-    take_file: "Datei öffnen", "Open file";
     search_pictures: "Bilddateien suchen…", "Search image files…";
     indexing_project: "Projektdateien werden indiziert…", "Indexing project files…";
     no_matching_pictures: "Keine passenden Bilddateien.", "No matching image files.";
@@ -4422,7 +4421,6 @@ texts! {
     reinstall: "Neu installieren", "Reinstall";
     reinstall_asked: "{} neu installieren?", "Reinstall {}?";
     is_unauthenticated: "{} ist nicht authentifiziert", "{} is unauthenticated";
-    provider_status: "Anbieterstatus von {}", "{} provider status";
     provider_unavailable: "Der Anbieter {} ist nicht verfügbar.", "{} provider is unavailable.";
     setup_installs: "Öffne die Anbietereinrichtung, um {} in dieser Umgebung zu installieren.", "Open provider setup to install {} on this environment.";
     open_provider_setup: "Anbietereinrichtung öffnen", "Open provider setup";

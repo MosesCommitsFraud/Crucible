@@ -24,16 +24,20 @@ fn tabs(window: &Window) -> &[Tab] {
     &window.rt.state.panel.tabs
 }
 
+fn offers(window: &Window, surface: &str) -> bool {
+    window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(&format!("/surfaces/{surface}")))
+}
+
 #[test]
 fn an_empty_panel_offers_what_there_is_to_open() {
     let mut window = harbor();
     window.click("/header/panels/right-panel");
     window.settle();
-    assert!(window.shows(texts().open_surface));
+    assert!(offers(&window, "files"));
     window.click("/surfaces/files");
     window.settle();
     assert_eq!((window.rt.state.panel.shown, tabs(&window)), (Tab::Files, &[Tab::Files][..]));
-    assert!(!window.shows(texts().open_surface));
+    assert!(!offers(&window, "files"));
 
     // The last tab takes the panel with it, and it begins anew.
     window.click("/files-tab/ends/close");
@@ -41,7 +45,7 @@ fn an_empty_panel_offers_what_there_is_to_open() {
     assert!(!window.rt.state.panel.open);
     window.click("/header/panels/right-panel");
     window.settle();
-    assert!(window.shows(texts().open_surface));
+    assert!(offers(&window, "files"));
 }
 
 #[test]
@@ -65,7 +69,8 @@ fn letters_and_arrows_open_what_an_empty_panel_offers() {
     assert!(window.rt.state.draft().text.ends_with('d'));
 
     // Where nothing is opened by it.
-    window.press_on("heading", |it| it.path.contains("/new-tab/") && it.path.ends_with("/title"));
+    let [x, y, ..] = window.rect("the empty panel", |it| it.path.ends_with("/new-tab"));
+    window.press_at(x + 6.0, y + 6.0);
     for key in [Key::Down, Key::Down, Key::Down, Key::Enter] {
         window.press(key);
     }
@@ -81,8 +86,7 @@ fn a_folder_without_a_repository_has_no_changes_to_open() {
         window.until(|app| app.thread().is_some() && app.review.lacks_repository());
         window.rt.update(|app, _| app.toggle_beside());
         window.settle();
-        window.click("/surfaces/changes");
-        assert_eq!(window.rt.state.panel.shown, Tab::New);
+        assert!(!offers(&window, "changes"));
         window.click("/surfaces/files");
         assert_eq!(window.rt.state.panel.shown, Tab::Files);
     });

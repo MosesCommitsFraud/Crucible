@@ -14,6 +14,7 @@ use rune_kit::Switch;
 use crate::app::App;
 use crate::project::{Listed, hint};
 use crate::reason::said;
+use crate::way::Board;
 
 /// How often the forge is asked again while the window is open.
 pub const AGAIN: Time = 3 * 60 * 1000;
@@ -24,7 +25,6 @@ const MOST: usize = 50;
 
 #[derive(Default)]
 pub struct Inbox {
-    pub shown: bool,
     /// Also those that were read.
     pub all: bool,
     /// Only those about what the user takes part in.
@@ -70,12 +70,23 @@ impl App {
         }
     }
 
-    pub fn toggle_inbox(&mut self) {
-        self.inbox.shown = !self.inbox.shown;
-        if self.inbox.shown {
-            self.page = None;
-            self.look_at_inbox();
+    /// Whether it is the page in front. The settings may still lie over it.
+    pub fn shows_inbox(&self) -> bool {
+        self.board == Some(Board::Inbox)
+    }
+
+    /// Wherever the user is, a thread and the settings make way for it.
+    pub fn show_inbox(&mut self) {
+        if !self.shows_inbox() {
+            self.show_board(Board::Inbox);
         }
+        self.page = None;
+        self.look_at_inbox();
+    }
+
+    /// Leads back to where the user was if it is what they see.
+    pub fn toggle_inbox(&mut self) {
+        if self.shows_inbox() && self.page.is_none() { self.leave_board() } else { self.show_inbox() }
     }
 
     fn turn_inbox(&mut self, all: bool, participating: bool) {
@@ -216,7 +227,7 @@ impl App {
             self.send_leaving();
         }
         // Only a real window tells the system, and so only there it is worth asking while nobody looks.
-        let wanted = self.inbox.shown || self.herald.is_some();
+        let wanted = self.shows_inbox() || self.herald.is_some();
         if wanted && now / AGAIN != self.now / AGAIN {
             self.look_at_inbox();
         }
@@ -243,11 +254,9 @@ impl App {
         self.read_notice(id);
         match (notice.project, notice.kind, notice.number) {
             (Some(project), NoticeKind::PullRequest, Some(number)) => {
-                self.inbox.shown = false;
                 self.go_to_pull(project, number);
             }
             (Some(project), NoticeKind::Issue, Some(number)) => {
-                self.inbox.shown = false;
                 self.go_to_issue(project, number);
             }
             (Some(project), NoticeKind::Release, _) => self.go_to_list(project, Listed::Releases),
@@ -267,8 +276,7 @@ impl App {
 
     /// From a click on what the system showed.
     pub fn open_told_notice(&mut self, id: &str) {
-        self.inbox.shown = true;
-        self.page = None;
+        self.show_inbox();
         self.open_notice(id);
     }
 
@@ -306,7 +314,7 @@ fn kind(kind: NoticeKind) -> &'static rune::Icon {
 }
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    if !app.inbox.shown {
+    if !app.shows_inbox() {
         return None;
     }
     let (theme, texts) = (&look.theme, look.texts);
@@ -384,7 +392,6 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .px(24.0)
         .py(16.0)
         .gap(8.0)
-        .child(text(texts.inbox).key("name").font(font::TITLE).color(theme.text).pb(8.0))
         .child(controls)
         .children(sift::filters(app, look, layer))
         .children(sift::marked(app, look))

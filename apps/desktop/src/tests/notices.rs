@@ -443,3 +443,52 @@ fn the_clock_is_a_choice() {
     app.hour_cycle = Some(rune::HourCycle::H12);
     assert!(!half(&app));
 }
+
+#[test]
+fn the_inbox_opens_from_wherever_the_user_is() {
+    let mut window = Window::new(|app| {
+        *app = scene("conversation");
+        app.inbox.held = true;
+        let notice = Notice {
+            id: "1".into(),
+            unread: true,
+            why: NoticeWhy::Mention,
+            kind: NoticeKind::Other,
+            title: "Someone asks for you".into(),
+            repository: "anna/project".into(),
+            project: None,
+            number: None,
+            updated: None,
+            url: String::new(),
+        };
+        app.inbox_known(false, false, Ok(vec![notice]));
+    });
+    window.settle();
+    let thread = window.rt.state.open;
+    assert!(thread.is_some() && !window.shows("Someone asks for you"));
+    let press = |window: &mut Window| {
+        window.click("/ways/inbox");
+        window.settle();
+        window.shows("Someone asks for you")
+    };
+    assert!(press(&mut window), "a thread was open");
+    // The second press leads back to it.
+    assert!(!press(&mut window) && window.rt.state.open == thread);
+    for before in [
+        (|app, _| app.toggle_settings()) as fn(&mut App, &mut rune::Tx),
+        |app, _| app.show_settled(),
+        |app, tx| app.go_to_pulls(tx),
+        // The settings were opened while it was in front.
+        |app, _| {
+            app.show_inbox();
+            app.toggle_settings();
+        },
+    ] {
+        window.rt.update(before);
+        window.settle();
+        assert!(press(&mut window) && window.rt.state.page.is_none());
+        window.rt.update(move |app, _| app.open(thread.unwrap()));
+        window.settle();
+        assert!(!window.shows("Someone asks for you"));
+    }
+}

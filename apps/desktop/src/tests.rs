@@ -5244,11 +5244,11 @@ fn a_notice_marked_done_can_be_brought_back_and_one_leads_to_its_issue() {
         // Nothing here is about this one, so it says so instead of leading out of the window.
         window.click("/notices/notice-1/line");
         window.settle();
-        assert!(window.shows(texts().inbox_elsewhere) && window.rt.state.inbox.shown);
+        assert!(window.shows(texts().inbox_elsewhere) && window.rt.state.shows_inbox());
         window.click("/notices/notice-2/line");
         window.settle();
         let app = &window.rt.state;
-        let project = app.issues.viewing.filter(|it| it.1 == 7 && !app.inbox.shown).unwrap().0;
+        let project = app.issues.viewing.filter(|it| it.1 == 7).unwrap().0;
         assert!(app.board == Some(crate::way::Board::Issues));
         assert_eq!(app.unread_notices(), 0);
         // It is closed and so not among the open ones, but what is known of it is enough to show it.

@@ -3,6 +3,8 @@
 use rune::Key;
 
 use super::{Window, scene, texts};
+use crate::link::News;
+use crate::reason::own;
 use crate::settings::Page;
 
 /// Not wide enough for the list and a page beside each other.
@@ -102,4 +104,42 @@ fn a_small_window_gives_the_settings_the_room_of_the_threads() {
     window.click("/toggle");
     window.settle();
     assert!(crate::sidebar::shown(&window.rt.state) && window.rt.state.page.is_none());
+}
+
+#[test]
+fn nothing_of_the_chat_lies_over_the_settings() {
+    let mut window = Window::new(|app| {
+        *app = scene("conversation");
+        app.problem = Some(own(&"The folder is gone."));
+    });
+    window.settle();
+    assert!(has(&window, "/pill"));
+    window.rt.update(|app, _| app.toggle_settings());
+    window.settle();
+    assert!(!has(&window, "/pill") && !window.shows("The folder is gone."));
+    // It is still there to be put away where it belongs.
+    window.rt.update(|app, _| app.toggle_settings());
+    window.settle();
+    window.click("/problem/acts/dismiss");
+    window.settle();
+    assert_eq!(window.rt.state.problem, None);
+}
+
+#[test]
+fn a_lost_connection_is_said_in_the_chat_until_the_daemon_is_back() {
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    let lost = || crucible_proto::Failure::from(crucible_client::ClientError::Disconnected);
+    window.rt.update(|app, _| app.hear(News::Problem(lost())));
+    window.settle();
+    assert!(has(&window, "/problem") && window.shows(texts().disconnected));
+    window.rt.update(|app, _| app.hear(crucible_client::Update::Resumed.into()));
+    window.settle();
+    assert!(window.rt.state.problem.is_none() && !has(&window, "/problem"));
+    // A page has no word for it, the list says it there.
+    window.rt.update(|app, tx| {
+        app.go_to_pulls(tx);
+        app.hear(News::Problem(lost()));
+    });
+    window.settle();
+    assert!(!has(&window, "/problem-place"));
 }

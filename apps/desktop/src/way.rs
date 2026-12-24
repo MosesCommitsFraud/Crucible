@@ -11,6 +11,7 @@ pub enum Board {
     Settled,
     Pulls,
     Issues,
+    Inbox,
 }
 
 /// What was in front of the user.

@@ -3,7 +3,6 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use crucible_client::ClientError;
 use crucible_kit::{KeepsFocus, Look};
 use crucible_proto::{Cloning, Failure, ProjectId, Publish, Reason};
 use crucible_theme::{font, icons, size};
@@ -13,7 +12,7 @@ use crate::app::App;
 use crate::defaults::by_host;
 use crate::handing::Home;
 use crate::others::Thing;
-use crate::reason::said;
+use crate::reason::{is_lost, said};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -124,7 +123,7 @@ impl App {
             Ok(()) => Ended::There(project),
             Err(problem) if problem.reason == Some(Reason::Stopped) => Ended::Stopped,
             // The copy itself may well go on without this window.
-            Err(problem) if problem == Failure::from(ClientError::Disconnected) => {
+            Err(problem) if is_lost(&problem) => {
                 self.problem = Some(problem);
                 return;
             }

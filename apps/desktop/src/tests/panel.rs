@@ -243,6 +243,8 @@ fn the_changes_of_a_turn_open_by_themselves_if_there_are_enough() {
             window.send("ask make the thing");
             window.until(|app| !app.state.requests.is_empty());
             files.iter().for_each(|it| std::fs::write(folder.path().join(it), "one\n").unwrap());
+            // The pill opens first.
+            window.settle();
             window.click("/yes");
             window.until(|app| app.panel.offered != before);
         };
@@ -258,6 +260,7 @@ fn the_changes_of_a_turn_open_by_themselves_if_there_are_enough() {
         window.rt.update(|app, _| app.show_beside(Tab::Files));
         ["f", "g", "h"].iter().for_each(|it| std::fs::write(folder.path().join(it), "one\n").unwrap());
         let before = window.rt.state.panel.offered;
+        window.settle();
         window.click("/yes");
         window.until(|app| app.panel.offered != before);
         assert_eq!(window.rt.state.panel.shown, Tab::Files);

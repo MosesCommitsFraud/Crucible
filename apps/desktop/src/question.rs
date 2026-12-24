@@ -142,7 +142,7 @@ fn short_one(look: &Look, option: &Choice, place: usize, on: bool, keys: Option<
 fn option(look: &Look, option: &Choice, place: usize, on: bool, multiple: bool, keys: Option<String>) -> El {
     let t = &look.theme.t;
     let ink = if on { t.foreground } else { t.foreground.alpha(0.75) };
-    let described = Some(&option.description).filter(|_| !is_bare(option));
+    let described = (!is_bare(option)).then_some(&option.description);
     let words = col()
         .key("words")
         .grow(1.0)

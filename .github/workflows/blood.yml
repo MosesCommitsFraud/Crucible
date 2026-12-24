@@ -1,0 +1,65 @@
+name: Blood
+
+# Builds the backend in Blood with the version that tools/versions.toml names, and compares it with the one in Rust.
+on:
+  pull_request:
+    paths:
+      - blood/**
+      - tools/blood.py
+      - tools/versions.toml
+      - .github/workflows/blood.yml
+  # blood-update.yml starts it, since a pull request opened by a workflow starts none.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONUTF8: "1"
+
+jobs:
+  backend:
+    name: Backend in Blood
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch Blood
+        run: python tools/blood.py fetch "$RUNNER_TEMP/blood"
+      - name: Check
+        working-directory: blood
+        run: blood --version && blood pkg fetch && blood check --all-errors
+      - name: Test
+        working-directory: blood
+        run: blood test
+      - name: Build
+        working-directory: blood
+        run: |
+          mkdir -p "$RUNNER_TEMP/in-blood"
+          blood build crucibled.main --release -o "$RUNNER_TEMP/in-blood/crucibled.exe"
+          blood build crucible.main --release -o "$RUNNER_TEMP/in-blood/crucible.exe"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build the one in Rust
+        run: cargo build --locked -p crucibled -p crucible-cli
+      - name: Compare both
+        run: |
+          python -m pip install --quiet pillow==13.0.0
+          python blood/tests/all.py target/debug "$RUNNER_TEMP/in-blood" "$RUNNER_TEMP/compared"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: what-the-comparisons-said
+          path: ${{ runner.temp }}/compared/said
+          if-no-files-found: ignore

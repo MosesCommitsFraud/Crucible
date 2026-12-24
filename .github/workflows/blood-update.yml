@@ -1,0 +1,134 @@
+name: Update Blood
+
+# Looks for a new version of Blood each morning, moves Crucible to it and proposes that as a pull request, which blood.yml
+# then checks. There is only ever one: a still newer version replaces what it proposes.
+on:
+  schedule:
+    - cron: "43 4 * * *"
+  workflow_dispatch:
+  # Tries everything but the proposal.
+  pull_request:
+    paths:
+      - tools/blood.py
+      - .github/workflows/blood-update.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-update-${{ github.ref }}
+
+env:
+  BRANCH: update/blood
+
+jobs:
+  look:
+    name: Look for a new version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.newest.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIAL: ${{ github.event_name == 'pull_request' }}
+        run: |
+          version=$(python3 tools/blood.py newest)
+          open=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json title,commits --jq '.[0] // empty')
+          if [ -z "$version" ]; then
+            echo "The newest version is in use." | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$TRIAL" = true ] || [ -z "$open" ]; then
+            echo "Blood $version is new." | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ "$(jq -r .title <<< "$open")" = "Move to Blood $version" ]; then
+            echo "Blood $version is proposed already." | tee -a "$GITHUB_STEP_SUMMARY"
+            version=
+          elif [ "$(jq '.commits | length' <<< "$open")" != 1 ]; then
+            echo "::warning::Blood $version is out, but the open pull request has work of its own. It comes after that is merged."
+            version=
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # Runs the new compiler, so it may write nothing. The next job only takes the files that changed.
+  move:
+    name: Move to it
+    needs: look
+    if: needs.look.outputs.version != ''
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.look.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python tools/blood.py pin "$VERSION"
+      - run: python tools/blood.py fetch "$RUNNER_TEMP/blood"
+      - working-directory: blood
+        run: blood --version && blood pkg update
+      - run: |
+          git diff --stat
+          git diff --binary -- tools/versions.toml tools/licenses.toml blood/package.lock > "$RUNNER_TEMP/moved.patch"
+          test -s "$RUNNER_TEMP/moved.patch"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: moved
+          path: ${{ runner.temp }}/moved.patch
+
+  propose:
+    name: Propose it
+    needs: [look, move]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.look.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: moved
+          path: ${{ runner.temp }}
+      - run: |
+          git switch -c "$BRANCH"
+          git apply --index "$RUNNER_TEMP/moved.patch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Move to Blood $VERSION"
+          git push --force origin "$BRANCH"
+      - run: |
+          # In a code block, so that numbers and names of the other repository point at nothing here.
+          {
+            echo "Moves the compiler and \`bsqlite\` to [Blood $VERSION](https://github.com/anomalyco/blood/releases/tag/v$VERSION). The workflow Blood builds the backend with it and compares it with the one in Rust."
+            echo
+            echo "What its notes call breaking:"
+            echo
+            echo '~~~~text'
+            gh release view "v$VERSION" -R anomalyco/blood --json body --jq .body | tr -d '\r' | sed -n '/^## Breaking changes/,/^---$/p' | sed '1d;$d' | sed 's/^~~~~*//' | head -c 20000
+            echo
+            echo '~~~~'
+          } > "$RUNNER_TEMP/words.md"
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "Move to Blood $VERSION" --body-file "$RUNNER_TEMP/words.md"
+          else
+            gh pr create --head "$BRANCH" --base main --title "Move to Blood $VERSION" --body-file "$RUNNER_TEMP/words.md"
+          fi
+      # What this token opens starts no workflow by itself.
+      - run: |
+          gh workflow run blood.yml --ref "$BRANCH"
+          gh workflow run ci.yml --ref "$BRANCH"

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crucible_kit::{KeepsFocus, Look, duration, working};
+use crucible_kit::{KeepsFocus, Look, so_far, working};
 use crucible_proto::{Background, Time};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, text};
@@ -61,7 +61,7 @@ fn going(app: &App, look: &Look) -> Vec<Going> {
             name: task.title.clone(),
             ports: own.flat_map(|it| it.0.ports.iter().copied()).collect(),
             of_agent: true,
-            time: (task.since > 0).then(|| duration(look.texts, app.now.saturating_sub(task.since))),
+            time: (task.since > 0).then(|| so_far(look.texts, app.now.saturating_sub(task.since))),
             stop: Box::new(move |app| app.stop_background(id.clone())),
         }
     });

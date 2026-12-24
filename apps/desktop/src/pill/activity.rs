@@ -1,6 +1,6 @@
 //! What the agent does at the moment, and for a while what the turn that just ended has changed.
 
-use crucible_kit::{KeepsFocus, Look, duration, working};
+use crucible_kit::{KeepsFocus, Look, so_far, working};
 use crucible_proto::{ThreadId, Time, TurnId, TurnState};
 use crucible_theme::{font, icons};
 use rune::{Cursor, El, Icon, Tx, col, icon, row, spacer, text};
@@ -79,13 +79,11 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
     let Some(turn) = app.state.active_turn(thread).filter(|_| app.chat.working()) else {
         return done(app, look);
     };
-    // Whole seconds, so that it does not jitter.
-    let took = (app.now.saturating_sub(turn.started) / 1000).max(1) * 1000;
     let does = app.chat.lasting(texts, app.now, LASTS);
     let note =
         Note::new("working", plain(look, &icons::CLOCK), does.unwrap_or_else(|| texts.works.to_owned()));
     let note = Note { sign: working(look, look.theme.t.muted_foreground), ..note };
-    Some(note.detail(duration(texts, took)))
+    Some(note.detail(so_far(texts, app.now.saturating_sub(turn.started))))
 }
 
 fn done(app: &App, look: &Look) -> Option<Note> {

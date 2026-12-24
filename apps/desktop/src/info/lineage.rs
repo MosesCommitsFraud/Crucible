@@ -1,7 +1,7 @@
 //! Who gave the open thread its task and who works for it, and the team it leads.
 
 use crucible_chat::Agent;
-use crucible_kit::{Button, Kind, Look, Size, duration, working};
+use crucible_kit::{Button, Kind, Look, Size, duration, so_far, working};
 use crucible_proto::{Team, Thread, ThreadId, ToolState, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Tx, col, icon, row, spacer, text};
@@ -161,7 +161,8 @@ fn agent(agent: &Agent<'_>, look: &Look) -> El {
         ToolState::Done => (sign(&icons::CHECK, look), texts.todo_done),
     };
     let small = |it: String| text(it).font(font::TINY).color(theme.t.muted_foreground);
-    let time = agent.took.map(|it| small(duration(texts, it)).key("time"));
+    let lasted = if agent.state == ToolState::Running { so_far } else { duration };
+    let time = agent.took.map(|it| small(lasted(texts, it)).key("time"));
     let item = agent.item;
     let effort = agent.effort.map(|it| effort_name(Some(it), texts));
     let with = [agent.model.map(str::to_owned), effort, agent.step.map(str::to_owned)];

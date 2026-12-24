@@ -1,7 +1,7 @@
 //! Everyone who works for the open thread, in a tab beside it.
 
 use crucible_chat::Agent;
-use crucible_kit::{Button, Kind, Look, Size, Texts, duration, empty, spinner};
+use crucible_kit::{Button, Kind, Look, Size, Texts, duration, empty, so_far, spinner};
 use crucible_proto::{Account, Thread, ThreadId, Time, ToolState, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, ScrollSpec, Tx, col, el, icon, row, spacer, text};
@@ -182,7 +182,7 @@ pub fn short(app: &App, look: &Look) -> Vec<El> {
 fn short_state(at: At, took: Option<Time>, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let took = took.map(|it| {
-        let said = text(duration(texts, it.max(1000) / 1000 * 1000)).key("took");
+        let said = text(so_far(texts, it)).key("took");
         said.font(font::even(font::TINY)).color(t.muted_foreground)
     });
     let of = |glyph, ink, says: &'static str| icon(glyph, 12.0).color(ink).label(says);
@@ -282,6 +282,7 @@ fn trailing(at: At, took: Option<Time>, look: &Look) -> El {
         At::Done => (took.is_none().then_some(texts.agent_ran), t.muted_foreground),
         At::Stopped => (took.is_none().then_some(texts.cancelled), t.muted_foreground),
     };
+    let lasted = if matches!(at, At::Works | At::Asks(_)) { so_far } else { duration };
     let dot = (said.is_some() && took.is_some()).then(|| text("·").font(font::TINY).color(ink).a11y_hidden());
     row()
         .key("state")
@@ -289,7 +290,7 @@ fn trailing(at: At, took: Option<Time>, look: &Look) -> El {
         .center_y()
         .children(said.map(|it| text(it).key("said").font(font::TINY).color(ink)))
         .children(dot)
-        .children(took.map(|it| small(duration(texts, it), look).key("took")))
+        .children(took.map(|it| small(lasted(texts, it), look).key("took")))
 }
 
 /// Two lines beside the face: what it is about and how it stands, and below that what it did last.

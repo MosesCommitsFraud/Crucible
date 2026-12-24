@@ -1,6 +1,6 @@
 //! Everything that goes on in the background, one after the other, with its command and what it wrote last.
 
-use crucible_kit::{Button, Kind, Look, Size, duration};
+use crucible_kit::{Button, Kind, Look, Size, so_far};
 use crucible_proto::{Background, ThreadId, Tool, ToolClass, ToolState};
 use crucible_theme::{font, size};
 use rune::{El, Tx, col, icon, row, spacer, text};
@@ -79,8 +79,8 @@ fn task(app: &App, task: &Background, look: &Look) -> El {
         _ => texts.kind_task,
     };
     let took = (task.since > 0).then(|| {
-        let took = (app.now.saturating_sub(task.since) / 1000).max(1) * 1000;
-        [small("·".into()).a11y_hidden(), small(duration(texts, took)).key("took")]
+        let took = so_far(texts, app.now.saturating_sub(task.since));
+        [small("·".into()).a11y_hidden(), small(took).key("took")]
     });
     let about = row()
         .key("about")

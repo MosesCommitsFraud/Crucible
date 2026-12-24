@@ -1,6 +1,6 @@
 //! The branch of a thread, its pull request, what Git can do next, and how much was changed.
 
-use crucible_kit::{Look, Texts, duration, working};
+use crucible_kit::{Look, Texts, so_far, working};
 use crucible_proto::{Commit, PullState, Underway};
 use crucible_theme::{font, icons, programs, size};
 use rune::{El, Icon, LiveRegion, TextStyle, Tx, col, icon, row, spacer, text};
@@ -173,7 +173,7 @@ fn doing(app: &App, doing: Doing, way: &Underway, look: &Look) -> Option<El> {
         None if way.writing => (texts.doing_message.to_owned(), doing.since),
         None => (said.to_owned(), doing.since),
     };
-    let since = duration(texts, app.now.saturating_sub(since));
+    let since = so_far(texts, app.now.saturating_sub(since));
     let since = text(since).key("since").font(font::TINY).color(t.muted_foreground);
     let line = signed(working(look, t.muted_foreground), &said, look).child(spacer()).child(since);
     let output = way.said.as_ref().map(|it| {

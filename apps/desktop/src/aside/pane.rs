@@ -1,7 +1,7 @@
 //! What the tab of a side chat or a subagent shows: its conversation and a place to write in.
 
 use crucible_chat::{Access, Around, GUTTER, transcript};
-use crucible_kit::{Button, Kind, Link, Look, Size, duration, word};
+use crucible_kit::{Button, Kind, Link, Look, Size, so_far, word};
 use crucible_proto::{Delivery, RequestKind, Thread};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, KeyEvent, TextEdit, Tx, auto_grow, col, icon, row, spacer, text};
@@ -98,7 +98,7 @@ fn head(app: &App, look: &Look, thread: &Thread) -> El {
             Status::Permission | Status::Question | Status::Plan => (texts.awaits_answer, t.warning, None),
             Status::Limited | Status::Idle(_) => (texts.todo_done, t.muted_foreground, None),
         };
-        let took = since.map(|it| small(format!("· {}", duration(texts, app.now.saturating_sub(it)))));
+        let took = since.map(|it| small(format!("· {}", so_far(texts, app.now.saturating_sub(it)))));
         row()
             .key("state")
             .gap(4.0)

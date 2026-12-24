@@ -28,6 +28,12 @@ pub fn duration(texts: &Texts, took: u64) -> String {
     parts.collect::<Vec<_>>().join(" ")
 }
 
+/// How long something under way has lasted: "1s", "8s", "2m 14s". Only whole seconds, since it is drawn anew once a
+/// second, and tenths would stand still in between.
+pub fn so_far(texts: &Texts, took: u64) -> String {
+    duration(texts, (took / SECOND).max(1) * SECOND)
+}
+
 /// When something was or will be, on the clock of the user: the time for today, else with the day before it.
 pub fn clock(texts: &Texts, at: u64, now: u64) -> String {
     clock_in(texts, at, now, LocalTime::at)
@@ -79,6 +85,14 @@ mod tests {
         assert_eq!(of(134_000), ("2m 14s".into(), "2 Min. 14 s".into()));
         assert_eq!(of(3_600_000).0, "1h");
         assert_eq!(of(3_725_000), ("1h 2m 5s".into(), "1 Std. 2 Min. 5 s".into()));
+    }
+
+    #[test]
+    fn what_goes_on_counts_whole_seconds() {
+        let of = |took| so_far(&ENGLISH, took);
+        assert_eq!([0, 840, 1_900, 7_900, 8_900, 9_990].map(of), ["1s", "1s", "1s", "7s", "8s", "9s"]);
+        assert_eq!([10_900, 59_900, 134_600].map(of), ["10s", "59s", "2m 14s"]);
+        assert_eq!(so_far(&GERMAN, 7_900), "7 s");
     }
 
     #[test]

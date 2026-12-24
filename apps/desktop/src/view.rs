@@ -21,6 +21,8 @@ use crate::{
 };
 
 pub const CHAT: Access<App> = Access {
+    // The pill above the field says it.
+    says_since: false,
     read: |app| &app.chat,
     write: |app| &mut app.chat,
     can_go_back: App::can_restore,
@@ -374,11 +376,9 @@ fn page(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<El> {
 
 fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> El {
     let open = app.open.is_some();
-    let asks = crate::question::panel(app, look, high);
     if let Some(thread) = app.open {
         crate::approval::menus(app, look, thread, layer);
     }
-    crate::beneath::menus(app, look, layer);
     crate::aside::menus(app, look, layer);
     crate::table::menu(app, look, layer);
     layer.extend(crate::table::painted(app, look));
@@ -389,7 +389,7 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
         .gap(8.0)
         .children(app.untrusted().map(|it| trust(it, look)))
         .children(app.undecided().map(|(project, setup)| preparing::card(project, setup, look)))
-        .child(composer::composer(app, look, width, asks, layer));
+        .child(composer::composer(app, look, (width, high), layer));
     if open {
         let after: Option<After<App>> =
             if crate::queue::queue(app, look).is_empty() { None } else { Some(crate::queue::queue) };

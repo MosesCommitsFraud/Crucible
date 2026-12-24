@@ -109,15 +109,19 @@ pub const SCENES: &[Scene] = &[
     }),
     ("harbor-background", |app| background(app, 1)),
     ("harbor-backgrounds", |app| background(app, 3)),
+    ("harbor-pill", |app| {
+        background(app, 3);
+        let tasks = app.thread().map(|it| it.background.clone()).unwrap_or_default();
+        show(app, "Dark mode for the notes editor");
+        let thread = app.open.and_then(|it| app.state.threads.get_mut(&it)).expect("it is shown");
+        thread.background = tasks;
+        app.pill_open = true;
+    }),
     ("harbor-goal", goal),
     ("harbor-page", |app| drop(page(app))),
     ("harbor-page-full", |app| {
         let page = page(app);
         app.enlarged_page = Some(crate::html::Enlarged { page, zoom: 100 });
-    }),
-    ("harbor-context", |app| {
-        show(app, "Dark mode for the notes editor");
-        app.settings.keeps_context = true;
     }),
     ("harbor-clear", |app| {
         show(app, "Dark mode for the notes editor");

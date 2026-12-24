@@ -1,31 +1,21 @@
-//! Below the field: where the work is done, and at the right the branch. In a new thread also what the agent may do.
+//! Below the field: where the work is done, and at the right which model does it and what it may do.
 
 use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Tx, el, icon, row, spacer, text};
 
 use crate::app::App;
+use crate::environments::balance::Spread;
 use crate::modes::{mode, modes};
+use crate::picker::picker;
 use crate::settings::Page;
-use crate::{run_on, work_on, workspace};
+use crate::{picker, run_on, work_on, workspace};
 
-/// Whether it stands there: always in a new thread, later only if the user wants that.
-fn stays(app: &App) -> bool {
-    let Some(thread) = app.thread() else { return app.open.is_none() };
-    let known = thread.branch.is_some() || app.repository_in_front().is_some() || app.elsewhere().is_some();
-    app.settings.keeps_context && thread.project.is_some() && known
-}
-
-/// The words go before the signs do. `width` is that of the page around it.
-pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<El> {
-    if !stays(app) {
-        return None;
-    }
+/// The words go before the signs do. `wide` is how wide the field above it is.
+pub fn strip(app: &App, look: &Look, wide: f32, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
-    let side = crate::info::side(app);
-    let room = (width - 2.0 * side).min(look.chat) - 2.0 * SIDE;
+    let room = wide - 2.0 * SIDE;
     let words = |said: &str| CHIP + rune::text::measure(said, &[], font::SMALL, None).0.ceil();
-    let worded = room >= size::CHAT_TIGHTER;
     let chosen = run_on::chosen(app, texts).map(|it| it.1);
     let chooses_server = chosen.is_some();
     let server = app.elsewhere().filter(|_| !chooses_server).map(|it| Some(it.address.clone()));
@@ -34,20 +24,28 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<
     let folder = if chooses { words(&workspace::folder_words(app, look)) } else { 0.0 };
     // The branch may lose its end.
     let branch = if chooses { words(&workspace::branch_words(app, look)).min(BRANCH) } else { 0.0 };
-    let mode = match app.open {
-        Some(_) => 0.0,
-        None if worded => words(mode(app.setup().mode, texts).0),
-        None => ICON_ONLY,
-    };
-    let rest = room - 4.0 * GAP - branch - mode;
+    let mode = words(mode(app.setup().mode, texts).0);
+    let how = |worded| picker::wide(app, look, worded) + if worded { mode } else { ICON_ONLY };
+    // The effort and what the agent may do have signs that say as much, so their words go before the branch does.
+    let least = if chooses { ICON_ONLY } else { 0.0 } + branch.min(BRANCH) + 6.0 * GAP;
+    let worded = room >= size::CHAT_TIGHTER && how(true) + least <= room;
+    let rest = room - 5.0 * GAP - branch - how(worded);
     // What does not fit with its words keeps only its sign, the server first.
-    let short = named_server.as_ref().is_some_and(|it| words(it) + folder > rest);
-    let tight = if named_server.is_some() { ICON_ONLY } else { 0.0 } + folder > rest;
+    let both = named_server.as_ref().map_or(0.0, |it| words(it)) + folder > rest;
+    // Unless Crucible chooses the server, as that says how it goes.
+    let tells = chooses_server && app.environments.spread != Spread::No;
+    let short =
+        named_server.as_ref().is_some_and(|it| if tells { words(it) + ICON_ONLY > rest } else { both });
+    let sign = if named_server.is_some() { ICON_ONLY } else { 0.0 };
+    let tight = if tells { both } else { sign + folder > rest };
     let place = work_on::chosen(app, look).map(|it| words(&it.0));
     let named = |it: Option<f32>, short| it.map_or(0.0, |wide| if short { ICON_ONLY } else { wide });
     // The place of the work comes first to lose its words, as it is seldom changed.
     let server_wide = named(named_server.as_deref().map(words), short);
-    let small = server_wide + if tight { ICON_ONLY } else { folder } + GAP + named(place, false) > rest;
+    let before = server_wide + if tight { ICON_ONLY } else { folder } + GAP;
+    let small = before + named(place, false) > rest;
+    // The branch gets all that the others leave.
+    let left = (rest + branch - before - named(place, small)).max(BRANCH);
     let run_on = run_on::button(app, look, short, layer);
     // What cannot be chosen is still said, and leads to what can be set about it.
     let server = server.map(|home| {
@@ -58,27 +56,22 @@ pub fn strip(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<
             .on_press(|app: &mut App| app.page = Some(Page::Environments))
     });
     let side = |key: &str| row().key(key.to_owned()).min_w(0.0).shrink().gap(GAP).center_y();
-    let modes = app.open.is_none().then(|| modes(app, look, worded, layer));
-    let line = row()
-        .key("around")
-        .w_full()
-        .h(32.0)
-        .px(SIDE)
-        .pt(8.0)
-        .gap(GAP)
-        .center_y()
-        .child(
-            side("where")
-                .children(run_on)
-                .children(server)
-                .children((chooses_server && chooses).then(|| rule(look)))
-                .children(workspace::folder(app, look, tight, layer))
-                .children(work_on::button(app, look, small, layer)),
-        )
-        .child(spacer())
-        .child(side("how").children(workspace::branch(app, look, !worded, layer)).children(modes));
-    Some(line)
+    let place = side("where")
+        .children(run_on)
+        .children(server)
+        .children((chooses_server && chooses).then(|| rule(look)))
+        .children(workspace::folder(app, look, tight, layer))
+        .children(work_on::button(app, look, small, layer))
+        .children(workspace::branch(app, look, room < TIGHTEST, layer).map(|it| it.max_w(left)));
+    let how = side("how").children(picker(app, look, worded, layer)).child(modes(app, look, worded, layer));
+    let line = row().key("around").w_full().h(HIGH).px(SIDE).gap(GAP).center_y();
+    line.child(place).child(spacer()).child(how)
 }
+
+/// How high it is.
+const HIGH: f32 = 35.0;
+/// Below this, the branch has no room for its name.
+const TIGHTEST: f32 = 380.0;
 
 /// Between the computer and the folder on it.
 fn rule(look: &Look) -> El {

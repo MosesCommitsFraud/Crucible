@@ -67,6 +67,18 @@ impl App {
     }
 }
 
+/// How wide that is, so that the text beside it knows its room.
+pub fn wide(app: &App, look: &Look) -> f32 {
+    let Some(count) = app.compactable() else { return 0.0 };
+    let texts = look.texts;
+    let says = if app.keeps_all == app.open { texts.compact_keep } else { texts.compact_verb };
+    let words = |it: &str| rune::text::measure(it, &[], font::SMALL_MEDIUM, None).0;
+    words(says) + words(&tokens(count, texts)) + 2.0 * PAD + 14.0 + 2.0 * 6.0
+}
+
+/// Beside its edges.
+const PAD: f32 = 10.0;
+
 /// Beside the button that sends: whether the conversation is summed up first.
 pub fn toggle(app: &App, look: &Look) -> Option<El> {
     let (t, texts) = (&look.theme.t, look.texts);
@@ -74,18 +86,18 @@ pub fn toggle(app: &App, look: &Look) -> Option<El> {
     let keeps = app.keeps_all == app.open;
     let help = if keeps { texts.compact_not_next } else { texts.compact_next };
     let says = if keeps { texts.compact_keep } else { texts.compact_verb };
-    let said = |it: String| text(it).font(font::UI_MEDIUM);
+    let said = |it: String| text(it).font(font::SMALL_MEDIUM);
     let chip = control(look)
         .key("compact")
-        .h(28.0)
-        .px(8.0)
+        .h(size::SEND)
+        .px(PAD)
         .label(texts.compact_label.replacen("{}", &count, 1))
         .help(help.replacen("{}", &count, 1))
         .a11y_selected(!keeps)
         .keeps_focus()
         .on_press(|app: &mut App| app.toggle_keeps_all())
-        .child(icon(&icons::MINIMIZE_2, size::ICON).key("sign").color(t.muted_foreground).a11y_hidden())
+        .child(icon(&icons::MINIMIZE_2, 14.0).key("sign").color(t.muted_foreground).a11y_hidden())
         .child(said(says.to_owned()).key("way").color(t.foreground.alpha(if keeps { 0.8 } else { 1.0 })))
         .child(said(count).key("count").color(t.muted_foreground));
-    Some(if keeps { chip } else { chip.fill(t.accent.alpha(t.accent.a * 0.6)) })
+    Some(if keeps { chip.opacity(0.8) } else { chip })
 }

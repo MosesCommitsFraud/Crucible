@@ -5,9 +5,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, col, icon, row, text};
 
 use crate::app::App;
-use crate::{
-    bringing_back, clear, drifted, goal, handing, held, hero, limited, rewind, used_up,
-};
+use crate::{bringing_back, clear, drifted, goal, handing, held, hero, limited, rewind, used_up};
 
 /// Which of several is on the pill. What the agent does at the moment stands between the last two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -28,27 +26,39 @@ pub struct Note {
     pub rank: Rank,
     pub sign: El,
     pub said: String,
-    pub detail: Option<El>,
+    pub detail: Option<String>,
+    /// In place of words about it.
+    pub about: Option<El>,
     pub acts: Vec<El>,
 }
+
+/// The most of what is said about it on the pill.
+const DETAIL: f32 = 180.0;
 
 impl Note {
     pub fn new(key: &'static str, sign: (&'static Icon, Color), said: impl Into<String>) -> Self {
         let sign = icon(sign.0, 14.0).color(sign.1).a11y_hidden();
-        Self { key, rank: Rank::Informs, sign, said: said.into(), detail: None, acts: Vec::new() }
+        Self {
+            key,
+            rank: Rank::Informs,
+            sign,
+            said: said.into(),
+            detail: None,
+            about: None,
+            acts: Vec::new(),
+        }
     }
 
     pub fn rank(self, rank: Rank) -> Self {
         Self { rank, ..self }
     }
 
-    pub fn detail(self, look: &Look, detail: impl Into<String>) -> Self {
-        let detail = text(detail.into()).key("detail").font(font::SMALL).color(look.theme.t.muted_foreground);
-        Self { detail: Some(detail), ..self }
+    pub fn detail(self, detail: impl Into<String>) -> Self {
+        Self { detail: Some(detail.into()), ..self }
     }
 
-    pub fn about(self, detail: El) -> Self {
-        Self { detail: Some(detail), ..self }
+    pub fn about(self, about: El) -> Self {
+        Self { about: Some(about), ..self }
     }
 
     pub fn acts(self, acts: Vec<El>) -> Self {
@@ -64,6 +74,11 @@ impl Note {
         (!acts.is_empty()).then(|| row().key("acts").gap(3.0).center_y().children(acts))
     }
 
+    fn words(&self, look: &Look) -> Option<El> {
+        let words = text(self.detail.clone()?).key("detail");
+        Some(words.font(font::even(font::SMALL)).color(look.theme.t.muted_foreground))
+    }
+
     fn title(&self, look: &Look) -> El {
         text(self.said.clone()).key("said").font(font::SMALL_MEDIUM).color(look.theme.t.foreground)
     }
@@ -72,20 +87,29 @@ impl Note {
     pub fn face(mut self, look: &Look) -> El {
         let role = self.role();
         let acts = self.buttons();
-        let said = self.title(look).truncate().shrink();
+        let said = self.title(look);
+        // What it is about loses its end first.
+        let alone = self.detail.is_none() && self.about.is_none();
+        let said = if alone { said.truncate().shrink().help(self.said.clone()) } else { said };
+        let full = self.detail.clone().unwrap_or_default();
+        let detail = self.words(look).map(|it| it.truncate().max_w(DETAIL).shrink().help(full));
+        let what = row().key("what").min_w(0.0).shrink().min_h(size::TARGET).gap(8.0).center_y();
         row()
             .key(self.key)
             .role(role)
             .min_w(0.0)
             .shrink()
-            .h(super::pill::HIGH)
+            // What can be done goes below what is said where both have no room beside each other.
+            .flex_wrap()
+            .min_h(crate::pill::HIGH)
+            .py((crate::pill::HIGH - size::TARGET) / 2.0)
             .pl(13.0)
             .pr(if acts.is_some() { 4.0 } else { 13.0 })
             .gap(8.0)
             .center_y()
-            .child(self.sign.key("sign"))
-            .child(said)
-            .children(self.detail.map(|it| it.truncate().shrink()))
+            .child(what.child(self.sign.key("sign")).child(said))
+            .children(detail)
+            .children(self.about.map(|it| it.min_w(0.0).shrink()))
             .children(acts)
     }
 
@@ -94,6 +118,7 @@ impl Note {
         let role = self.role();
         let acts = self.buttons();
         let said = self.title(look).wrap();
+        let detail = self.words(look).map(|it| it.wrap().max_lines(2));
         let words = col().key("words").w(0.0).grow(1.0).gap(1.0).child(said);
         row()
             .key(self.key)
@@ -105,7 +130,7 @@ impl Note {
             .gap(9.0)
             .center_y()
             .child(self.sign.key("sign"))
-            .child(words.children(self.detail.map(|it| it.wrap())))
+            .child(words.children(detail).children(self.about))
             .children(acts)
     }
 }

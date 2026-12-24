@@ -3,7 +3,6 @@
 use crucible_kit::Look;
 use crucible_proto::{Command, Thread, ThreadId, ThreadState, TurnState};
 use crucible_theme::icons;
-use rune::El;
 
 use crate::app::App;
 use crate::banner::{Note, plain};
@@ -47,5 +46,5 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
     let titles: Vec<&str> = merged.iter().map(|it| it.title.as_str()).collect();
     let says = texts.merged_back.replacen("{}", &titles.join(", "), 1);
     let note = Note::new("merged-back", plain(look, &icons::GIT_MERGE), says);
-    Some(note.detail(look, texts.merged_back_detail))
+    Some(note.detail(texts.merged_back_detail))
 }

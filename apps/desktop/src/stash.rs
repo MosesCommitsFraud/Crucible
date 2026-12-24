@@ -166,9 +166,10 @@ pub fn badge(app: &App, look: &Look) -> Option<El> {
     (count > 0).then(|| {
         row()
             .key("stash")
-            .h(LINE)
+            .h(crate::pill::HIGH)
+            .px(5.0)
             .center_y()
-            .radius(size::MESSAGE_RADIUS - 4.0)
+            .radius(crate::pill::HIGH / 2.0)
             .role("button")
             .label(texts.open_stash.replace("{}", &count.to_string()))
             .expanded(open)

@@ -19,7 +19,7 @@ use crate::shortcuts::Shortcut;
 
 pub use options::{Group, effort_name, efforts_of};
 pub use traits::traits;
-pub use window::{model_field, picker};
+pub use window::{model_field, picker, wide};
 
 const SEARCH: &str = "model-search";
 

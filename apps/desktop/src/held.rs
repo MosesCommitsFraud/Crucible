@@ -1,11 +1,12 @@
 //! A message sent while its images are still made ready: it waits for them, unless something about it changes.
 
-use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, working};
+use crucible_kit::{Look, working};
 use crucible_proto::{Command, Delivery, ProjectId, ThreadId};
-use crucible_theme::{font, size};
-use rune::{El, Key, KeyEvent, row, text};
+use crucible_theme::icons;
+use rune::{Key, KeyEvent};
 
 use crate::app::{App, Setup};
+use crate::banner::{Note, Rank, act, plain};
 use crate::field::chips;
 
 pub struct Held {
@@ -86,5 +87,5 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
     let cancel = act(look, "cancel", texts.cancel).on_press(|app: &mut App| app.held = None);
     let note = Note::new("held", plain(look, &icons::CLOCK), said).rank(Rank::Held);
     let note = Note { sign: working(look, look.theme.t.muted_foreground), ..note };
-    Some(note.detail(look, texts.held_hint).acts(vec![cancel]))
+    Some(note.detail(texts.held_hint).acts(vec![cancel]))
 }

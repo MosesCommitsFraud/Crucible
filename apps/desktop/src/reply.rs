@@ -4,10 +4,9 @@ use crucible_chat::opening;
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size};
 use crucible_proto::{ItemId, ItemKind, Quote};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Tx, row, text};
+use rune::{Cursor, El, Tx, icon, row, text};
 
 use crate::app::App;
-use crate::banner::{line, plain};
 
 impl App {
     pub fn can_reply(&self) -> bool {
@@ -60,5 +59,7 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
     let leave = Button::sign(&icons::X, texts.leave_reply).kind(Kind::GhostMuted).size(Size::Xs);
     let leave = leave.build(look, App::leave_reply).key("leave");
     let both = row().key("both").w(0.0).grow(1.0).gap(8.0).center_y().child(said).child(answer);
-    Some(line(plain(look, &icons::REPLY), vec![both], vec![leave]).key("reply"))
+    let sign = icon(&icons::REPLY, 14.0).color(t.muted_foreground).a11y_hidden();
+    let line = row().key("reply").w_full().pl(14.0).pr(8.0).pt(6.0).gap(9.0).center_y();
+    Some(line.child(sign).child(both).child(leave))
 }

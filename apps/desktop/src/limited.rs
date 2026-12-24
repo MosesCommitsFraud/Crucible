@@ -74,5 +74,5 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
     }
     let sign = (&icons::GAUGE, look.theme.t.warning_foreground);
     let note = Note::new("stopped", sign, texts.limit_stopped).rank(Rank::Stops);
-    Some(note.detail(look, detail).acts(acts))
+    Some(note.detail(detail).acts(acts))
 }

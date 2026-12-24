@@ -3,10 +3,10 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::Look;
 use crucible_proto::{Thread, ThreadId};
 use crucible_theme::{font, icons};
-use rune::{El, row, text};
+use rune::text;
 
 use crate::app::App;
 use crate::banner::{Note, Rank, act, close};
@@ -70,7 +70,7 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
     let (_, was, now) = app.said_drift()?;
     let (t, texts) = (&look.theme.t, look.texts);
     let about = texts.branch_drifted_help.replacen("{was}", &was, 1).replacen("{now}", &now, 1);
-    let branch = text(was).key("branch").font(CODE).color(t.muted_foreground).help(about);
+    let branch = text(was).key("branch").font(font::CODE).color(t.muted_foreground).help(about);
     let acts = vec![
         act(look, "back", texts.branch_restore).on_press(App::go_back_to_branch),
         close(look, "dismiss", texts.branch_drift_dismiss).on_press(App::dismiss_drift),

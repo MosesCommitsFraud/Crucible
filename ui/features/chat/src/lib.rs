@@ -443,6 +443,8 @@ fn folds<'a>(items: impl Iterator<Item = &'a Item>) -> impl Iterator<Item = Stri
 
 /// How the interface's state leads to its [`Chat`].
 pub struct Access<S> {
+    /// Whether a line above what a turn does says for how long it has. Something else may do that.
+    pub says_since: bool,
     pub read: fn(&S) -> &Chat,
     pub write: fn(&mut S) -> &mut Chat,
     /// Whether the files can be brought back to how they were before a turn.

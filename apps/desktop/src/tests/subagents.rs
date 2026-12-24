@@ -68,7 +68,7 @@ fn a_subagent_of_the_agent_itself_is_read_in_a_tab() {
 fn the_background_work_closes_with_its_last_task() {
     let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-backgrounds"));
     window.settle();
-    window.click("/actions/details");
+    window.click("/background/acts/details");
     window.settle();
     assert!(window.shows(texts().background_title));
     window.rt.update(|app, _| {

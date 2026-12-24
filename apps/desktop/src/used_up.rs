@@ -72,6 +72,6 @@ fn replaced(app: &App, before: &Chosen, look: &Look) -> Option<Note> {
     };
     let back = act(look, "default", &texts.use_model.replacen("{}", &usual.name, 1));
     let said = texts.uses_model.replacen("{}", &model.name, 1);
-    let note = Note::new("replaced", plain(look, &icons::GAUGE), said).detail(look, detail);
+    let note = Note::new("replaced", plain(look, &icons::GAUGE), said).detail(detail);
     Some(note.acts(vec![back.on_press(App::use_default)]))
 }

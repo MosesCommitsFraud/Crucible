@@ -5,7 +5,7 @@ mod later;
 
 use std::sync::Arc;
 
-use crucible_kit::{Button, Kind, Look, Size, button, chips, word, working};
+use crucible_kit::{Button, Kind, Look, Size, button, chips, working};
 use crucible_proto::{Call, Failure, HandoverId, Parcel, ProjectId, Reply, Thread, ThreadId};
 use crucible_theme::{font, icons};
 use rune::{El, TextEdit, Tx, col, row, spacer, text};
@@ -315,8 +315,7 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
             Some(to) => {
                 let open = find(gone.id, true).map(|it| {
                     let there = it.id;
-                    act(look, "open-there", texts.open_there)
-                        .on_press(move |app: &mut App| app.open(there))
+                    act(look, "open-there", texts.open_there).on_press(move |app: &mut App| app.open(there))
                 });
                 (texts.goes_on_at.replacen("{}", to, 1), open.into_iter().collect())
             }

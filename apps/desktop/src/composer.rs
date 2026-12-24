@@ -5,73 +5,69 @@ use crucible_kit::{Button, KeepsFocus, Kind, Link, Look, Place, Size, Texts};
 use crucible_proto::{Delivery, RequestKind};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, Cursor, DragPayload, El, Icon, Key, KeyEvent, Mods, PayloadHover, PointerEvent, Shadow, Tx,
-    auto_grow, col, el, icon, row, spacer, text,
+    Color, Cursor, DragPayload, El, Icon, Key, KeyEvent, Mods, PayloadHover, PointerEvent, Shadow, Spring,
+    Tx, auto_grow, col, el, icon, row, text,
 };
 
 use crate::app::App;
 use crate::attach::{attached, blind};
-use crate::banner::above;
 use crate::dragged::takes_threads;
 use crate::field::chips;
-use crate::picker::picker;
+use crate::pill::pill;
 use crate::shortcuts::Shortcut;
-use crate::{field, menus, modes, pasted, stash, strip};
+use crate::{compact, field, menus, pasted, reply, stash, strip};
 
 const FIELD: &str = "composer-field";
 /// Held while the button to send is pressed, it does what it else does not.
 const OTHER_WAY: Mods = if cfg!(target_os = "macos") { Mods::CMD } else { Mods::CTRL };
 /// How many lines the field shows before it scrolls.
-const LINES: (usize, usize) = (2, 9);
+const LINES: (usize, usize) = (1, 9);
+/// The field while one line is enough.
+const LOW: f32 = 48.0;
+/// Between its edge and what is in it.
+const EDGE: f32 = 8.0;
+const GAP: f32 = 4.0;
+/// How round what can be pressed in it is.
+const ROUND: f32 = 10.0;
 
-/// A box for what is written and which model gets it. A new thread says below it where it will work.
-/// `question` is what the agent wants to know.
-/// `width` is that of the chat. Sending always has its place, what can also be looked up gives way.
-pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer: &mut Vec<El>) -> El {
-    let asks = question.is_some();
-    let actions = row()
-        .key("actions")
-        .w_full()
-        .h(if asks { size::STEP } else { size::SEND })
-        .gap(8.0)
-        .center_y()
-        .child(pasted::attach(app, look, layer))
-        .children(pasted::secure(app, look))
-        .child(spacer())
-        .child(
-            row()
-                .key("setup")
-                .min_w(0.0)
-                .shrink()
-                .gap(2.0)
-                .center_y()
-                .children(picker(app, look, width >= size::CHAT_TIGHTER, layer))
-                .children(modes::in_thread(app, look, width >= size::CHAT_TIGHTER, layer)),
-        )
-        .child(if asks { answers(app, look) } else { controls(app, look) });
-    let field = col()
-        .key("write")
-        .w_full()
-        .children(attached(app, look))
-        .children(blind(app, look))
-        .child(
-            row()
-                .key("line")
-                .w_full()
-                .px(13.0)
-                .pt(13.0)
-                .pb(if asks { 12.0 } else { 4.0 })
-                .child(input(app, look, layer).opacity(if app.held() { 0.65 } else { 1.0 })),
-        )
-        .children(pasted::chips(app, look, layer))
-        .child(row().key("foot").w_full().px(9.0).pb(9.0).child(actions));
-    let field =
-        takes_threads(face(look, app.dropping || app.mentioning || app.list.naming)).key(FIELD).child(field);
+/// A box for what is written. The line below it says where the work is done, by which model and what that may do, and
+/// the pill above it what else there is. `width` is that of the chat, `high` that of the window.
+pub fn composer(app: &App, look: &Look, (width, high): (f32, f32), layer: &mut Vec<El>) -> El {
+    let asks = app.question().is_some();
     let side = crate::info::side(app);
     let wide = (width - 2.0 * side).min(look.chat);
+    let trail = if asks { answers(app, look) } else { controls(app, look) };
+    let chips = row().key("chips").w(0.0).grow(1.0).h(size::SEND).scroll_x().scroll_edge_fade(20.0).child(
+        row()
+            .key("row")
+            .h_full()
+            .gap(6.0)
+            .center_y()
+            .children(attached(app, look))
+            .children(pasted::chips(app, look, layer)),
+    );
+    let any = app.attaching() || !app.attached().is_empty() || !app.waiting_keys().is_empty();
+    let attach = pasted::attach(app, look, layer);
+    let room_beside = wide - trail_width(app, look) - 2.0 * EDGE - size::SEND - 2.0 * GAP - 2.0 * TEXT_SIDE;
+    let written = input(app, look, room_beside, layer).opacity(if app.held() { 0.65 } else { 1.0 });
+    let line = row().key("line").w_full();
+    let field = col().key("write").w_full().children(reply::bar(app, look)).children(blind(app, look));
+    // One line has everything beside it. More of them, or something to go along, has the full width.
+    let field = if !any && fits(app, look, room_beside) {
+        let line = line.min_h(LOW).px(EDGE).gap(GAP).center_y();
+        field.child(line.child(attach).child(written).child(trail))
+    } else {
+        let foot = row().key("foot").w_full().px(EDGE).pb(EDGE).gap(GAP).center_y();
+        let foot = foot.child(attach).children(pasted::secure(app, look)).child(chips).child(trail);
+        field.child(line.px(13.0).pt(9.0).pb(4.0).child(written)).child(foot)
+    };
+    let field =
+        takes_threads(face(look, app.dropping || app.mentioning || app.list.naming)).key(FIELD).child(field);
+    let room = pill(app, look, FIELD, (wide, high), layer);
     layer.extend(menus::card(app, look, FIELD, wide).or_else(|| stash::card(app, look, FIELD, wide)));
-    let place = strip::strip(app, look, width, layer);
-    let beneath = crate::beneath::approvals(app, look);
+    let place = strip::strip(app, look, wide, layer);
+    let tray = col().key("box").w_full().radius(size::MESSAGE_RADIUS);
+    let tray = tray.fill(look.theme.t.foreground.alpha(0.05)).child(field).child(place);
     col()
         .key("composer")
         .w_full()
@@ -84,9 +80,36 @@ pub fn composer(app: &App, look: &Look, width: f32, question: Option<El>, layer:
                 app.save();
             }
         })
-        .children(beneath)
-        .child(above(app, look, question, field))
-        .children(place)
+        // The pill lies above everything. Its room is here, so that it covers nothing that is said.
+        .child(col().key("pill-room").w_full().animated_height(room, GROWS))
+        .child(tray)
+}
+
+const GROWS: Spring = Spring::new(0.25, 0.0);
+
+/// Whether what is written has room in one line with everything beside it.
+fn fits(app: &App, look: &Look, room: f32) -> bool {
+    let draft = app.draft();
+    // A sign stands before the words of each.
+    let signs = draft.pills().count() as f32 * 20.0;
+    let wide = |it: &str| rune::text::measure(it, &[], look.theme.fonts.prompt, None).0;
+    !draft.text.contains('\n') && draft.text.len() < 400 && wide(&draft.text) + signs <= room
+}
+
+/// Beside the text in its place.
+const TEXT_SIDE: f32 = 4.0;
+
+/// How much of the line is for what stands at its end.
+fn trail_width(app: &App, look: &Look) -> f32 {
+    let words = |it: &str| rune::text::measure(it, &[], font::UI_MEDIUM, None).0;
+    match app.question() {
+        Some((_, at, all)) => {
+            let before = if at > 0 { size::STEP + 6.0 } else { 0.0 };
+            let stop = if app.chat.working() { size::STEP + 6.0 } else { 0.0 };
+            words(next_says(look.texts, at, all.len())) + 24.0 + before + stop
+        }
+        None => size::SEND + compact::wide(app, look),
+    }
 }
 
 /// The box around what is written.
@@ -106,11 +129,21 @@ pub fn face(look: &Look, takes_files: bool) -> El {
         .box_shadow(relief)
 }
 
-fn input(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+/// The hint has one line at most.
+fn cut(said: &str, look: &Look, room: f32) -> String {
+    let wide = |it: &str| rune::text::measure(it, &[], look.theme.fonts.prompt, None).0;
+    if wide(said) <= room {
+        return said.to_owned();
+    }
+    let ends = said.match_indices(' ').map(|it| format!("{}…", &said[..it.0]));
+    ends.take_while(|it| wide(it) <= room).last().unwrap_or_default()
+}
+
+fn input(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     let input = field::field(app, look, layer)
         .label(texts.message)
-        .placeholder(hint(app, texts), look.theme.t.muted_foreground)
+        .placeholder(cut(hint(app, texts), look, room), look.theme.t.muted_foreground)
         .on_edit(App::draft_mut)
         .on_submit(|app: &mut App, _| app.send())
         .on_pill_press(|app: &mut App, id, _, tx| {
@@ -137,7 +170,7 @@ fn input(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .key("input")
         .w_full()
         .py(4.0)
-        .px(4.0 - field::EDGE)
+        .px(TEXT_SIDE - field::EDGE)
         .role("textbox")
         .child(auto_grow(input, LINES.0, LINES.1))
         .on_key_preview(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| {
@@ -225,7 +258,13 @@ fn controls(app: &App, look: &Look) -> El {
     } else if let Some(help) = other_way(app, texts).filter(|_| can) {
         send = send.help(help).on_press_with(OTHER_WAY, |app: &mut App| app.send_as(app.delivery(true)));
     }
-    place.gap(8.0).children(crate::compact::toggle(app, look)).child(send)
+    match compact::toggle(app, look) {
+        Some(first) => {
+            let ground = look.theme.t.foreground.alpha(0.07);
+            place.radius(ROUND).fill(ground).child(first).child(send)
+        }
+        None => place.child(send),
+    }
 }
 
 /// Says what a press on the button does while the agent works, and how to do the other thing.
@@ -255,6 +294,10 @@ pub fn send(look: &Look, (says, glyph): (&str, &'static Icon), can: bool, act: f
     if can { look.theme.strong(face).on_press(act) } else { face.fill(t.foreground.alpha(0.12)) }
 }
 
+fn next_says(texts: &Texts, at: usize, all: usize) -> &'static str {
+    if at + 1 < all { texts.next_question } else { texts.submit_answers }
+}
+
 /// Leads from one question to the next and sends the answers in the end. Stopping stays possible.
 fn answers(app: &App, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
@@ -264,13 +307,13 @@ fn answers(app: &App, look: &Look) -> El {
         let before = before.kind(Kind::Outline).size(Size::Sm);
         before.build(look, App::previous_question).key("before").keeps_focus()
     });
-    let says = if at + 1 < all.len() { texts.next_question } else { texts.submit_answers };
+    let says = next_says(texts, at, all.len());
     let next = row()
         .key("send")
         .h(size::STEP)
         .px(12.0)
         .center()
-        .radius(size::STEP / 2.0)
+        .radius(ROUND)
         .fill(t.primary)
         .role("button")
         .label(says)
@@ -291,16 +334,10 @@ pub fn stop(look: &Look, side: f32, act: impl Fn(&mut App) + 'static) -> El {
     round(look.texts.stop, side, Some(red), square).key("stop").on_press(act)
 }
 
-/// The one round button. Without a `fill` it cannot be pressed.
+/// The one button of the field. Without a `fill` it cannot be pressed.
 fn round(label: &str, side: f32, fill: Option<Color>, sign: El) -> El {
-    let face = row()
-        .size(side, side)
-        .center()
-        .radius(side / 2.0)
-        .role("button")
-        .label(label)
-        .help(label)
-        .child(sign);
+    let face =
+        row().size(side, side).center().radius(ROUND).role("button").label(label).help(label).child(sign);
     let Some(fill) = fill else { return face.disabled(true).cursor(Cursor::Default) };
     let light = Shadow { y: 1.0, color: Color::WHITE.alpha(0.16), inset: true, ..Shadow::default() };
     let below = Shadow { y: 1.0, blur: 2.0, color: fill.alpha(0.24), ..Shadow::default() };

@@ -3,19 +3,16 @@
 use std::collections::BTreeSet;
 
 use crucible_kit::{KeepsFocus, Look};
-use crucible_proto::ThreadId;
+use crucible_proto::{Request, ThreadId};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, ScrollSpec, Tx, col, icon, row, text};
+use rune::{Cursor, El, Tx, row, text};
 
 use crate::app::App;
-use crate::approval;
-
-/// Higher than this, the permissions scroll.
-const HIGH: f32 = 320.0;
+use crate::banner::{Note, act};
 
 /// What a thread waits for.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Need {
+pub enum Need {
     Approval,
     Answer,
 }
@@ -39,12 +36,8 @@ impl App {
         Some(if question { Need::Answer } else { Need::Approval })
     }
 
-    fn waiting_beneath(&self) -> Vec<(ThreadId, Need)> {
+    pub fn waiting_beneath(&self) -> Vec<(ThreadId, Need)> {
         self.beneath().into_iter().filter_map(|it| Some((it, self.need(it)?))).collect()
-    }
-
-    fn asking_beneath(&self) -> impl Iterator<Item = ThreadId> {
-        self.beneath().into_iter().filter(|it| self.to_decide(*it).next().is_some())
     }
 
     fn name_beneath(&self, thread: ThreadId) -> &str {
@@ -52,33 +45,13 @@ impl App {
     }
 }
 
-/// Their permissions, to be decided above the field for the open thread.
-pub fn approvals(app: &App, look: &Look) -> Option<El> {
-    let t = &look.theme.t;
-    let shown = app.asking_beneath().map(|thread| {
-        let from = look.texts.approval_from.replacen("{}", app.name_beneath(thread), 1);
-        let from = text(from).key("from").font(font::SMALL_MEDIUM).color(t.foreground).wrap();
-        col()
-            .key(format!("from-{thread}"))
-            .w_full()
-            .gap(6.0)
-            .child(from)
-            .children(approval::cards(app, look, thread))
-    });
-    let shown: Vec<_> = shown.collect();
-    let all = col().w_full().gap(8.0).children(shown.iter().cloned());
-    let all = col().key("beneath").w_full().max_h(HIGH).pb(8.0).scroll(ScrollSpec::default()).child(all);
-    (!shown.is_empty()).then_some(all)
+/// What they ask to be allowed or told, to be decided above the field for the open thread.
+pub fn to_decide(app: &App) -> Vec<(ThreadId, &Request)> {
+    app.beneath().into_iter().flat_map(|it| app.to_decide(it).map(move |request| (it, request))).collect()
 }
 
-pub fn menus(app: &App, look: &Look, layer: &mut Vec<El>) {
-    for thread in app.asking_beneath() {
-        approval::menus(app, look, thread, layer);
-    }
-}
-
-/// Which of them wait, at the end of the conversation. Not while the open thread itself waits.
-pub fn line(app: &App, look: &Look) -> Option<El> {
+/// Which of them wait. Not while the open thread itself waits.
+pub fn note(app: &App, look: &Look) -> Option<Note> {
     if app.open.is_some_and(|it| app.state.requests_of(it).next().is_some()) {
         return None;
     }
@@ -86,18 +59,17 @@ pub fn line(app: &App, look: &Look) -> Option<El> {
     let (first, need) = *waiting.first()?;
     let (t, texts) = (&look.theme.t, look.texts);
     let glyph = if need == Need::Approval { &icons::SHIELD_QUESTION_MARK } else { &icons::MESSAGE_CIRCLE };
-    let sign = icon(glyph, 14.0).key("sign").color(t.info_foreground).a11y_hidden();
-    let title = text(says(app, look, &waiting)).key("title").font(font::SMALL).color(t.muted_foreground);
     let names = waiting.iter().map(|(it, _)| {
         let name = app.name_beneath(*it);
         let said = text(name.to_owned()).font(font::SMALL).color(t.muted_foreground).truncate();
         press(said, name, *it).key(format!("name-{it}"))
     });
-    let act = if need == Need::Approval { texts.open_approval } else { texts.open_question };
-    let said = text(act).font(font::SMALL_MEDIUM).color(t.foreground);
-    let act = press(said, act, first).key("open");
-    let line = row().key("waiting-beneath").w_full().px(4.0).pb(8.0).gap(6.0).center_y();
-    Some(line.child(sign).child(title).children(names).child(act))
+    let names = row().key("names").gap(6.0).center_y().children(names);
+    let says_act = if need == Need::Approval { texts.open_approval } else { texts.open_question };
+    let act = act(look, "open", says_act);
+    let act = act.on_press(move |app: &mut App, tx: &mut Tx| app.open_named(Some(first), tx));
+    let note = Note::new("waiting-beneath", (glyph, t.info_foreground), says(app, look, &waiting));
+    Some(note.about(names).acts(vec![act]))
 }
 
 /// Words that lead to a thread.

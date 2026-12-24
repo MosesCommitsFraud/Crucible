@@ -38,7 +38,7 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
     let clear =
         act(look, "clear", texts.clear_goal).on_press(move |app: &mut App| app.wish_of_goal(id, "clear"));
     let note = Note::new("goal", plain(look, &icons::TARGET), said.join(" · "));
-    Some(note.detail(look, objective).acts(resume.into_iter().chain([clear]).collect()))
+    Some(note.detail(objective).acts(resume.into_iter().chain([clear]).collect()))
 }
 
 fn title(goal: &Goal, works: bool, look: &Look) -> &'static str {

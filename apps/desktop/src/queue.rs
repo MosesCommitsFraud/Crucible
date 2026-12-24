@@ -4,40 +4,26 @@ use crucible_chat::{TALLEST, sender_line, sender_name, sent_by_crucible};
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{Queued, Sender, Thread, TurnId, sender_of, with_key_names, without_quotes};
 use crucible_theme::{font, icons, size};
-use rune::{El, ScrollSpec, Tx, col, icon, row, text};
+use rune::{El, ScrollSpec, Tx, col, row, text};
 
 use crate::app::App;
-use crate::approval::cards;
+use crate::approval::plans;
 use crate::attach::shown;
+use crate::lost;
 use crate::shortcuts::Shortcut;
-use crate::{background, beneath, goal, lost};
 
 pub mod change;
 
 /// So many are shown before the rest folds away.
 const SHOWN: usize = 3;
 
-/// What the agent waits for, what waits for the agent, and what goes on beside them.
+/// The plan the agent proposes, and what waits for the agent.
 pub fn queue(app: &App, look: &Look) -> Vec<El> {
-    let t = &look.theme.t;
-    let waits = app.question().map(|_| {
-        let words = text(look.texts.awaits_answer).font(font::CHAT).color(t.muted_foreground);
-        let sign = icon(&icons::MESSAGE_CIRCLE, size::ICON).color(t.muted_foreground).a11y_hidden();
-        row().key("waits").w_full().h(size::STEP).px(6.0).gap(10.0).center_y().child(sign).child(words)
-    });
-    let below = waits.is_some() || app.open.is_some_and(|it| app.to_decide(it).next().is_some());
+    let plans: Vec<_> = app.open.into_iter().flat_map(|it| plans(app, look, it)).collect();
     let list = app.thread().and_then(|it| waiting(app, it, app.first_waiting(), app.steers(), look));
     // Each line of the conversation brings its own space below.
-    let list = list.map(|it| it.pt(if below { 10.0 } else { 0.0 }).pb(10.0));
-    waits
-        .into_iter()
-        .chain(app.open.into_iter().flat_map(|it| cards(app, look, it)))
-        .chain(list)
-        .chain(beneath::line(app, look))
-        .chain(background::lines(app, look))
-        .chain(lost::card(app, look))
-        .chain(goal::shown(app, look))
-        .collect()
+    let list = list.map(|it| it.pt(if plans.is_empty() { 0.0 } else { 10.0 }).pb(10.0));
+    plans.into_iter().chain(list).chain(lost::card(app, look)).collect()
 }
 
 /// The messages that wait in a thread, of which the keys send the `first` one at once.

@@ -134,9 +134,9 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
     let texts = look.texts;
     let turn = app.rewound()?;
     let count = app.chat.asked().iter().skip_while(|it| **it != turn).count().max(1);
-    let files = app.can_restore().then(|| {
-        act(look, "files", texts.files_too).on_press(move |app: &mut App| app.go_back(turn))
-    });
+    let files = app
+        .can_restore()
+        .then(|| act(look, "files", texts.files_too).on_press(move |app: &mut App| app.go_back(turn)));
     let back = act(look, "bring-back", texts.bring_back_messages).on_press(App::bring_back);
     let note = Note::new("rewound", plain(look, &icons::ARROW_BACK_UP), (texts.taken_back)(count));
     Some(note.acts(files.into_iter().chain([back]).collect()))

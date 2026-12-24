@@ -3,15 +3,13 @@
 use crucible_kit::{Look, Texts, well};
 use crucible_proto::Extra;
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, FocusGroupAxis, Tx, col, icon, row, spacer, text};
+use rune::{Color, Cursor, El, FocusGroupAxis, Tx, col, icon, row, text};
 use rune_kit::{Placement, Popover};
 
 use super::options::{Group, bars, reasoning, speeds};
 use super::{Picker, Wish, column, current, models, picked, rail, short_name, strength};
 use crate::app::App;
-use crate::composer::control;
 use crate::emblem::account_sign;
-use crate::modes;
 
 /// Of the agents and their models. What the model can be told is beside them.
 const MODELS: f32 = 360.0;
@@ -27,70 +25,87 @@ pub fn faint(color: Color, share: f32) -> Color {
     color.alpha(color.a * share)
 }
 
-/// The button that opens the window, saying which model is chosen and how hard it thinks. Without room for the
-/// word, the effort is a sign.
-pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Option<El> {
-    let (t, texts) = (&look.theme.t, look.texts);
+/// What is set, as the buttons below the field say it.
+struct Said {
+    names: String,
+    effort: Option<String>,
+    /// How many bars of how many are full. One above them all keeps its name.
+    bars: Option<(usize, usize)>,
+    speed: Option<String>,
+}
+
+fn said(app: &App, texts: &Texts) -> Option<(Said, String)> {
     let model = current(app)?;
-    let shown = app.picker.as_ref().filter(|it| it.wish == Wish::Message);
-    let open = shown.is_some();
     let group = reasoning(app).filter(|it| it.extra.is_none());
     let level = group.as_ref().map_or(0, |it| it.chosen(&app.setup()));
-    // Left to the agent, there is nothing to say about it.
-    let effort = group
-        .as_ref()
-        .filter(|_| level > 0)
-        .map(|it| it.name(current(app), it.choices[level].as_deref(), texts));
-    let bars = group.as_ref().and_then(|it| bars(&it.choices, level));
-    let said = effort.as_ref().map(|it| {
-        // A word space after the name, less than the gap between the parts of a button.
-        let ink = if open { t.foreground } else { t.muted_foreground };
-        // The highest are above the scale, so they keep their names.
-        let named = bars.is_none_or(|it| it.0 > it.1) || !app.settings.effort_bars;
-        if worded && named {
-            text(it.clone()).key("effort").font(font::UI_MEDIUM).color(ink).ml(-2.0)
-        } else {
-            let (level, most) = bars.unwrap_or((level, group.as_ref().map_or(0, |it| it.choices.len() - 1)));
-            strength(level.min(most), most, ink).key("effort-sign").ml(-2.0)
-        }
-    });
-    let mut label = effort.map(|it| format!(", {}: {it}", texts.effort)).unwrap_or_default();
-    // The others show in the window. A faster one costs more, so it is always in sight.
+    let effort = group.as_ref().map(|it| it.name(current(app), it.choices[level].as_deref(), texts));
+    let bars = group.as_ref().and_then(|it| bars(&it.choices, level)).filter(|it| it.0 <= it.1);
+    // A faster one costs more, so it is always in sight.
     let speed = app.setup().extras.get(&Extra::Speed).filter(|it| *it != "default").cloned();
-    if let Some((speed, group)) = speed.as_ref().zip(speeds(app)) {
-        label.push_str(&format!(", {}: {}", texts.extra_speed, group.name(current(app), Some(speed), texts)));
-    }
-    let speed = speed.map(|_| icon(&icons::BOLT, 12.0).key("speed").color(t.muted_foreground).a11y_hidden());
+    let speed = speed.zip(speeds(app)).map(|(it, group)| group.name(current(app), Some(&it), texts));
     let others = app.others();
     let names = std::iter::once(model).chain(others.iter().filter_map(|(account, setup)| {
         account.models.iter().find(|it| Some(&it.id) == setup.model.as_ref())
     }));
     let names: Vec<&str> = names.map(|it| short_name(&it.name)).collect();
+    Some((Said { names: named(&names, texts), effort, bars, speed }, names.join(", ")))
+}
+
+/// Between the edges of such a button, its sign and its words.
+const SIDE: f32 = 8.0;
+const GAP: f32 = 6.0;
+const SIGN: f32 = 14.0;
+/// The most of the names, with room for words and without.
+const MOST: f32 = 160.0;
+const LEAST: f32 = 110.0;
+
+/// How wide [`picker`] wants to be.
+pub fn wide(app: &App, look: &Look, worded: bool) -> f32 {
+    let Some((said, _)) = said(app, look.texts) else { return 0.0 };
+    let words = |it: &str| rune::text::measure(it, &[], font::SMALL, None).0.ceil();
+    let button = |it: f32| 2.0 * SIDE + SIGN + GAP + it;
+    // Those of the others lie on the first one.
+    let signs = app.others().len().min(NAMED) as f32 * (SIGN - 4.0);
+    let effort =
+        said.effort.as_deref().map_or(0.0, |it| if worded { button(words(it)) } else { button(0.0) });
+    button(words(&said.names).min(if worded { MOST } else { LEAST }))
+        + signs
+        + effort
+        + said.speed.map_or(0.0, |_| 12.0 + GAP)
+}
+
+/// Which model gets the message, and how hard it thinks. Both open the same window, each at its part of it.
+pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Vec<El> {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let Some((said, names)) = said(app, texts) else { return Vec::new() };
+    let shown = app.picker.as_ref().filter(|it| it.wish == Wish::Message);
+    let open = shown.is_some();
+    let others = app.others();
     let accounts = app.account().into_iter().chain(others.iter().map(|it| it.0)).take(NAMED + 1);
     let signs = accounts.enumerate().map(|(at, it)| {
         // They lie on each other like cards.
-        account_sign(app, it, t.background, look, 16.0).key(format!("agent-{at}")).ml(if at == 0 {
-            0.0
-        } else {
-            -4.0
-        })
+        let sign = account_sign(app, it, t.background, look, SIGN).key(format!("agent-{at}"));
+        sign.ml(if at == 0 { 0.0 } else { -4.0 })
     });
-    let trigger = control(look)
-        .label(format!("{}: {}{label}", texts.model, names.join(", ")))
-        .expanded(open)
+    let ink = if open { t.foreground } else { t.muted_foreground };
+    let word = |it: String| text(it).font(font::SMALL).color(ink).group_color(t.foreground);
+    let button = || {
+        let face = row().h(size::TARGET).px(SIDE).gap(GAP).min_w(0.0).center_y().radius(size::CONTROL_RADIUS);
+        let face = face.hover_group().hover_fill(t.accent).cursor(Cursor::Pointer);
+        face.role("button").focusable(true).expanded(open)
+    };
+    // Without an effort the model says itself that it is a fast one.
+    let bolt = || icon(&icons::BOLT, 12.0).key("speed").color(ink).a11y_hidden();
+    let fast = said.speed.is_some();
+    let alone = (fast && said.effort.is_none()).then(bolt);
+    let most = if worded { MOST } else { LEAST };
+    let trigger = button()
+        .shrink()
+        .label(format!("{}: {names}", texts.model))
         .child(row().key("signs").children(signs))
-        .child(
-            text(named(&names, texts))
-                .key("model")
-                .font(font::UI_MEDIUM)
-                .color(if open { t.foreground } else { t.foreground.alpha(0.8) })
-                .truncate()
-                .shrink(),
-        )
-        .children(said)
-        .children(speed)
+        .child(word(said.names).key("model").truncate().max_w(most).shrink())
+        .children(alone)
         .on_press(move |app: &mut App, tx: &mut Tx| if open { app.close_picker() } else { app.pick(tx) });
-    let trigger = if open { trigger.fill(t.accent) } else { trigger };
     let mut popover = Popover::new("picker")
         .trigger(trigger)
         .label(texts.choose_model)
@@ -108,7 +123,22 @@ pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Opti
     }
     let trigger = popover.build(&look.theme.kit, layer);
     layer.extend(above);
-    Some(trigger)
+    let speed = said.speed.as_ref().map(|it| format!(", {}: {it}", texts.extra_speed));
+    let effort = said.effort.map(|it| {
+        let label = format!("{}: {it}{}", texts.effort, speed.unwrap_or_default());
+        // The name says more than the bars, so it stays where it has room, unless the user wants those.
+        let named = said.bars.is_none() || !app.settings.effort_bars;
+        let sign = match said.bars.filter(|_| !(worded && named)) {
+            Some((level, most)) => strength(level, most, ink),
+            None => icon(&icons::GAUGE, SIGN).color(ink).group_color(t.foreground).a11y_hidden(),
+        };
+        let words = (worded && named).then(|| word(it).key("said"));
+        let effort = button().key("effort-trigger").label(label.clone()).help(label);
+        effort.child(sign.key("sign")).children(words).children(fast.then(bolt)).on_press(
+            move |app: &mut App, tx: &mut Tx| if open { app.close_picker() } else { app.pick_effort(tx) },
+        )
+    });
+    std::iter::once(trigger).chain(effort).collect()
 }
 
 /// The same window for something in the settings, with only the models. `none` is said where nothing is chosen.
@@ -190,24 +220,17 @@ fn body(app: &App, picker: &Picker, look: &Look, layer: &mut Vec<El>) -> El {
         .child(models)
         .child(column::column(app, look, layer));
     // The line around the window lies on what is in it.
-    col().w_full().min_h(0.0).shrink().padding(1.0).child(choices).child(foot(app, look, layer))
+    col().w_full().min_h(0.0).shrink().padding(1.0).child(choices).children(foot(app, look))
 }
 
 /// How fast the model answers and what the agent may do without asking.
-fn foot(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+/// How fast the model answers, where that can be chosen.
+fn foot(app: &App, look: &Look) -> Option<El> {
     let t = &look.theme.t;
-    row()
-        .key("foot")
-        .w_full()
-        .h(45.0)
-        .px(12.0)
-        .center_y()
-        .gap(8.0)
-        .fill(faint(t.muted, 0.4))
-        .border_sides([1.0, 0.0, 0.0, 0.0], faint(t.border, 0.7))
-        .children(speeds(app).map(|it| speed(app, it, look)))
-        .child(spacer())
-        .child(modes::in_picker(app, look, layer))
+    let speeds = speeds(app)?;
+    let foot = row().key("foot").w_full().h(45.0).px(12.0).center_y().fill(faint(t.muted, 0.4));
+    let foot = foot.border_sides([1.0, 0.0, 0.0, 0.0], faint(t.border, 0.7));
+    Some(foot.child(speed(app, speeds, look)))
 }
 
 fn speed(app: &App, group: Group, look: &Look) -> El {

@@ -49,6 +49,7 @@ mod named;
 mod notices;
 mod panel;
 mod pasted;
+mod pill;
 mod plan;
 mod projects;
 mod providers;
@@ -701,8 +702,13 @@ fn every_scene_fits_the_smallest_window() {
                     );
                 }
             }
-            // Nothing to press lies beside the window, but for what scrolls sideways: code, and the tabs beside the chat.
-            let scrolls = |path: &str| path.contains("/scroll-x/") || path.contains("/beside/tabs/list/");
+            // Nothing to press lies beside the window, but for what scrolls sideways: code, the tabs beside the
+            // chat, and what goes along with a message.
+            let scrolls = |path: &str| {
+                path.contains("/scroll-x/")
+                    || path.contains("/beside/tabs/list/")
+                    || path.contains("/foot/chips/")
+            };
             for element in elements.iter().filter(|it| it.focusable && !it.inert && it.opacity > 0.0) {
                 let [x, _, width, _] = element.rect;
                 assert!(
@@ -2578,7 +2584,7 @@ fn a_model_can_be_told_more_than_an_effort() {
     window.press(Key::Escape);
     window.settle();
     assert!(window.rt.state.picker.is_none());
-    assert!(has(&window, "/picker-trigger/#0/speed"));
+    assert!(has(&window, "/effort-trigger/speed"));
 
     // The next model takes neither, nor an effort.
     window.click("/picker-trigger");
@@ -2812,46 +2818,28 @@ fn a_project_without_git_has_no_branches_to_choose() {
 }
 
 #[test]
-fn the_permissions_are_at_the_bottom_of_the_models() {
-    let mut window = Window::new(|app| *app = scene("conversation"));
-    window.settle();
-    window.rt.update(|app, tx| app.open_modes(tx));
-    window.settle();
-    assert!(window.rt.state.picker.is_some() && window.rt.state.modes.is_some());
-    // Escape closes one after the other.
-    window.press(Key::Escape);
-    window.settle();
-    assert!(window.rt.state.picker.is_some() && window.rt.state.modes.is_none());
-    window.press(Key::Escape);
-    window.settle();
-    assert!(window.rt.state.picker.is_none());
+fn the_permissions_have_a_button_of_their_own_in_every_thread() {
+    for name in ["conversation", "new"] {
+        let mut window = Window::new(|app| *app = scene(name));
+        window.settle();
+        window.rt.update(|app, tx| app.open_modes(tx));
+        window.settle();
+        assert!(window.rt.state.picker.is_none() && window.rt.state.modes.is_some());
+        window.press(Key::Escape);
+        window.settle();
+        assert!(window.rt.state.modes.is_none());
 
-    let mut window = Window::new(|app| *app = scene("new"));
-    window.click("/picker-trigger");
-    window.settle();
-    window.click("/rights-trigger");
-    window.settle();
-    window.click("/mode-full");
-    window.settle();
-    assert_eq!(window.rt.state.setup().mode, Mode::Full);
-    assert!(window.rt.state.picker.is_some() && window.rt.state.modes.is_none());
-}
-
-#[test]
-fn a_thread_says_beside_its_model_what_is_unusual_about_its_permissions() {
-    let shown = |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/modes-trigger"));
-    let mut window = Window::new(|app| *app = scene("harbor-code"));
-    window.settle();
-    assert!(!shown(&window));
-    let mut window = Window::new(|app| *app = scene("harbor-approval"));
-    window.settle();
-    assert!(shown(&window) && window.shows(texts().supervised));
-    window.click("/modes-trigger");
-    window.settle();
-    assert!(window.rt.state.modes.is_some() && window.rt.state.picker.is_none());
-    window.press(Key::Escape);
-    window.settle();
-    assert!(window.rt.state.modes.is_none());
+        window.click("/modes-trigger");
+        window.settle();
+        assert!(window.rt.state.modes.is_some());
+        // The one that goes on already is changed by the daemon, which is not there.
+        if name == "new" {
+            window.click("/mode-full");
+            window.settle();
+            assert_eq!(window.rt.state.setup().mode, Mode::Full);
+            assert!(window.rt.state.modes.is_none());
+        }
+    }
 }
 
 #[test]
@@ -3431,7 +3419,7 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         window.click("/rewind");
         window.until(|app| app.rewound().is_some());
         window.settle();
-        window.click("/rewound/files");
+        window.click("/rewound/acts/files");
         window.until(|app| app.going_back.is_some());
         assert!(window.shows("idea") && tree.join("idea").exists());
         window.click("/buttons/act");
@@ -3634,10 +3622,10 @@ fn a_narrow_chat_drops_words_before_buttons() {
         assert!(from[0] + from[2] <= to[0] && to[0] + to[2] <= width, "{width}: {from:?} {to:?}");
         let elements = window.rt.elements();
         let has = |key: &str| elements.iter().any(|it| it.path.ends_with(key));
-        (has("/header/place"), has("/picker-trigger/#0/effort"))
+        (has("/header/place"), has("/effort-trigger/said"))
     };
     assert_eq!(shown(1000.0), (true, true));
-    assert_eq!(shown(760.0), (true, true));
+    assert_eq!(shown(760.0), (true, false));
     assert_eq!(shown(640.0), (true, false));
 }
 
@@ -4523,7 +4511,7 @@ fn files_and_images_go_along_with_a_message() {
 
         // Looked at in full size it has the shape of the image.
         let shown = window.rt.state.attached().iter().position(|it| it.image).unwrap();
-        window.click(&format!("/attached/{shown}/shown"));
+        window.click(&format!("/chips/row/{shown}/shown"));
         window.wait("the image's shape", |window| {
             let image = window.rt.elements().into_iter().find(|it| it.path.ends_with("/image"));
             // Its place decides how its sides are rounded.
@@ -4542,7 +4530,7 @@ fn files_and_images_go_along_with_a_message() {
         assert_eq!(next.attached(), window.rt.state.attached());
 
         let fake = window.rt.state.attached().iter().position(|it| it.name == "b.PNG").unwrap();
-        window.click(&format!("/attached/{fake}/remove"));
+        window.click(&format!("/chips/row/{fake}/remove"));
         assert_eq!(window.rt.state.attached().len(), 2);
         window.click("/send");
         assert!(window.rt.state.attached().is_empty());
@@ -6483,7 +6471,7 @@ fn what_is_pressed_is_large_enough_to_hit() {
             // A line of code is lower than a target, and what stands in one is as high as the line.
             let in_code = it.path.contains("/rows/") || it.path.contains("/line/gutter/");
             // A link among words is as high as their line.
-            let in_words = it.role == "link" && it.path.contains("/md-");
+            let in_words = it.role == "link" && (it.path.contains("/md-") || it.path.contains("/why#link-"));
             // So is the box of a task, and its whole line ticks it.
             let in_words = in_words || it.path.contains("/md-") && it.path.ends_with("/control");
             // The kit draws the button that closes a dialog, alone in its corner.
@@ -6535,10 +6523,10 @@ fn an_agent_that_used_up_its_limit_offers_the_others() {
     // What stands between the name and the time.
     let between = texts.limit_reached_until.split("{}").nth(1).unwrap();
     assert!(window.shows(&format!("Claude Code{between}")));
-    let with = window.rt.elements().into_iter().filter(|it| it.path.contains("/used-up/with-")).count();
+    let with = window.rt.elements().into_iter().filter(|it| it.path.contains("/used-up/acts/with-")).count();
     assert!(with >= 1, "another agent is offered");
     let project = window.rt.state.thread().and_then(|it| it.project);
-    window.click("/used-up/with-codex");
+    window.click("/used-up/acts/with-codex");
     window.settle();
     let app = &window.rt.state;
     assert!(app.open.is_none() && app.project() == project);
@@ -6557,16 +6545,16 @@ fn a_thread_that_a_limit_stopped_can_wait_for_it() {
         window.until(|app| app.thread().is_some_and(|it| overview::status(app, it) == Status::Limited));
         window.settle();
         assert!(window.shows(texts.limit_stopped) && window.shows(texts.resume_at_reset));
-        window.click("/stopped/both/acts/resume");
+        window.click("/stopped/acts/resume");
         window.until(|app| app.thread().is_some_and(|it| it.resumes.is_some_and(|it| it.1)));
         window.settle();
         assert!(window.shows(texts.resume_not));
-        window.click("/stopped/both/acts/snooze");
+        window.click("/stopped/acts/snooze");
         window.until(|app| app.thread().is_some_and(|it| it.snoozed_until.is_some()));
         window.settle();
-        window.click("/stopped/both/acts/snooze");
+        window.click("/stopped/acts/snooze");
         window.until(|app| app.thread().is_some_and(|it| it.snoozed_until.is_none()));
-        window.click("/stopped/both/acts/resume");
+        window.click("/stopped/acts/resume");
         window.until(|app| app.thread().is_some_and(|it| it.resumes.is_some_and(|it| !it.1)));
     });
 }
@@ -7079,7 +7067,7 @@ fn a_conversation_goes_back_to_a_message_and_forks_there() {
         assert!(reads(&window, "first answer") && !reads(&window, "second answer"));
         assert_eq!(window.rt.state.draft().text, "say second answer");
         assert!(window.shows(&(texts().taken_back)(1)));
-        window.click("/rewound/bring-back");
+        window.click("/rewound/acts/bring-back");
         window.until(|app| app.rewound().is_none());
         window.settle();
         assert!(reads(&window, "second answer") && window.rt.state.draft().text.is_empty());

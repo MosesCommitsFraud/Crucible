@@ -65,7 +65,7 @@ fn a_used_up_agent_is_stood_in_for_until_the_user_says_otherwise() {
     window.settle();
     assert_eq!(takes(&window.rt.state).0, "codex");
     assert!(there(&window, "/replaced"));
-    window.click("/replaced/both/acts/default");
+    window.click("/replaced/acts/default");
     window.settle();
     assert_eq!(takes(&window.rt.state).0, "claude");
     assert!(!there(&window, "/replaced"));

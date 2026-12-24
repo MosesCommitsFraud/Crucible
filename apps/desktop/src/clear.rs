@@ -1,11 +1,10 @@
 //! A new session in the same thread: what was said stays to be read, but the agent does not know it any more.
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::Look;
 use crucible_theme::icons;
-use rune::El;
 
 use crate::app::App;
-use crate::banner::{plain, told};
+use crate::banner::{Note, close, plain};
 
 impl App {
     pub fn can_clear(&self) -> bool {
@@ -26,5 +25,5 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
     let keep = close(look, "keep", texts.keep_session);
     let keep = keep.on_press(move |app: &mut App| _ = app.cleared.remove(&thread));
     let note = Note::new("cleared", plain(look, &icons::ERASER), texts.clears);
-    Some(note.detail(look, texts.clears_detail).acts(vec![keep]))
+    Some(note.detail(texts.clears_detail).acts(vec![keep]))
 }

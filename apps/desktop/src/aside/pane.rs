@@ -23,6 +23,7 @@ const LINES: (usize, usize) = (2, 7);
 
 /// Going back and branching off belong to the thread in the middle.
 const ASIDE: Access<App> = Access {
+    says_since: true,
     read: |app| &app.aside.chat,
     write: |app| &mut app.aside.chat,
     can_go_back: |_| false,
@@ -171,7 +172,7 @@ fn waiting(app: &App, look: &Look) -> Vec<El> {
 /// The menus of those cards.
 pub fn menus(app: &App, look: &Look, layer: &mut Vec<El>) {
     if let Some(id) = app.aside().map(|it| it.id) {
-        approval::menus(app, look, id, layer);
+        approval::menus_beside(app, look, id, layer);
     }
 }
 

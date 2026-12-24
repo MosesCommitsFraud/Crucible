@@ -20,7 +20,7 @@ fn a_thread_shows_what_its_subagents_wait_for() {
     };
     let child = app.tasks.keys().copied().find(|it| asking(app, *it)).unwrap();
     let title = app.state.threads[&child].title.clone();
-    assert!(window.shows(&texts.approval_from.replacen("{}", &title, 1)));
+    assert!(window.shows(texts.command_approval) && window.shows(&title));
     window.click(&format!("/name-{child}"));
     window.settle();
     assert_eq!(window.rt.state.open, Some(child));
@@ -44,7 +44,7 @@ fn a_changed_branch_is_said_once_something_is_written() {
     window.rt.update(|app, _| app.rewrite(""));
     window.settle();
     assert!(window.shows(says));
-    window.click("/drifted/dismiss");
+    window.click("/drifted/acts/dismiss");
     window.settle();
     window.rt.update(|app, _| app.rewrite("Go on"));
     window.settle();

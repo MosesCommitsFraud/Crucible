@@ -47,8 +47,8 @@ fn the_effort_can_be_shown_as_bars() {
     };
     window.rt.update(|app, _| app.setup.effort = Some("high".into()));
     window.settle();
-    assert!(has(&window, "/effort-sign") && !has(&window, "/picker-trigger/#0/effort"));
+    assert!(has(&window, "/effort-trigger/sign") && !has(&window, "/effort-trigger/said"));
     window.rt.update(|app, _| app.settings.effort_bars = false);
     window.settle();
-    assert!(!has(&window, "/effort-sign") && has(&window, "/picker-trigger/#0/effort"));
+    assert!(has(&window, "/effort-trigger/said"));
 }

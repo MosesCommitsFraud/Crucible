@@ -1,9 +1,8 @@
 //! A thread that is to go to another computer while its agent still works. It goes when the turn ends.
 
-use crucible_kit::{Look, word};
+use crucible_kit::Look;
 use crucible_proto::ThreadId;
 use crucible_theme::icons;
-use rune::El;
 
 use super::Handing;
 use crate::app::App;
@@ -59,7 +58,7 @@ pub(super) fn note(app: &App, look: &Look) -> Option<Note> {
     let keep = act(look, "keep-here", texts.keep_here).on_press(move |app: &mut App| app.keep_here(thread));
     let said = texts.goes_when_done.replacen("{}", &there, 1);
     let note = Note::new("handed-later", plain(look, &icons::HAND_OVER), said);
-    Some(note.detail(look, texts.sending_keeps_here).acts(vec![keep]))
+    Some(note.detail(texts.sending_keeps_here).acts(vec![keep]))
 }
 
 /// Whether what is chosen in the dialog waits for the end of a turn.

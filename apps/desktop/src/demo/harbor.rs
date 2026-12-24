@@ -446,6 +446,9 @@ pub const SCENES: &[Scene] = &[
         show(app, "Sync offline edits on reconnect");
         app.list.pointed = titled(app, "Fix the flaky checkout test");
     }),
+    // The pointer rests on the number of a pull request, and in the other on that of an issue.
+    ("harbor-number", |app| numbered(app, "#41")),
+    ("harbor-number-issue", |app| numbered(app, "#44")),
     ("harbor-hover-warns", |app| {
         one_terminal(app);
         let open = app.open.expect("it is shown");
@@ -1865,6 +1868,28 @@ fn played(app: &mut App) {
     app.attached.insert(app.open, crate::attach::Attached { files, pending: 0 });
     app.previews.wait_for(&film);
     app.hear(News::Conversation(id, conversation));
+}
+
+/// An answer that names pull requests and issues, with the pointer on one of them.
+fn numbered(app: &mut App, on: &str) {
+    let held = fill(app);
+    let id = titled(app, "Sync offline edits on reconnect").expect("it is one of the threads");
+    let conversation = held.iter().find(|it| it.0 == id).map(|it| it.1.clone());
+    let mut conversation = conversation.expect("it was said");
+    if let Some(ItemKind::Text { text }) = conversation.items.last_mut().map(|it| &mut it.kind) {
+        *text =
+            "The queue is in place. #41 has to go in first, since both change the checkout test, and then \
+                 this closes #44."
+                .into();
+    }
+    app.open(id);
+    app.hear(News::Conversation(id, conversation));
+    let project = app.project().expect("it has one");
+    let issue = super::issues::all().into_iter().find(|it| it.number == 44).map(Box::new);
+    let detail = crucible_proto::IssueDetail { issue, ..Default::default() };
+    app.hear(News::IssueDetail(project, 44, Ok(detail)));
+    let link = crucible_kit::Link::Number(on.into());
+    app.peek_at(link, [560.0, 400.0, 28.0, 20.0]);
 }
 
 /// The film the user sent, over the whole window.

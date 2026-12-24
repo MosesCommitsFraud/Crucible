@@ -17,6 +17,8 @@ pub const BARS: usize = 49;
 const APART: f32 = 4.0;
 const THICK: f32 = 2.0;
 const HIGH: f32 = 22.0;
+/// How high the microphone is on the ground it shares with the button to send.
+const SIDE: f32 = size::SEND - 4.0;
 /// The share of the line at each end where it fades.
 const FADES: f32 = 0.15;
 
@@ -51,8 +53,8 @@ pub fn button(app: &App, look: &Look) -> Option<El> {
     let waits = app.voice.loads() || *stage == Stage::Transcribing || !app.can_dictate();
     let face = control(look)
         .key("voice")
-        .size(size::SEND, size::SEND)
-        .radius(ROUND)
+        .size(size::SEND, SIDE)
+        .radius(ROUND - 2.0)
         .center()
         .label(says)
         .help(help)

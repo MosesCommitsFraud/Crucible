@@ -1,10 +1,9 @@
-//! Which model works on the next message, how hard it thinks and what else it can be told: the agents, their models and
-//! the choices beside each other.
+//! Which model works on the next message, and in a menu of its own how hard it thinks and what else it can be told.
 
-mod column;
 mod models;
 mod options;
 mod rail;
+mod told;
 mod traits;
 mod window;
 
@@ -61,8 +60,8 @@ pub struct Picker {
     place: Place,
     /// Those the user left out are listed too.
     all: bool,
-    /// Whose choices are open beside the window.
-    menu: Option<Extra>,
+    /// Shows what the model can be told instead of the models.
+    tells: bool,
     /// The line the arrow keys are on.
     line: usize,
     /// What was searched for when the line was chosen. Another search starts at its first line.
@@ -93,7 +92,7 @@ impl App {
         let Some(place) = picked(self, wish).map(|it| Place::Account(it.0.id.clone())) else { return };
         let search = TextEdit::new("");
         self.picker =
-            Some(Picker { wish, search, place, all: false, menu: None, line: 0, searched: String::new() });
+            Some(Picker { wish, search, place, all: false, tells: false, line: 0, searched: String::new() });
         self.point_at_chosen();
         tx.focus_when_shown(SEARCH, false);
     }
@@ -103,12 +102,21 @@ impl App {
         self.picker.as_ref().map(|it| it.wish)
     }
 
-    /// The same window, with the keyboard at what the model can be told.
+    /// Whether the open window lists models, and not what one can be told.
+    pub fn lists_models(&self) -> bool {
+        self.picker.as_ref().is_some_and(|it| !it.tells)
+    }
+
+    /// Opens the menu with what the model can be told, with the keyboard at what is chosen. There is none for a model
+    /// that takes nothing.
     pub fn pick_effort(&mut self, tx: &mut Tx) {
-        if self.picks_for() != Some(Wish::Message) {
-            self.pick(tx);
+        let Some(group) = options::everything(self).into_iter().next() else { return };
+        self.pick(tx);
+        if let Some(picker) = &mut self.picker {
+            picker.tells = true;
+            let chosen = &group.choices[group.chosen(&self.setup())];
+            tx.focus_when_shown(group.line_key(chosen.as_ref()), true);
         }
-        self.go_aside(tx);
     }
 
     pub fn close_picker(&mut self) {
@@ -266,7 +274,6 @@ impl App {
     }
 
     fn choose_in(&mut self, extra: Option<Extra>, id: Option<String>) {
-        self.close_options();
         let Some(extra) = extra else { return self.choose_effort(id) };
         let mut setup = self.setup();
         match id {
@@ -293,10 +300,16 @@ impl App {
             Key::Escape => self.close_picker(),
             Key::Left if empty && bare => tx.focus_when_shown(rail::key_of(&picker.place), true),
             Key::Right if end && bare => {
-                // The choices are those of the chosen model, so the one the keys are on becomes that.
-                let wish = picker.wish;
-                let new = self.listed().get(line).is_some_and(|it| !is_chosen(self, wish, it.0, it.1));
-                if new && wish == Wish::Message { self.take(line, tx) } else { self.go_aside(tx) }
+                // On to what it can be told. That is about the chosen model, so the one the keys are on becomes it.
+                if picker.wish != Wish::Message {
+                    return false;
+                }
+                let new =
+                    self.listed().get(line).is_some_and(|it| !is_chosen(self, Wish::Message, it.0, it.1));
+                if new {
+                    self.take(line);
+                }
+                self.pick_effort(tx);
             }
             Key::Up | Key::Down => {
                 let line = if key.key == Key::Up { line.saturating_sub(1) } else { (line + 1).min(last) };
@@ -305,7 +318,7 @@ impl App {
             }
             Key::Enter if Some(line) == more => self.toggle_all(),
             Key::Enter if key.mods.shift => self.toggle_other(line),
-            Key::Enter => self.take(line, tx),
+            Key::Enter => self.take(line),
             _ => return false,
         }
         true
@@ -318,9 +331,10 @@ impl App {
         }
         match &key.key {
             Key::Escape => self.close_picker(),
-            Key::Left if tx.focus_within("efforts") => tx.focus_when_shown(SEARCH, false),
+            // Back to the models.
+            Key::Left if tx.focus_within("told") => self.pick(tx),
             Key::Right if tx.focus_within("rail") => tx.focus_when_shown(SEARCH, false),
-            Key::Text(said) if tx.focus_within("efforts") => return self.find_level(said, tx),
+            Key::Text(said) if tx.focus_within("told") => return self.find_level(said, tx),
             _ => return false,
         }
         true
@@ -328,6 +342,9 @@ impl App {
 
     /// The model in a line by its number, and the agent above or below.
     fn places_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+        if !self.lists_models() {
+            return false;
+        }
         let mut own = (1..=9).map(Shortcut::Take).chain([Shortcut::PreviousProvider, Shortcut::NextProvider]);
         own.any(|it| self.means(key, it, tx)) && self.shortcut_key(key, tx)
     }
@@ -337,20 +354,8 @@ impl App {
         self.next_place(back, tx);
     }
 
-    pub fn take_model(&mut self, at: usize, tx: &mut Tx) {
-        self.take(at, tx);
-    }
-
-    /// Puts the keyboard on what is chosen in the column, if the model can be told anything.
-    fn go_aside(&mut self, tx: &mut Tx) {
-        if self.picks_for() != Some(Wish::Message) {
-            return;
-        }
-        let first = options::reasoning(self).or_else(|| options::others(self).into_iter().next());
-        if let Some(group) = first {
-            let chosen = &group.choices[group.chosen(&self.setup())];
-            tx.focus_when_shown(group.line_key(chosen.as_ref()), true);
-        }
+    pub fn take_model(&mut self, at: usize) {
+        self.take(at);
     }
 
     /// The next level whose name starts like this.
@@ -370,31 +375,8 @@ impl App {
         found.is_some()
     }
 
-    fn open_options(&mut self, extra: Option<Extra>, tx: &mut Tx) {
-        let Some(group) = options::others(self).into_iter().find(|it| it.extra == extra) else { return };
-        if let Some(picker) = &mut self.picker {
-            picker.menu = extra;
-            let chosen = &group.choices[group.chosen(&self.setup())];
-            tx.focus_when_shown(group.line_key(chosen.as_ref()), tx.focus_visible());
-        }
-    }
-
-    fn options_key(&mut self, key: &KeyEvent, _: &mut Tx) -> bool {
-        let closes = matches!(key.key, Key::Escape | Key::Left);
-        if closes {
-            self.close_options();
-        }
-        closes
-    }
-
-    fn close_options(&mut self) {
-        if let Some(picker) = &mut self.picker {
-            picker.menu = None;
-        }
-    }
-
-    /// The window stays, for what this model can be told.
-    fn take(&mut self, line: usize, tx: &mut Tx) {
+    /// The model in that line gets the message, and the window closes.
+    fn take(&mut self, line: usize) {
         let wish = self.picks_for().unwrap_or_default();
         if wish != Wish::Message {
             let chosen = self.listed().get(line).map(|it| as_told(self, wish, it.0, &it.1.id));
@@ -405,12 +387,7 @@ impl App {
         let Some((account, model)) = chosen else { return };
         self.also.clear();
         self.choose_model(&account, &model);
-        self.point(line);
-        if options::reasoning(self).is_some() {
-            self.go_aside(tx)
-        } else {
-            tx.focus_when_shown(SEARCH, false)
-        }
+        self.close_picker();
     }
 }
 

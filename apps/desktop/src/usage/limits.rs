@@ -58,6 +58,25 @@ pub fn named(limit: &Limit, texts: &Texts) -> String {
     }
 }
 
+/// The window that a model runs into first. One that is for some models alone counts only for those.
+pub fn limit_for<'a>(limits: &'a [Limit], model: &str) -> Option<&'a Limit> {
+    let model = model.to_lowercase();
+    let counts = |it: &&Limit| {
+        let window = it.window.as_str();
+        let known = ["five_hour_", "seven_day_"].iter().find_map(|it| window.strip_prefix(it));
+        let alone = known.or_else(|| window.split_once("_minutes_").map(|it| it.1));
+        alone.is_none_or(|it| it.split('_').all(|it| model.contains(it)))
+    };
+    let known = limits.iter().filter(counts).filter(|it| it.used.is_some() || it.reached);
+    known.max_by(|a, b| used(a).total_cmp(&used(b)))
+}
+
+/// What is left of a window, or what is `spent` of it, with a colour once it is little.
+pub fn remaining(limit: &Limit, spent: bool, now: Time, look: &Look) -> (String, Option<Color>) {
+    let left = left(limit, now);
+    (whole_percent(shown(left, spent), look.texts), tone(left, look).map(|it| it.0))
+}
+
 pub fn is_weekly(limit: &Limit) -> bool {
     length(limit) == Some(7 * DAY)
 }
@@ -484,16 +503,22 @@ mod tests {
 
     use super::*;
 
+    fn limit(window: &str, used: Option<f64>, resets: Option<Time>) -> Limit {
+        Limit { window: window.into(), lasts: None, used, resets, warned: false, reached: false }
+    }
+
+    #[test]
+    fn a_model_runs_into_the_limits_that_are_for_it() {
+        let used = |window, used| limit(window, Some(used), None);
+        let limits = [used("five_hour", 0.2), used("seven_day", 0.5), used("seven_day_opus", 0.9)];
+        let of = |model: &str| limit_for(&limits, model).map(|it| it.window.as_str());
+        assert_eq!(of("Claude Opus 5.5"), Some("seven_day_opus"));
+        assert_eq!(of("Claude Sonnet 5.5"), Some("seven_day"));
+        assert_eq!(limit_for(&[], "Claude Opus 5.5"), None);
+    }
+
     #[test]
     fn how_much_of_a_window_is_over_is_known_and_nothing_is_guessed() {
-        let limit = |window: &str, used: Option<f64>, resets: Option<Time>| Limit {
-            window: window.into(),
-            lasts: None,
-            used,
-            resets,
-            warned: false,
-            reached: false,
-        };
         let now = 100 * HOUR;
         // The part that is over follows from how long the window lasts and when it starts over.
         assert_eq!(elapsed(&limit("five_hour", None, Some(now + 5 * HOUR / 2)), now), Some(0.5));

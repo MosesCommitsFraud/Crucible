@@ -96,7 +96,11 @@ fn a_part_can_show_only_its_sign_and_all_rows_can_be_as_high() {
         elements.iter().any(|it| it.path.contains(&format!("/{open}/")) && it.path.ends_with(end))
     };
     assert!(shown(&window, "/detail/said") && !shown(&window, "/about/machine/name"));
+    // Beside a branch this computer is only a sign.
     window.rt.update(|app, _| app.list.layout.put((Part::PullRequest, 0), Line::Hidden, 0));
+    window.settle();
+    assert!(!has(&window, &format!("/{open}/about/machine/name")));
+    window.rt.update(|app, _| app.list.layout.put((Part::Branch, 0), Line::Hidden, 0));
     window.settle();
     assert!(has(&window, &format!("/{open}/about/machine/name")));
     window.click("/forms-environment-trigger");
@@ -118,9 +122,9 @@ fn a_part_can_show_only_its_sign_and_all_rows_can_be_as_high() {
 #[test]
 fn the_layout_is_kept_and_an_older_second_line_is_taken_over() {
     let app = scene("one-list");
-    assert!(!app.kept().rows.has(Part::Branch));
+    assert!(!app.kept().rows.has(Part::Step));
     let mut kept = app.kept();
-    kept.rows.put((Part::Branch, 0), Line::Top, 0);
+    kept.rows.put((Part::Step, 0), Line::Top, 0);
     let again: crate::memory::Kept = serde_json::from_slice(&serde_json::to_vec(&kept).unwrap()).unwrap();
     assert_eq!(again.rows, kept.rows);
 
@@ -132,7 +136,7 @@ fn the_layout_is_kept_and_an_older_second_line_is_taken_over() {
         app.remember(folder.path()).unwrap();
         (app.settings.two_lines, app.list.layout.has(Part::Branch), app.settings.below)
     };
-    assert_eq!([older("nothing"), older("branch")], [(false, false, None), (true, true, None)]);
+    assert_eq!([older("nothing"), older("branch")], [(false, true, None), (true, true, None)]);
 }
 
 #[test]

@@ -4,7 +4,7 @@ use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, spacer, text};
 
-use super::facts::Facts;
+use super::facts::{Facts, Tied};
 use super::layout::{Layout, Line, Part, Piece};
 use super::state::{self, Room, Slot};
 use crate::app::App;
@@ -119,7 +119,11 @@ impl Row<'_> {
             Part::ProjectName => SHORT,
             Part::Environment | Part::Branch | Part::Step if !piece.other => 20.0 + SHORT,
             Part::Environment | Part::Branch | Part::Step | Part::Terminals | Part::Agent => 14.0,
-            Part::PullRequest => self.facts.pull.map_or(0.0, |it| 14.0 + words(&it.0.to_string())),
+            Part::PullRequest => {
+                let (named, more) = named(self.facts, AT_MOST);
+                let numbers = named.iter().map(|it| 14.0 + words(&it.number.to_string()) + GAP);
+                numbers.sum::<f32>() - GAP + if more > 0 { GAP + words(&format!("+{more}")) } else { 0.0 }
+            }
             Part::Issues => 14.0 + words(&issues_said(self.facts)),
             Part::Subagents => 18.0 + words(&self.facts.helpers.to_string()),
         }
@@ -162,11 +166,17 @@ impl Row<'_> {
                 let name = self.app.title_of(facts.project?);
                 Some(small(&name, look).key("project").truncate().shrink())
             }
-            Part::Environment => place("machine", facts.machine.0, &facts.machine.1),
+            Part::Environment => {
+                // This computer is known, so its name makes room for that of the branch.
+                let branch = facts.branch.is_some() && !facts.far;
+                let bare = branch && line.iter().any(|it| it.part == Part::Branch && !it.other);
+                Some(self::place("machine", facts.machine.0, &facts.machine.1, piece.other || bare, look))
+            }
             Part::Branch => place("branch", &icons::GIT_BRANCH, facts.branch?),
             Part::Step => place("step", &icons::LIST_DETAILS, facts.step?),
             Part::Terminals => facts.terminals.then(|| terminals(look)),
-            Part::PullRequest => pull(facts, look),
+            // Beside an issue there is no room for two, or the branch loses its name.
+            Part::PullRequest => pulls(facts, if facts.issues.is_empty() { AT_MOST } else { 1 }, look),
             Part::Issues => issues(facts, look),
             Part::Agent => {
                 let ink = look.theme.t.secondary_label;
@@ -239,14 +249,49 @@ fn helpers(facts: &Facts, look: &Look) -> Option<El> {
     (facts.helpers > 0).then(|| helpers.child(small(&facts.helpers.to_string(), look)))
 }
 
-pub fn pull(facts: &Facts, look: &Look) -> Option<El> {
-    let (number, state, checks) = facts.pull?;
-    let (glyph, color, _, label) = pull::signs_of(number, state, checks, look);
-    let badge = badge("pull", glyph, color, &number.to_string()).label(label);
-    // An example in the settings leads nowhere.
-    let Some(thread) = facts.thread else { return Some(badge) };
-    let badge = badge.cursor(Cursor::Pointer).role("button");
-    Some(badge.on_press(move |app: &mut App, tx: &mut Tx| app.open_pull_of(thread, tx)))
+/// How many pull requests a row names. The others are counted.
+const AT_MOST: usize = 2;
+
+/// Those that are named, and how many there are besides.
+fn named<'a>(facts: &'a Facts, most: usize) -> (&'a [Tied], usize) {
+    let named = &facts.pulls[..facts.pulls.len().min(most)];
+    (named, facts.pulls.len() - named.len() + facts.ended)
+}
+
+/// The numbers of those it works on, each of which leads to it, and how many it is linked to besides.
+pub fn pulls(facts: &Facts, most: usize, look: &Look) -> Option<El> {
+    let (named, more) = named(facts, most);
+    let ink = look.theme.t.secondary_label;
+    let badges = named.iter().map(|it| {
+        let (glyph, color, _, label) = pull::signs_of(it.number, it.state, it.checks, look);
+        let help = if it.title.is_empty() { label.clone() } else { format!("{}\n{label}", it.title) };
+        let key = format!("pull-{}", it.number);
+        let badge = badge(&key, glyph, color, &it.number.to_string()).label(label).help(help);
+        // An example in the settings leads nowhere.
+        let Some(thread) = facts.thread else { return badge };
+        let badge = badge.cursor(Cursor::Pointer).role("button");
+        match it.linked {
+            None => badge.on_press(move |app: &mut App, tx: &mut Tx| app.open_pull_of(thread, tx)),
+            Some(key) => badge.on_press(move |app: &mut App| {
+                app.open(thread);
+                app.show_beside(Tab::Pull(key.project, key.number));
+            }),
+        }
+    });
+    let more = (more > 0).then(|| {
+        let says = format!("{}: {}", look.texts.linked_pulls, named.len() + more);
+        let said = text(format!("+{more}")).font(font::SMALL).color(ink).a11y_hidden();
+        let said = row().key("more").h(24.0).my(-4.0).min_w(24.0).mr(-4.0).center_y().child(said);
+        let said = said.label(says.clone()).help(says);
+        match facts.thread {
+            Some(thread) => said.cursor(Cursor::Pointer).role("button").on_press(move |app: &mut App| {
+                app.open(thread);
+                app.show_beside(Tab::Links);
+            }),
+            None => said,
+        }
+    });
+    (!named.is_empty()).then(|| row().key("pulls").gap(GAP).center_y().children(badges).children(more))
 }
 
 fn issues_said(facts: &Facts) -> String {
@@ -284,10 +329,10 @@ pub fn issues(facts: &Facts, look: &Look) -> Option<El> {
 }
 
 /// A sign with a few letters that opens what it stands for, larger to hit than it looks.
-fn badge(key: &'static str, glyph: &'static Icon, color: Color, said: &str) -> El {
+fn badge(key: &str, glyph: &'static Icon, color: Color, said: &str) -> El {
     let said = text(said.to_owned()).font(font::SMALL).color(color).truncate().a11y_hidden();
     row()
-        .key(key)
+        .key(key.to_owned())
         .h(24.0)
         .my(-4.0)
         .px(4.0)

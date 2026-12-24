@@ -62,6 +62,14 @@ pub fn of(app: &App, page: Page, texts: &Texts) -> String {
     }
 }
 
+/// The same below the name of the page, where what one of its rows is set to says too little.
+pub fn below_title(app: &App, page: Page, texts: &Texts) -> String {
+    match page {
+        Page::General => texts.general_summary.into(),
+        page => of(app, page, texts),
+    }
+}
+
 fn told(app: &App, texts: &Texts) -> &'static str {
     match app.settings.notices.threads {
         Tells::Off => texts.notices_off,

@@ -2,13 +2,14 @@
 
 use crucible_kit::Look;
 use crucible_proto::Thread;
-use crucible_theme::{icons, size};
+use crucible_theme::icons;
 use rune::{Color, El, Icon, LoopSpec, TextStyle, col, el, icon, row, text};
 
 use super::facts::Facts;
 use super::state::Slot;
 use super::{parts, row as thread, state};
 use crate::app::App;
+use crate::emblem;
 use crate::overview::{self, Status, Wants};
 
 /// How high it is.
@@ -102,6 +103,7 @@ fn time(facts: &Facts, look: &Look) -> El {
     row().key("state").center_y().a11y_hidden().child(time)
 }
 
+/// Where it works or what it waits for, and at the end what belongs to it, on which computer it is and who works.
 fn detail(app: &App, facts: &Facts, look: &Look) -> El {
     let t = &look.theme.t;
     let said = |it: String| {
@@ -110,12 +112,21 @@ fn detail(app: &App, facts: &Facts, look: &Look) -> El {
     // Which project it is in says the list itself where it shows only one.
     let alone = app.railed().is_some();
     let sign = (!alone).then(|| parts::sign(app, facts, 14.0, look));
-    let (glyph, words) = match reason(facts, look) {
-        Some(it) => (None, it),
-        None if alone => place(facts),
-        None => (None, name(app, facts, look)),
+    let (glyph, words) = match (reason(facts, look), facts.branch) {
+        (Some(it), _) => (None, it),
+        (None, _) if alone => place(facts),
+        (None, Some(branch)) => (None, format!("{} · {branch}", name(app, facts, look))),
+        (None, None) => (None, name(app, facts, look)),
     };
     let glyph = glyph.map(|it| icon(it, 12.0).key("glyph").color(t.sidebar_muted).a11y_hidden());
+    // Where the words name it already, it needs no sign at the end.
+    let machine = (!(alone && facts.branch.is_none())).then(|| machine(facts, look));
+    let agent = facts.account.map(|it| {
+        let sign = emblem::thread_sign(app, it, t.sidebar_muted, look, 13.0);
+        row().key("agent").center_y().label(it.name.clone()).help(it.name.clone()).child(sign)
+    });
+    // The name of another computer leaves room for one only.
+    let pulls = parts::pulls(facts, if facts.far { 1 } else { 2 }, look);
     row()
         .key("detail")
         .w_full()
@@ -125,7 +136,20 @@ fn detail(app: &App, facts: &Facts, look: &Look) -> El {
         .children(sign)
         .children(glyph)
         .child(said(words))
-        .children(more(facts, look))
+        .children(pulls)
+        .children(parts::issues(facts, look))
+        .children(machine)
+        .children(agent)
+}
+
+/// The computer it works on, with its name if it is another one.
+fn machine(facts: &Facts, look: &Look) -> El {
+    let ink = look.theme.t.sidebar_muted;
+    let (glyph, name) = &facts.machine;
+    let sign = icon(*glyph, 12.0).key("sign").color(ink).a11y_hidden();
+    let said = facts.far.then(|| text(name.clone()).key("name").font(DETAIL).color(ink).truncate().shrink());
+    let place = row().key("machine").gap(4.0).max_w(80.0).min_w(12.0).center_y().child(sign).children(said);
+    place.label(name.clone()).help(name.clone())
 }
 
 /// Why it stands where it does, unless that is only that there is something new.
@@ -160,36 +184,14 @@ fn name(app: &App, facts: &Facts, look: &Look) -> String {
     facts.project.map_or_else(|| look.texts.without_project.to_owned(), |it| app.title_of(it))
 }
 
-/// What tells it from the others of its project: what its agent does, where it works, or who works.
+/// What tells it from the others of its project: what its agent does, or where it works.
 fn place(facts: &Facts) -> (Option<&'static Icon>, String) {
     let works = matches!(facts.status, Status::Working(_));
     if let Some(step) = facts.step.filter(|_| works) {
         return (None, step.to_owned());
     }
-    if let Some(branch) = facts.branch {
-        return (Some(&icons::GIT_BRANCH), branch.to_owned());
-    }
-    (None, facts.account.map_or_else(|| facts.machine.1.clone(), |it| it.name.clone()))
-}
-
-/// The end of the second line: the computer, if it is another one, and under the pointer what it is linked to.
-fn more(facts: &Facts, look: &Look) -> Option<El> {
-    let t = &look.theme.t;
-    let far = facts.far.then(|| {
-        let name = text(facts.machine.1.clone()).font(DETAIL).color(t.sidebar_muted).truncate().shrink();
-        let sign = icon(facts.machine.0, 12.0).color(t.sidebar_muted).a11y_hidden();
-        row().key("machine").gap(4.0).max_w(96.0).min_w(0.0).center_y().child(sign).child(name)
-    });
-    let links: Vec<El> =
-        [parts::pull(facts, look), parts::issues(facts, look)].into_iter().flatten().collect();
-    let links =
-        (!links.is_empty()).then(|| row().key("links").h(size::TARGET).gap(8.0).center_y().children(links));
-    match (far, links) {
-        (Some(far), Some(links)) => {
-            let over = row().key("over").absolute(0.0, 0.0).w_full().h_full().justify_end().center_y();
-            let place = row().key("more").h(SECOND).min_w(64.0).justify_end().center_y();
-            Some(place.child(far.group_opacity(1.0, 0.0)).child(over.child(links.group_opacity(0.0, 0.8))))
-        }
-        (far, links) => far.or(links.map(|it| it.group_opacity(0.0, 0.8))),
+    match facts.branch {
+        Some(branch) => (Some(&icons::GIT_BRANCH), branch.to_owned()),
+        None => (Some(facts.machine.0), facts.machine.1.clone()),
     }
 }

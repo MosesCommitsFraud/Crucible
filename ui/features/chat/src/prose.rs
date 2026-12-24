@@ -7,7 +7,7 @@ use rune_kit::markdown::{self, CodeFrame, DiagramFrame, Dialect, InlineDecoratio
 use rune_kit::{Case, Highlight, Markdown, MarkdownStyle};
 
 use crate::callout::{self, CALLOUT};
-use crate::named::{self, KEY, MACHINE, MODEL, SKILL, TABLE, Writer};
+use crate::named::{self, KEY, MACHINE, MODEL, NUMBER, SKILL, TABLE, Writer};
 use crate::run::command;
 use crate::table::longest_run;
 use crate::view::Rows;
@@ -22,7 +22,12 @@ const SMALLEST_DIAGRAM: f32 = 280.0;
 
 /// What an agent wrote outside of the conversation. The `id` tells it from others.
 pub fn prose<S: 'static>(chat: &Chat, look: &Look, access: Access<S>, id: &str, said: &str) -> Markdown {
-    Rows { chat, look, wide: 0.0, now: 0, access }.prose(id, said, false, look.theme.markdown())
+    Rows { chat, look, wide: 0.0, now: 0, numbers: false, access }.prose(
+        id,
+        said,
+        false,
+        look.theme.markdown(),
+    )
 }
 
 /// What the user names a skill by, and what it does.
@@ -49,6 +54,8 @@ struct Written<S> {
     found: Option<(String, bool)>,
     /// How wide a diagram may be.
     wide: f32,
+    /// Whether `#12` stands for a pull request or an issue.
+    numbers: bool,
 }
 
 impl<S: 'static> Rows<'_, S> {
@@ -70,8 +77,15 @@ impl<S: 'static> Rows<'_, S> {
         let sources = self.chat.turned(&sources_of(id));
         let found = found.map(|it| (it.0.to_owned(), it.1));
         let key = (self.look.theme.dark, self.look.math, id.to_owned(), found.clone());
-        let written =
-            Written { look: self.look.clone(), access: self.access, style, names, found, wide: self.wide };
+        let written = Written {
+            look: self.look.clone(),
+            access: self.access,
+            style,
+            names,
+            found,
+            wide: self.wide,
+            numbers: self.numbers,
+        };
         let diagram_key = (key.clone(), self.wide.to_bits(), wrap, turned.clone(), sources.clone());
         let diagram = written.diagram_frame(id, wrap, turned.clone(), sources);
         written
@@ -96,6 +110,7 @@ impl<S> Clone for Written<S> {
             names: self.names.clone(),
             found: self.found.clone(),
             wide: self.wide,
+            numbers: self.numbers,
         }
     }
 }
@@ -105,11 +120,12 @@ impl<S: 'static> Written<S> {
     fn markdown(&self, said: &str, tables: bool) -> Markdown {
         let theme = &self.look.theme;
         let (follow, offer, dark, t) = (self.access.follow, self.access.offer_link, theme.dark, theme.t);
+        let hover = self.access.hover_link;
         let writer = self
             .names
             .as_ref()
             .map_or(Writer::Agent, |it| Writer::User(it.skills.iter().map(|it| it.0.clone()).collect()));
-        let transform = named::transform(writer, tables, self.look.math);
+        let transform = named::transform(writer, tables, self.look.math, self.numbers);
         let marks = self.found.as_ref().map(|(words, current)| {
             let found =
                 markdown::find_with_transform(said, words, Case::Insensitive, Dialect::new(), &transform);
@@ -184,6 +200,10 @@ impl<S: 'static> Written<S> {
                 if let Some(link) = mentioned(url) {
                     follow(state, link, tx);
                 }
+            })
+            .on_link_hover_key(0)
+            .on_link_hover(move |state: &mut S, url, at, tx: &mut Tx| {
+                hover(state, url.and_then(mentioned).zip(at), tx);
             })
             .on_link_secondary_key(0)
             .on_link_secondary(move |state: &mut S, url, at, _| {
@@ -365,7 +385,7 @@ fn table_key(id: &str, index: usize) -> String {
 fn sign_ink(url: &str, t: &Tokens) -> Option<Color> {
     match mentioned(url) {
         Some(Link::File(_) | Link::Thread(_)) => Some(t.mention),
-        Some(Link::Web(_)) => None,
+        Some(Link::Web(_) | Link::Number(_)) => None,
         None if url.starts_with(KEY) => Some(t.success),
         None => url.starts_with(SKILL).then_some(t.skill),
     }
@@ -378,6 +398,9 @@ fn mentioned(url: &str) -> Option<Link> {
     }
     if let Some(thread) = url.strip_prefix("thread:") {
         return Some(Link::Thread(thread.into()));
+    }
+    if let Some(number) = url.strip_prefix(NUMBER) {
+        return Some(Link::Number(number.into()));
     }
     if is_web(url) { Some(Link::Web(url.into())) } else { Place::read(url).map(Link::File) }
 }

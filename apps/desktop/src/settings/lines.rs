@@ -14,7 +14,7 @@ use crate::app::App;
 /// in new lines.
 const MIN_WORDS: f32 = 160.0;
 /// Longer lines are hard to read.
-const MAX_WORDS: f32 = 672.0;
+const MAX_WORDS: f32 = 720.0;
 /// How wide a field is that opens a list of choices.
 pub(super) const FIELD: f32 = 176.0;
 
@@ -40,9 +40,9 @@ pub fn card(look: &Look, rows: Vec<El>) -> El {
     col().key("rows").w_full().children(ruled(look, rows))
 }
 
-/// What a group is about: small and quiet, so that the rows are what one reads.
+/// What a group is about, with more weight than its rows, so that one finds it while scrolling.
 pub fn heading(look: &Look, said: impl Into<String>) -> El {
-    let said = text(said.into()).key("title").font(font::SMALL_MEDIUM).color(look.theme.t.muted_foreground);
+    let said = text(said.into()).key("title").font(font::SECTION).color(look.theme.t.foreground);
     said.truncate().shrink().role("heading")
 }
 
@@ -54,7 +54,7 @@ pub fn rule(look: &Look) -> El {
 
 /// A group whose first line is more than a title.
 pub fn headed(key: &str, head: El, rows: El) -> El {
-    col().key(key.to_owned()).w_full().pb(32.0).gap(4.0).child(head).child(rows)
+    col().key(key.to_owned()).w_full().pb(36.0).gap(6.0).child(head).child(rows)
 }
 
 /// Rows that belong together, below what they are about.
@@ -66,7 +66,7 @@ pub fn group(look: &Look, key: &str, title: Option<&str>, rows: Vec<El>) -> El {
     let rows = card(look, rows);
     match title {
         Some(title) => headed(key, title, rows),
-        None => col().key(key.to_owned()).w_full().pb(32.0).child(rows),
+        None => col().key(key.to_owned()).w_full().pb(36.0).child(rows),
     }
 }
 
@@ -270,7 +270,7 @@ pub(super) fn line_noted(
     reset: Option<El>,
 ) -> El {
     /// The lines of what something means stand a little closer than elsewhere.
-    const DETAIL: TextStyle = TextStyle { line_height: 18.0, ..font::SMALL };
+    const DETAIL: TextStyle = TextStyle { line_height: 19.0, ..font::LINE };
     let ink = look.theme.t.muted_foreground;
     let detail = detail.map(|it| text(it.to_owned()).font(DETAIL).color(ink).wrap().wrap_anywhere());
     line_drawn(look, name, detail, note, reset)
@@ -292,8 +292,8 @@ pub(super) fn line_drawn(
     let note = note
         .map(|it| text(it.to_owned()).key("note").font(font::SMALL).color(t.muted_foreground).wrap().pt(2.0));
     // The words keep room for themselves: where the control beside them does not fit as well, it goes below them.
-    let words = rune::text::measure(name, &[], font::LINE_MEDIUM, None).0.ceil();
-    let named = text(name.to_owned()).key("name").font(font::LINE_MEDIUM).color(t.foreground).wrap();
+    let words = rune::text::measure(name, &[], font::UI_MEDIUM, None).0.ceil();
+    let named = text(name.to_owned()).key("name").font(font::UI_MEDIUM).color(t.foreground).wrap();
     let named = row().key("named").w_full().min_h(20.0).gap(6.0).center_y().child(named.shrink());
     let about = col()
         .key("about")
@@ -305,7 +305,7 @@ pub(super) fn line_drawn(
         .child(named.children(reset))
         .children(detail)
         .children(note);
-    row().w_full().px(16.0).py(10.0).gap(12.0).center_y().justify_between().flex_wrap().child(about)
+    row().w_full().px(16.0).py(12.0).gap(12.0).center_y().justify_between().flex_wrap().child(about)
 }
 
 /// A small picture beside words, as the navigation has them.

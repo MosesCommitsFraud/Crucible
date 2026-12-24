@@ -13,10 +13,11 @@ Stand 24.12.2026. Anlass: Aus [refurnish](https://github.com/maria-rcks/refurnis
 
 - Solange eine Zeile reicht, stehen Anhängen, Text und Senden nebeneinander, 48 px hoch. Mit mehr Text, Anhängen oder Schlüsseln hat der Text die volle Breite, und darunter stehen Anhängen, die Chips und Senden.
 - Anhänge sind Chips in einer Zeile, die sich seitlich scrollen lässt. Ein kleines Bild davor zeigt, was es ist.
-- Senden und Stoppen sind abgerundete Quadrate. Senden behält die Akzentfarbe des Themes, einen Schatten gibt es nicht.
+- Senden und Stoppen sind abgerundete Quadrate. Senden behält die Akzentfarbe des Themes, einen Schatten gibt es nicht. Mikrofon und Zusammenfassen stehen mit Senden auf einer gemeinsamen Fläche (vom Nutzer gewünscht, 24.12.2026).
 - Darunter gehört eine ruhige Zeile fest zum Feld, auch in Threads, die schon laufen: links Rechner, Ordner und Branch, rechts Modell, Aufwand und Rechte. Damit steht der Branch auch hier und nicht nur in den Infos, und die Einstellung „Kontext im Eingabefeld“ entfällt.
 - Den Aufwand zeigt überall ein Tacho, dessen Nadel mit der Stufe steigt (vom Nutzer gewünscht, 24.12.2026). Balken gibt es dafür nicht mehr, auch nicht in der Nutzung, und die Einstellung „Aufwandsanzeige“ entfällt.
 - Wird es eng, verschwinden erst die Worte von Aufwand und Rechten, dann die des Rechners und des Ordners. Verteilt Crucible selbst auf Rechner, bleibt das am längsten stehen.
+- Modell und Aufwand haben je ein eigenes Menü. Das Fenster der Modelle schließt sich mit der Wahl. Hinter jedem Modell steht, was von seinem Limit übrig ist, und unten, wann es für das gewählte neu beginnt. Das Menü daneben hat Aufwand, Tempo, Denken und Kontext in einer Liste und bleibt offen, bis man fertig ist. → und ← wechseln zwischen beiden.
 - Die Rechte haben überall einen eigenen Knopf und stehen nicht mehr unten im Fenster der Modelle.
 
 ## Pille
@@ -71,3 +72,5 @@ Stand 24.12.2026. Anlass: Aus [refurnish](https://github.com/maria-rcks/refurnis
 - Eine Nachricht, die der Agent während der Arbeit noch nicht gelesen hat, zeigt das mit drei Punkten daneben. Ist sie gelesen, steht dort nichts mehr.
 - Hinweise oben rechts lassen die Karte mit den Infos frei.
 - Wer den Browser steuert, steht dort erst, wenn eine Seite offen ist.
+- `#123` und `besitzer/name#123` sind Links, wenn das Projekt ein Repository auf einem Server hat. Ruht der Zeiger darauf, zeigt eine kleine Karte Titel, Zustand, Verfasser, Branch und Checks oder Labels (**vom Nutzer gewünscht**, 24.12.2026). Was nicht bekannt ist, wird erst dann erfragt. Einstellige Nummern zählen nur nach einem Wort wie „PR“ oder „Issue“, weil „#1“ sonst auch ein Platz sein kann.
+- Die Kapitel stehen am linken Rand des Chats, als dünne Striche. Der in Sicht ist heller und länger (**vom Nutzer gewünscht**, 24.12.2026).

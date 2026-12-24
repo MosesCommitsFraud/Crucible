@@ -96,6 +96,7 @@ mod others;
 mod overview;
 mod palette;
 mod pasted;
+mod peek;
 mod picker;
 mod picture_menu;
 mod pill;

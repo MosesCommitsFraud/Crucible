@@ -438,6 +438,9 @@ fn folds<'a>(items: impl Iterator<Item = &'a Item>) -> impl Iterator<Item = Stri
     items.map(|it| rows::worked(it.turn))
 }
 
+/// What is mentioned under the pointer, and where that is in the window.
+pub type Pointed = (Link, [f32; 4]);
+
 /// How the interface's state leads to its [`Chat`].
 pub struct Access<S> {
     /// Whether the conversation says itself what the agent does right now and for how long. Something else may do that.
@@ -484,6 +487,10 @@ pub struct Access<S> {
     pub follow: fn(&mut S, Link, &mut Tx),
     /// Opens the menu for one.
     pub offer_link: fn(&mut S, Link, PointerPress),
+    /// The pointer is on one, which is there in the window, or no longer on any.
+    pub hover_link: fn(&mut S, Option<Pointed>, &mut Tx),
+    /// Whether `#12` in a text stands for a pull request or an issue.
+    pub numbers: fn(&S) -> bool,
     /// Sends the message of a turn again that failed before it began. `true` goes without what failed.
     pub retry: fn(&mut S, TurnId, bool),
     /// Shows the whole work of a subagent.

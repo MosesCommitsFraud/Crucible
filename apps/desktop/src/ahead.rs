@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use crucible_proto::{IssueDetail, LinkKey, PullDetail, Time};
+use crucible_proto::{IssueDetail, LinkKey, LinkedItem, PullDetail, Time};
 use rune::Tx;
 
 use crate::app::App;
@@ -42,6 +42,18 @@ fn read(line: &str) -> Option<LinkKey> {
         _ => return None,
     };
     Some(LinkKey { project: project.parse().ok()?, issue, number: number.parse().ok()? })
+}
+
+impl Ahead {
+    /// What the last answer about one said of the thing itself.
+    pub fn item(&self, of: LinkKey) -> Option<LinkedItem> {
+        if of.issue {
+            let found = &self.issues.iter().find(|it| it.0 == of)?.2;
+            return found.issue.clone().map(LinkedItem::Issue);
+        }
+        let found = &self.pulls.iter().find(|it| it.0 == of)?.2;
+        found.pull.clone().map(LinkedItem::Pull)
+    }
 }
 
 impl App {

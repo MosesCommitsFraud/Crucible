@@ -13,20 +13,23 @@ use crate::{Access, Chat};
 
 /// From this much room beside the conversation on, the marks are always there, and otherwise only under the pointer.
 const ALWAYS: f32 = 48.0;
-const LEFT: f32 = 32.0;
+/// From the edge of the conversation. The words begin well after the longest mark.
+const LEFT: f32 = 14.0;
 const WIDEST: f32 = 40.0;
 /// With less room beside the marks than this, there are no buttons above and below them.
 const REACH: f32 = 14.0;
 /// Between two marks where there is room, and where there is none before several share one.
-const APART: f32 = 8.0;
+const APART: f32 = 9.0;
 const CLOSEST: f32 = 5.0;
 /// What stays above a message that is gone to.
 const ABOVE: f32 = 24.0;
 /// What the marks leave free of the window above and below them.
 const FREE: f32 = 118.0;
-const MARK: [f32; 2] = [24.0, 2.0];
+const MARK: [f32; 2] = [28.0, 1.5];
 /// How wide a mark is by how far it is from the pointer.
-const BULGE: [f32; 4] = [1.0, 0.667, 0.417, 0.333];
+const BULGE: [f32; 4] = [1.0, 0.75, 0.55, 0.45];
+/// The same of one whose message is in sight, at least.
+const SEEN: f32 = 0.75;
 const SWELL: Curve = Curve::ease_in_out(0.15);
 
 /// What the marks know of the conversation as it is drawn.
@@ -160,14 +163,14 @@ pub fn minimap<S: 'static>(chat: &Chat, look: &Look, width: f32, access: Access<
         let share = BULGE[away.min(BULGE.len() - 1)];
         let is_seen = (0..count).any(|it| mark_of(it, count, marks) == mark && seen(it));
         let y = mark as f32 / (marks - 1) as f32 * high - MARK[1] / 2.0;
-        let ink = t.muted_foreground.alpha(if away == 0 { 0.6 } else { 0.25 });
+        let share = if is_seen { share.max(SEEN) } else { share };
+        let ink = if is_seen || away == 0 { t.foreground.alpha(0.85) } else { t.muted_foreground.alpha(0.5) };
         el().key(format!("mark-{mark}"))
             .absolute(0.0, y)
             .h(MARK[1])
             .animated_width(MARK[0] * share, SWELL)
-            .radius(1.0)
+            .radius(MARK[1] / 2.0)
             .fill(ink)
-            .children(is_seen.then(|| el().w_full().h_full().radius(1.0).fill(t.foreground.alpha(0.55))))
     };
     let told = pointed.and_then(|it| Some((it, chat.told(it)?)));
     let said = told.as_ref().map_or(texts.user_message, |it| it.1.0.as_str());
@@ -213,7 +216,7 @@ pub fn minimap<S: 'static>(chat: &Chat, look: &Look, width: f32, access: Access<
     });
     let card = told.as_ref().map(|(message, said)| {
         let y = *message as f32 / (count - 1) as f32 * high;
-        row().key("told").absolute(32.0, y).h(0.0).center_y().child(card(look, said))
+        row().key("told").absolute(MARK[0] + 10.0, y).h(0.0).center_y().child(card(look, said))
     });
     let rail = col()
         .key("rail")
@@ -298,7 +301,7 @@ mod tests {
             (message_at(-3.0, 80.0, 11), message_at(41.0, 80.0, 11), message_at(90.0, 80.0, 11)),
             (0, 5, 10)
         );
-        assert_eq!((place(200.0), place(50.0), place(12.0)), ((32.0, 40.0), (32.0, 18.0), (0.0, 8.0)));
+        assert_eq!((place(200.0), place(50.0), place(12.0)), ((14.0, 40.0), (14.0, 36.0), (0.0, 8.0)));
     }
 
     #[test]

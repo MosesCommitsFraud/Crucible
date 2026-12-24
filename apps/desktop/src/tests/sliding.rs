@@ -43,7 +43,9 @@ fn a_gauge_shows_the_effort_also_where_there_is_no_room_for_its_name() {
         window.settle();
         let elements = window.rt.elements();
         let has = |end: &str| elements.iter().any(|it| !it.exiting && it.path.ends_with(end));
-        assert!(has("/effort-trigger/sign"), "at {wide}");
-        assert_eq!(has("/effort-trigger/said"), named, "at {wide}");
+        assert!(has("/effort-trigger"), "at {wide}");
+        let said =
+            |it: &rune::ElementInfo| it.path.contains("/effort-trigger/") && it.path.ends_with("/said");
+        assert_eq!(elements.iter().any(said), named, "at {wide}");
     }
 }

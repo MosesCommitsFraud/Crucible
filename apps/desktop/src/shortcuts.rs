@@ -335,7 +335,7 @@ impl Shortcut {
             Self::Forward => app.can_go_to_next(),
             Self::CopyNumber => app.number_at_hand().is_some(),
             Self::Host | Self::NextHost => !app.covered() && !crate::run_on::places(app).is_empty(),
-            Self::PreviousProvider | Self::NextProvider | Self::Take(_) => app.picker.is_some(),
+            Self::PreviousProvider | Self::NextProvider | Self::Take(_) => app.lists_models(),
             Self::ReloadPage
             | Self::FindInPage
             | Self::PageAddress
@@ -441,7 +441,7 @@ impl Shortcut {
             Self::NextHost => app.next_place_to_run(),
             Self::PreviousProvider => app.next_provider(true, tx),
             Self::NextProvider => app.next_provider(false, tx),
-            Self::Take(number) => app.take_model(usize::from(number) - 1, tx),
+            Self::Take(number) => app.take_model(usize::from(number) - 1),
             Self::FindInPage => app.find_in_page(tx),
             Self::ReloadPage => app.browser.send(&BrowserInput::Reload),
             Self::PageAddress => tx.focus(crate::browser::ADDRESS, false),
@@ -489,8 +489,9 @@ impl Shortcut {
                     app.split_terminal(spot, self == Self::SplitTerminal, tx);
                 }
             }
-            Self::Model if app.picker.is_some() => app.picker = None,
+            Self::Model if app.lists_models() => app.picker = None,
             Self::Model => app.pick(tx),
+            Self::Effort if app.picker.is_some() && !app.lists_models() => app.picker = None,
             Self::Effort => app.pick_effort(tx),
             Self::LessEffort => app.step_effort(false),
             Self::MoreEffort => app.step_effort(true),
@@ -722,7 +723,7 @@ impl App {
             "composerEmpty" => self.draft().text.trim().is_empty(),
             // What was just put away comes back first, even from a field.
             "editableFocus" => tx.text_focused() && !self.claims_undo(),
-            "modelPickerOpen" => self.picker.is_some(),
+            "modelPickerOpen" => self.lists_models(),
             "threadOpen" => self.open.is_some(),
             "draftThreadRoute" => self.open.is_none(),
             "turnRunning" => self.open.is_some() && self.chat.working(),

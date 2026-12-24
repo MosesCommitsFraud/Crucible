@@ -3,8 +3,8 @@
 use std::borrow::Cow;
 
 use crucible_proto::{
-    Account, Checks, Issue, LinkKey, LinkedItem, Project, PullState, RequestKind, Terminal, TerminalPlace,
-    Thread, ThreadId, Time,
+    Account, Checks, Issue, LinkKey, Linked, LinkedItem, Project, Pull, PullState, RequestKind, Terminal,
+    TerminalPlace, Thread, ThreadId, Time,
 };
 use rune::Icon;
 
@@ -50,12 +50,26 @@ pub struct Facts<'a> {
     pub terminals: bool,
     /// How many threads work for it.
     pub helpers: usize,
-    pub pull: Option<(u64, PullState, Checks)>,
+    /// The pull request of its branch and those it is linked to. As long as one is open, the others are only counted
+    /// in `ended`.
+    pub pulls: Vec<Tied>,
+    pub ended: usize,
     /// The issues it is linked to, as they are known now.
     pub issues: Vec<Issue>,
     /// Whose agent works in it.
     pub account: Option<&'a Account>,
     pub now: Time,
+}
+
+/// A pull request that belongs to a thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tied {
+    pub number: u64,
+    pub title: String,
+    pub state: PullState,
+    pub checks: Checks,
+    /// Where it is, unless it is that of the thread's own branch.
+    pub linked: Option<LinkKey>,
 }
 
 /// Whether a program runs in it, and it belongs to that thread.
@@ -67,6 +81,7 @@ impl<'a> Facts<'a> {
     pub fn of(app: &'a App, thread: &'a Thread) -> Self {
         let id = thread.id;
         let home = app.home_of(Thing::Thread(id));
+        let (pulls, ended) = pulls(app, thread);
         let helps = |(of, giver): &(&_, &_)| **giver == id && app.state.active_turn(**of).is_some();
         Self {
             title: &thread.title,
@@ -75,7 +90,7 @@ impl<'a> Facts<'a> {
             unread: thread.unread,
             wants: overview::wants(app, thread),
             asks: asks(app, thread),
-            branch: thread.branch.as_deref(),
+            branch: branch(app, thread),
             project: overview::project(app, thread),
             status: overview::status(app, thread),
             unsent: app.open != Some(id) && app.has_unsent(id),
@@ -93,7 +108,8 @@ impl<'a> Facts<'a> {
             step: app.list.steps.get(&id).map(String::as_str),
             terminals: app.terminals.iter().any(|it| of_thread(it, id)),
             helpers: app.tasks.iter().filter(helps).count(),
-            pull: app.list.pulls.get(&id).map(|it| (it.number, it.state, it.checks)),
+            pulls,
+            ended,
             issues: thread.links.iter().filter_map(|it| issue(app, it.key())).collect(),
             account: app.account_of(thread),
             now: app.now,
@@ -106,7 +122,7 @@ impl<'a> Facts<'a> {
             Part::Branch => self.branch.is_some(),
             Part::Step => self.step.is_some(),
             Part::Terminals => self.terminals,
-            Part::PullRequest => self.pull.is_some(),
+            Part::PullRequest => !self.pulls.is_empty(),
             Part::Issues => !self.issues.is_empty(),
             Part::Agent => self.account.is_some(),
             Part::Subagents => self.helpers > 0,
@@ -124,6 +140,40 @@ impl<'a> Facts<'a> {
                 Status::Permission | Status::Idle(_) => !self.unread && !self.woke,
             }
     }
+}
+
+/// The branch it works on: its own, or the one its folder is on.
+pub fn branch<'a>(app: &'a App, thread: &'a Thread) -> Option<&'a str> {
+    let ran_on = || thread.ran_on.as_deref().filter(|_| app.has_drifted(thread));
+    let shared = || app.repositories.get(&thread.project?)?.as_ref()?.branch.as_deref();
+    thread.branch.as_deref().or_else(ran_on).or_else(shared)
+}
+
+/// The one of its own branch first, then those it is linked to. Those that are done count only while others are not.
+fn pulls(app: &App, thread: &Thread) -> (Vec<Tied>, usize) {
+    let tied = |pull: &Pull, linked| Tied {
+        number: pull.number,
+        title: pull.title.clone(),
+        state: pull.state,
+        checks: pull.checks,
+        linked,
+    };
+    let own = app.list.pulls.get(&thread.id);
+    let mut all: Vec<Tied> = own.map(|it| tied(it, None)).into_iter().collect();
+    for key in thread.links.iter().map(Linked::key).filter(|it| !it.issue) {
+        let twice = own.is_some_and(|it| it.number == key.number) && thread.project == Some(key.project);
+        if let (false, Some(LinkedItem::Pull(it))) = (twice, app.linked_item(key)) {
+            all.push(tied(&it, Some(key)));
+        }
+    }
+    let goes_on = |it: &Tied| matches!(it.state, PullState::Open | PullState::Draft);
+    if !all.iter().any(goes_on) {
+        return (all, 0);
+    }
+    let count = all.len();
+    all.retain(goes_on);
+    let ended = count - all.len();
+    (all, ended)
 }
 
 /// The command that waits for a yes, the question, the secret that is missing, or why the last turn failed.

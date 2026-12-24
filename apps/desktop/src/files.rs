@@ -316,11 +316,13 @@ impl App {
 
     /// Shows what is mentioned somewhere.
     pub fn follow_link(&mut self, link: Link, tx: &mut Tx) {
+        self.peek = None;
         match link {
             // Held while clicking, the command key leads out in any case.
             Link::Web(address) if tx.mods().cmd => self.open_outside(&address, tx),
             Link::Web(address) => self.follow_address(address, tx),
             Link::Thread(id) => self.open_named(id.parse().ok(), tx),
+            Link::Number(said) => self.follow_number(&said, tx),
             Link::File(Place { path, line }) => {
                 let path = self.inside(&path);
                 self.open_file(&path, line, tx);

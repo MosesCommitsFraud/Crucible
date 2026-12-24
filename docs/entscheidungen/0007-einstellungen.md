@@ -18,7 +18,10 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
 - Die Einstellungen stehen an der Stelle des Chats, neben Leiste und Thread-Liste, und nicht als Fenster darüber. Beide bleiben benutzbar: Wer einen Thread wählt, verlässt damit die Einstellungen.
 - Zuerst steht dort die Liste der Seiten, jede mit Symbol, Name und rechts dem, was dort gewählt ist („Dunkel · Crucible“, „3 von 4 an“), sonst dem, was sich dort einstellen lässt. Eine Seite tritt an die Stelle der Liste, der Pfeil mit ihrem Namen führt zurück.
 - Esc geht je einen Schritt zurück: aus der Suche, von einem Anbieter zur Liste der Anbieter, von der Seite zur Liste, von dort zum Chat.
-- Ab 1280 Punkt neben der Thread-Liste (ohne sie ab 1024) stehen Liste und Seite nebeneinander.
+- Ab 880 Punkt stehen Liste und Seite nebeneinander, also auch im üblichen Fenster neben der Thread-Liste.
+- Die Zeilen der Liste wachsen mit dem Fenster (32 bis 44 Punkt), damit sie seine Höhe füllt und nicht oben in der Ecke hängt.
+- Bei Themes mit Bild haben die Einstellungen denselben klaren Grund wie die Thread-Liste daneben, ohne Milchglas (**vom Nutzer gewünscht**, 24.12.2026). Der Chat dahinter ist solange nicht zu sehen.
+- Ein X zum Schließen gibt es nicht (**vom Nutzer gewünscht**, 24.12.2026). Hinaus führen Esc, das Zahnrad und jeder Thread.
 - Bliebe weniger als 560 Punkt, weicht die Thread-Liste, solange die Einstellungen offen sind. Ihr Knopf bringt sie zurück und schließt die Einstellungen.
 - Die Liste der Seiten ist nach Art geordnet. Etwas Abstand trennt die Arten, ein Wort darüber braucht es nicht:
   - Allgemein: Darstellung, Mitteilungen, Tastenkürzel. Diese Art steht zuerst.
@@ -34,7 +37,7 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
 **Abgeleitet:**
 
 - Jede Zeile hat einen Namen, bei Bedarf einen Satz darunter und rechts die Wahl.
-- Der Name der Seite steht in der Zeile ganz oben. Über jeder Gruppe steht klein und leise, worum es geht (12 Punkt), mit einer dünnen Linie bis zum Ende. Die Zeilen (13 Punkt) liegen ohne Kasten auf der Seite, eine Linie trennt je zwei. Die Symbole in der Liste der Seiten sind einfarbig.
+- „Einstellungen“ steht groß über der Liste (20 Punkt), der Name der Seite größer über ihren Zeilen (24 Punkt), darunter, was gewählt ist oder sich dort einstellen lässt. Über jeder Gruppe steht halbfett, worum es geht (15 Punkt), mit einer dünnen Linie bis zum Ende. Die Zeilen (14 Punkt) sind bis zu 1088 Punkt breit und liegen ohne Kasten auf der Seite, eine Linie trennt je zwei. Die Symbole in der Liste der Seiten sind einfarbig.
 - Die Sprache der Oberfläche steht als Erstes auf der ersten Seite und nennt sich in beiden Sprachen: wie das System, Deutsch oder English. Jede Sprache heißt dort so, wie sie sich selbst nennt, damit man sie auch in der falschen findet. Mitteilungen und die Knöpfe des Fensters folgen der Wahl.
 - Tasten heißen wie auf der Tastatur der Sprache: „Strg+Umschalt+S“ im Deutschen, „Ctrl+Shift+S“ im Englischen. macOS schreibt Zeichen, die keine Sprache brauchen.
 - Weicht eine Wahl vom Üblichen ab, steht links neben ihr ein Pfeil, der sie zurücksetzt. Sonst steht dort nichts. So sieht man beim Überfliegen, was man je verstellt hat.

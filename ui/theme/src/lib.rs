@@ -187,6 +187,10 @@ pub mod font {
     pub const HEADLINE: TextStyle = TextStyle::new(20.0, 600.0).lh(27.5);
     pub const CHAT: TextStyle = TextStyle::new(14.0, 400.0).lh(22.75);
     pub const TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(28.0);
+    /// A group of rows on a page.
+    pub const SECTION: TextStyle = TextStyle::new(15.0, 600.0).lh(20.0);
+    /// What a page of the settings is called.
+    pub const PAGE: TextStyle = TextStyle::new(24.0, 600.0).lh(32.0);
     /// What a list is about, at its top.
     pub const TITLE_SMALL: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0);
     /// The question on the page of a project.
@@ -535,7 +539,7 @@ impl Theme {
             side: scene.map_or(Ground::plain(t.sidebar), |it| it.side),
             main: scene.map_or(Ground::plain(t.background), |it| it.main),
             beside: scene.map_or(Ground::plain(t.background), |it| it.panel),
-            sheet: scene.map_or(Ground::plain(t.background), |it| it.panel),
+            sheet: scene.map_or(Ground::plain(t.background), |it| it.sheet),
             scene,
             relief,
             frame_text: t.sidebar_foreground,
@@ -722,7 +726,8 @@ mod tests {
             let theme = Theme::new(&named.tokens(true), true, wishes);
             let t = &theme.t;
             let below = on(sky, theme.scene.unwrap().over);
-            let parts = [("side", theme.side), ("main", theme.main), ("panel", theme.beside)];
+            let parts =
+                [("side", theme.side), ("main", theme.main), ("panel", theme.beside), ("sheet", theme.sheet)];
             for (part, ground) in parts {
                 let below = on(below, ground.lightest());
                 let inks = [

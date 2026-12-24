@@ -262,8 +262,9 @@ impl App {
             self.own_pull_known(project, number, detail);
         }
         if !self.is_in_sight(project, number) {
-            if let Ok(detail) = result {
-                self.keep_pull_ahead(of, detail, (self.clock)());
+            match result {
+                Ok(detail) => self.keep_pull_ahead(of, detail, (self.clock)()),
+                Err(_) => self.is_no_such(of),
             }
             return;
         }

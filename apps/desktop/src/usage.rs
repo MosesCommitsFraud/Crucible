@@ -31,7 +31,7 @@ pub use causes::model_name;
 use figures::Slots;
 pub use figures::{count, grouped, span, whole_percent as percent};
 pub use header::header;
-pub use limits::{from_now, left, named};
+pub use limits::{from_now, left, limit_for, named, remaining};
 pub use overview::{known_name, provider_name};
 pub use quotas::named as quota_name;
 use sums::Used;

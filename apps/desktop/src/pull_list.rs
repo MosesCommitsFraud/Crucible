@@ -552,7 +552,7 @@ impl App {
     }
 
     /// The first project here with this repository on this host.
-    fn project_at(&self, place: (&str, &str)) -> Option<ProjectId> {
+    pub fn project_at(&self, place: (&str, &str)) -> Option<ProjectId> {
         let same = |(host, repository): (&str, &str)| {
             host.eq_ignore_ascii_case(place.0) && repository.eq_ignore_ascii_case(place.1)
         };

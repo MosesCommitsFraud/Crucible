@@ -5,13 +5,16 @@ use rune::Key;
 use super::{Window, scene, texts};
 use crate::settings::Page;
 
+/// Not wide enough for the list and a page beside each other.
+const NARROW: (f32, f32) = (1100.0, 820.0);
+
 fn has(window: &Window, end: &str) -> bool {
     window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(end))
 }
 
 #[test]
 fn the_threads_stay_in_use_beside_the_settings() {
-    let mut window = Window::new(|app| *app = scene("conversation"));
+    let mut window = Window::sized(NARROW, |app| *app = scene("conversation"));
     window.settle();
     let open = window.rt.state.open.unwrap();
     window.rt.update(|app, _| app.toggle_settings());
@@ -28,7 +31,7 @@ fn the_threads_stay_in_use_beside_the_settings() {
 
 #[test]
 fn escape_goes_from_a_page_to_the_list_and_from_there_to_the_chat() {
-    let mut window = Window::new(|app| *app = scene("conversation"));
+    let mut window = Window::sized(NARROW, |app| *app = scene("conversation"));
     window.settle();
     window.rt.update(|app, _| app.toggle_settings());
     window.settle();
@@ -46,19 +49,30 @@ fn escape_goes_from_a_page_to_the_list_and_from_there_to_the_chat() {
 
 #[test]
 fn a_wide_window_shows_the_list_beside_the_page() {
-    let mut window = Window::sized((1700.0, 900.0), |app| *app = scene("conversation"));
+    let mut window = Window::new(|app| *app = scene("conversation"));
     window.settle();
     window.rt.update(|app, _| app.toggle_settings());
     window.settle();
-    assert!(has(&window, "/body/list/scrolled") && has(&window, "/body/main/slot-place/slot/title"));
+    assert!(has(&window, "/body/list/scrolled") && has(&window, "/slot/about/title"));
+    // All of the list is in sight, and it takes the height there is.
+    let last = window.rect("the last page", |it| it.path.ends_with("/pages/group-Program/Archive"));
+    let end = last[1] + last[3];
+    assert!((740.0..=820.0).contains(&end), "{end}");
+    assert!(!has(&window, "/bar/close"), "the way in is the way out");
     window.press(Key::Escape);
     window.settle();
     assert_eq!(window.rt.state.page, None);
+    let gear = |window: &mut Window| {
+        window.click("/ways/settings");
+        window.settle();
+        window.rt.state.page
+    };
+    assert!(gear(&mut window).is_some() && gear(&mut window).is_none());
 }
 
 #[test]
 fn a_provider_has_a_page_of_its_own_where_there_is_little_room() {
-    let mut window = Window::new(|app| {
+    let mut window = Window::sized(NARROW, |app| {
         *app = scene("providers-states");
         app.agents.step = false;
     });

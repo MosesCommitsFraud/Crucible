@@ -52,6 +52,7 @@ mod notices;
 mod panel;
 mod panes;
 mod pasted;
+mod peek;
 mod pill;
 mod plan;
 mod projects;
@@ -2461,8 +2462,11 @@ fn model_and_effort_are_chosen_with_the_keyboard() {
     window.press(Key::Down);
     window.press(Key::Enter);
     window.settle();
-    // The window stays, and the keys go on to what this model can be told.
+    // That is all this window is for. How hard the model thinks is chosen in the one beside it.
     assert_eq!(window.rt.state.setup().model.as_deref(), Some("sonnet 5.5"));
+    assert!(window.rt.state.picker.is_none());
+    window.rt.update(|app, tx| app.pick_effort(tx));
+    window.settle();
     assert_eq!(window.rt.state.setup().effort, None);
     for _ in 0..3 {
         window.press(Key::Down);
@@ -2497,8 +2501,8 @@ fn model_and_effort_are_chosen_with_the_keyboard() {
     assert_eq!(app.account().unwrap().id, "opencode");
     // This agent has no efforts, so the one chosen before is gone.
     assert_eq!(app.setup().effort, None);
-    assert!(app.picker.is_some() && window.shows(texts().no_effort));
-    assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/effort-list")));
+    assert!(app.picker.is_none());
+    assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/effort-trigger")));
 }
 
 #[test]
@@ -2540,6 +2544,8 @@ fn a_model_can_have_efforts_of_its_own() {
         window.settle();
     };
     choose(&mut window, "pickle");
+    window.rt.update(|app, tx| app.pick_effort(tx));
+    window.settle();
     window.press(Key::Down);
     window.press(Key::Down);
     window.press(Key::Enter);
@@ -2567,42 +2573,38 @@ fn a_model_can_be_told_more_than_an_effort() {
         window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(path))
     };
     let told = |window: &Window, extra| window.rt.state.setup().extras.get(&extra).cloned();
-    window.click("/picker-trigger");
-    window.settle();
-    window.click("/speed/speed-warp");
-    window.settle();
-    assert_eq!(told(&window, Extra::Speed).as_deref(), Some("warp"));
-    // Below the efforts there is a switch for the thinking and a list for the context.
-    window.click("/choices/thinking");
-    window.settle();
-    assert_eq!(told(&window, Extra::Thinking).as_deref(), Some("off"));
-    window.click("/choices/thinking");
-    window.settle();
-    assert_eq!(told(&window, Extra::Thinking), None);
-    // The keys go past them too.
     window.rt.update(|app, tx| app.pick_effort(tx));
     window.settle();
-    for _ in 0..7 {
-        window.press(Key::Down);
-    }
-    window.press(Key::Enter);
+    window.click("/speed-list/speed-warp");
     window.settle();
-    window.press(Key::Down);
+    assert_eq!(told(&window, Extra::Speed).as_deref(), Some("warp"));
+    // All of it stands in one list, and it stays open until all is chosen.
+    let choose = |window: &mut Window, line: &'static str| {
+        window.rt.update(move |_, tx| tx.focus(line, true));
+        window.settle();
+        window.press(Key::Enter);
+        window.settle();
+    };
+    choose(&mut window, "thinking-off");
+    assert_eq!(told(&window, Extra::Thinking).as_deref(), Some("off"));
+    choose(&mut window, "thinking-default");
+    assert_eq!(told(&window, Extra::Thinking), None);
+    // The keys go through all of them.
+    window.press(Key::End);
     window.press(Key::Enter);
     window.settle();
     assert_eq!(told(&window, Extra::Window).as_deref(), Some("1m"));
+    // From there the arrow leads back to the models, and from a model here.
+    window.press(Key::Left);
+    window.settle();
     assert!(!has(&window, "/window-list") && window.rt.state.picker.is_some());
-    // Escape closes one after the other.
-    window.press(Key::Enter);
+    window.press(Key::Right);
     window.settle();
     assert!(has(&window, "/window-list"));
     window.press(Key::Escape);
     window.settle();
-    assert!(!has(&window, "/window-list") && window.rt.state.picker.is_some());
-    window.press(Key::Escape);
-    window.settle();
     assert!(window.rt.state.picker.is_none());
-    assert!(has(&window, "/effort-trigger/speed"));
+    assert!(has(&window, "/speed/said"));
 
     // The next model takes neither, nor an effort.
     window.click("/picker-trigger");
@@ -2611,7 +2613,7 @@ fn a_model_can_be_told_more_than_an_effort() {
     window.press(Key::Enter);
     window.settle();
     assert!(window.rt.state.setup().extras.is_empty());
-    assert!(!has(&window, "/effort-list") && !has(&window, "/foot/speed"));
+    assert!(!has(&window, "/effort-trigger"));
 }
 
 #[test]
@@ -2634,7 +2636,7 @@ fn models_are_found_by_agent_star_and_number() {
     window.settle();
     assert!(window.shows("GPT-6.2 Sol"));
 
-    // Looking around changes nothing. A model does, and the window stays for its effort.
+    // Looking around changes nothing. A model does, and closes the window.
     assert_eq!(window.rt.state.account().unwrap().id, "claude");
     window.click("/model-0/marks/star");
     window.settle();
@@ -2644,12 +2646,11 @@ fn models_are_found_by_agent_star_and_number() {
     window.click("/model-0/name");
     window.settle();
     assert_eq!(window.rt.state.account().unwrap().id, "codex");
-    assert!(window.rt.state.picker.is_some());
-    window.click("/effort-list/effort-low");
-    window.settle();
-    assert_eq!(window.rt.state.setup().effort.as_deref(), Some("low"));
+    assert!(window.rt.state.picker.is_none());
 
     // A number takes the model in that line.
+    window.click("/picker-trigger");
+    window.settle();
     window.click("/places/at-claude");
     window.settle();
     assert!(window.shows("Opus 5.5"));
@@ -2703,8 +2704,6 @@ fn another_account_is_added_signed_in_and_removed() {
 
         // One that nobody signed in to goes again.
         window.settle();
-        window.click("/bar/back");
-        window.settle();
         window.click("/add");
         window.settle();
         window.rt.update(|app, tx| app.sign_in_anew(tx));
@@ -2724,8 +2723,6 @@ fn another_account_is_added_signed_in_and_removed() {
         for account in &mut window.rt.state.accounts {
             account.problem = account.own.then(|| "not signed in".to_owned());
         }
-        window.click("/bar/back");
-        window.settle();
         window.click(&format!("/all/{account}"));
         window.frame();
         window.click("/account/acts/sign-in");
@@ -3642,7 +3639,8 @@ fn a_narrow_chat_drops_words_before_buttons() {
         assert!(from[0] + from[2] <= to[0] && to[0] + to[2] <= width, "{width}: {from:?} {to:?}");
         let elements = window.rt.elements();
         let has = |key: &str| elements.iter().any(|it| it.path.ends_with(key));
-        (has("/header/place"), has("/effort-trigger/said"))
+        let effort = |it: &ElementInfo| it.path.contains("/effort-trigger/") && it.path.ends_with("/said");
+        (has("/header/place"), elements.iter().any(effort))
     };
     assert_eq!(shown(1000.0), (true, true));
     assert_eq!(shown(760.0), (true, false));
@@ -6269,7 +6267,7 @@ fn the_computer_says_what_it_brings_along() {
 fn the_smallest_window_shows_every_choice_of_the_settings_whole() {
     let inside = |width: f32, it: [f32; 4]| it[0] >= 0.0 && it[0] + it[2] <= width;
     // The themes: fewer in a row, none over another.
-    for (width, in_a_row) in [(crate::settings::SMALLEST.0, 2), (1280.0, 2), (1700.0, 3)] {
+    for (width, in_a_row) in [(crate::settings::SMALLEST.0, 2), (1280.0, 2), (1700.0, 4)] {
         let mut window = Window::sized((width, 1500.0), |app| *app = scene("windows-settings"));
         window.settle();
         let tile = |name: &str| window.rect(name, |it| it.path.ends_with(&format!("/pictures/row-0/{name}")));

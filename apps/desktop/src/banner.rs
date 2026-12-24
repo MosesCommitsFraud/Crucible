@@ -5,11 +5,13 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, col, icon, row, text};
 
 use crate::app::App;
-use crate::{bringing_back, clear, drifted, goal, handing, held, hero, limited, rewind, used_up};
+use crate::{bringing_back, clear, drifted, goal, handing, held, hero, limited, rewind, used_up, voice};
 
 /// Which of several is on the pill. What the agent does at the moment stands between the last two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rank {
+    /// Somebody dictates, which is never out of sight.
+    Speaks,
     /// Something the user wanted did not work.
     Fails,
     /// The thread cannot go on.
@@ -68,7 +70,7 @@ impl Note {
     }
 
     fn role(&self) -> &'static str {
-        if self.rank == Rank::Informs { "status" } else { "alert" }
+        if matches!(self.rank, Rank::Informs | Rank::Speaks) { "status" } else { "alert" }
     }
 
     fn buttons(&mut self) -> Option<El> {
@@ -145,6 +147,7 @@ impl Note {
 /// All there are, the most urgent first.
 pub fn notes(app: &App, look: &Look) -> Vec<Note> {
     let notes = [
+        voice::note(app, look),
         crate::trouble::note(app, look),
         crate::agents::note::note(app, look),
         limited::note(app, look),

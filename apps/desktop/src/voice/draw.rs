@@ -1,0 +1,187 @@
+//! The button of a dictation and the note that says where it stands.
+
+use crucible_kit::{KeepsFocus, Look, spinner, working};
+use crucible_theme::{icons, size};
+use crucible_voice::microphone::Trouble;
+use rune::{Color, El, LineCap, Shape, Tx, canvas_with, el, icon};
+
+use super::{Failure, Hitch, Stage};
+use crate::app::App;
+use crate::banner::{Note, Rank, act, close, plain, warning};
+use crate::composer::{ROUND, control};
+use crate::shortcuts::Shortcut;
+use crate::storage::bytes;
+
+/// How many bars the line of the loudness has, and how far each is from the next.
+pub const BARS: usize = 49;
+const APART: f32 = 4.0;
+const THICK: f32 = 2.0;
+const HIGH: f32 = 22.0;
+
+/// The microphone. While something is said it stops that.
+pub fn button(app: &App, look: &Look) -> Option<El> {
+    if !app.voice.on() {
+        return None;
+    }
+    let (t, texts) = (&look.theme.t, look.texts);
+    let stage = &app.voice.stage;
+    let sign = match stage {
+        // A mark of its own, as the one that stops the agent stands beside it.
+        Stage::Recording { .. } => el().size(8.0, 8.0).radius(1.5).fill(t.destructive).key("stop"),
+        Stage::Loading { .. } | Stage::Checking | Stage::Starting | Stage::Transcribing => {
+            spinner(look, size::ICON, t.muted_foreground)
+        }
+        _ => icon(&icons::MIC, size::ICON).key("sign").color(t.muted_foreground).a11y_hidden(),
+    };
+    let says = match stage {
+        Stage::Loading { .. } | Stage::Checking => texts.voice_loading,
+        Stage::Starting => texts.voice_starting,
+        Stage::Recording { .. } => texts.voice_stop,
+        Stage::Transcribing => texts.voice_transcribing,
+        Stage::Failed(Failure::Text | Failure::Runtime | Failure::Download(_)) => texts.retry,
+        Stage::Failed(_) | Stage::Idle | Stage::Nothing(_) => texts.voice_start,
+    };
+    let keys = app.shortcuts.said(Shortcut::Dictate, texts);
+    let help = keys.map_or_else(|| says.to_owned(), |keys| format!("{says} ({keys})"));
+    let waits = app.voice.loads() || *stage == Stage::Transcribing || !app.can_dictate();
+    let face = control(look)
+        .key("voice")
+        .size(size::SEND, size::SEND)
+        .radius(ROUND)
+        .center()
+        .label(says)
+        .help(help)
+        .keeps_focus()
+        .child(sign);
+    Some(if waits {
+        face.disabled(true)
+    } else {
+        face.on_press(|app: &mut App, tx: &mut Tx| app.press_voice(tx))
+    })
+}
+
+/// How much of the line with the field that takes.
+pub fn wide(app: &App) -> f32 {
+    if app.voice.on() { size::SEND } else { 0.0 }
+}
+
+/// What goes on, while something does.
+pub fn note(app: &App, look: &Look) -> Option<Note> {
+    if !app.voice.on() {
+        return None;
+    }
+    let texts = look.texts;
+    let quiet = look.theme.t.muted_foreground;
+    let away = |says| vec![close(look, "cancel", says).on_press(App::leave_voice)];
+    let cancel = || vec![act(look, "cancel", texts.cancel).on_press(App::leave_voice)];
+    let goes = |said: &str| {
+        let note = Note::new("voice", plain(look, &icons::MIC), said).rank(Rank::Speaks);
+        Note { sign: working(look, quiet).a11y_hidden(), ..note }
+    };
+    // Said when it is for another thread than the one that is open.
+    let whose = |note: Note| match app.dictates_for(texts) {
+        Some(whose) => note.detail(whose),
+        None => note,
+    };
+    Some(match &app.voice.stage {
+        Stage::Idle => return None,
+        Stage::Loading { done, total } => {
+            let part = (done * 100).checked_div(*total).unwrap_or(0);
+            let part = texts.voice_part.replacen("{part}", &part.to_string(), 1);
+            goes(texts.voice_loading).detail(part.replacen("{size}", &bytes(*total, texts), 1)).acts(cancel())
+        }
+        Stage::Checking => goes(texts.voice_checking).detail(bytes(app.voice.bytes(), texts)).acts(cancel()),
+        Stage::Starting => whose(goes(texts.voice_starting)).acts(away(texts.voice_discard)),
+        Stage::Recording { since } => {
+            let seconds = (app.clock)().saturating_sub(*since) / 1000;
+            let note = whose(goes(&format!("{}:{:02}", seconds / 60, seconds % 60)));
+            let dot = el().size(6.0, 6.0).radius(3.0).fill(look.theme.t.destructive);
+            let dot = dot.role("img").label(texts.voice_recording);
+            Note { sign: dot, ..note }.about(levels(app, look)).acts(away(texts.voice_escape))
+        }
+        Stage::Transcribing => {
+            let says = if app.voice.sends() { texts.voice_sends } else { texts.voice_transcribing };
+            whose(goes(says)).acts(away(texts.voice_discard))
+        }
+        Stage::Nothing(_) => Note::new("voice", plain(look, &icons::MIC_OFF), texts.voice_nothing)
+            .rank(Rank::Speaks)
+            .acts(away(texts.close)),
+        Stage::Failed(failure) => {
+            let (says, why, again) = broken(failure, look);
+            let again = act(look, "again", again).on_press(|app: &mut App, tx: &mut Tx| app.press_voice(tx));
+            let acts = app.can_dictate().then_some(again).into_iter().chain(away(texts.close)).collect();
+            let note = Note::new("voice", warning(look), says).rank(Rank::Stops).acts(acts);
+            if why.is_empty() { note } else { note.detail(why) }
+        }
+    })
+}
+
+/// What went wrong, what can be done about it and what the button for that says.
+fn broken(failure: &Failure, look: &Look) -> (String, String, &'static str) {
+    let texts = look.texts;
+    match failure {
+        Failure::Microphone(trouble) => {
+            let (says, why) = match trouble {
+                Trouble::None => (texts.voice_no_microphone, texts.voice_no_microphone_why),
+                Trouble::Blocked => (texts.voice_blocked, texts.voice_blocked_why),
+                Trouble::Gone => (texts.voice_gone, ""),
+                Trouble::Failed => (texts.voice_not_started, texts.voice_not_started_why),
+            };
+            (says.to_owned(), why.to_owned(), texts.voice_again)
+        }
+        Failure::Runtime => (texts.voice_runtime.to_owned(), texts.voice_runtime_why.to_owned(), texts.retry),
+        Failure::Text => (texts.voice_failed.to_owned(), String::new(), texts.retry),
+        // What is missing says it all.
+        Failure::Download(hitch @ Hitch::Space(_)) => {
+            (why(*hitch, look).trim_end_matches('.').to_owned(), String::new(), texts.retry)
+        }
+        Failure::Download(hitch) => (texts.voice_not_loaded.to_owned(), why(*hitch, look), texts.retry),
+    }
+}
+
+/// Why a download did not work, and what to do about it.
+pub fn why(hitch: Hitch, look: &Look) -> String {
+    let texts = look.texts;
+    match hitch {
+        Hitch::Network => texts.voice_offline.to_owned(),
+        Hitch::Space(more) => texts.voice_space.replacen("{}", &bytes(more, texts), 1),
+        Hitch::Damaged => texts.voice_damaged.to_owned(),
+        Hitch::Busy => texts.voice_busy.to_owned(),
+        Hitch::Disk => texts.voice_disk.to_owned(),
+    }
+}
+
+/// How loud it was in the last seconds, the newest at the right. After `VoiceLevelLine.tsx` of T3 Code.
+fn levels(app: &App, look: &Look) -> El {
+    let ink: Color = look.theme.t.foreground;
+    let quiet = BARS - app.voice.levels.len().min(BARS);
+    let levels: Vec<f32> = std::iter::repeat_n(0.0, quiet).chain(app.voice.levels.iter().copied()).collect();
+    let wide = (BARS - 1) as f32 * APART + THICK;
+    canvas_with(move |[wide, high], _| {
+        // Where there is less room, the oldest go.
+        let shown = (((wide - THICK) / APART) as usize + 1).min(levels.len());
+        let last = (shown.max(2) - 1) as f32;
+        levels[levels.len() - shown..].iter().enumerate().fold(Shape::new(), |shape, (at, level)| {
+            // Speech is quiet on this scale, so it is lifted to fill the line.
+            let level = (level * 2.5).min(1.0).powf(0.75);
+            let edge = 1.0 - (2.0 * at as f32 / last - 1.0).abs();
+            let tall = (high - 3.0) * level * (0.33 + 0.67 * edge.max(0.0).sqrt());
+            let x = THICK / 2.0 + at as f32 * APART;
+            let (top, bottom) = ((high - tall) / 2.0, (high + tall) / 2.0);
+            // The round ends stand out a little, and make a dot of silence.
+            shape.line(
+                [x, top],
+                [x, bottom + 0.01],
+                THICK,
+                LineCap::Round,
+                ink.alpha(ink.a * (0.28 + 0.72 * level)),
+            )
+        })
+    })
+    .key("levels")
+    .w(wide)
+    .h(HIGH)
+    .shrink()
+    .min_w(0.0)
+    .a11y_hidden()
+}

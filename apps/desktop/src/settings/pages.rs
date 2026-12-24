@@ -14,6 +14,7 @@ pub enum Page {
     General,
     Appearance,
     Chat,
+    Voice,
     Diffs,
     Shortcuts,
     Agents,
@@ -63,10 +64,11 @@ impl Group {
 
 impl Page {
     /// In the order of the list.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::General,
         Self::Appearance,
         Self::Chat,
+        Self::Voice,
         Self::Diffs,
         Self::Shortcuts,
         Self::Agents,
@@ -87,7 +89,9 @@ impl Page {
 
     pub(super) fn group(self) -> Group {
         match self {
-            Self::General | Self::Appearance | Self::Chat | Self::Diffs | Self::Shortcuts => Group::General,
+            Self::General | Self::Appearance | Self::Chat | Self::Voice | Self::Diffs | Self::Shortcuts => {
+                Group::General
+            }
             Self::Agents
             | Self::Mcp
             | Self::Threads
@@ -106,6 +110,7 @@ impl Page {
             Self::General => texts.general,
             Self::Appearance => texts.appearance,
             Self::Chat => texts.chat_page,
+            Self::Voice => texts.voice_page,
             Self::Diffs => texts.diffs_page,
             Self::Shortcuts => texts.shortcuts,
             Self::Agents => texts.providers,
@@ -132,6 +137,7 @@ impl Page {
             Self::General => &icons::SETTINGS_2,
             Self::Appearance => &icons::PALETTE,
             Self::Chat => &icons::MESSAGE_SQUARE_TEXT,
+            Self::Voice => &icons::MIC,
             Self::Diffs => &icons::FILE_DIFF,
             Self::Shortcuts => &icons::KEYBOARD,
             Self::Agents => &icons::AGENT,
@@ -165,6 +171,7 @@ impl Page {
             Self::General => general::page(app, look, layer),
             Self::Appearance => looks::page(app, look, room, layer),
             Self::Chat => chat::page(app, look, layer),
+            Self::Voice => super::voice::page(app, look, layer),
             Self::Diffs => diffs::page(app, look, layer),
             Self::Shortcuts => shortcuts::page(app, look, room, layer),
             Self::Agents => providers::page(app, look, room, high, layer),
@@ -219,6 +226,7 @@ impl App {
             self.ask_writing();
         }
         match page {
+            Page::Voice => self.look_at_voice(),
             Page::Threads => {
                 self.sort_laters();
                 self.ask_machine();

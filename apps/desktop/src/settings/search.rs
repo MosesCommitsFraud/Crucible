@@ -192,12 +192,21 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Archive, "archive", texts.archived_threads),
     ];
     let written = written.into_iter().filter(|_| app.writing.is_some());
+    // Not every computer has an engine for it.
+    let voice = [
+        (Page::Voice, "voice/rows/voice-on", texts.voice_input),
+        (Page::Voice, "voice/rows/voice-microphone", texts.voice_microphone),
+        (Page::Voice, "voice/rows/voice-language", texts.voice_language),
+        (Page::Voice, "voice-model/rows/voice-files", texts.voice_model),
+    ];
+    let voice = voice.into_iter().filter(|_| app.voice.there());
     let track = app.updates.on().then_some((Page::About, "app/rows/track", texts.track));
     let at = |page, name: &str, line: Option<String>| Place { page, name: name.to_owned(), line };
     let pages = Page::ALL.map(|it| at(it, it.name(texts), None));
     let fixed = fixed
         .into_iter()
         .chain(written)
+        .chain(voice)
         .chain(track)
         .map(|(page, line, name)| at(page, name, Some(line.to_owned())));
     let accounts = crate::agents::listed(app)

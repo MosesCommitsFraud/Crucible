@@ -207,6 +207,7 @@ shortcuts! {
         [("mod+enter", "composerFocus && !draftThreadRoute && !turnRunning")];
     Cite "chat.citeSelection" Composer key_cite [];
     Stash "composer.stash" Composer key_stash [("mod+s", NO_SHELL)];
+    Dictate "composer.dictation" Composer key_dictate [("mod+shift+d", NO_SHELL)];
     Model "modelPicker.toggle" Composer key_model [("mod+shift+m", NO_SHELL)];
     PreviousProvider "modelPicker.previousProvider" Composer key_previous_provider [("mod+shift+up", PICKS)];
     NextProvider "modelPicker.nextProvider" Composer key_next_provider [("mod+shift+down", PICKS)];
@@ -363,6 +364,7 @@ impl Shortcut {
             Self::Model | Self::Effort | Self::Mode | Self::Stash => {
                 app.page.is_none() && app.palette.is_none()
             }
+            Self::Dictate => app.can_dictate(),
             Self::Workspace => app.starts_somewhere(),
             Self::Branches => app.starts_somewhere() && app.shared_tree().is_none(),
             Self::SharedTree => app.starts_somewhere() && app.previous_tree().is_some(),
@@ -506,6 +508,7 @@ impl Shortcut {
             Self::SendAndNext => app.send_and_next(),
             Self::Cite => app.cite(tx),
             Self::Stash => app.stash_draft(tx),
+            Self::Dictate => app.press_voice(tx),
             Self::Find if app.looks_beside() => app.find_beside(tx),
             Self::Find if app.board == Some(Board::Pulls) => app.search_pulls(tx),
             Self::Find if app.board == Some(Board::Issues) => app.search_issues(tx),

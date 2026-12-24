@@ -306,9 +306,6 @@ pub fn leave(code: u32) -> ! {
     std::process::abort()
 }
 
-/// Said when Windows lacks what programs in C++ need.
-pub const NO_RUNTIME: &str = "MSVCP140.dll is missing";
-
 fn open(path: &Path) -> Result<Library, String> {
     #[cfg(windows)]
     {
@@ -317,7 +314,7 @@ fn open(path: &Path) -> Result<Library, String> {
         if unsafe { windows::Library::load_with_flags("msvcp140.dll", windows::LOAD_LIBRARY_SEARCH_SYSTEM32) }
             .is_err()
         {
-            return Err(NO_RUNTIME.into());
+            return Err(crate::NO_RUNTIME.into());
         }
         let flags = windows::LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | windows::LOAD_LIBRARY_SEARCH_SYSTEM32;
         // SAFETY: the package was compared with its hash before it was unpacked. Only its own folder and that of

@@ -15,6 +15,8 @@ mod speech;
 pub mod store;
 pub mod worker;
 
+/// The reason given when Windows lacks what programs in C++ need.
+pub const NO_RUNTIME: &str = "MSVCP140.dll is missing";
 /// What the model hears, in samples a second.
 pub const RATE: usize = 16_000;
 

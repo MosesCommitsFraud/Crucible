@@ -15,7 +15,7 @@ use crate::dragged::takes_threads;
 use crate::field::chips;
 use crate::pill::pill;
 use crate::shortcuts::Shortcut;
-use crate::{compact, field, menus, pasted, reply, stash, strip};
+use crate::{compact, field, menus, pasted, reply, stash, strip, voice};
 
 const FIELD: &str = "composer-field";
 /// Held while the button to send is pressed, it does what it else does not.
@@ -28,7 +28,7 @@ const LOW: f32 = 48.0;
 const EDGE: f32 = 8.0;
 const GAP: f32 = 4.0;
 /// How round what can be pressed in it is.
-const ROUND: f32 = 10.0;
+pub const ROUND: f32 = 10.0;
 
 /// A box for what is written. The line below it says where the work is done, by which model and what that may do, and
 /// the pill above it what else there is. `width` is that of the chat, `high` that of the window.
@@ -106,9 +106,11 @@ fn trail_width(app: &App, look: &Look) -> f32 {
         Some((_, at, all)) => {
             let before = if at > 0 { size::STEP + 6.0 } else { 0.0 };
             let stop = if app.chat.working() { size::STEP + 6.0 } else { 0.0 };
-            words(next_says(look.texts, at, all.len())) + 24.0 + before + stop
+            // It can be stopped from here as well.
+            let voice = if app.voice.busy() { voice::wide(app) + 6.0 } else { 0.0 };
+            words(next_says(look.texts, at, all.len())) + 24.0 + before + stop + voice
         }
-        None => size::SEND + compact::wide(app, look),
+        None => size::SEND + compact::wide(app, look) + voice::wide(app) + GAP,
     }
 }
 
@@ -194,6 +196,7 @@ fn input(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
                 || app.recall_key(key)
                 || app.markdown_key(key)
                 || app.enter_key(key, tx)
+                || app.voice_key(key)
                 || (stops && app.shortcut_key(key, tx))
         });
     row().key("text").grow(1.0).min_w(0.0).child(input)
@@ -225,8 +228,8 @@ fn controls(app: &App, look: &Look) -> El {
         let sign = crucible_kit::working(look, look.theme.t.muted_foreground);
         return row().key("controls").center_y().child(round(texts.held, size::SEND, None, sign).key("send"));
     }
-    let place = row().key("controls").center_y();
-    let can = app.can_send() || app.can_hold();
+    let place = row().key("controls").gap(GAP).center_y().children(voice::button(app, look));
+    let can = app.can_send() || app.can_hold() || app.sends_spoken();
     if app.open.is_some_and(|it| app.changing(it).is_some()) {
         let says = (texts.update_queued, &icons::CHECK);
         return place.child(send(look, says, can, |app: &mut App| app.send()));
@@ -261,7 +264,8 @@ fn controls(app: &App, look: &Look) -> El {
     match compact::toggle(app, look) {
         Some(first) => {
             let ground = look.theme.t.foreground.alpha(0.07);
-            place.radius(ROUND).fill(ground).child(first).child(send)
+            let group = row().key("both").center_y().radius(ROUND).fill(ground);
+            place.child(group.child(first).child(send))
         }
         None => place.child(send),
     }
@@ -325,7 +329,8 @@ fn answers(app: &App, look: &Look) -> El {
         next.disabled(true).cursor(Cursor::Default).opacity(0.64)
     };
     let stop = app.chat.working().then(|| stop(look, size::STEP, |app: &mut App| app.stop()));
-    row().key("controls").gap(6.0).center_y().children(before).child(next).children(stop)
+    let voice = voice::button(app, look).filter(|_| app.voice.busy());
+    row().key("controls").gap(6.0).center_y().children(voice).children(before).child(next).children(stop)
 }
 
 pub fn stop(look: &Look, side: f32, act: impl Fn(&mut App) + 'static) -> El {

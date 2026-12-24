@@ -1,5 +1,5 @@
 //! A picture behind the window, and what lies between it and everything that is read. The measures are those of
-//! Cloudbreaker. For where the pictures come from see LICENSES.md; `tools/scenes.py` draws them.
+//! Cloudbreaker. For where the pictures come from see THIRD_PARTY_NOTICES.md; `tools/scenes.py` draws them.
 
 use rune::{BackdropBlur, Color, El, el};
 

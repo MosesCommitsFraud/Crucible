@@ -4,7 +4,8 @@
 
 Windows only, needs Git, Pillow and `rustc`, takes about a quarter of an hour, and ends with 1 if something differs. Both
 folders hold crucibled.exe and crucible.exe. The folder of its own must be empty or not there. The names are those of the
-scripts, or `acp-<agent>`. One that fails gets a second try, since some depend on how busy the computer is, and is named then.
+scripts, or `acp-<agent>`, and `2/4` stands for the second quarter of all. One that fails gets a second try, since some depend
+on how busy the computer is, and is named then.
 """
 import os
 import shutil
@@ -88,6 +89,9 @@ def one(name):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     names = sys.argv[4:] or NAMES
+    if len(names) == 1 and "/" in names[0]:
+        part, parts = map(int, names[0].split("/"))
+        names = NAMES[part - 1::parts]
     unknown = [it for it in names if it not in NAMES]
     if unknown:
         sys.exit("not known: " + ", ".join(unknown))

@@ -1,6 +1,6 @@
 # Backend in Blood
 
-As of 23 December 2026. On `main`, both backends stand side by side, see [0013](decisions/0013-blood.md). Packages and CI use the one in Rust.
+As of 23 December 2026. On `main`, both backends stand side by side, see [0013](decisions/0013-blood.md). Packages use the one in Rust, CI checks both.
 
 **Goal:** The whole backend runs in Blood, and we see in daily use how well that works. Whether it replaces the one in Rust, we decide after that.
 
@@ -169,9 +169,9 @@ The Windows console needs the 4.1 s, not the daemon. In Rust, some memory is add
 
 ## What we know about Blood
 
-From the documentation and repository of version 0.0.20, which Crucible pins, and from working with it.
+From the documentation and repository of Blood and from working with it, most of it with version 0.0.20.
 
-- Windows is experimental, and there is no finished package. The first compiler is made on Linux, for example in WSL. With 0.0.19 and 0.0.20 that worked without a change to Blood. Switching between the two needed no change to the backend.
+- Windows is experimental. Since 0.0.21 there is a finished package for it, before that the first compiler was made on Linux. Moving from 0.0.20 to 0.0.22 needed changes in seven places.
 - `std` does not offer a pipe only for the own user. But the Windows calls work directly from Blood, without C. Checked on the pipe: owner and permissions are the same as with Rust.
 - Blood allows hardly any switches for the linker. The daemon is therefore a console program. When the window starts it, that does not matter, started by hand it opens a console.
 - Available are JSON, processes with pipes, tasks with cancellation and time limit, HTTP, JSON-RPC, pseudoterminals also for Windows, its own reimplementation of SQLite and a terminal state.
@@ -185,7 +185,7 @@ From the documentation and repository of version 0.0.20, which Crucible pins, an
 - A package has exactly one program. `crucible` is therefore a second package that shares the daemon's code. `blood/workspace.blood` holds the two together.
 - `blood lint` checks more than the compiler. Three warnings remain: There, only an enum is possible as the error, and listing them one by one does not help. Turned off in `blood/blood-lint.json` is `empty_catch_swallow`. It reports every place where an error is deliberately left without consequences, for example when deleting a temporary file. These roughly 100 places have been looked through and name which error they expect. Of the suggestions, about 350 are open, most of them about the same name for a field and a variable.
 - `blood lint --dead --entry crucibled.main` shows what no program reaches. That is how it came to light that signing in in the terminal was missing.
-- New versions can break existing code. Crucible therefore pins one version.
+- New versions can break existing code. Crucible therefore pins one version, see [New versions of Blood](#new-versions-of-blood).
 
 ## Rules
 
@@ -212,15 +212,17 @@ From the documentation and repository of version 0.0.20, which Crucible pins, an
 - Whether real agents, servers, machines and password managers behave like the stand-ins.
 - macOS and Linux. The daemon calls Windows directly in many places.
 - Whether it replaces the backend in Rust.
-- CI does not build or check the part in Blood, because there is no finished compiler for Windows. `blood check`, `blood test` and the comparisons are run by hand.
 
 ## Building on Windows
 
-Needed are Blood 0.0.20 for Windows, LLVM (Clang from 16 and `lld-link`) and Visual Studio with C++. This is how the compiler is made:
+Needed are Python from 3.11, LLVM (Clang from 16 and `lld-link`) and Visual Studio with C++. This gets the pinned version of Blood into an empty folder and compares its hash:
 
-1. In WSL, get the finished Blood 0.0.20 for Linux, check out the repository at `v0.0.20` and run `blood load .` and `blood build blood.drive.main --emit-ir --target x86_64-pc-windows-msvc -o ir-win` there.
-2. Copy `ir-win` to Windows and start `powershell -File ir-win\bootstrap.ps1` in a Developer PowerShell. That compiles 279 parts one after another, in parallel it takes half a minute.
-3. Continue as in Blood's `docs/windows-bootstrap.md`: build the compiler with `blood0.exe`, and with that the standard library. After that, `BLOOD_STD_STORE` points to it and `BLOOD_CC` to `clang.exe`.
+```powershell
+python tools\blood.py fetch C:\blood
+$env:PATH = "C:\blood\bin;$env:PATH"
+```
+
+`BLOOD_STD_STORE` must not be set, otherwise the compiler takes another standard library. If it does not find Clang by itself, `BLOOD_CC` points to `clang.exe`.
 
 Then in the folder `blood/`, again in a Developer PowerShell:
 
@@ -235,7 +237,11 @@ python tests\agent.py <crucibled.exe in Rust> crucibled.exe C:\stand-in C:\third
 python tests\speed.py <crucibled.exe in Rust> crucibled.exe C:\stand-in C:\fourth\empty\folder
 ```
 
-The other scripts say at the top of the file what they need.
+The other scripts say at the top of the file what they need. `all.py` runs all of them. It is given a folder with `crucibled.exe` and `crucible.exe` in Rust and one with those in Blood:
+
+```powershell
+python tests\all.py ..\target\debug C:\in-blood C:\empty\folder
+```
 
 For a finished version, a build first counts what occurs often. The folder must be given, otherwise the daemon writes nothing:
 
@@ -246,6 +252,18 @@ llvm-profdata merge -o C:\profile\daemon.profdata C:\profile
 blood build crucibled.main --release --pgo use=C:\profile\daemon.profdata -o crucibled.exe
 ```
 
-`blood pkg fetch` gets `bsqlite` from Blood's repository, pinned in `package.lock`. Here this has only been tried with a local copy. With a shallow copy of the repository (`git clone --depth`), `blood pkg` hung at 0.0.19, at 0.0.20 it worked on the third try.
+`blood pkg fetch` gets `bsqlite` from Blood's repository, pinned in `blood/package.lock`.
 
 To try it with the window, put `crucibled.exe` next to a `crucible-desktop.exe` and set `CRUCIBLE_DATA` to a folder of its own. Without the variable the daemon in Blood does not start, and it refuses a folder with the data of the daemon in Rust.
+
+## New versions of Blood
+
+`tools/versions.toml` says which version is used, with its hash. `bsqlite` has to come from the same version.
+
+1. The workflow **Update Blood** looks every morning. If there is a new version with a package for Windows, it puts it in, moves `bsqlite` along and opens the pull request "Move to Blood …". That also shows what Blood itself calls breaking. `gh workflow run blood-update.yml` starts it by hand.
+2. The workflow **Blood** checks, tests and builds the backend with it and compares it with the one in Rust.
+3. If everything is green, the pull request can go to `main`. If something is red, the change it needs goes on the branch `update/blood` as another commit.
+
+Only one pull request is ever open. A still newer version replaces the proposed one, unless the branch already has changes of its own. Then it comes after the merge.
+
+For the workflow to open pull requests, "Allow GitHub Actions to create and approve pull requests" has to be on in the repository under Settings → Actions → General.

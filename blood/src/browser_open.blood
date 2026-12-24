@@ -42,7 +42,7 @@ const DRAWN: str = "2"
 
 /// The browser of this place, started if it does not run.
 fn Flow.of(mut f: Flow, common: crucibled.common.Common, place: Place) -> u64 needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
-    common.browser.launching.with_try { mut _ => f.started(common.browser, common, place)? }
+    common.browser.launching.with { mut _ => f.started(common.browser, common, place)? }
 }
 
 priv fn Flow.started(mut f: Flow, b: Browsers, common: crucibled.common.Common, place: Place) -> u64 needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
@@ -127,7 +127,7 @@ fn Flow.close(mut f: Flow, b: Browsers, conn: u64) needs { crucibled.win.Sys, st
 /// Ends the browsers with `profile` and deletes everything they kept.
 fn Flow.clear(mut f: Flow, b: Browsers, profile: Cookies) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     // Held to the end, so that none of them starts again before.
-    b.launching.with_try { mut _ =>
+    b.launching.with { mut _ =>
         for (place, conn) in b.kept.with({ mut it => it.running.filter { r => r.0.has(profile) } }) {
             b.kept.with { mut it => it.running.retain { r => r.0 != place } }
             f.close(b, conn)
@@ -223,7 +223,7 @@ fn Flow.attach(mut f: Flow, b: Browsers, conn: u64, tab: str) -> str needs { cru
 fn Flow.act(mut f: Flow, common: crucibled.common.Common, place: Place, act: Act) -> (Vec<Tab>, Option<str>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     if act == .Install {
         // One at a time: a second asks after the first is done, and finds it there.
-        common.browser.installing.with_try { mut _ => fetch(common)? }
+        common.browser.installing.with { mut _ => fetch(common)? }
     }
     let conn = f.of(common, place)?
     let (opened, closed): (Option<str>, str) = (.None, "")

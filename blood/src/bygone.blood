@@ -44,7 +44,13 @@ pub struct Story { pub thread: crucibled.model.Thread, pub turns: Vec<crucibled.
 /// One way to write a folder, whatever the agent wrote.
 priv fn plain(folder: str) -> str {
     let it = std.text.replace(crucibled.win.plain(folder), "/", "\\")
+    // The root of a drive has it at its end, and `C:` alone would be another folder.
+    if it.len() == 2 && it.byte(1) == ':' { return "$it\\" }
     if it.len() > 3 && std.text.ends_with(it, "\\") { it[0..it.len() - 1].clone() } else { it }
+}
+
+test "a folder is written in one way" {
+    assert plain("D:/") == "D:\\" && plain("D:\\") == "D:\\" && plain("D:/code/") == "D:\\code" && plain("D:\\code") == "D:\\code"
 }
 
 /// Where a file has the name of its conversation, the program finds it by that. What is written in it may be the name of
@@ -321,7 +327,8 @@ pub fn projects(common: crucibled.common.Common, asked: Asked) -> Vec<Known> nee
     let own = crucibled.said.natives(common)?
     for it in found(asked.workers, own, 0, { it => !it.own }) { places.add(asked.workers[it.worker].name, it.folder, .Some(it.changed)) }
     let all = move std.mem.take(mut places.all)
-    all.sort_by_key { it => (std.text.lower(crucibled.disk.name(it.root)), std.text.replace(it.root, "\\", "\u{1}")) }
+    // A whole drive has no name.
+    all.sort_by_key { it => (if it.root.len() == 3 { "" } else { std.text.lower(crucibled.disk.name(it.root)) }, std.text.replace(it.root, "\\", "\u{1}")) }
     for it in mut all { it.git = is_in_git(it.root) }
     let from = 0u64
     let asks: Vec<u64> = []

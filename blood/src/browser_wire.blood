@@ -108,7 +108,8 @@ priv fn input_of(it: std.json.Cursor) -> Input fails { std.json.Bad, std.Malform
 priv fn answer(it: std.json.Cursor) -> Answer fails { std.json.Bad, std.Malformed } {
     let files: Vec<Given> = []
     if it.opt_field("files")? is .Some(all) {
-        while all.next_elem()? is .Some(one) {
+        let left = all
+        while left.next_elem()? is .Some(one) {
             match one.field("from")?.as_str()? {
                 "here" => files.push(.Here(one.field("path")?.as_str()?)),
                 "sent" => {

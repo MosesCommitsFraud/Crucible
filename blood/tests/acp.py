@@ -313,7 +313,8 @@ def main():
         texts = []
         for d in both:
             kind = KINDS[account]
-            said = d.told + d.said + [("what the agent heard", it) for it in d.heard("heard-" + kind)]
+            # When an answer comes between the events differs from run to run.
+            said = sorted(d.told, key=lambda it: it[0] == "event") + d.said + [("what the agent heard", it) for it in d.heard("heard-" + kind)]
             text = "".join("%s\n%s\n" % (d.even(what), json.dumps(d.even(it), ensure_ascii=False, indent=1)) for what, it in said)
             # How often it was asked about itself differs, but not what.
             asked = {json.dumps(d.even(it), sort_keys=True) for it in d.heard("asked-" + kind)}

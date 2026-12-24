@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # blood-update.yml starts it for the pull request that it opens.
+  workflow_dispatch:
 
 permissions:
   contents: read

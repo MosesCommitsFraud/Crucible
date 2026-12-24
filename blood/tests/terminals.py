@@ -60,7 +60,7 @@ class Window:
             if message["message"] == "response":
                 self.answers[message["id"]] = message
             if message["message"] == "terminals":
-                self.lists.append(message["terminals"])
+                self.lists.append([{**it, "title": usual(it["title"])} for it in message["terminals"]])
             return True
         view = self.views.setdefault(channel, {"size": None, "starts": 0, "output": b""})
         if payload[0] in (1, 2):
@@ -144,6 +144,12 @@ class Daemon(turns["Daemon"]):
             it = re.sub(r"[A-Za-z]:\\[^<>|\"]*?\\%s\\(work|data|home)" % self.name, r"<\1>", it)
             it = re.sub(r"\[Version [0-9.]+\]", "[Version]", it)
         return super().even(it, key)
+
+
+def usual(title):
+    """Windows puts this before every title when the tests run as an administrator, and then the daemon does not see that it is only the shell."""
+    ours = title.removeprefix("Administrator:")
+    return title if ours == title else "cmd" if ours.lower().endswith("\\cmd.exe") else ours.strip()
 
 
 def one(at):

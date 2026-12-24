@@ -1,0 +1,102 @@
+name: Blood
+
+# Builds the backend in Blood with the version that tools/versions.toml names, and compares it with the one in Rust.
+on:
+  pull_request:
+    paths:
+      - blood/**
+      - tools/blood.py
+      - tools/versions.toml
+      - .github/workflows/blood.yml
+  # blood-update.yml starts it, since a pull request opened by a workflow starts none.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONUTF8: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  backend:
+    name: Backend in Blood
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch Blood
+        run: python tools/blood.py fetch "$RUNNER_TEMP/blood"
+      - name: Check
+        working-directory: blood
+        run: blood --version && blood pkg fetch && blood check --all-errors
+      - name: Build
+        working-directory: blood
+        run: |
+          mkdir -p "$RUNNER_TEMP/programs"
+          blood build crucibled.main --release -o "$RUNNER_TEMP/programs/crucibled.exe"
+          blood build crucible.main --release -o "$RUNNER_TEMP/programs/crucible.exe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: in-blood
+          path: ${{ runner.temp }}/programs/*.exe
+          retention-days: 7
+      - name: Test
+        working-directory: blood
+        run: blood test
+
+  rust:
+    name: The one in Rust
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build --locked -p crucibled -p crucible-cli
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: in-rust
+          path: target/debug/crucible*.exe
+          retention-days: 7
+
+  compare:
+    name: Compare both (${{ matrix.part }})
+    needs: [backend, rust]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/programs
+      - run: python -m pip install --quiet pillow==13.0.0
+      - run: python blood/tests/all.py "$RUNNER_TEMP/programs/in-rust" "$RUNNER_TEMP/programs/in-blood" "$RUNNER_TEMP/compared" ${{ matrix.part }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: said-${{ strategy.job-index }}
+          path: |
+            ${{ runner.temp }}/compared/said
+            ${{ runner.temp }}/compared/**/rust.txt
+            ${{ runner.temp }}/compared/**/blood.txt
+          retention-days: 7

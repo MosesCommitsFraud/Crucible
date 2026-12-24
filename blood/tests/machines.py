@@ -201,6 +201,9 @@ def tried(d):
 
 
 def is_look(it):
+    # The script is what a look into Windows gave to its shell.
+    if it.get("script") == "sh -s" or "Win32_OperatingSystem" in it.get("script", ""):
+        return True
     return it.get("read", "").startswith(("export LC_ALL=C\necho", "export LC_ALL=C\nfor")) or it.get("ssh", [""])[-1].startswith("powershell")
 
 

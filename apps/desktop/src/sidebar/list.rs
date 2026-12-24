@@ -165,9 +165,14 @@ pub fn pin_among(app: &App, threads: &[&Thread], look: &Look) -> Option<El> {
 
 /// Takes the first thread that is pinned by dragging it.
 fn pin_here(app: &App, look: &Look) -> El {
+    takes(app, Row::Pins, drop_here("pin-here", &icons::PIN, look.texts.pin_here, look), look)
+}
+
+/// The outline of a place that a dragged thread can be let go over.
+fn drop_here(key: &str, glyph: &'static Icon, said: &str, look: &Look) -> El {
     let muted = look.theme.t.sidebar_muted;
-    let line = row()
-        .key("pin-here")
+    row()
+        .key(key.to_owned())
         .w_full()
         .h(size::FOLDER)
         .px(10.0)
@@ -175,9 +180,25 @@ fn pin_here(app: &App, look: &Look) -> El {
         .center_y()
         .radius(size::SMALL_ROW_RADIUS)
         .border(1.0, look.theme.t.sidebar_border)
-        .child(icon(&icons::PIN, 12.0).color(muted).a11y_hidden())
-        .child(text(look.texts.pin_here).font(font::SMALL_MEDIUM).color(muted));
-    takes(app, Row::Pins, line, look)
+        .child(icon(glyph, 12.0).color(muted).a11y_hidden())
+        .child(text(said.to_owned()).font(font::SMALL_MEDIUM).color(muted))
+}
+
+/// Where a dragged thread is put away. They stay below the list, so that they are in sight however long it is.
+pub fn places_away(app: &App, look: &Look) -> Option<El> {
+    let texts = look.texts;
+    let all = [
+        (Shelf::Snoozed, "snooze-here", &icons::ALARM_CLOCK, texts.snooze_here),
+        (Shelf::Settled, "settle-here", &icons::CIRCLE_CHECK, texts.settle_here),
+    ];
+    let places = all.into_iter().filter(|it| app.drags_to(Row::Away(it.0)));
+    let places = places
+        .map(|(shelf, key, glyph, said)| {
+            takes(app, Row::Away(shelf), drop_here(key, glyph, said, look), look)
+        })
+        .collect::<Vec<_>>();
+    let shown = (!places.is_empty()).then(|| col().key("put-away").w_full().px(size::INSET).pt(4.0).gap(4.0));
+    shown.map(|it| it.children(places))
 }
 
 fn no_projects(look: &Look) -> El {

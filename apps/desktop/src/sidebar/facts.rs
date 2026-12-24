@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use crucible_proto::{
     Account, Checks, Issue, LinkKey, Linked, LinkedItem, Project, Pull, PullState, RequestKind, Terminal,
-    TerminalPlace, Thread, ThreadId, Time,
+    TerminalPlace, Thread, ThreadId, Time, ToolClass,
 };
 use rune::Icon;
 
@@ -33,6 +33,8 @@ pub struct Facts<'a> {
     pub unsent: bool,
     /// It works on a computer that cannot be reached now, `true` once the connection is given up.
     pub away: Option<bool>,
+    /// Its turn is over, and what still works for it brings it back to work: a subagent or another thread.
+    pub expects: bool,
     /// It works until its goal is reached.
     pub goal: bool,
     /// It was put off and is back, and nobody looked at it since.
@@ -83,6 +85,8 @@ impl<'a> Facts<'a> {
         let home = app.home_of(Thing::Thread(id));
         let (pulls, ended) = pulls(app, thread);
         let helps = |(of, giver): &(&_, &_)| **giver == id && app.state.active_turn(**of).is_some();
+        let (status, helpers) = (overview::status(app, thread), app.tasks.iter().filter(helps).count());
+        let agents = || thread.background.iter().any(|it| it.class == ToolClass::Task);
         Self {
             title: &thread.title,
             thread: Some(id),
@@ -92,7 +96,8 @@ impl<'a> Facts<'a> {
             asks: asks(app, thread),
             branch: branch(app, thread),
             project: overview::project(app, thread),
-            status: overview::status(app, thread),
+            status,
+            expects: matches!(status, Status::Idle(_)) && (helpers > 0 || agents()),
             unsent: app.open != Some(id) && app.has_unsent(id),
             away: match app.steady_reach(&home) {
                 Reach::Connected => None,
@@ -107,7 +112,7 @@ impl<'a> Facts<'a> {
             since: overview::since(app, thread),
             step: app.list.steps.get(&id).map(String::as_str),
             terminals: app.terminals.iter().any(|it| of_thread(it, id)),
-            helpers: app.tasks.iter().filter(helps).count(),
+            helpers,
             pulls,
             ended,
             issues: thread.links.iter().filter_map(|it| issue(app, it.key())).collect(),
@@ -137,6 +142,7 @@ impl<'a> Facts<'a> {
             && match self.status {
                 Status::Working(_) => true,
                 Status::Question | Status::Plan | Status::Limited | Status::Failed => false,
+                Status::Idle(_) if self.expects => true,
                 Status::Permission | Status::Idle(_) => !self.unread && !self.woke,
             }
     }

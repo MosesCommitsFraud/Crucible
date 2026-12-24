@@ -139,6 +139,13 @@ pub const SCENES: &[Scene] = &[
         thread.background = tasks;
         app.pill_open = true;
     }),
+    ("harbor-ending", super::usage::ending),
+    ("harbor-expects", |app| {
+        background(app, 3);
+        // The list says it of a thread that is not open.
+        app.open =
+            app.state.threads.values().find(|it| it.title == "Fix the flaky checkout test").map(|it| it.id);
+    }),
     ("harbor-goal", goal),
     ("harbor-page", |app| drop(page(app))),
     ("harbor-page-full", |app| {

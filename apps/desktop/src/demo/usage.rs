@@ -136,6 +136,19 @@ fn prices(app: &mut App) {
     app.hear(News::Prices(None, Ok(kept)));
 }
 
+/// A limit that runs out soon, on the way to the page that says more, and more limits than have room on the card.
+pub fn ending(app: &mut App) {
+    limits(app);
+    app.page = None;
+    let account = app.accounts.iter_mut().find(|it| it.id == "claude").expect("it is there");
+    account.limits[0].used = Some(0.88);
+    let opus = Limit { window: "seven_day_opus".into(), used: Some(0.31), ..account.limits[1].clone() };
+    account.limits.push(opus);
+    // The card says it of the account that the thread has.
+    app.open =
+        app.state.threads.values().find(|it| it.title == "Sync offline edits on reconnect").map(|it| it.id);
+}
+
 fn limits(app: &mut App) {
     used(app, Measure::Cost);
     let window = |window: &str, minutes: Time, left: f64, resets: Time| Limit {

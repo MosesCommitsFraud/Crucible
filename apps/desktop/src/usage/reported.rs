@@ -51,6 +51,11 @@ impl App {
         reported
     }
 
+    /// What the accounts of the computer the window works with say.
+    pub fn reported_here(&self) -> Vec<Reported<'_>> {
+        self.places().next().map(|it| self.reported_by(&it)).unwrap_or_default()
+    }
+
     fn reported_by<'a>(&'a self, place: &Computer<'a>) -> Vec<Reported<'a>> {
         let Computer { address: home, accounts, counted, .. } = *place;
         let mut last: Vec<(&str, Time, &[Limit])> = Vec::new();

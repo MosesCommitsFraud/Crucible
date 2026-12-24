@@ -172,7 +172,7 @@ fn the_settings_say_how_much_the_card_shows() {
 #[test]
 fn only_what_differs_from_the_usual_is_kept() {
     let mut settings = Settings::default();
-    assert!(!serde_json::to_string(&settings).unwrap().contains("details"));
+    assert!(!serde_json::to_string(&settings).unwrap().contains("\"details\":"));
     settings.details.set(Detail::Tasks, true);
     settings.details.set(Detail::Branch, false);
     settings.details.set(Detail::Changes, true);

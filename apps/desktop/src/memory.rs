@@ -75,7 +75,7 @@ pub struct Kept {
     pub window: Option<Place>,
     /// How wide the list is, unless it is as wide as at first.
     pub wide: Option<f32>,
-    /// The threads whose infos do not stand beside the chat.
+    /// The threads whose infos are shown beside the chat other than usual: not there, or there where that is not usual.
     pub bare: BTreeSet<ThreadId>,
     /// How the terminals of the threads are shown.
     pub terminals: Vec<Rack>,
@@ -97,6 +97,8 @@ pub struct Kept {
     pub rows: crate::sidebar::Layout,
     /// In which order the card with the details of a thread shows what it does.
     pub details: crate::info::order::Order,
+    /// The parts of it that are folded away or open, other than at first.
+    pub turned: BTreeSet<crate::info::lines::Part>,
     /// The programs it opens the folder in.
     pub programs: crate::info::face::Programs,
     /// The pages looked at last in the browser.
@@ -105,6 +107,8 @@ pub struct Kept {
     pub searched: Vec<String>,
     /// The warnings about a computer that the user put away.
     pub strains: Vec<crate::strain::Hidden>,
+    /// The limits that are not told to run out, until they start over.
+    pub quiet_limits: Vec<crate::sidebar::ends::Quiet>,
     /// What an update of everything goes on with in the next window.
     pub updating: Option<crate::everything::run::Kept>,
     /// What the page of the usage shows.

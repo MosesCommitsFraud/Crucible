@@ -2,13 +2,14 @@
 
 use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, LiveRegion, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Icon, LiveRegion, TextStyle, col, el, icon, row, text};
 
 use crate::app::App;
 pub use foot::{Way, Ways};
 
 mod card;
 mod edge;
+pub mod ends;
 pub mod entry;
 pub mod facts;
 mod folder;
@@ -40,6 +41,8 @@ pub use state::{Room, slot as state_slot, word as state_word};
 /// none, and the look of a row under the pointer alone does not show on the row that is chosen. Inside, so that
 /// what the list is cut by takes nothing of it.
 const RING: (f32, f32) = (2.0, -2.0);
+/// What a notice at the foot says.
+const SAID: TextStyle = TextStyle::new(13.0, 500.0).lh(18.0);
 
 /// `lights` is what the window's own buttons take at the left.
 pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Option<El> {
@@ -69,6 +72,7 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(head::place(app, look))
         .children(menu::limits(app, look))
         .child(list::list(app, look))
+        .children(list::places_away(app, look))
         .child(foot::foot(app, look, layer))
 }
 
@@ -129,26 +133,30 @@ pub enum Tone {
 
 /// A row for a sentence at the foot of the list. It goes on in a second line where a name would be cut.
 pub fn sentence(glyph: &'static Icon, said: &str, tone: Tone, look: &Look) -> El {
+    let words = text(said.to_owned()).font(SAID).color(look.theme.t.sidebar_foreground);
+    told(glyph, words.wrap().max_lines(2).w(0.0).grow(1.0), tone, look).label(said)
+}
+
+/// The ground and the sign of such a row, with whatever stands beside it.
+fn told(glyph: &'static Icon, words: El, tone: Tone, look: &Look) -> El {
     let t = &look.theme.t;
     let (ink, ground) = match tone {
         Tone::Plain => (quiet(look), t.row_hover),
         Tone::Warning => (t.warning_foreground, t.warning.alpha(0.12)),
         Tone::Broken => (t.destructive_foreground, t.destructive.alpha(0.12)),
     };
-    let words = text(said.to_owned()).font(font::SMALL_MEDIUM).color(t.sidebar_foreground);
     row()
         .w_full()
-        .min_h(36.0)
+        .min_h(34.0)
         .px(8.0)
         .py(6.0)
         .gap(8.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
         .fill(ground)
-        .label(said)
         .live_region(LiveRegion::Polite)
         .child(icon(glyph, size::ICON).color(ink).a11y_hidden())
-        .child(words.wrap().max_lines(2).w(0.0).grow(1.0))
+        .child(words)
 }
 
 /// The same where a press does something about it.

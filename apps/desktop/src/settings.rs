@@ -197,6 +197,8 @@ pub struct Settings {
     /// What the card with the details of a thread shows, as far as that was chosen.
     #[serde(skip_serializing_if = "crate::info::items::Items::is_usual")]
     pub details: crate::info::items::Items,
+    /// It stands beside the chat from the start.
+    pub opens_details: bool,
     /// How it looks.
     pub face: crate::info::face::Face,
     /// The program that folders are opened in.
@@ -298,6 +300,7 @@ impl Default for Settings {
             opens_pulls: true,
             browsing: Default::default(),
             opens_changes: false,
+            opens_details: true,
             folds_working: true,
             joins_projects: true,
             details: Default::default(),

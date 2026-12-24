@@ -201,6 +201,14 @@ priv fn found_out(common: crucibled.common.Common, thread: str, name: str, given
             crucibled.llama.turn(common, .None)?
             "llama-server stopped."
         },
+        "link_opened" => {
+            link_opened(common, thread, extra, given) catch { crucibled.Refusal { message, .. } => crucibled.log.note(common.log, "thread $thread: what it opened was not linked: $message") }
+            ""
+        },
+        "refresh_links" => {
+            refresh_links(common, thread, given) catch { crucibled.Refusal { message, .. } => crucibled.log.note(common.log, "thread $thread: its pull requests were not looked at: $message") }
+            ""
+        },
         "move_after" => {
             move_after(common, thread, Given.of(given))?
             ""

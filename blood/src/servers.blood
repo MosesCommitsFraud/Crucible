@@ -12,6 +12,8 @@ pub struct Wanted {
     pub tracked: Vec<crucibled.model.Folder>,
     /// Every project with its folder.
     pub projects: Vec<(str, str)>,
+    /// The project of the thread or the project that is asked about, unless another repository of it is meant.
+    pub project: Option<str> = Option.None,
 }
 
 /// A project with this folder, and with these from elsewhere.
@@ -201,6 +203,7 @@ pub fn open_pull(common: crucibled.common.Common, wanted: Wanted, asked: std.jso
     }
     let repo = crucibled.forge.Repo.open(common, wanted.about)
     open(common, repo, branch, onto, title, body, asked.opt_bool("draft")? ?? false)?
+    if wanted.project is .Some(project) { crucibled.own.link_own(common, asked.field("thread")?.as_str()?, project, repo) }
     seen(mut out, id, pull(common, repo))?
 }
 

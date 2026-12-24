@@ -347,6 +347,14 @@ def message(line):
         replay(more)
         speak("You said: " + told(more))
         result()
+    elif first == "opens":
+        message = begin()
+        end(message, [call(0, "o1", "Bash", {"command": "git push -q; gh pr create --title \"Don't\" --body-file it.md | tail -1"}),
+                      call(1, "o2", "Bash", {"command": "gh pr view 8 --json url -q .url"})])
+        answered("o1", "remote: https://github.com/o/r/pull/new/topic\nhttps://github.com/o/r/pull/7")
+        answered("o2", "https://github.com/o/r/pull/8")
+        speak("Opened.")
+        result()
     elif first == "hang":
         speak("Working.")
         while not interrupts(hear()):

@@ -398,6 +398,7 @@ fn the_filters_of_the_settled_threads_leave_what_they_name() {
     let thread = crate::settled::listed(&window.rt.state).0[0].thread.id;
     window.rt.update(move |app, _| {
         app.list.pulls.clear();
+        app.state.threads.get_mut(&thread).unwrap().branch = Some("fix/it".into());
         app.list.pulls.insert(thread, crucible_proto::Pull { number: 7, ..Default::default() });
     });
     for (choice, left) in [("1", 1), ("2", 2), ("0", 3)] {

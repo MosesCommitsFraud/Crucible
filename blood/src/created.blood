@@ -1,0 +1,186 @@
+/// Which pull requests an agent opened with a command, as not every agent links them itself. As in Rust
+/// (`apps/daemon/src/created.rs`).
+namespace crucibled.created
+
+/// The programs that open one, and what they are told to do so.
+priv const OPENS: [[str; 3]; 4] = [["gh", "pr", "create"], ["gh", "pr", "new"], ["glab", "mr", "create"], ["glab", "mr", "new"]]
+/// What stands before a command, without being one.
+priv const BEFORE: Vec<str> = ["do", "then", "else", "env", "time", "nohup", "sudo", "command", "&"]
+
+/// The addresses of the pull requests that this call opened: each on a line of its own in what it wrote. None if there
+/// are more of them than were opened.
+pub fn addresses(tool: crucibled.model.Tool) -> Vec<str> {
+    if tool.class != .Command || tool.state != .Done && tool.state != .Failed { return [] }
+    // Most commands are none of them, and need not be read.
+    if !std.text.contains(tool.input, "pr ") && !std.text.contains(tool.input, "mr ") { return [] }
+    let input = crucibled.wire.parsed(tool.input)
+    let .Some(named) = input.root().get("command") else { return [] }
+    let .Some(script) = named.as_str() else { return [] }
+    let (opened, lists) = (0u64, false)
+    for part in parts(code(without_texts(script))) {
+        let words = words(part)
+        if words.len() < 2 { continue }
+        for it in OPENS { if words.len() > 2 && words[0] == it[0] && words[1] == it[1] && words[2] == it[2] { opened += 1 } }
+        // They name others, and nobody can tell then which of them is new.
+        if words[0] == "gh" && (words[1] == "search" || words[1] == "api") { lists = true }
+        if words.len() > 2 && (words[0] == "gh" && words[1] == "pr" && (words[2] == "list" || words[2] == "status") || words[0] == "glab" && words[1] == "mr" && words[2] == "list") { lists = true }
+    }
+    if opened == 0 || lists { return [] }
+    let found: Vec<str> = []
+    for it in std.text.lines(tool.output) {
+        let line = std.text.trim(it)
+        if is_pull(line) && !std.text.contains(script, line) && !found.contains(line) { found.push(line) }
+    }
+    if found.len() > opened { [] } else { found }
+}
+
+priv fn is_pull(address: str) -> bool {
+    if !std.text.starts_with(address, "https://") || std.text.find_byte_from(address, 0, { it => is_blank(it) }) is .Some(_) { return false }
+    for mark in ["/pull/", "/merge_requests/"] {
+        if crucibled.git.cut(address, mark) is .Some((_, number)) {
+            return number != "" && std.text.find_byte_from(number, 0, { it => it < 48 || it > 57 }) is .None
+        }
+    }
+    false
+}
+
+priv fn is_blank(it: u8) -> bool { it == ' ' || it == '\t' || it == '\r' || it == '\n' }
+
+priv fn is_name(it: u8) -> bool { it >= 48 && it <= 57 || it >= 65 && it <= 90 || it >= 97 && it <= 122 || it == '_' }
+
+/// The commands of a script.
+priv fn parts(code: str) -> Vec<str> {
+    let all: Vec<str> = []
+    let from = 0u64
+    for at in 0..code.len() {
+        let it = code.byte(at)
+        if it == ';' || it == '&' || it == '|' || it == '\n' || it == '(' || it == ')' || it == '{' || it == '}' || it == '`' {
+            all.push(code[from..at].clone())
+            from = at + 1
+        }
+    }
+    all.push(code[from..code.len()].clone())
+    all
+}
+
+/// A command without what stands before it.
+priv fn words(part: str) -> Vec<str> {
+    let all: Vec<str> = []
+    let at = 0u64
+    while at < part.len() {
+        let from = std.text.skip_bytes(part, at, { it => is_blank(it) })
+        let end = std.text.skip_bytes(part, from, { it => !is_blank(it) })
+        if end > from {
+            let word = part[from..end].clone()
+            if all.len() > 0 || !(sets(word) || BEFORE.contains(word)) { all.push(std.text.strip_suffix(word, ".exe") catch { std.NotFound { .. } => word }) }
+        }
+        at = end
+    }
+    all
+}
+
+/// Whether it sets a variable, like `A=b`.
+priv fn sets(word: str) -> bool {
+    let .Some((name, _)) = crucibled.git.cut(word, "=") else { return false }
+    name != "" && std.text.find_byte_from(name, 0, { it => !is_name(it) }) is .None
+}
+
+/// Without the texts of several lines that a shell is given: `<<EOF` up to `EOF`, and `@'` up to `'@` in PowerShell.
+priv fn without_texts(script: str) -> str {
+    let lines = std.text.lines(script)
+    let kept: Vec<str> = []
+    let at = 0u64
+    while at < lines.len() {
+        kept.push(lines[at].clone())
+        at += 1
+        let .Some(end) = end_of_text(lines[at - 1]) else { continue }
+        for i in at..lines.len() {
+            let line = std.text.trim_start(lines[i])
+            let quoted = std.text.ends_with(end, "@")
+            if !(if quoted { std.text.starts_with(line, end) } else { std.text.trim(line) == end }) { continue }
+            if quoted {
+                // What stands around a text of PowerShell belongs to the command.
+                let before = std.text.trim_end(kept.pop() ?? "")
+                kept.push("${before[0..before.len() - end.len()]}_${line[end.len()..line.len()]}")
+            }
+            at = i + 1
+            break
+        }
+    }
+    std.text.join(kept, "\n")
+}
+
+/// How the text ends that begins after this line.
+priv fn end_of_text(line: str) -> Option<str> {
+    let trimmed = std.text.trim_end(line)
+    for quote in ["'", "\""] { if std.text.ends_with(trimmed, "@$quote") { return .Some("$quote@") } }
+    let (before, rest) = crucibled.git.cut(line, "<<")?
+    if std.text.ends_with(before, "<") || std.text.starts_with(rest, "<") { return .None }
+    let from = std.text.skip_bytes(rest, 0, { it => it == '-' || it == ' ' || it == '\'' || it == '"' || it == '\\' })
+    let end = std.text.skip_bytes(rest, from, { it => is_name(it) })
+    if end > from { .Some(rest[from..end].clone()) } else { .None }
+}
+
+/// Without what is quoted, which is not run.
+priv fn code(script: str) -> str {
+    let said = std.bytes.Bytes.new()
+    let at = 0u64
+    while at < script.len() {
+        let it = script.byte(at)
+        at += 1
+        if it == '\\' {
+            // A line that goes on in the next one.
+            if at < script.len() && script.byte(at) != '\n' { said.push_byte('_') }
+            at += 1
+        } else if it == '\'' {
+            at = std.text.skip_bytes(script, std.num.min(at, script.len()), { it => it != '\'' }) + 1
+            said.push_byte('_')
+        } else if it == '"' {
+            while at < script.len() && script.byte(at) != '"' { at += if script.byte(at) == '\\' { 2 } else { 1 } }
+            at += 1
+            said.push_byte('_')
+        } else { said.push_byte(it) }
+    }
+    std.text.from_utf8_lossy(said.view_of())
+}
+
+priv const SEVEN: str = "https://github.com/o/r/pull/7"
+priv const EIGHT: str = "https://github.com/o/r/pull/8"
+
+priv fn opened(command: str, output: str) -> Vec<str> {
+    addresses(crucibled.model.Tool {
+        call: "1", name: "Bash", class: .Command, title: "", input: crucibled.wire.object([("command", std.json.encode(command))]), output: output.clone(),
+        diff: .None, state: .Done, parent: .None,
+    })
+}
+
+test "what a command opened is found" {
+    let pushed = "remote: Create a pull request:\nremote:   https://github.com/o/r/pull/new/it\n$SEVEN\n"
+    for command in [
+        "gh pr create --fill",
+        "git push -q && GH_PAGER= gh pr create --title \"Don't; stop\" --body-file it.md | tail -1",
+        "cd /srv/it; url=$$(gh pr create --fill); echo $$url",
+        "if true; then gh.exe pr create \\\n  --fill; fi",
+        "gh pr create --title It --body \"$$(cat <<'EOF'\nIt doesn't \"stop\"; gh pr list\nEOF\n)\"",
+        "cat > it.md <<E\nIt doesn't\nE\ngh pr create --body-file it.md",
+        "$$body = @'\nIt doesn't\n'@\ngh pr create --body $$body",
+    ] { assert opened(command, pushed) == [SEVEN.clone()] }
+    assert opened("gh pr create -H a; gh pr create -H b", "$SEVEN\n$EIGHT\n") == [SEVEN.clone(), EIGHT.clone()]
+    let merge = "https://git.example.org/tools/crane/-/merge_requests/5"
+    assert opened("glab mr create --fill", merge) == [merge]
+}
+
+test "what a command only names is not taken" {
+    for command in [
+        "gh pr view 7 --json url -q .url",
+        "echo \"gh pr create\"",
+        "echo 'gh pr create'; cat links.txt",
+        "cat <<EOF\ngh pr create\nEOF",
+        "gh pr list; gh pr create --fill",
+        "gh pr create --fill; echo https://github.com/o/r/pull/7",
+    ] { assert opened(command, SEVEN).len() == 0 }
+    // One of them is not new.
+    assert opened("gh pr create --fill", "$SEVEN\n$EIGHT").len() == 0
+    assert opened("gh pr create --fill", "see $SEVEN").len() == 0
+    assert opened("gh pr create --fill", "https://github.com/o/r/pull/new/it").len() == 0
+}

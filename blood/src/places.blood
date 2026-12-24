@@ -128,6 +128,7 @@ pub fn Engine.wanted(mut e: Engine, asked: crucibled.messages.Asked, of: crucibl
     let strip = e.state.repos.of(project).1
     crucibled.servers.Wanted {
         about: crucibled.forge.About { folder: place.folder, hosts: e.state.repos.hosts.clone(), strip }, base: place.base, trusted: place.trusted, belongs: place.belongs, tracked: e.tracked_by(project), projects,
+        project: if within is .None { project } else { .None },
     }
 }
 

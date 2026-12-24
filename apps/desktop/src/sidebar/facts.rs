@@ -164,7 +164,7 @@ fn pulls(app: &App, thread: &Thread) -> (Vec<Tied>, usize) {
         checks: pull.checks,
         linked,
     };
-    let own = app.list.pulls.get(&thread.id);
+    let own = app.branch_pull(thread);
     let mut all: Vec<Tied> = own.map(|it| tied(it, None)).into_iter().collect();
     for key in thread.links.iter().map(Linked::key).filter(|it| !it.issue) {
         let twice = own.is_some_and(|it| it.number == key.number) && thread.project == Some(key.project);

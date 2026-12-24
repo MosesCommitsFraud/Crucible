@@ -425,8 +425,8 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
 
 /// What happens in a thread, and its pull request.
 fn stands(app: &App, thread: &Thread, look: &Look) -> El {
-    let pull = app.list.pulls.get(&thread.id).map(|it| {
-        let (glyph, color, _, label) = pull::signs(it, look);
+    let pull = app.pull_of(thread).map(|it| {
+        let (glyph, color, _, label) = pull::signs(&it, look);
         icon(glyph, SIGN).key("pull").color(color).role("img").label(label)
     });
     let word = sidebar::state_word(app, thread, look).map(|(said, color)| {

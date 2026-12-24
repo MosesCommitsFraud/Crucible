@@ -237,7 +237,7 @@ fn line(app: &App, hit: &Hit, look: &Look) -> El {
         let name = small(it).font(font::TINY.mono()).truncate().shrink();
         row().key("branch").min_w(0.0).shrink().gap(4.0).center_y().child(sign).child(name)
     });
-    let pull = app.list.pulls.get(&id).map(|it| {
+    let pull = app.pull_of(thread).map(|it| {
         let sign = icon(&icons::GIT_PULL_REQUEST_ARROW, 12.0).color(t.muted_foreground).a11y_hidden();
         row().key("pull").gap(4.0).center_y().child(sign).child(small(format!("#{}", it.number)))
     });

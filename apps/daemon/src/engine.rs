@@ -1662,7 +1662,11 @@ impl Engine {
         let branch = found.branch.ok_or(Reason::NoBranch)?;
         let onto = found.onto.ok_or(Reason::NoBranch)?;
         crate::forge::open(&place.folder, &branch, &onto, title, body, draft).await?;
-        Ok(seen(&place).await)
+        let seen = seen(&place).await;
+        if let Reply::Pull { pull: Some(pull), .. } = &seen {
+            self.link_own(thread, pull.clone()).await;
+        }
+        Ok(seen)
     }
 
     pub async fn ready_pull(&self, thread: ThreadId, number: u64) -> Answered {
@@ -4076,6 +4080,11 @@ impl Worker {
             {
                 self.keep(turn, "end");
                 self.worked = true;
+                let open = self.state.threads.get(&turn.thread).map(linking::open).unwrap_or_default();
+                if !open.is_empty() {
+                    let (engine, thread) = (self.engine(), turn.thread);
+                    tokio::spawn(async move { engine.refresh_links(thread, open).await });
+                }
                 if let Some(what) = self.afterwards.remove(&turn.thread) {
                     // Not in the middle of this step.
                     let (inbox, thread) = (self.inbox.clone(), turn.thread);
@@ -4193,6 +4202,17 @@ impl Worker {
         let Some(generation) = self.state.threads.get(&thread).map(|thread| thread.generation) else {
             return;
         };
+        if let ProviderEvent::Item { kind: ItemKind::Tool(tool), .. } = &event {
+            let opened = crate::created::addresses(tool);
+            if !opened.is_empty() {
+                let engine = self.engine();
+                tokio::spawn(async move {
+                    if let Err(failure) = engine.link_opened(thread, &opened).await {
+                        log::warn!("thread {thread}: what it opened was not linked: {failure}");
+                    }
+                });
+            }
+        }
         if let Err(failure) = self.step(None, Input::Provider { thread, generation, event }) {
             log::error!("thread {thread}: {failure}");
         }
@@ -5743,6 +5763,7 @@ pub use commit::Part;
 mod guides;
 mod handover;
 mod keeping;
+mod linking;
 mod past;
 mod projects;
 #[cfg(test)]

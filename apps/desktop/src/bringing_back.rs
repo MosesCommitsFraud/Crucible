@@ -3,10 +3,9 @@
 use crucible_kit::Look;
 use crucible_proto::{Command, Thread, ThreadId, ThreadState, TurnState};
 use crucible_theme::icons;
-use rune::El;
 
 use crate::app::App;
-use crate::banner::{plain, told};
+use crate::banner::{Note, plain};
 
 impl App {
     /// The thread the open one branched off from, if it can still be told something.
@@ -41,11 +40,11 @@ pub fn branches(app: &App, of: ThreadId) -> Vec<ThreadId> {
 }
 
 /// Says that the agent has something to read with the next message.
-pub fn bar(app: &App, look: &Look) -> Option<El> {
+pub fn note(app: &App, look: &Look) -> Option<Note> {
     let merged = app.thread().map(|it| &it.merged).filter(|it| !it.is_empty())?;
     let texts = look.texts;
     let titles: Vec<&str> = merged.iter().map(|it| it.title.as_str()).collect();
     let says = texts.merged_back.replacen("{}", &titles.join(", "), 1);
-    let detail = texts.merged_back_detail.to_owned();
-    Some(told(look, plain(look, &icons::GIT_MERGE), says, detail, Vec::new()).key("merged-back"))
+    let note = Note::new("merged-back", plain(look, &icons::GIT_MERGE), says);
+    Some(note.detail(texts.merged_back_detail))
 }

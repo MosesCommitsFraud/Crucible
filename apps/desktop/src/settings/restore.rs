@@ -26,7 +26,6 @@ fn name(part: &str, texts: &Texts) -> Option<&'static str> {
         "size" => texts.size,
         "chat_width" => texts.chat_width,
         "page_width" => texts.page_width,
-        "keeps_context" => texts.keeps_context,
         "math" => texts.math,
         "slides" => texts.slides,
         "effort_bars" => texts.effort_display,

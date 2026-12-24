@@ -1,11 +1,10 @@
 //! A new session in the same thread: what was said stays to be read, but the agent does not know it any more.
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::Look;
 use crucible_theme::icons;
-use rune::El;
 
 use crate::app::App;
-use crate::banner::{plain, told};
+use crate::banner::{Note, close, plain};
 
 impl App {
     pub fn can_clear(&self) -> bool {
@@ -20,15 +19,11 @@ impl App {
     }
 }
 
-pub fn bar(app: &App, look: &Look) -> Option<El> {
+pub fn note(app: &App, look: &Look) -> Option<Note> {
     let thread = app.open.filter(|it| app.cleared.contains(it))?;
     let texts = look.texts;
-    let keep = Button::sign(&icons::X, texts.keep_session)
-        .kind(Kind::GhostMuted)
-        .size(Size::Xs)
-        .help(texts.keep_session)
-        .build(look, move |app: &mut App| _ = app.cleared.remove(&thread))
-        .key("keep");
-    let (says, detail) = (texts.clears.to_owned(), texts.clears_detail.to_owned());
-    Some(told(look, plain(look, &icons::ERASER), says, detail, vec![keep]).key("cleared"))
+    let keep = close(look, "keep", texts.keep_session);
+    let keep = keep.on_press(move |app: &mut App| _ = app.cleared.remove(&thread));
+    let note = Note::new("cleared", plain(look, &icons::ERASER), texts.clears);
+    Some(note.detail(texts.clears_detail).acts(vec![keep]))
 }

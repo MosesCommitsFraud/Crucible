@@ -98,6 +98,7 @@ mod palette;
 mod pasted;
 mod picker;
 mod picture_menu;
+mod pill;
 mod place;
 mod placing;
 mod plan;

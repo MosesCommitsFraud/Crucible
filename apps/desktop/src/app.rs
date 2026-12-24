@@ -398,6 +398,8 @@ pub struct App {
     pub seen: Seen,
     /// How high the field for a message is, with what stands at it.
     pub dock: Cell<f32>,
+    /// The same for what is asked above it.
+    pub asked_high: Cell<f32>,
     pub details: crate::info::Details,
     /// Whether the menu with the thread's infos is open.
     pub info: bool,
@@ -587,6 +589,8 @@ pub struct App {
     pub browser_written: crate::browser::wishes::Written,
     /// Which small window of the settings is open.
     pub popped: Option<&'static str>,
+    /// Whether the pill above the field shows all that goes on.
+    pub pill_open: bool,
     /// The project whose settings are shown, instead of those of all.
     pub scope: Option<ProjectId>,
     /// The computer whose own rules the settings show, `None` for all.
@@ -813,6 +817,7 @@ impl App {
             racks: Vec::new(),
             seen: Seen::default(),
             dock: Cell::new(0.0),
+            asked_high: Cell::new(0.0),
             details: Default::default(),
             info: false,
             bare: BTreeSet::new(),
@@ -931,6 +936,7 @@ impl App {
             browser_written: Default::default(),
             profiles: HashMap::new(),
             popped: None,
+            pill_open: false,
             scope: None,
             scope_home: None,
             scope_search: TextEdit::new(""),

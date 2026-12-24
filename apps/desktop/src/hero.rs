@@ -5,7 +5,7 @@ use crucible_theme::{font, size};
 use rune::{Cursor, El, ScrollSpec, TextStyle, Tx, col, el, row, text};
 
 use crate::app::{App, Connection};
-use crate::banner::{note, warning};
+use crate::banner::{Note, Rank, warning};
 use crate::choice::{Of, choice};
 use crate::{environments, info, sidebar};
 
@@ -134,7 +134,7 @@ fn aside(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
 }
 
 /// Above the field, while the first message cannot go anywhere.
-pub fn missing(app: &App, look: &Look) -> Option<El> {
+pub fn missing(app: &App, look: &Look) -> Option<Note> {
     if app.open.is_some() || app.connection != Connection::Connected {
         return None;
     }
@@ -142,5 +142,5 @@ pub fn missing(app: &App, look: &Look) -> Option<El> {
         let problem = || app.accounts_here().iter().find_map(|it| it.problem.clone());
         app.account().is_none().then(|| problem().unwrap_or_else(|| look.texts.no_agent.to_owned()))
     })?;
-    Some(note(look, warning(look), said, Vec::new()).key("missing"))
+    Some(Note::new("missing", warning(look), said).rank(Rank::Warns))
 }

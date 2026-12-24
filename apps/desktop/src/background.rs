@@ -1,15 +1,16 @@
-//! What goes on beside the conversation, at its end: one line for each command and subagent.
+//! What goes on beside the conversation: commands and subagents.
 
-use crucible_kit::{KeepsFocus, Look, duration};
+use crucible_kit::{Look, duration};
+use crucible_proto::{Background, ToolClass};
+use crucible_theme::{font, icons, size};
+use rune::{El, Icon, TextStyle, icon, row, spacer, text};
+
+use crate::app::App;
+use crate::banner::{Note, act, plain};
+
 mod details;
 
 pub use details::dialog;
-
-use crucible_proto::{Background, ToolClass};
-use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, TextStyle, col, el, icon, row, spacer, text};
-
-use crate::app::App;
 
 /// A command between small words.
 const CODE: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
@@ -25,71 +26,66 @@ impl App {
     }
 }
 
-pub fn lines(app: &App, look: &Look) -> Option<El> {
-    let tasks = app.thread().map_or(&[][..], |it| &it.background);
+fn all(app: &App) -> &[Background] {
+    app.thread().map_or(&[][..], |it| &it.background)
+}
+
+/// How long it has gone on.
+fn took(app: &App, task: &Background, look: &Look) -> Option<String> {
+    // Whole seconds, so that it does not jitter.
+    let took = (app.now.saturating_sub(task.since) / 1000).max(1) * 1000;
+    (task.since > 0).then(|| duration(look.texts, took))
+}
+
+/// What goes on: the one command or subagent itself, or how many there are.
+pub fn note(app: &App, look: &Look) -> Option<Note> {
     let texts = look.texts;
-    let one = match tasks {
+    let tasks = all(app);
+    let (sign, said, name, took) = match tasks {
         [] => return None,
-        [one] => Some(one),
-        _ => None,
+        [one] => (
+            glyph(one),
+            texts.goes_on.trim_end_matches([' ', '·']),
+            Some(name(one, look)),
+            took(app, one, look),
+        ),
+        _ => (&icons::CIRCLE_DASHED, "", None, None),
     };
-    let took = |it: &Background| {
-        (it.since > 0).then(|| {
-            // Whole seconds, so that it does not jitter.
-            let took = (app.now.saturating_sub(it.since) / 1000).max(1) * 1000;
-            quiet(&duration(texts, took), look).key("took")
-        })
+    let said = if name.is_some() {
+        said.to_owned()
+    } else {
+        texts.several_go_on.replace("{}", &counted(tasks, look))
     };
-    let title = match one {
-        Some(one) => {
-            row().key("title").min_w(0.0).shrink().child(quiet(texts.goes_on, look)).child(name(one, look))
-        }
-        None => quiet(&texts.several_go_on.replace("{}", &counted(tasks, look)), look).key("title"),
-    };
-    let stop = act("stop", texts.stop_background, look).on_press(App::stop_all_background);
-    let details = act("details", texts.background_details, look).on_press(App::open_background);
-    let sign = one.map_or(&icons::CIRCLE_DASHED, glyph);
-    let actions =
-        row().key("actions").pl(6.0).gap(10.0).children(one.and_then(took)).child(details).child(stop);
-    let head = line(sign, 1.0, look).key("head").child(title).child(actions);
-    let listed = if one.is_some() { &[][..] } else { &tasks[..tasks.len().min(SHOWN)] };
-    let rows = listed.iter().map(|it| {
-        let row = line(glyph(it), 0.7, look).key(format!("task-{}", it.id)).pl(24.0);
-        row.child(name(it, look)).child(spacer()).children(took(it))
+    let took = took.map(|it| quiet(&it, look).key("took"));
+    let about = name.map(|it| row().key("task").gap(8.0).center_y().child(it.min_w(0.0)).children(took));
+    let note = Note::new("background", plain(look, sign), said).acts(vec![
+        act(look, "details", texts.background_details).on_press(App::open_background),
+        act(look, "stop", texts.stop_background).on_press(App::stop_all_background),
+    ]);
+    Some(Note { about, ..note })
+}
+
+/// Each of several.
+pub fn rows(app: &App, look: &Look) -> Vec<El> {
+    let tasks = all(app);
+    if tasks.len() < 2 {
+        return Vec::new();
+    }
+    let rows = tasks.iter().take(SHOWN).map(|it| {
+        let sign = icon(glyph(it), 14.0).color(look.theme.t.muted_foreground.alpha(0.7)).a11y_hidden();
+        let took = took(app, it, look).map(|it| quiet(&it, look).key("took"));
+        let row = row().key(format!("task-{}", it.id)).w_full().h(size::STEP).pl(27.0).pr(4.0).gap(6.0);
+        row.center_y().child(sign).child(name(it, look)).child(spacer()).children(took)
     });
     let hidden = tasks.len().saturating_sub(SHOWN);
     let more = (hidden > 0).then(|| {
-        let said = quiet(&texts.and_more.replace("{}", &hidden.to_string()), look);
-        row().key("more").pl(44.0).pb(8.0).child(said)
+        let said = quiet(&look.texts.and_more.replace("{}", &hidden.to_string()), look);
+        row().key("more").pl(47.0).pb(6.0).child(said)
     });
-    Some(col().key("background").w_full().child(head).children(rows).children(more))
+    rows.chain(more).collect()
 }
 
-/// What can be done about such a line, as words among the others.
-pub fn act(key: &'static str, said: &'static str, look: &Look) -> El {
-    let ink = look.theme.t.foreground;
-    let under = el().key("under").absolute(0.0, 19.0).w_full().h(1.0).fill(ink).group_opacity(0.0, 1.0);
-    row()
-        .key(key)
-        .hover_group()
-        .h(size::TARGET)
-        .my(-4.0)
-        .center_y()
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(said)
-        .keeps_focus()
-        .child(text(said).font(font::SMALL_MEDIUM).color(ink))
-        .child(under)
-}
-
-pub fn line(sign: &'static Icon, bright: f32, look: &Look) -> El {
-    let ink = look.theme.t.muted_foreground;
-    let sign = icon(sign, 14.0).key("sign").color(ink.alpha(ink.a * bright)).a11y_hidden();
-    row().w_full().px(4.0).pb(8.0).gap(6.0).center_y().child(sign)
-}
-
-pub fn quiet(said: &str, look: &Look) -> El {
+fn quiet(said: &str, look: &Look) -> El {
     text(said.to_owned()).font(font::even(font::SMALL)).color(look.theme.t.muted_foreground)
 }
 

@@ -1351,8 +1351,6 @@ texts! {
     workspace: "Arbeitsbereich", "Workspace";
     current_checkout: "Aktueller Checkout", "Current checkout";
     local_checkout: "Lokaler Checkout", "Local checkout";
-    keeps_context: "Kontext im Eingabefeld", "Composer context";
-    keeps_context_detail: "Branch- und Worktree-Steuerelemente nach dem Start eines Threads unter dem Eingabefeld behalten.", "Keep branch and worktree controls below the composer after a thread starts.";
     new_worktree: "Neuer Worktree", "New worktree";
 
     without_project: "Kein Projekt", "No project";
@@ -1746,7 +1744,7 @@ texts! {
     held_for_images: "Wird gesendet, sobald {} Bilder bereit sind", "Sending once {} images are ready";
     held_hint: "Zum Abbrechen bearbeiten oder Esc drücken", "Edit or press Esc to cancel";
     instead: "Sende eine Nachricht, um abzulehnen und den Agenten umzulenken", "Send a message to decline and redirect the agent";
-    own_answer: "Gib deine eigene Antwort ein oder lass das Feld leer, um die ausgewählte Option zu verwenden", "Type your own answer, or leave this blank to use the selected option";
+    own_answer: "Eigene Antwort, oder leer lassen für die gewählte Option", "Type your own answer, or leave this blank to use the selected option";
     awaits_answer: "Eingabe angefordert", "Input requested";
     viewed: "Angesehen", "Viewed";
     viewed_of: "{} / {} angesehen", "{} / {} viewed";
@@ -1784,6 +1782,11 @@ texts! {
     submit_answers: "Senden", "Submit";
     type_answer: "Gib deine Antwort ein", "Type your answer";
     show_question: "Frage und Optionen anzeigen", "Show the question and its options";
+    show_request: "Anfrage anzeigen", "Show the request";
+    hide_request: "Anfrage ausblenden", "Hide the request";
+    show_activity: "Alles anzeigen, was läuft", "Show all that goes on";
+    hide_activity: "Weniger anzeigen", "Show less";
+    plan_waits: "Plan wartet auf dich", "Plan waits for you";
     hide_question: "Frage und Optionen ausblenden", "Hide the question and its options";
     dismiss_question: "Frage ohne Antwort schließen", "Dismiss question without answering";
     accept_plan: "Plan annehmen", "Accept plan";

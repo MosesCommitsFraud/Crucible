@@ -163,6 +163,7 @@ impl<S: 'static> Rows<'_, S> {
             Row::Compacts(turn) => self.compacts(*turn),
             Row::OnItsOwn(_) => self.line(None, self.look.texts.on_its_own),
             Row::Worked(turn, after) => self.worked(shown.key(), *turn, *after),
+            Row::Since(_) if !self.access.says_since => col(),
             Row::Since(turn) => self.since(*turn),
             Row::Working(_) => self.working(),
             Row::Ended(turn) => self.ended(*turn),

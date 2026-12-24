@@ -77,15 +77,17 @@ fn marks_lead_to_what_the_user_wrote() {
 }
 
 #[test]
-fn what_goes_on_in_the_background_is_listed_at_the_end() {
+fn what_goes_on_in_the_background_is_listed_above_the_field() {
     let mut window = Window::new(|app| *app = scene("harbor-backgrounds"));
+    window.settle();
+    window.click("/face/fold");
     window.settle();
     assert!(window.shows("Review the queue for races") && window.shows(texts().stop_background));
     let count = (texts().in_background_commands)(2);
     assert!(window.shows(&count));
     let mut window = Window::new(|app| *app = scene("harbor-background"));
     window.settle();
-    assert!(window.shows(texts().goes_on.trim()) && !window.shows(&count));
+    assert!(window.shows(texts().goes_on.trim_end_matches([' ', '·'])) && !window.shows(&count));
 }
 
 #[test]
@@ -133,7 +135,7 @@ fn formulas_are_drawn_where_the_user_wants_it() {
 }
 
 #[test]
-fn a_goal_stands_at_the_end_and_can_go_on_or_be_dropped() {
+fn a_goal_stands_above_the_field_and_can_go_on_or_be_dropped() {
     use crucible_proto::GoalState;
     let mut window = Window::new(|app| *app = scene("harbor-goal"));
     window.settle();
@@ -142,8 +144,8 @@ fn a_goal_stands_at_the_end_and_can_go_on_or_be_dropped() {
             && window.shows("184k / 500k")
             && window.shows("Every offline edit")
     );
-    window.rect("the button", |it| it.path.ends_with("/goal/actions/resume"));
-    window.rect("the button", |it| it.path.ends_with("/goal/actions/clear"));
+    window.rect("the button", |it| it.path.ends_with("/goal/acts/resume"));
+    window.rect("the button", |it| it.path.ends_with("/goal/acts/clear"));
     // Another thread works toward one, which its row says.
     assert!(
         window
@@ -158,7 +160,7 @@ fn a_goal_stands_at_the_end_and_can_go_on_or_be_dropped() {
     });
     window.settle();
     assert!(window.shows(texts().goal_reached));
-    assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/actions/resume")));
+    assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/acts/resume")));
 }
 
 #[test]

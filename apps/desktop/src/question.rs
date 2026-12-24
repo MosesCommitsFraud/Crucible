@@ -1,12 +1,13 @@
-//! A question of the agent, above the field its answer is written in.
+//! A question of the agent, on the pill above the field its answer is written in.
 
 use crucible_chat::prose;
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, keycaps};
-use crucible_proto::{Answer, Choice, Question};
+use crucible_proto::{Answer, Choice};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, ScrollSpec, Tx, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, Tx, col, el, icon, row, spacer, text};
 
 use crate::app::App;
+use crate::pill::HIGH;
 use crate::view::CHAT;
 
 /// The highest the options get, also as a share of the window.
@@ -17,11 +18,6 @@ const SHARE: f32 = 0.4;
 pub fn panel(app: &App, look: &Look, high: f32) -> Option<El> {
     let (id, at, all) = app.question()?;
     let question = &all[at];
-    let folded = app.chat.is_question_folded(id);
-    let card = col().key(format!("question-{at}")).w_full().child(head(app, look, question, (at, all.len())));
-    if folded {
-        return Some(card);
-    }
     let words = prose(&app.chat, look, CHAT, &format!("question-{id}-{at}"), &question.text);
     let words = words.hard_breaks(true).build(&look.theme.kit);
     // With the cursor in the field a number alone is a part of the answer.
@@ -35,19 +31,19 @@ pub fn panel(app: &App, look: &Look, high: f32) -> Option<El> {
         .w_full()
         .pl(16.0)
         .pr(16.0)
-        .pb(4.0)
+        .pt(10.0)
+        .pb(6.0)
         .gap(6.0)
         .child(row().key("words").w_full().px(6.0).pt(2.0).child(words))
         .child(col().key("options").w_full().role("group").label(question.text.clone()).children(options));
-    let body =
-        col().key("body").w_full().max_h(HIGHEST.min(high * SHARE)).scroll(ScrollSpec::default()).child(body);
-    Some(card.child(body))
+    Some(col().key(format!("question-{at}")).w_full().max_h(HIGHEST.min(high * SHARE)).child(body))
 }
 
 /// What it is about and which one of how many it is. A press folds the options away.
-fn head(app: &App, look: &Look, question: &Question, (at, asked): (usize, usize)) -> El {
+pub fn head(app: &App, look: &Look) -> Option<El> {
     let (t, texts) = (&look.theme.t, look.texts);
-    let Some((id, ..)) = app.question() else { return row() };
+    let (id, at, all) = app.question()?;
+    let (question, asked) = (&all[at], all.len());
     let folded = app.chat.is_question_folded(id);
     let says = if folded { texts.show_question } else { texts.hide_question };
     let about = |it: &str, color| text(it.to_owned()).font(font::SMALL).color(color).truncate().shrink();
@@ -56,12 +52,12 @@ fn head(app: &App, look: &Look, question: &Question, (at, asked): (usize, usize)
         .key("toggle")
         .grow(1.0)
         .min_w(0.0)
-        .h(36.0)
-        .pl(22.0)
+        .h(HIGH)
+        .pl(13.0)
         .pr(5.0)
-        .gap(6.0)
+        .gap(8.0)
         .center_y()
-        .radius(12.0)
+        .radius(HIGH / 2.0)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(says)
@@ -70,6 +66,12 @@ fn head(app: &App, look: &Look, question: &Question, (at, asked): (usize, usize)
         .focusable(true)
         .keeps_focus()
         .on_press(move |app: &mut App| app.chat.fold_question(id))
+        .child(
+            icon(&icons::MESSAGE_CIRCLE_QUESTION_MARK, 14.0)
+                .key("mark")
+                .color(t.info_foreground)
+                .a11y_hidden(),
+        )
         .child(about(&question.header, t.muted_foreground).key("about"))
         .children(folded.then(|| about(&question.text, t.secondary_label).key("asks")))
         .child(spacer())
@@ -85,7 +87,7 @@ fn head(app: &App, look: &Look, question: &Question, (at, asked): (usize, usize)
         .kind(Kind::GhostMuted)
         .size(Size::Xs)
         .build(look, move |app: &mut App| app.answer(id, deny.clone()));
-    row().key("head").w_full().pr(11.0).center_y().child(toggle).child(dismiss.key("dismiss"))
+    Some(row().key("head").w_full().pr(5.0).center_y().child(toggle).child(dismiss.key("dismiss")))
 }
 
 fn option(look: &Look, option: &Choice, place: usize, on: bool, multiple: bool, writing: bool) -> El {

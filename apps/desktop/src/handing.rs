@@ -5,14 +5,14 @@ mod later;
 
 use std::sync::Arc;
 
-use crucible_kit::{Button, Kind, Look, Size, button, chips, word, working};
+use crucible_kit::{Button, Kind, Look, Size, button, chips, working};
 use crucible_proto::{Call, Failure, HandoverId, Parcel, ProjectId, Reply, Thread, ThreadId};
 use crucible_theme::{font, icons};
 use rune::{El, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{Dialog, TextArea};
 
 use crate::app::App;
-use crate::banner::{note, plain};
+use crate::banner::{Note, act, plain};
 use crate::others::{Reach, Thing};
 use crate::reason::said;
 
@@ -294,8 +294,8 @@ pub fn here() -> String {
 }
 
 /// What the composer shows in place of the field while a thread is away or on its way.
-pub fn bar(app: &App, look: &Look) -> Option<El> {
-    if let Some(later) = later::bar(app, look) {
+pub fn note(app: &App, look: &Look) -> Option<Note> {
+    if let Some(later) = later::note(app, look) {
         return Some(later);
     }
     let texts = look.texts;
@@ -315,9 +315,7 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
             Some(to) => {
                 let open = find(gone.id, true).map(|it| {
                     let there = it.id;
-                    word(look, texts.open_there)
-                        .key("open-there")
-                        .on_press(move |app: &mut App| app.open(there))
+                    act(look, "open-there", texts.open_there).on_press(move |app: &mut App| app.open(there))
                 });
                 (texts.goes_on_at.replacen("{}", to, 1), open.into_iter().collect())
             }
@@ -325,13 +323,11 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
             None => {
                 let id = gone.id;
                 let finish = find(id, true).map(|_| {
-                    word(look, texts.finish_handover)
-                        .key("finish")
+                    act(look, "finish", texts.finish_handover)
                         .on_press(move |app: &mut App| app.finish_handover(id))
                 });
                 let me = thread.id;
-                let back = word(look, texts.take_back)
-                    .key("take-back")
+                let back = act(look, "take-back", texts.take_back)
                     .on_press(move |app: &mut App| app.take_handover_back(me));
                 (texts.handover_stopped.to_owned(), finish.into_iter().chain([back]).collect())
             }
@@ -339,15 +335,14 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
         (None, Some(came)) if !came.open => {
             let id = came.id;
             let finish = (!busy && find(id, false).is_some()).then(|| {
-                word(look, texts.finish_handover)
-                    .key("finish")
+                act(look, "finish", texts.finish_handover)
                     .on_press(move |app: &mut App| app.finish_handover(id))
             });
             (texts.coming_from.replacen("{}", &came.from, 1), finish.into_iter().collect())
         }
         _ => return None,
     };
-    Some(note(look, plain(look, &icons::SERVER), said, acts).key("handed"))
+    Some(Note::new("handed", plain(look, &icons::SERVER), said).acts(acts))
 }
 
 pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {

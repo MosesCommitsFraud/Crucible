@@ -31,7 +31,7 @@ fn a_pasted_key_only_gets_into_the_message_as_a_file() {
         assert_eq!(app.written_text(), "Use these:\nPORT=80");
         assert!(!app.can_send() && app.keys_block(texts) == Some(texts.keys_wait));
         assert!(window.shows("DEPLOY_KEY") && window.shows(texts.secure_key));
-        window.click("/actions/secure");
+        window.click("/foot/secure");
         window.until(|app| app.waiting_keys().is_empty());
         let app = &window.rt.state;
         let written = app.written_text();
@@ -46,7 +46,7 @@ fn a_pasted_key_only_gets_into_the_message_as_a_file() {
             .update(|app, _| assert!(app.paste(&ClipboardContent::new(format!("DEPLOY_KEY={}", key())))));
         window.settle();
         assert_eq!(window.rt.state.keys_block(texts), Some(texts.keys_named_twice));
-        window.click("/keys/pasted-key-2-trigger/key-2");
+        window.click("/pasted-key-2-trigger/key-2");
         window.settle();
         assert!(window.shows(texts.key_twice));
         window.click("/twice/replace");

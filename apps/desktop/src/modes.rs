@@ -7,17 +7,13 @@ use rune::{Cursor, El, FocusGroupAxis, FocusGroupMove, Icon, Key, KeyEvent, Tx, 
 use rune_kit::{Placement, Popover};
 
 use crate::app::{App, Setup};
-use crate::composer::control;
 use crate::strip::quiet;
 
 pub const ALL: [Mode; 5] = [Mode::ReadOnly, Mode::Supervised, Mode::AcceptEdits, Mode::Automatic, Mode::Full];
 
 impl App {
     pub fn open_modes(&mut self, tx: &mut Tx) {
-        // In a thread they are at the bottom of the window with the models, unless they have a button of their own.
-        if self.open.is_some() && self.picker.is_none() && !self.unusual_mode() {
-            self.pick(tx);
-        }
+        self.close_picker();
         let mode = self.setup().mode;
         self.modes = Some(mode);
         tx.focus_when_shown(key_of(mode), true);
@@ -27,11 +23,6 @@ impl App {
         if self.modes.take().is_none() {
             self.open_modes(tx);
         }
-    }
-
-    /// Whether the thread may do more or less than a new one could.
-    fn unusual_mode(&self) -> bool {
-        self.thread().is_some_and(|it| it.mode != self.usual_mode(it.project))
     }
 
     /// Those the agent has, and the one that is set in any case.
@@ -53,67 +44,24 @@ fn key_of(mode: Mode) -> String {
     format!("mode-{mode:?}").to_lowercase()
 }
 
-/// The button below the field of a new thread.
+/// The button below the field.
 pub fn modes(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> El {
     let current = app.setup().mode;
     let trigger = quiet(sign(current), mode(current, look.texts).0, !worded, look);
-    // At the bottom of the window with the models there is a second one.
-    menu("modes", trigger, app.picker.is_none(), app, look, layer)
+    menu(trigger, app, look, layer)
 }
 
-/// The button beside the model in a thread whose mode is not the usual one.
-pub fn in_thread(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Option<El> {
-    if !app.unusual_mode() {
-        return None;
-    }
-    let ink = look.theme.t.foreground.alpha(0.8);
-    let current = app.setup().mode;
-    let said = text(mode(current, look.texts).0).key("word").font(font::UI_MEDIUM).color(ink);
-    let trigger = control(look)
-        .child(icon(sign(current), size::ICON).key("sign").color(ink).a11y_hidden())
-        .children(worded.then(|| said.truncate().shrink()));
-    let open = app.modes.is_some() && app.picker.is_none();
-    let trigger = if open { trigger.fill(look.theme.t.accent) } else { trigger };
-    Some(menu("modes", trigger, app.picker.is_none(), app, look, layer))
-}
-
-/// The button at the bottom of the window with the models.
-pub fn in_picker(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let t = &look.theme.t;
-    let current = app.setup().mode;
-    let small = |glyph: &'static Icon, side: f32| {
-        icon(glyph, side).color(t.muted_foreground).group_color(t.foreground).a11y_hidden()
-    };
-    let said = text(mode(current, look.texts).0).key("word").font(font::SMALL).color(t.muted_foreground);
-    let trigger = row()
-        .h(size::STEP)
-        .px(8.0)
-        .gap(6.0)
-        .center_y()
-        .radius(6.0)
-        .hover_group()
-        .hover(t.foreground.alpha(0.09))
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .focusable(true)
-        .child(small(sign(current), 14.0))
-        .child(said.group_color(t.foreground))
-        .child(small(&icons::CHEVRON_UP, 12.0));
-    let trigger = if app.modes.is_some() { trigger.fill(t.foreground.alpha(0.09)) } else { trigger };
-    menu("rights", trigger, true, app, look, layer)
-}
-
-fn menu(key: &'static str, trigger: El, here: bool, app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+fn menu(trigger: El, app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     let (said, detail) = mode(app.setup().mode, texts);
     let label = format!("{}: {said}", texts.mode);
-    let shown = app.modes.filter(|_| here);
+    let shown = app.modes;
     let trigger = trigger
         .label(label.clone())
         .help(format!("{label}. {detail}"))
         .expanded(shown.is_some())
         .on_press(|app: &mut App, tx: &mut Tx| app.toggle_modes(tx));
-    let mut popover = Popover::new(key)
+    let mut popover = Popover::new("modes")
         .trigger(trigger)
         .label(texts.mode)
         .open(shown.is_some())

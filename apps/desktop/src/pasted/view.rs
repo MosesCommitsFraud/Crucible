@@ -13,11 +13,8 @@ use crate::app::App;
 const WIDEST: f32 = 224.0;
 const CARD: f32 = 320.0;
 
-pub fn chips(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    let keys = app.waiting_keys();
-    let chips: Vec<_> = keys.iter().map(|it| chip(app, it, look, layer)).collect();
-    let row = row().key("keys").w_full().px(13.0).pb(8.0).gap(6.0).flex_wrap();
-    (!chips.is_empty()).then(|| row.children(chips))
+pub fn chips(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    app.waiting_keys().iter().map(|it| chip(app, it, look, layer)).collect()
 }
 
 /// Has the daemon keep all of them.

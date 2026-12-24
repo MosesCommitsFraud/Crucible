@@ -2,11 +2,10 @@
 
 use crucible_kit::{Look, clock};
 use crucible_proto::{Command, ThreadId, Time, TurnId};
-use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, row, text};
+use crucible_theme::icons;
 
 use crate::app::App;
-use crate::banner::told;
+use crate::banner::{Note, Rank, act};
 
 /// The limit that stopped the open thread.
 struct Stop {
@@ -19,6 +18,11 @@ struct Stop {
 }
 
 impl App {
+    /// Whether a limit stopped the open thread.
+    pub fn is_stopped(&self) -> bool {
+        self.stopped().is_some()
+    }
+
     fn stopped(&self) -> Option<Stop> {
         let thread = self.thread()?;
         let turn = self.state.turns.get(&thread.id)?;
@@ -32,7 +36,7 @@ impl App {
 }
 
 /// Above the field of the message, in the look of DevBench, see THIRD_PARTY_NOTICES.md.
-pub fn bar(app: &App, look: &Look) -> Option<El> {
+pub fn note(app: &App, look: &Look) -> Option<Note> {
     let (texts, now) = (look.texts, (app.clock)());
     let Stop { thread, turn, again, away } = app.stopped()?;
     let detail = match again {
@@ -55,34 +59,20 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
         let said = match (resumes, over) {
             (true, false) => texts.resume_not,
             (false, false) => texts.resume_at_reset,
+            // Then the only thing left to do is to go on.
             (_, true) => texts.resume_now,
         };
-        acts.push(act(look, "resume", said, move |app| {
+        acts.push(act(look, "resume", said).on_press(move |app: &mut App| {
             app.run(Command::Resume { thread, turn, resumes: over || !resumes });
         }));
         if !over {
             let said = if away { texts.wake_now } else { texts.snooze_until_reset };
-            acts.push(act(look, "snooze", said, move |app| {
+            acts.push(act(look, "snooze", said).on_press(move |app: &mut App| {
                 app.run(Command::Snooze { thread, until: (!away).then_some(resets) });
             }));
         }
     }
     let sign = (&icons::GAUGE, look.theme.t.warning_foreground);
-    let note = told(look, sign, texts.limit_stopped.to_owned(), detail, acts);
-    Some(note.key("stopped").role("alert"))
-}
-
-/// A word to press among others in a line.
-fn act(look: &Look, key: &str, said: &str, run: impl Fn(&mut App) + 'static) -> El {
-    let words = text(said.to_owned()).key("words").font(font::SMALL_MEDIUM).color(look.theme.t.foreground);
-    row()
-        .key(key.to_owned())
-        .min_h(size::TARGET)
-        .center_y()
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(said)
-        .focus_ring(2.0, 0.0, look.focus)
-        .child(words)
-        .on_press(run)
+    let note = Note::new("stopped", sign, texts.limit_stopped).rank(Rank::Stops);
+    Some(note.detail(detail).acts(acts))
 }

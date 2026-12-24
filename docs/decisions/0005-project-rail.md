@@ -1,103 +1,103 @@
-# 0005: Projekt-Leiste und Tiefe
+# 0005: Project rail and depth
 
-> Während der [Portierung](../porting.md) gilt das Aussehen von T3 Code und DevBench.
+> During the [port](../porting.md), the look of T3 Code and DevBench applies.
 
-Stand 20.12.2026. Anlass: Die Projekte sollen wie Orte nebeneinander stehen, zwischen denen man wechselt, und die Oberfläche soll nicht länger völlig flach sein. Wo dieses Dokument [0001](0001-design.md), [0002](0002-views.md) oder [0004](0004-depth-and-color.md) widerspricht, gilt dieses.
+As of 20 December 2026. Reason: The projects should stand side by side like places you switch between, and the interface should no longer be completely flat. Where this document contradicts [0001](0001-design.md), [0002](0002-views.md) or [0004](0004-depth-and-color.md), this one applies.
 
-- **Entschieden** heißt: ausdrücklich gewünscht.
-- **Abgeleitet** heißt: daraus gefolgert. Darf ohne neue Grundsatzfrage angepasst werden.
+- **Decided** means: explicitly asked for.
+- **Derived** means: concluded from that. May be adjusted without a new question of principle.
 
-## Leiste
+## Rail
 
-**Entschieden:**
+**Decided:**
 
-- Ganz links steht eine schmale Leiste mit den Projekten. Sie ist immer schmal und lässt sich nicht aufklappen.
-- Oben links steht das Zeichen von Crucible, ohne Kachel darum.
-- Darunter stehen die Projekte mit ihrem Icon. Die Wahl eines Projekts zeigt daneben seine Threads.
-- Unten links stehen die Einstellungen und alles, was sonst keinen eigenen Platz braucht.
-- Das gilt auf jedem System gleich. Windows und Linux sind keine Nachzügler von macOS.
+- At the far left is a narrow rail with the projects. It is always narrow and cannot be expanded.
+- At the top left is the Crucible logo, without a tile around it.
+- Below it are the projects with their icon. Choosing a project shows its threads next to it.
+- At the bottom left are the settings and everything else that does not need a place of its own.
+- This is the same on every system. Windows and Linux are not latecomers behind macOS.
 
-**Abgeleitet:**
+**Derived:**
 
-- Die Leiste ist 60 px breit, eine Kachel 40 px mit 12 px Rundung. Sie ist etwas dunkler als die Liste daneben.
-- Das Zeichen von Crucible führt zu allen Projekten. Dort stehen die Threads wie bisher unter dem Namen ihres Projekts.
-- Das gewählte Projekt hebt sich aus der Leiste und trägt einen Strich am Fensterrand.
-- An der Ecke einer Kachel steht der wichtigste Zustand der Threads dieses Projekts: runder Punkt in Bernstein für „wartet auf dich“, Quadrat in Rot für „fehlgeschlagen“, Punkt in der Akzentfarbe für Ungelesenes, ein laufender Ring für Arbeit. Er läuft im Uhrzeigersinn um die Kachel und zieht einen Schweif hinter sich her, der weich ausläuft, auch bei Themes mit Bild (vom Nutzer gewünscht, 24.12.2026). Ein wartender Thread eines anderen Projekts steht deshalb nicht mehr in der Liste des gewählten.
-- Strg+Alt+↓ und Strg+Alt+↑, unter macOS ⌘⌥↓ und ⌘⌥↑, gehen in der Leiste ein Projekt weiter oder zurück. „Alle Projekte“ steht dabei über dem ersten, nach dem letzten geht es von vorn los. Beide Kürzel lassen sich ändern. Hat die Leiste mehr Projekte, als sie hoch ist, rollt sie zu dem Projekt, zu dem man geht.
-- Für Tab sind die Projekte der Leiste ein einziger Halt, und zwar am gewählten Projekt. Von dort gehen ↓ und ↑ von Projekt zu Projekt bis zum Hinzufügen, Pos1 und Ende an die Enden. Gewählt wird erst mit Eingabe oder Leertaste. So kostet der Weg über die Leiste einen Druck auf Tab, gleich wie viele Projekte es sind.
-- Wird ein Thread von woanders geöffnet, etwa über die Befehlspalette, eine Mitteilung oder die Nutzung, rollt die Liste zu ihm und die Leiste zu seinem Projekt, jeweils nur so weit wie nötig. Ist sein Projekt in der Liste zugeklappt oder liegt er in einer zugeklappten Ablage, klappt sie dafür auf. Beim Start bleibt dagegen zugeklappt, was der Nutzer zugeklappt hat.
-- Ein Rechtsklick auf eine Kachel öffnet das Menü des Projekts. Kacheln lassen sich durch Ziehen ordnen. Unter den Projekten steht das Plus für ein neues.
-- Die Liste daneben ist 256 px breit und lässt sich ausblenden. Die Leiste bleibt. Der Knopf dafür steht in der Titelzeile des Chats.
-- Über der Liste steht der Name des Projekts, daneben Suche und „Neuer Thread“. Ein neuer Thread gehört zum gewählten Projekt.
-- Auch die Liste ist für Tab ein einziger Halt, am offenen Thread. ↓ und ↑ gehen von Zeile zu Zeile, Pos1 und Ende an die Enden; geöffnet wird mit Eingabe. Auf dem Namen eines Projekts klappt ← zu und → auf. Die Menütaste oder Umschalt+F10 öffnet das Menü der Zeile. Die Knöpfe, die eine Zeile unter dem Zeiger zeigt, überspringt Tab; was sie tun, steht im Menü. Der Filter über den Zeilen bleibt ein eigener Halt.
-- Ein Thread wird angeheftet, indem man ihn über alle anderen zieht. Sind alle Projekte zu sehen, ist das Ziel die Überschrift seines Projekts. Ist eines gewählt, ist es die Zeile „Threads“ über der Liste. Sie sagt „Hier anheften“, solange ein Thread gezogen wird.
-- Wer ein Projekt wählt, kommt zu dem Thread, den er dort zuletzt offen hatte, sonst zur Seite des Projekts. Wer einen Thread eines anderen Projekts öffnet, etwa über die Palette, dem folgt die Leiste.
-- Der Filter kennt nur noch den Agenten. Welches Projekt gezeigt wird, sagt die Leiste. Die Wahl bleibt über einen Neustart erhalten.
-- Unter macOS stehen die Fensterknöpfe über der Leiste, das Zeichen von Crucible rückt darunter.
-- Zurückgestelltes, Erledigtes und Archiviertes ruht weiter am unteren Rand der Liste, je Projekt.
+- The rail is 60 px wide, a tile 40 px with 12 px rounding. It is a little darker than the list next to it.
+- The Crucible logo leads to all projects. There the threads stand below the name of their project as before.
+- The selected project rises from the rail and carries a stroke at the window edge.
+- On the corner of a tile is the most important state of that project's threads: a round amber dot for "waiting for you", a red square for "failed", a dot in the accent color for unread, a running ring for work. It runs clockwise around the tile and draws a tail behind it that fades out softly, also in themes with a picture (asked for by the user, 24 December 2026). A waiting thread of another project is therefore no longer in the list of the selected one.
+- Ctrl+Alt+↓ and Ctrl+Alt+↑, on macOS ⌘⌥↓ and ⌘⌥↑, go one project forward or back in the rail. "All projects" is above the first one, and after the last one it starts over. Both shortcuts can be changed. If the rail has more projects than it is high, it scrolls to the project you go to.
+- For Tab, the projects of the rail are a single stop, at the selected project. From there, ↓ and ↑ go from project to project down to adding one, Home and End to the ends. Only Enter or Space selects. This way, getting past the rail costs one press of Tab, no matter how many projects there are.
+- If a thread is opened from somewhere else, for example through the command palette, a notification or the usage, the list scrolls to it and the rail to its project, each only as far as needed. If its project is collapsed in the list or it lies in a collapsed section, that expands for it. At startup, however, whatever the user has collapsed stays collapsed.
+- A right-click on a tile opens the menu of the project. Tiles can be ordered by dragging. Below the projects is the plus for a new one.
+- The list next to it is 256 px wide and can be hidden. The rail stays. The button for it is in the title bar of the chat.
+- Above the list is the name of the project, next to it search and "New thread". A new thread belongs to the selected project.
+- The list is a single stop for Tab too, at the open thread. ↓ and ↑ go from row to row, Home and End to the ends; Enter opens. On the name of a project, ← collapses and → expands. The menu key or Shift+F10 opens the menu of the row. Tab skips the buttons a row shows under the pointer; what they do is in the menu. The filter above the rows stays a stop of its own.
+- A thread is pinned by dragging it above all others. If all projects are visible, the target is the heading of its project. If one is selected, it is the "Threads" row above the list. It says "Pin here" while a thread is being dragged.
+- Whoever chooses a project gets to the thread they last had open there, otherwise to the page of the project. Whoever opens a thread of another project, for example through the palette, is followed by the rail.
+- The filter now only knows the agent. Which project is shown is what the rail says. The choice is kept across a restart.
+- On macOS, the window buttons are above the rail, and the Crucible logo moves below them.
+- Snoozed, settled and archived threads still rest at the bottom edge of the list, per project.
 
-## Erledigen
+## Settling
 
-**Entschieden:** Threads lassen sich erledigen und verschwinden dann aus der Liste.
+**Decided:** Threads can be settled and then disappear from the list.
 
-**Abgeleitet:**
+**Derived:**
 
-- Wird der offene Thread erledigt, öffnet sich der nächste der Liste, sonst der davor, sonst ein neuer Thread des Projekts.
-- Am Fuß der Liste steht danach „Erledigt“ mit „Rückgängig“. Das holt alle zurück, die zusammen erledigt wurden, und öffnet den, der offen war.
-- Strg+Umschalt+S, unter macOS ⌘⇧S, erledigt den offenen Thread. Das Kürzel lässt sich ändern.
-- Das Menü eines Projekts bietet „Gelesenes erledigen“ mit der Zahl dahinter. Es nimmt alle Threads des Projekts, die gelesen sind und ruhen. Angeheftetes, Ungelesenes, Fehlgeschlagenes und alles, was arbeitet oder wartet, bleibt. „Rückgängig“ holt sie zusammen zurück. Gibt es keinen solchen Thread, fehlt der Eintrag.
-- Zurückgestelltes, Erledigtes und Archiviertes zeigt aufgeklappt die zehn neuesten, den Rest auf Wunsch.
-- Selbsttätiges Erledigen nach Tagen oder nach einem gemergten Pull Request bleibt ein eigener Schritt.
+- If the open thread is settled, the next one in the list opens, otherwise the one before it, otherwise a new thread of the project.
+- After that, the foot of the list says "Settled" with "Undo". This brings back all that were settled together and opens the one that was open.
+- Ctrl+Shift+S, on macOS ⌘⇧S, settles the open thread. The shortcut can be changed.
+- The menu of a project offers "Settle what is read" with the number behind it. It takes all threads of the project that are read and idle. Whatever is pinned, unread or failed, and everything that is working or waiting, stays. "Undo" brings them back together. If there is no such thread, the entry is missing.
+- When expanded, snoozed, settled and archived threads show the ten newest, the rest on request.
+- Automatic settling after days or after a merged pull request remains a step of its own.
 
 ## Icons
 
-**Entschieden:** Ohne eigenes Icon bekommt ein Projekt ein erzeugtes. Das ersetzt das Linienzeichen für die Art des Projekts aus 0004.
+**Decided:** Without an icon of its own, a project gets a generated one. This replaces the line icon for the kind of project from 0004.
 
-**Abgeleitet:**
+**Derived:**
 
-- Das erzeugte Icon ist eine Kachel mit zwei Zeichen in einer Farbe, die zum Namen gehört, auf derselben Farbe mit 17 % Deckung. In der Leiste füllt sie die ganze Kachel.
-- Die Zeichen sind der Anfang des Namens und danach die Ziffer darin, sonst der Anfang des letzten Worts, sonst das Ende des einzigen Worts. `website` und `webapp` bleiben so verschieden. Worte trennen sich an allem, was weder Buchstabe noch Ziffer ist, und an einem Großbuchstaben nach einem kleinen.
-- „Ohne Kachel“ aus 0004 gilt weiter für alle Zeichen, die keine Projekte sind.
+- The generated icon is a tile with two characters in a color that belongs to the name, on the same color at 17% opacity. In the rail, it fills the whole tile.
+- The characters are the start of the name followed by the digit in it, otherwise the start of the last word, otherwise the end of the only word. `website` and `webapp` stay different this way. Words are split at anything that is neither a letter nor a digit, and at a capital letter after a small one.
+- "Without a tile" from 0004 still applies to all icons that are not projects.
 
-## Tiefe
+## Depth
 
-**Entschieden:** Tiefe hat nur die Projektleiste. Erhabene Knöpfe gab es kurz und gefielen nicht: Knöpfe, Schalter und der Rest sind flach, wie bei Raycast, T3 Code und DevBench.
+**Decided:** Only the project rail has depth. Raised buttons existed for a short time and were not liked: buttons, switches and the rest are flat, as in Raycast, T3 Code and DevBench.
 
-**Abgeleitet:**
+**Derived:**
 
-- Ein Knopf mit Wort und jedes Feld sind nur etwas von der Schriftfarbe, ohne Kante, und geben unter Druck nicht nach (seit [0017](0017-quiet-controls.md)). Die Hauptaktion und der Knopf zum Senden sind nur ihre kräftige Farbe. Ein Schalter ist Bahn und Punkt, ohne Glanz.
-- Jede Kachel der Leiste liegt als eigenes Ding auf ihr: Licht auf der oberen Kante und ein kurzer Schatten. Die gewählte hebt sich stärker ab.
-- Wo eine Zeile von einem Anbieter handelt, steht sein Zeichen weiß auf einer Kachel in seiner Farbe. In engen Zeilen wie der Modellwahl bleibt es das bloße Zeichen.
-- Was sich über dem Fenster öffnet, hat einen weichen Schatten: Menüs und Auswahllisten einen kurzen (seit [0017](0017-quiet-controls.md)), Dialoge einen langen. Die Maße stehen an einer Stelle im Theme.
-- Was sich gerade nicht drücken lässt, ist blasser.
-- Knöpfe, die nur ein Zeichen tragen, bleiben ohne Fläche, bis man auf sie zeigt.
-- Flächen, auf denen Text steht, bleiben einfarbig. Durchscheinendes Glas über Inhalt bleibt ausgeschlossen.
-- Auswahl hat immer eine zweite Form, in der Leiste den Strich am Rand.
+- A button with a word and every field are only a little of the text color, without an edge, and do not give way when pressed (since [0017](0017-quiet-controls.md)). The primary action and the send button are only their strong color. A switch is a track and a dot, without gloss.
+- Every tile of the rail lies on it as a thing of its own: light on the upper edge and a short shadow. The selected one stands out more.
+- Where a row is about a provider, its logo is white on a tile in its color. In tight rows such as the model picker, it stays the bare logo.
+- Whatever opens above the window has a soft shadow: menus and dropdown lists a short one (since [0017](0017-quiet-controls.md)), dialogs a long one. The dimensions are in one place in the theme.
+- Whatever cannot be pressed right now is paler.
+- Buttons that carry only an icon stay without a surface until you point at them.
+- Surfaces with text on them stay a single color. Translucent glass over content remains ruled out.
+- Selection always has a second form, in the rail the stroke at the edge.
 
-## Abgleich mit der Vorlage
+## Comparison with the model
 
-Genannt war [Monocode](https://github.com/hardbeat920/monocode) als Vorbild für die Gestaltung. Durchgesehen am 20.12.2026 im Quelltext (`crates/monocode-gpui`, Commit `09d0443`) und an den beiden Bildern des Projekts.
+[Monocode](https://github.com/hardbeat920/monocode) was named as the model for the design. Looked through on 20 December 2026 in the source code (`crates/monocode-gpui`, commit `09d0443`) and in the project's two pictures.
 
-Der Befund: Die Vorlage ist flacher, als sie wirkt. Fast jede Fläche ist die Schriftfarbe mit wenig Deckkraft. Wirkliche Tiefe haben dort nur zwei Dinge, der Knopf zum Senden und die Kacheln der Anbieter: ein Ring außen, zwei kurze Schatten, ein Verlauf von oben nach unten, eine helle Linie oben, eine dunkle unten.
+The finding: The model is flatter than it looks. Almost every surface is the text color with little opacity. Only two things there have real depth, the send button and the tiles of the providers: a ring outside, two short shadows, a gradient from top to bottom, a light line at the top, a dark one at the bottom.
 
-**Übernommen:**
+**Adopted:**
 
-| Aus der Vorlage | Hier |
+| From the model | Here |
 | --- | --- |
-| Aufbau des Knopfs zum Senden | zuerst für alle Knöpfe, seit dem 20.12.2026 nur noch für die Kacheln der Leiste |
-| Kacheln mit Rand und Glanz | jede Kachel der Leiste, die gewählte stärker |
-| Anbieter auf einer Kachel in ihrer Farbe | Anbieter in den Einstellungen und in der Nutzung; wer keine eigene Farbe hat, steht auf Schiefer |
-| Suchfeld mit eigener Kante und Schatten | nicht mehr, Felder sind flach und ohne Kante |
-| Schatten von Menü und Dialog in zwei Höhen | Menüs und Auswahllisten, darüber Dialoge |
-| Gruppen der Einstellungen als Karte mit Titel darüber | Gruppen mit Rand |
-| Einstellungen in Gruppen mit Überschrift, Suche oben | Ordnung nach Art, siehe [0007](0007-settings.md) |
-| Leiste am Fuß, die den Verbrauch nennt | Zeile „Nutzung“ am Fuß der Liste, siehe [0006](0006-usage.md) |
+| Structure of the send button | at first for all buttons, since 20 December 2026 only for the tiles of the rail |
+| Tiles with border and gloss | every tile of the rail, the selected one more strongly |
+| Providers on a tile in their color | providers in the settings and in the usage; whoever has no color of their own stands on slate |
+| Search field with its own edge and shadow | no longer, fields are flat and without an edge |
+| Shadows of menu and dialog at two heights | menus and dropdown lists, above them dialogs |
+| Groups of the settings as a card with a title above | groups with a border |
+| Settings in groups with a heading, search at the top | order by kind, see [0007](0007-settings.md) |
+| Bar at the foot that names the consumption | "Usage" row at the foot of the list, see [0006](0006-usage.md) |
 
-**Nicht übernommen, mit Grund:**
+**Not adopted, with the reason:**
 
-- Durchscheinendes Glas über dem Inhalt. Es gibt es dort nur unter macOS und Windows und nur im dunklen Modus. Crucible soll auf jedem System gleich aussehen und Text immer auf einer festen Fläche tragen.
-- Die Hauptaktion in der Schriftfarbe statt in einer eigenen Farbe. Hier trägt sie die Akzentfarbe des Themes, damit sie auch in einem farbigen Theme die eine bleibt.
-- Zweizeilige Threads mit 60 px Höhe als Standard. Die Liste bleibt einzeilig; zwei Zeilen sind eine Einstellung.
-- Der Verbrauch als Balken gegen ein Limit. Die Agenten melden ihre Limits noch nicht, und die Seite erfindet keine.
-- Die Projekte als Menü im Kopf. Sie stehen hier in der Leiste, wie entschieden.
+- Translucent glass over the content. There it exists only on macOS and Windows and only in dark mode. Crucible should look the same on every system and always carry text on a solid surface.
+- The primary action in the text color instead of a color of its own. Here it carries the accent color of the theme, so that it stays the one even in a colorful theme.
+- Two-line threads with a height of 60 px as the default. The list stays single-line; two lines are a setting.
+- Consumption as a bar against a limit. The agents do not report their limits yet, and the page does not make any up.
+- The projects as a menu in the header. Here they are in the rail, as decided.
 

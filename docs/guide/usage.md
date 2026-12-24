@@ -1,23 +1,23 @@
-# Nutzung
+# Usage
 
-`Strg+U` öffnet die Nutzung.
+`Ctrl+U` opens usage.
 
-![Limits, Kosten und Verlauf der letzten 30 Tage](../images/usage.webp)
+![Limits, cost and history of the last 30 days](../images/usage.webp)
 
 ## Limits
 
-Oben steht je Anbieter das Zeitfenster, das zuerst ausgeht: wie viel übrig ist und wann es neu beginnt. Der Strich im Balken zeigt, wo er bei gleichmäßigem Verbrauch stünde. Steht der Balken links davon, reicht das Limit bei diesem Tempo nicht bis zum Ende.
+At the top is, for each provider, the time window that runs out first: how much is left and when it resets. The mark in the bar shows where it would be with even use. If the bar ends to the left of the mark, the limit will not last at this pace.
 
-Hat ein Limit höchstens noch 20 %, steht das auch am Fuß der Seitenleiste.
+When a limit has 20% or less left, the bottom of the sidebar says so too.
 
-## Kosten und Tokens
+## Cost and tokens
 
-Die Kosten sind eine Schätzung nach API-Preisen. Mit einem Abo zahlst du sie nicht, sie zeigen nur, was die Arbeit wert war. Kennt Crucible für ein Modell keinen Preis, steht dort „Ohne Preis“.
+The cost is an estimate at API prices. With a subscription you do not pay it, it only shows what the work was worth. If Crucible knows no price for a model, it says "Unpriced".
 
-Darunter siehst du, welche Modelle und Tage wie viel verbraucht haben. Oben rechts wählst du den Zeitraum.
+Below you see how much each model and day used. Choose the period at the top right.
 
-## Arbeit außerhalb von Crucible
+## Work outside Crucible
 
-Claude Code, Codex und Grok Build schreiben ihre Gespräche in eigene Dateien. Crucible kann daraus mitzählen, was du ohne Crucible verbraucht hast. Es fragt vorher für jeden Agenten einzeln.
+Claude Code, Codex and Grok Build write their conversations to their own files. Crucible can use them to count what you used without Crucible. It asks for each agent separately first.
 
-Gelesen werden Tokens, Modell, Aufwand, Ordner und Zeit, nie der Text. Nichts davon verlässt deinen Rechner. Schaltest du es ab, löscht Crucible auch, was es dafür gespeichert hat.
+It reads tokens, model, effort, folder and time, never the text. None of it leaves your computer. If you turn this off, Crucible also deletes what it stored for it.

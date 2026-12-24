@@ -1,59 +1,59 @@
-# Projekte und Threads
+# Projects and threads
 
-Ein **Projekt** ist ein Ordner, meist ein Git-Repository. Ein **Thread** ist ein Gespräch mit einem Agenten darin. Du kannst beliebig viele Threads nebeneinander laufen lassen.
+A **project** is a folder, usually a Git repository. A **thread** is a conversation with an agent in it. You can run as many threads side by side as you like.
 
-![Projektleiste links, daneben die Threads eines Projekts](../images/threads.webp)
+![The project bar on the left, next to the threads of one project](../images/threads.webp)
 
-## Projektleiste
+## Project bar
 
-Ganz links stehen deine Projekte. Ein Klick zeigt nur noch die Threads dieses Projekts, das Zeichen von Crucible zeigt wieder alle.
+Your projects are on the far left. Click one to see only its threads. Click the Crucible logo to see all of them again.
 
-- Läuft ein Ring um eine Kachel, arbeitet dort ein Agent.
-- Das Zeichen an der Ecke sagt, was am wichtigsten ist: Ein Thread braucht dich, ist fehlgeschlagen oder ist fertig.
-- Kacheln ordnest du durch Ziehen. Ein Rechtsklick öffnet das Menü des Projekts.
+- A ring turning around a tile means an agent is working there.
+- The sign on its corner shows what matters most: a thread needs you, has failed or is done.
+- Drag tiles to sort them. Right-click one to open the project's menu.
 
-Wer die Leiste nicht möchte, schaltet sie unter Einstellungen › Allgemein ab.
+If you do not want the bar, turn it off under Settings › General.
 
-## Neuer Thread
+## New thread
 
-![Ein neuer Thread mit der Frage, was gebaut werden soll](../images/new-thread.webp)
+![A new thread asking what should be built](../images/new-thread.webp)
 
-`Strg+N` öffnet einen neuen Thread, `Strg+Alt+N` einen ohne Projekt. In der Zeile unter dem Eingabefeld wählst du links, wo er arbeitet, und rechts Modell, Aufwand und [Rechte](chat.md#rechte).
+`Ctrl+N` opens a new thread, `Ctrl+Alt+N` one without a project. In the row below the composer you choose where it works on the left, and the model, effort and [permissions](chat.md#permissions) on the right.
 
-| Wo | Wann es passt |
+| Where | When it fits |
 |---|---|
-| **Projektordner** | Du willst die Änderungen sofort in deinem Ordner sehen. |
-| **Neuer Worktree** | Mehrere Agenten sollen sich nicht in die Quere kommen. Der Thread bekommt einen eigenen Ordner und einen eigenen Branch. |
+| **Project folder** | You want to see the changes in your folder right away. |
+| **New worktree** | Several agents should not get in each other's way. The thread gets its own folder and its own branch. |
 
-Später verschiebst du einen Thread über sein Menü zwischen Projektordner und Worktree. Offene Änderungen können mitkommen.
+You can move a thread between the project folder and a worktree later, from its menu. Uncommitted changes can come along.
 
-## Eine Aufgabe an mehrere Modelle geben
+## Give one task to several models
 
-![Die Modellauswahl mit zwei gewählten Modellen](../images/several-models.webp)
+![The model picker with two models selected](../images/several-models.webp)
 
-Ist für den neuen Thread ein eigener Worktree gewählt, kannst du in der Liste der Modelle mehrere wählen. Jedes bekommt dieselbe Aufgabe in einem eigenen Thread. Danach vergleichst du die Ergebnisse und behältst das beste.
+If the new thread gets its own worktree, you can select several models in the list. Each gets the same task in its own thread. Then you compare the results and keep the best one.
 
-## Worktrees vorbereiten
+## Prepare worktrees
 
-Ein neuer Worktree hat noch keine installierten Pakete und keine `.env`. Auf der Seite des Projekts legst du fest, welche Befehle vorher laufen und welche Dateien mitkommen. Das steht in `.crucible/worktree.json` im Repository und gilt für alle, die daran arbeiten. Crucible führt die Befehle erst aus, wenn du sie genehmigt hast, und fragt nach jeder Änderung neu.
+A new worktree has no installed packages and no `.env` yet. The project's page sets which commands run first and which files come along. This is stored in `.crucible/worktree.json` in the repository and applies to everyone who works on it. Crucible only runs the commands after you approve them, and asks again after every change.
 
-Häufige Befehle wie Tests oder einen Dev-Server speicherst du als **Aktion**. Die ersten neun startest du mit `Alt` und ihrer Nummer. Ein Repository kann Aktionen in `.crucible/actions.json` vorschlagen:
+Save commands you use often, such as tests or a dev server, as an **action**. `Alt` and a number starts one of the first nine. A repository can suggest actions in `.crucible/actions.json`:
 
 ```json
 { "actions": [{ "name": "Test", "command": "cargo test", "sign": "test" }] }
 ```
 
-## Ordnung halten
+## Keep things tidy
 
-| Aktion | Wirkung |
+| Action | What it does |
 |---|---|
-| **Anheften** | Der Thread bleibt oben. |
-| **Zurückstellen** | Er verschwindet und kommt zur gewählten Zeit wieder. |
-| **Erledigen** (`Strg+Umschalt+S`) | Er rückt an den Fuß der Liste. Neue Aktivität holt ihn zurück. |
-| **Archivieren** | Er steht nur noch in Einstellungen › Archiv. |
+| **Pin** | The thread stays at the top. |
+| **Snooze** | It disappears and comes back at the time you chose. |
+| **Settle** (`Ctrl+Shift+S`) | It moves to the bottom of the list. New activity brings it back. |
+| **Archive** | It is only listed under Settings › Archive. |
 
-Zum Anheften, Zurückstellen und Erledigen kannst du einen Thread auch ziehen. Ist sein Pull Request gemergt, erledigt Crucible ihn auf Wunsch von selbst.
+You can also drag a thread to pin, snooze or settle it. If you like, Crucible settles a thread by itself once its pull request is merged.
 
-Alte Worktrees räumst du unter Einstellungen › Worktrees automatisch auf. Der Branch und der Verlauf bleiben immer erhalten.
+Settings › Worktrees can clean up old worktrees automatically. The branch and the history are always kept.
 
-![Einstellungen für Worktrees und ihre Bereinigung](../images/worktrees.webp)
+![Settings for worktrees and their cleanup](../images/worktrees.webp)

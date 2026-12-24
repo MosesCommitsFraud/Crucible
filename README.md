@@ -1,78 +1,78 @@
 <p align="center">
-  <img src="design/final/icons/crucible-256.png" width="88" height="88" alt="Zeichen von Crucible">
+  <img src="design/final/icons/crucible-256.png" width="88" height="88" alt="Crucible logo">
 </p>
 
 <h1 align="center">Crucible</h1>
 
-<p align="center">Eine Desktop-App für alle deine Coding-Agenten.</p>
+<p align="center">One desktop app for all your coding agents.</p>
 
 <p align="center">
   <a href="https://github.com/MosesCommitsFraud/Crucible/releases/latest"><strong>Download</strong></a> ·
-  <a href="docs/README.md">Dokumentation</a> ·
-  <a href="docs/guide/faq.md">Häufige Fragen</a> ·
+  <a href="docs/README.md">Documentation</a> ·
+  <a href="docs/guide/faq.md">FAQ</a> ·
   <a href="https://github.com/MosesCommitsFraud/Crucible/issues">Issues</a>
 </p>
 
 <p align="center">
-  <img src="docs/images/crucible.webp" width="100%" alt="Crucible mit mehreren Threads: Ein Agent arbeitet an einem dunklen Modus, darüber stehen seine Aufgaben und Subagenten">
+  <img src="docs/images/crucible.webp" width="100%" alt="Crucible with several threads: an agent is working on a dark mode, with its tasks and subagents listed above the composer">
 </p>
 
-Crucible steuert die Agenten, die auf deinem Rechner installiert sind, und zeigt sie in einem Fenster. Mehrere arbeiten gleichzeitig, jeder auf Wunsch in seinem eigenen Worktree. Du siehst, wer fertig ist und wer dich braucht.
+Crucible runs the agents installed on your computer and shows them in one window. Several can work at the same time, each in its own worktree if you like. You see who is done and who needs you.
 
-Es läuft mit Claude Code, Codex, OpenCode, fx, Grok Build, Kiro, Antigravity, Muse Code und Pi auf Windows, macOS und Linux.
+It works with Claude Code, Codex, OpenCode, fx, Grok Build, Kiro, Antigravity, Muse Code and Pi on Windows, macOS and Linux.
 
 > [!NOTE]
-> Crucible ist jung und ändert sich schnell. Was als Nächstes kommt, steht in den [Issues](https://github.com/MosesCommitsFraud/Crucible/issues).
+> Crucible is young and changes quickly. The [issues](https://github.com/MosesCommitsFraud/Crucible/issues) show what comes next.
 
-## Was du bekommst
+## What you get
 
-- **Deine Abos.** Crucible verkauft keine Tokens. Es nutzt die Agenten, bei denen du schon angemeldet bist, auch mit mehreren Konten.
-- **Agenten arbeiten weiter.** Sie laufen in einem Daemon. Du kannst das Fenster schließen und später nachsehen.
-- **Der ganze Weg an einem Ort.** Issue, Agent, Diff, Commit, Pull Request, Checks und Merge, ohne die App zu wechseln.
-- **Nichts geht verloren.** Vor jeder Runde sichert Crucible den Stand der Dateien. Du kannst jederzeit dorthin zurück.
-- **Schnell.** Das Fenster ist nativ in Rust gebaut, ohne Browser-Engine. Wie schnell es ist, steht in den [Messungen](docs/measurements.md).
-- **Offen.** Der Quelltext steht unter der [MIT-Lizenz](LICENSE).
+- **Your own subscriptions.** Crucible does not sell tokens. It uses the agents you are already signed in to, with several accounts if you have them.
+- **Agents keep working.** They run in a daemon. You can close the window and check back later.
+- **The whole path in one place.** Issue, agent, diff, commit, pull request, checks and merge, without switching apps.
+- **Nothing gets lost.** Crucible saves the state of your files before every turn. You can always go back to it.
+- **Fast.** The window is native and written in Rust, without a browser engine. The [measurements](docs/measurements.md) show how fast it is.
+- **Open.** The source code is under the [MIT License](LICENSE).
 
-### Änderungen prüfen
+### Review changes
 
-Sieh dir an, was eine Runde oder der ganze Branch geändert hat, und schreib Kommentare direkt an die Zeilen. Der Agent bekommt sie mit deiner nächsten Nachricht. [Mehr dazu](docs/guide/changes.md)
+Look at what a turn or the whole branch changed, and write comments right on the lines. The agent gets them with your next message. [More about changes](docs/guide/changes.md)
 
-![Änderungen eines Branches, alt und neu nebeneinander](docs/images/changes.webp)
+![Changes of a branch, old and new side by side](docs/images/changes.webp)
 
-### Pull Requests und Issues
+### Pull requests and issues
 
-Alle Projekte stehen in einer Liste. Ganz oben steht, was dich braucht: ein fehlgeschlagener Check, ein offenes Review oder ein Pull Request, der sich mergen lässt. [Mehr dazu](docs/guide/pull-requests.md)
+All projects share one list. At the top is what needs you: a failed check, an open review, or a pull request that is ready to merge. [More about pull requests](docs/guide/pull-requests.md)
 
-![Ein Pull Request mit Beschreibung, Checks, Verlauf und dem Knopf zum Mergen](docs/images/pull-request.webp)
+![A pull request with its description, checks, timeline and merge button](docs/images/pull-request.webp)
 
-### Limits und Kosten
+### Limits and cost
 
-Wie viel von deinen Limits übrig ist, wann sie neu beginnen und was die Arbeit nach API-Preisen gekostet hätte. [Mehr dazu](docs/guide/usage.md)
+See how much of your limits is left, when they reset, and what the work would have cost at API prices. [More about usage](docs/guide/usage.md)
 
-![Limits, Kosten und Verlauf der letzten 30 Tage](docs/images/usage.webp)
+![Limits, cost and history of the last 30 days](docs/images/usage.webp)
 
-### Dein Aussehen
+### Your look
 
-Ein helles und ein dunkles Theme, dazu zwölf aus Glas über einem gerasterten Bild. Eigene Themes gehen auch. [Mehr dazu](docs/guide/appearance.md)
+One light and one dark theme, plus twelve made of glass over a dithered picture. You can add your own too. [More about appearance](docs/guide/appearance.md)
 
-![Dasselbe Fenster in vier Themes: Alpenglow, Aurora, Ember und Cloudbreaker](docs/images/themes.webp)
+![The same window in four themes: Alpenglow, Aurora, Ember and Cloudbreaker](docs/images/themes.webp)
 
-Dazu kommen [Terminal, Dateien und ein Browser](docs/guide/tools.md) neben dem Chat, [Diktieren](docs/guide/chat.md#diktieren) auf dem eigenen Rechner und die [Arbeit auf anderen Rechnern](docs/guide/other-computers.md) über SSH.
+There is also a [terminal, a file editor and a browser](docs/guide/tools.md) beside the chat, [voice input](docs/guide/chat.md#voice-input) that stays on your computer, and [work on other computers](docs/guide/other-computers.md) over SSH.
 
-## Installieren
+## Install
 
-| System | Datei aus der [neuesten Version](https://github.com/MosesCommitsFraud/Crucible/releases/latest) |
+| System | File from the [latest release](https://github.com/MosesCommitsFraud/Crucible/releases/latest) |
 |---|---|
-| Windows (x64) | `…-setup.exe`, oder das Archiv `.zip` ohne Installation |
+| Windows (x64) | `…-setup.exe`, or the `.zip` archive without an installer |
 | macOS (Apple Silicon) | `….app.zip` |
-| Linux (x64) | `….AppImage`, `.deb` oder das Archiv `.tar.gz` |
+| Linux (x64) | `….AppImage`, `.deb`, or the `.tar.gz` archive |
 
-Windows und macOS warnen beim ersten Start, weil die Pakete nicht mit einem Zertifikat der Systeme signiert sind. [Was dann zu tun ist](docs/guide/install.md#warnung-beim-ersten-start)
+Windows and macOS show a warning on the first start because the packages are not signed with a certificate from Microsoft or Apple. [What to do then](docs/guide/install.md#warning-on-the-first-start)
 
-Du brauchst mindestens einen Agenten, der installiert und angemeldet ist. Claude Code richtest du zum Beispiel so ein:
+You need at least one agent that is installed and signed in. For example, this installs Claude Code:
 
 ```sh
-# macOS und Linux
+# macOS and Linux
 curl -fsSL https://claude.ai/install.sh | bash
 ```
 
@@ -81,25 +81,25 @@ curl -fsSL https://claude.ai/install.sh | bash
 irm https://claude.ai/install.ps1 | iex
 ```
 
-Starte danach einmal `claude` im Terminal und melde dich an. [Agenten einrichten](docs/guide/agents.md) beschreibt es für alle anderen.
+Then run `claude` once in a terminal and sign in. [Set up agents](docs/guide/agents.md) covers all the others.
 
-## Dokumentation
+## Documentation
 
-- [Installieren und erster Start](docs/guide/install.md)
-- [Projekte und Threads](docs/guide/threads.md)
-- [Chat, Rechte und Subagenten](docs/guide/chat.md)
-- [Daten und Sicherheit](docs/guide/data-and-security.md)
-- [Tastenkürzel](docs/guide/shortcuts.md)
-- [Häufige Fragen](docs/guide/faq.md)
+- [Install and first start](docs/guide/install.md)
+- [Projects and threads](docs/guide/threads.md)
+- [Chat, permissions and subagents](docs/guide/chat.md)
+- [Data and security](docs/guide/data-and-security.md)
+- [Keyboard shortcuts](docs/guide/shortcuts.md)
+- [FAQ](docs/guide/faq.md)
 
-[Alle Seiten](docs/README.md)
+[All pages](docs/README.md)
 
-## Mitarbeiten
+## Contributing
 
-Fehler und Wünsche gehören in die [Issues](https://github.com/MosesCommitsFraud/Crucible/issues). Wie du Crucible selbst baust und was vor einem Pull Request laufen muss, steht unter [Entwickeln](docs/development.md). Sicherheitslücken meldest du bitte [nicht öffentlich](SECURITY.md).
+Bugs and ideas belong in the [issues](https://github.com/MosesCommitsFraud/Crucible/issues). [Development](docs/development.md) explains how to build Crucible and what has to pass before a pull request. Please report security problems [privately](SECURITY.md).
 
-## Lizenz
+## License
 
-Crucible steht unter der [MIT-Lizenz](LICENSE). Auf wessen Arbeit es aufbaut, steht in der App unter **Einstellungen → Über → Open-Source-Lizenzen**.
+Crucible is under the [MIT License](LICENSE). The app lists the work it builds on under **Settings → About → Open source licenses**.
 
-Die Namen und Logos der Agenten gehören ihren Inhabern. Crucible gehört zu keinem von ihnen.
+The names and logos of the agents belong to their owners. Crucible is not affiliated with any of them.

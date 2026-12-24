@@ -1,37 +1,37 @@
-# Andere Rechner
+# Other computers
 
-Threads können auf einem anderen Rechner laufen, etwa einem Server. Sie stehen trotzdem im selben Fenster.
+Threads can run on another computer, such as a server. They still appear in the same window.
 
-![Drei Rechner und die Verteilung neuer Threads](../images/environments.webp)
+![Three computers and how new threads are spread across them](../images/environments.webp)
 
-## Einen Rechner hinzufügen
+## Add a computer
 
-Du brauchst einen SSH-Zugang mit Schlüssel. Crucible nutzt das `ssh` deines Systems mit deinen Einstellungen und fragt nie nach einem Passwort.
+You need SSH access with a key. Crucible uses your system's `ssh` with your settings and never asks for a password.
 
-1. Öffne Einstellungen › Umgebungen und wähle **Umgebung hinzufügen**.
-2. Gib die Adresse ein, zum Beispiel `anna@server`.
-3. Kennt Crucible den Rechner noch nicht, zeigt es seinen Fingerabdruck. Vergleiche ihn und bestätige.
-4. Crucible prüft den Rechner und richtet dort den Daemon ein.
+1. Open Settings › Environments and choose **Add environment**.
+2. Enter the address, for example `anna@server`.
+3. If Crucible does not know the computer yet, it shows its fingerprint. Compare it and confirm.
+4. Crucible checks the computer and sets up the daemon there.
 
-Hat der andere Rechner ein anderes System oder einen anderen Prozessor, installierst du Crucible dort selbst. Die Seite sagt es dir.
+If the other computer has a different system or processor, install Crucible there yourself. The page tells you when that is needed.
 
-Anbieter, Konten und Modelle sind die des anderen Rechners. Melde deine Agenten also auch dort an.
+Providers, accounts and models are those of the other computer, so sign in to your agents there as well.
 
-## Was dort anders ist
+## What is different there
 
-- Die Agenten arbeiten weiter, wenn die Verbindung abbricht. Crucible verbindet sich von selbst neu.
-- Nach einem Abbruch sagt ein Hinweis, welche Aktionen vielleicht nicht ankamen, etwa ein Commit oder Push.
-- Crucible öffnet keinen Port. Alles läuft über SSH.
-- Zeigt ein Rechner plötzlich einen anderen Schlüssel, verbindet Crucible nicht.
+- The agents keep working when the connection drops. Crucible reconnects by itself.
+- After a drop, a notice says which actions may not have arrived, such as a commit or push.
+- Crucible opens no port. Everything runs over SSH.
+- If a computer suddenly shows a different key, Crucible does not connect.
 
-Entfernst du einen Rechner, endet nur die Verbindung. Dort bleibt alles, wie es ist.
+Removing a computer only ends the connection. Everything on it stays as it is.
 
-## Lastverteilung
+## Load balancing
 
-Gibt es ein Projekt auf mehreren Rechnern, kann Crucible neue Threads dort starten, wo am meisten frei ist. Für jeden Rechner legst du fest, ob er bevorzugt wird oder nur auf deine Wahl hin arbeitet.
+If a project exists on several computers, Crucible can start new threads where the most capacity is free. For each computer you set whether it is preferred or only works when you choose it.
 
-## Maschinen und VMs
+## Machines and VMs
 
-![Ein Server mit Auslastung und seinen virtuellen Maschinen](../images/machines.webp)
+![A server with its load and its virtual machines](../images/machines.webp)
 
-Unter Einstellungen › Maschinen siehst du Auslastung und Zustand deiner Server. Du kannst sie per Wake-on-LAN aufwecken, herunterfahren und ihre virtuellen Maschinen starten. Agenten haben darauf keinen Zugriff, bis du ihn für jede Maschine erlaubst.
+Settings › Machines shows the load and state of your servers. You can wake them with Wake-on-LAN, shut them down and start their virtual machines. Agents have no access to this until you allow it for each machine.

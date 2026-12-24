@@ -1,80 +1,80 @@
-# 0011: Der Browser
+# 0011: The browser
 
-Stand 21.12.2026. Anlass: Plan 7.7, ein Browser, den der Nutzer und die Agenten gemeinsam bedienen.
+As of 21 December 2026. Reason: Plan 7.7, a browser that the user and the agents operate together.
 
-- **Entschieden** heißt: ausdrücklich gewünscht.
-- **Abgeleitet** heißt: daraus gefolgert. Darf ohne neue Grundsatzfrage angepasst werden.
+- **Decided** means: explicitly asked for.
+- **Derived** means: concluded from that. May be adjusted without a new question of principle.
 
-## Gestreamt, nicht eingebettet
+## Streamed, not embedded
 
-**Entschieden** (Plan 7.7): Der Daemon startet Chromium ohne Fenster und steuert es über CDP. Das Fenster zeigt die Bilder und schickt Maus und Tastatur zurück.
+**Decided** (Plan 7.7): The daemon starts Chromium without a window and controls it over CDP. The window shows the pictures and sends mouse and keyboard back.
 
-**Abgeleitet** aus Spike S4 ([Messungen](../measurements.md)): Vom Druck bis zum entpackten Bild vergehen lokal 8 ms in der Mitte und 24 ms bei 95 %, auch bei doppelter Pixeldichte. Das ist schnell genug, also gibt es keine eingebettete Engine für den lokalen Fall. Ein Weg für diesen Rechner, für Server und für Agenten.
+**Derived** from spike S4 ([measurements](../measurements.md)): From the press to the unpacked picture, 8 ms pass locally in the median and 24 ms at 95%, even at double pixel density. That is fast enough, so there is no embedded engine for the local case. One way for this computer, for servers and for agents.
 
-## Wo er läuft
+## Where it runs
 
-**Abgeleitet:**
+**Derived:**
 
-- Jedes Projekt hat einen Browser im Daemon des Rechners, auf dem seine Threads arbeiten. `localhost` meint deshalb immer den Rechner des Agenten, auch auf einem Server.
-- Jeder Browser hat sein eigenes Profil bei den Daten von Crucible, je Projekt. Anmeldungen bleiben bis zum nächsten Mal, mischen sich aber nicht zwischen Projekten.
-- Daneben gibt es Profile mit Namen und Inkognito. Ein Profil mit Namen gilt in allen Projekten; ohne eines bleibt es beim Profil des Projekts. Welches üblich ist, weiß der Daemon, weil auch Agenten es benutzen. Für einen Thread lässt sich im Menü ein anderes wählen. Inkognito wird gelöscht, sobald sein Browser anhält. Wer ein Profil entfernt oder leert, tut das auf allen verbundenen Rechnern, und der Eintrag verschwindet erst, wenn jeder gelöscht hat.
-- Crucible nimmt ein installiertes Chromium, Chrome oder Edge, oder das aus `CRUCIBLE_CHROMIUM`. Ist keins da, steht das im Tab.
-- Der Browser startet beim ersten Öffnen und läuft weiter, solange der Daemon läuft.
+- Every project has one browser in the daemon of the computer its threads work on. `localhost` therefore always means the computer of the agent, on a server too.
+- Every browser has its own profile with Crucible's data, per project. Sign-ins stay until the next time but do not mix between projects.
+- Besides that there are named profiles and incognito. A named profile applies in all projects; without one, it stays with the project's profile. The daemon knows which one is usual, because agents use it too. For one thread, another can be chosen in the menu. Incognito is deleted as soon as its browser stops. Removing or clearing a profile does so on all connected computers, and the entry only disappears once each has deleted it.
+- Crucible takes an installed Chromium, Chrome or Edge, or the one from `CRUCIBLE_CHROMIUM`. If there is none, the tab says so.
+- The browser starts when it is first opened and keeps running as long as the daemon runs.
 
-## Im Fenster
+## In the window
 
-**Abgeleitet:**
+**Derived:**
 
-- Ein Tab „Browser“ neben Änderungen, Dateien und Kontext. Oben Zurück, Vor, Neu laden (oder Stoppen, solange die Seite lädt), die Adresse und das Menü „Mehr“ mit neuem Tab, hartem Neuladen, Konsole, Erscheinungsbild, Zoom und dem Löschen von Cookies und Cache. Hat der Browser mehrere Tabs, stehen sie darunter.
-- Die Seite bekommt genau die Größe ihres Platzes und die Pixeldichte des Fensters, höchstens 2. Das Bild steht oben in der Mitte in Punkten der Seite, so ist ein Punkt im Bild derselbe Punkt in der Seite.
-- Eine Adresse ohne Schema wird für `localhost`, `127.0.0.1` und `*.localhost` zu `http://`, sonst zu `https://`. Was keine Adresse ist, geht an die Suchmaschine aus den Einstellungen, ohne Wahl an DuckDuckGo. Was kein Tab zeigen kann, etwa `mailto:`, öffnet sich nicht, und `javascript:` auch nicht: Ein eingefügtes Skript liefe sonst als die offene Seite.
-- Ein Druck auf die Seite gibt ihr die Tastatur. Text geht als Text hinein, andere Tasten mit ihren Namen im Web, Kürzel mit ihren Modifikatoren. Das Rad scrollt die Seite.
-- Bilder kommen als JPEG mit Qualität 80, wie in S4 gemessen.
-- Ist auf dem Rechner des Threads kein Chromium, Chrome oder Edge, bietet der Tab an, eine eigene Kopie zu laden. Erst auf Knopfdruck, nie von selbst, denn es sind gut 100 MB.
-- Geladen wird Chrome for Testing ohne Fenster in einer festen Version. Vor dem Entpacken wird die SHA-256 geprüft. Google veröffentlicht keine, deshalb sind sie aus den Downloads berechnet und mit dem MD5 aus Googles Speicher abgeglichen. Eine neue Version kommt mit einer neuen Version von Crucible.
-- Für Laden und Entpacken nutzt Crucible die Programme des Systems (`curl`, `tar` oder `unzip`), keine eigene HTTP-Bibliothek.
-- Warnungen und Fehler der Seite, auch fehlgeschlagene Anfragen, zählt ein Knopf in der Leiste, sobald es welche gibt. Er öffnet die Konsole unter der Seite. Eine neu geladene Seite fängt leer an. Was vor dem Zeigen kam, schickt Chromium nach. Einfache Logs zeigt das Fenster nicht, die Agenten bekommen sie mit `browser_console`.
-- Der Zoom geht von 25 bis 500 %, in den Stufen eines Browsers. Das Erscheinungsbild ist wie das System, hell oder dunkel. Beides gilt je Tab und bleibt beim Wechsel. Womit ein neuer Tab beginnt, steht in den Einstellungen auf der Seite „Browser“.
-- Links aus dem Chat und aus Terminals öffnen sich im Browser des Systems oder, wenn der Nutzer das einstellt, in einem neuen Tab neben dem Chat. Mit ⌘ oder Strg öffnen sie sich immer im System. Im Terminal genügt ein Klick, außer das Programm darin will die Maus.
-- Die Gerätesymbolleiste gibt der Seite eine eigene Größe: ein Gerät aus der Liste oder freie Maße von 240 bis 3840 Punkten. Die Seite steht dann in der Mitte vor einer etwas abgesetzten Fläche und wird verkleinert, bis sie ganz zu sehen ist.
-- Zoom macht die Seite in ihren eigenen Punkten kleiner und zeichnet sie entsprechend größer. Der Platz bleibt gefüllt, und Chromium zeichnet scharf bis zur doppelten Dichte.
-- Als Gerät aus der Liste hält sich die Seite für eins mit Berührung. Eine Seite ohne `viewport`-Angabe legt sich dann 980 Punkte breit an, wie auf einem echten Telefon.
-- Ein leerer Tab bietet die letzten Seiten des Projekts an und was der Thread gestartet hat. Diesen Verlauf hält das Fenster auf seinem Rechner, höchstens 50 Seiten je Projekt und ohne Name und Passwort in der Adresse. Inkognito und der eigene Browser eines Subagenten kommen nicht hinein.
-- Kommt eine Seite nicht, zeichnet das Fenster selbst, woran es lag, mit dem Fehlercode von Chromium und „Neu laden“.
-- Was eine Seite fragt (Hinweis, Ja oder Nein, eine Eingabe, das Verlassen, eine Anmeldung per HTTP, Dateien), steht im Fenster über der Seite, denn Chromium hat kein eigenes Fenster dafür. Schaut niemand zu oder wechselt der Nutzer den Tab, gilt es als abgelehnt, sonst stünde die Seite still. Name und Passwort einer Anmeldung gehen nur an diese Seite und werden nicht gespeichert.
-- Auswahllisten zeichnet das Fenster als eigenes Menü. In Rahmen mit eigenem Prozess und ab 2000 Einträgen bleibt es bei Chromium, dort hilft die Tastatur.
-- Kopieren in der Seite legt den Text in die Zwischenablage des Fensters, Einfügen nimmt ihn von dort. Die Zwischenablage auf dem Rechner des Browsers bleibt unberührt.
-- Dateien für eine Seite wählt der Nutzer auf seinem Rechner. Läuft der Browser woanders, reisen sie mit, zusammen höchstens 11 MB.
-- Einen Download legt der Browser auf seinem Rechner ab. Das Fenster fragt, wohin er soll, und holt ihn erst dann. Nicht geholte Downloads verschwinden nach einem Tag.
-- Ein kleiner Zeiger zeigt, wo ein Agent gerade drückt.
-- Zeigt das Panel den Browser nicht, kann er über dem Chat schweben: wenn ein Agent eine Seite öffnet (außer er sagt `background`), wenn sich das Panel über einer Seite schließt, oder über den Knopf in der Leiste. Die ersten beiden schaltet „Schwebende Vorschau automatisch anzeigen“ ab. Die Seite behält dabei ihre Größe und wird nur kleiner gezeichnet, und sie nimmt dort dieselben Eingaben. Wo und wie groß die Vorschau steht, gilt je Thread, bis das Fenster zugeht.
-- Ein Port, den ein Programm des Threads öffnet, öffnet sich in einem neuen Tab dieses Browsers und nicht im Browser des Systems. Dort wäre `localhost` dieser Rechner und nicht der des Threads.
-- Öffnet ein Agent einen Tab, sieht ihn das Fenster sofort in der Reihe der Tabs.
-- Den Titel einer Seite meldet die Seite selbst, sobald er sich ändert. Chromium meldet ihn nicht zuverlässig, wenn ein Skript ihn setzt.
-- Hat 15 Minuten lang weder ein Fenster einen Tab gezeigt noch ein Agent den Browser benutzt, hält er an. Beim nächsten Mal startet er wieder, mit dem Profil und also den Anmeldungen.
-- Bildschirmfotos und Aufnahmen der Agenten bleiben einen Tag.
+- A "Browser" tab next to changes, files and context. At the top are back, forward, reload (or stop, as long as the page loads), the address and the "More" menu with new tab, hard reload, console, appearance, zoom and clearing cookies and cache. If the browser has several tabs, they stand below.
+- The page gets exactly the size of its place and the pixel density of the window, at most 2. The picture stands at the top in the middle in points of the page, so a point in the picture is the same point in the page.
+- An address without a scheme becomes `http://` for `localhost`, `127.0.0.1` and `*.localhost`, otherwise `https://`. What is not an address goes to the search engine from the settings, to DuckDuckGo if none is chosen. What no tab can show, such as `mailto:`, does not open, and neither does `javascript:`: A pasted script would otherwise run as the open page.
+- Pressing the page gives it the keyboard. Text goes in as text, other keys with their names on the web, shortcuts with their modifiers. The wheel scrolls the page.
+- Pictures come as JPEG at quality 80, as measured in S4.
+- If there is no Chromium, Chrome or Edge on the computer of the thread, the tab offers to download a copy of its own. Only at the press of a button, never by itself, because it is a good 100 MB.
+- What is downloaded is Chrome for Testing without a window in a fixed version. Before unpacking, the SHA-256 is checked. Google publishes none, so they are calculated from the downloads and compared with the MD5 from Google's storage. A new version comes with a new version of Crucible.
+- For downloading and unpacking, Crucible uses the system's programs (`curl`, `tar` or `unzip`), no HTTP library of its own.
+- A button in the bar counts warnings and errors of the page, failed requests too, as soon as there are any. It opens the console below the page. A newly loaded page starts empty. Chromium sends afterwards what came before it was shown. The window does not show plain logs, agents get them with `browser_console`.
+- The zoom goes from 25 to 500%, in the steps of a browser. The appearance is like the system, light or dark. Both apply per tab and stay when switching. What a new tab starts with is in the settings on the "Browser" page.
+- Links from the chat and from terminals open in the system's browser or, if the user sets it so, in a new tab next to the chat. With ⌘ or Ctrl they always open in the system. In the terminal, one click is enough, unless the program in it wants the mouse.
+- The device toolbar gives the page a size of its own: a device from the list or free dimensions from 240 to 3840 points. The page then stands in the middle in front of a slightly set-off surface and is scaled down until all of it can be seen.
+- Zoom makes the page smaller in its own points and draws it correspondingly larger. The place stays filled, and Chromium draws sharply up to double density.
+- As a device from the list, the page takes itself for one with touch. A page without a `viewport` tag then lays itself out 980 points wide, as on a real phone.
+- An empty tab offers the last pages of the project and what the thread has started. The window keeps this history on its computer, at most 50 pages per project and without a name and password in the address. Incognito and a subagent's own browser do not go into it.
+- If a page does not come, the window itself draws what the reason was, with Chromium's error code and "Reload".
+- What a page asks (notice, yes or no, an input, leaving, a sign-in over HTTP, files) stands in the window over the page, because Chromium has no window of its own for it. If nobody is watching or the user switches the tab, it counts as declined, otherwise the page would stand still. Name and password of a sign-in only go to this page and are not saved.
+- The window draws select lists as a menu of its own. In frames with a process of their own and from 2000 entries on, it stays with Chromium, there the keyboard helps.
+- Copying in the page puts the text on the window's clipboard, pasting takes it from there. The clipboard on the browser's computer stays untouched.
+- The user picks files for a page on their computer. If the browser runs elsewhere, they travel along, together at most 11 MB.
+- The browser puts a download on its computer. The window asks where it should go and only then fetches it. Downloads that are not fetched disappear after a day.
+- A small pointer shows where an agent is pressing right now.
+- If the panel does not show the browser, it can float over the chat: when an agent opens a page (unless it says `background`), when the panel closes over a page, or with the button in the bar. "Auto-show floating preview" turns the first two off. The page keeps its size and is only drawn smaller, and it takes the same input there. Where and how large the preview stands applies per thread until the window closes.
+- A port that a program of the thread opens opens in a new tab of this browser and not in the system's browser. There, `localhost` would be this computer and not the one of the thread.
+- If an agent opens a tab, the window sees it in the row of tabs right away.
+- The page itself reports its title as soon as it changes. Chromium does not report it reliably when a script sets it.
+- If for 15 minutes no window has shown a tab and no agent has used the browser, it stops. Next time it starts again, with the profile and therefore the sign-ins.
+- Screenshots and recordings of the agents stay for a day.
 
-## Agenten
+## Agents
 
-**Entschieden** (Plan 7.7): Agenten öffnen, lesen, klicken, tippen, warten, führen Skripte aus und machen Bildschirmfotos. Solange du steuerst, wartet der Agent.
+**Decided** (Plan 7.7): Agents open, read, click, type, wait, run scripts and take screenshots. As long as you are in control, the agent waits.
 
-**Abgeleitet:**
+**Derived:**
 
-- Die Werkzeuge sind eine eigene Gruppe „Browser“ der Werkzeuge von Crucible und aus, bis der Nutzer sie einschaltet. Sie klicken und tippen, und das im Profil des Projekts, also mit den Anmeldungen des Nutzers dort. Das Einschalten ist die Freigabe dafür. Der Schalter steht auf der Seite „Browser“ der Einstellungen, und ein Projekt kann es anders halten.
-- Agenten arbeiten im selben Browser, den der Nutzer neben dem Chat sieht. Jeder Schritt ist dort zu sehen, und der Nutzer kann jederzeit eingreifen.
-- `browser_read` gibt Titel, Adresse, Text und nummerierte Elemente. `browser_click` und `browser_type` nehmen diese Nummern und drücken wie mit der Maus. Die Nummern gelten bis zum nächsten Lesen.
-- `browser_go` führt einen offenen Tab woandershin, `browser_close` schließt ihn. `browser_act` kann, was eine Hand sonst noch tut: zeigen, eine Taste drücken, scrollen, in einem Menü wählen, ziehen und Dateien in ein Feld legen.
-- Ein Dialog der Seite hält den Agenten nicht auf. Er erfährt den Text und antwortet mit `browser_dialog`. Vorher tut kein Werkzeug etwas in diesem Tab. Schaut jemand zu, kann auch der Nutzer antworten. Eine Anmeldung beantwortet nur der Nutzer.
-- `browser_view` gibt einem Tab eine Größe und helle oder dunkle Farben. Zeigt ihn ein Fenster, ändert sich dort dieselbe Einstellung, die auch der Nutzer hat. Sonst gilt es, bis ein Fenster den Tab zeigt und sie übernimmt.
-- An Tabs, die Agenten benutzt haben, bleibt Crucible angeschlossen, damit ein Dialog auch dann wartet, wenn gerade kein Werkzeug läuft.
-- Ohne Angabe nimmt ein Werkzeug den Tab, den die Agenten des Projekts zuletzt benutzt haben.
-- `browser_console` gibt Warnungen, Fehler, nicht gefangene Ausnahmen und fehlgeschlagene Anfragen seit dem Laden. Chromium hebt sie auf, bis jemand fragt. Einfache Logs von vorher hebt es nicht immer auf.
-- Ein Bildschirmfoto landet als PNG bei den Daten von Crucible. Der Agent bekommt den Pfad und sieht es mit seinem eigenen Werkzeug für Bilder an.
-- `browser_record_start` und `browser_record_stop` machen ein Video von einem Tab, mit dem Zeiger des Agenten. Das Video entsteht in einer zweiten, unsichtbaren Seite desselben Chromium, also ohne weiteres Programm. Es liegt bei den Bildschirmfotos, verschwindet mit ihnen und wird höchstens 50 MiB groß. Auf Wunsch zeigt es auch gedrückte Tasten und Mausklicks, die des Nutzers ebenso. Was in ein Passwortfeld, einen Rahmen oder ein Element der Seite mit eigenem Namen geht, zeigt es nie, denn dort ist die Art des Feldes nicht sicher zu erkennen. Bildrate (30 oder 60) und Anzeigen gelten für den Rechner, auf dem der Browser läuft.
-- „Steuerung übernehmen“ steht in der Leiste, sobald die Gruppe eingeschaltet ist. Solange du steuerst, wartet jedes Werkzeug bis zu einer Minute und sagt dem Agenten dann, dass du steuerst.
-- Selbstständig sind hier Threads, die ein anderer Agent gestartet hat: Subagenten und Arbeiter eines Teams. Sie bekommen einen eigenen Browser mit leerem, temporärem Profil. Es verschwindet, wenn der Browser anhält. Das Fenster zeigt ihnen diesen Browser und sagt, dass deine Anmeldungen fehlen.
-- Der Schalter „Anmeldungen im Browser teilen“ auf derselben Seite gibt auch ihnen den Browser des Projekts. Er ist aus, bis du ihn einschaltest. Das ist die ausdrückliche Freigabe aus Plan 7.7.
+- The tools are a group of their own, "Browser", among Crucible's tools and off until the user turns them on. They click and type, and that in the project's profile, so with the user's sign-ins there. Turning them on is the approval for it. The switch is on the "Browser" page of the settings, and a project can handle it differently.
+- Agents work in the same browser the user sees next to the chat. Every step can be seen there, and the user can step in at any time.
+- `browser_read` gives title, address, text and numbered elements. `browser_click` and `browser_type` take these numbers and press as with the mouse. The numbers are valid until the next read.
+- `browser_go` takes an open tab somewhere else, `browser_close` closes it. `browser_act` can do what else a hand does: point, press a key, scroll, choose in a menu, drag and put files into a field.
+- A dialog of the page does not hold up the agent. It learns the text and answers with `browser_dialog`. Before that, no tool does anything in this tab. If someone is watching, the user can answer too. Only the user answers a sign-in.
+- `browser_view` gives a tab a size and light or dark colors. If a window shows it, the same setting changes there that the user has too. Otherwise it applies until a window shows the tab and takes it over.
+- Crucible stays attached to tabs that agents have used, so that a dialog waits even when no tool is running.
+- Without anything specified, a tool takes the tab that the project's agents used last.
+- `browser_console` gives warnings, errors, uncaught exceptions and failed requests since loading. Chromium keeps them until someone asks. It does not always keep plain logs from before.
+- A screenshot lands as a PNG with Crucible's data. The agent gets the path and looks at it with its own tool for images.
+- `browser_record_start` and `browser_record_stop` make a video of a tab, with the agent's pointer. The video is made in a second, invisible page of the same Chromium, so without another program. It lies with the screenshots, disappears with them and becomes at most 50 MiB large. If wanted, it also shows pressed keys and mouse clicks, the user's as well. What goes into a password field, a frame or an element of the page with a name of its own is never shown, because there the kind of field cannot be recognized for sure. Frame rate (30 or 60) and displays apply to the computer the browser runs on.
+- "Take control" stands in the bar as soon as the group is turned on. As long as you are in control, every tool waits up to a minute and then tells the agent that you are in control.
+- Independent here are threads that another agent has started: subagents and workers of a team. They get a browser of their own with an empty, temporary profile. It disappears when the browser stops. The window shows them this browser and says that your sign-ins are missing.
+- The switch "Share logins in the browser" on the same page gives them the project's browser too. It is off until you turn it on. That is the explicit approval from Plan 7.7.
 
-## Offen
+## Open
 
-- Nichts aus Plan 7.7.
+- Nothing from Plan 7.7.

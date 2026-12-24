@@ -1,47 +1,47 @@
-# Pull Requests und Issues
+# Pull requests and issues
 
-Crucible zeigt die Pull Requests und Issues aller Projekte. Die Wege dorthin stehen unten in der Projektleiste.
+Crucible shows the pull requests and issues of all projects. You get there from the bottom of the project bar.
 
-## Einrichten
+## Set up
 
-Crucible nutzt die Kommandozeile deines Hosters und deren Anmeldung.
+Crucible uses your host's command line tool and its sign-in.
 
-| Hoster | Programm | Anmelden |
+| Host | Program | Sign in |
 |---|---|---|
 | GitHub | [`gh`](https://cli.github.com/) | `gh auth login` |
 | GitLab | [`glab`](https://gitlab.com/gitlab-org/cli) | `glab auth login` |
-| Azure DevOps | [`az`](https://learn.microsoft.com/cli/azure/install-azure-cli) mit `az extension add --name azure-devops` | `az login` |
+| Azure DevOps | [`az`](https://learn.microsoft.com/cli/azure/install-azure-cli) with `az extension add --name azure-devops` | `az login` |
 
-Ob alles gefunden wurde, zeigt Einstellungen › Versionskontrolle & Issues. Für GitHub kannst du dort statt `gh` auch ein Token hinterlegen.
+Settings › Source control & issues shows whether everything was found. For GitHub you can also store a token there instead of using `gh`.
 
-## Die Liste
+## The list
 
-![Pull Requests, oben die Gruppe „Braucht dich“](../images/pull-requests.webp)
+![Pull requests with the group "Needs you" at the top](../images/pull-requests.webp)
 
-Zuoberst steht **Braucht dich** mit dem Grund in der Zeile: Konflikte, fehlgeschlagene Checks, ein angefragtes Review oder „Bereit zum Mergen“. Zeigst du auf die Zeile, erscheint der passende Knopf.
+**Needs you** comes first, with the reason in each row: conflicts, failed checks, a requested review or "Ready to merge". Point at a row to see the matching button.
 
-## Ein Pull Request
+## A pull request
 
-![Beschreibung, Reviewer, Checks und Verlauf eines Pull Requests](../images/pull-request.webp)
+![Description, reviewers, checks and activity of a pull request](../images/pull-request.webp)
 
-Ein Satz unter dem Titel sagt, wie es steht. Darunter liegen Zusammenfassung, Verlauf, Code und Checks. Du kannst Zeilen kommentieren, ein Review abgeben, den Branch auschecken und mergen.
+One sentence below the title says where it stands. Below it are the summary, timeline, code and checks. You can comment on lines, submit a review, check out the branch and merge.
 
-Kam seit dem Laden ein Commit dazu, lehnt GitHub den Merge ab. So mergst du nie etwas, das du nicht gesehen hast.
+If a commit was added since the page loaded, GitHub refuses the merge. So you never merge something you have not seen.
 
-## Review-Leitfaden
+## Review guide
 
-![Ein Leitfaden erklärt die Änderung in Halten](../images/review-guide.webp)
+![A guide explains the change in steps](../images/review-guide.webp)
 
-Bei großen Änderungen kann ein Agent einen Rundgang schreiben. Er erklärt den Code in Lesereihenfolge und nennt die Stellen, die du entscheiden musst. Du schaltest ihn unter Einstellungen › Versionskontrolle & Issues ein. Er ist noch eine Beta und verbraucht Kontingent.
+For large changes, an agent can write a tour. It explains the code in reading order and names the places you have to decide on. Turn it on under Settings › Source control & issues. It is still a beta and uses quota.
 
 ## Issues
 
-![Ein Issue mit Beschreibung und Kommentaren](../images/issue.webp)
+![An issue with its description and comments](../images/issue.webp)
 
-**Daran arbeiten** beginnt einen Thread mit dem Issue als Aufgabe.
+**Work on this** starts a thread with the issue as its task.
 
-## Posteingang
+## Inbox
 
-![Der Posteingang mit einer Review-Anfrage, einer Erwähnung und einem fehlgeschlagenen Check](../images/inbox.webp)
+![The inbox with a review request, a mention and a failed check](../images/inbox.webp)
 
-Hier stehen deine Benachrichtigungen von GitHub. Du filterst sie nach Art oder Repository und erledigst sie einzeln oder alle zusammen.
+Your GitHub notifications are here. Filter them by kind or repository, and clear them one by one or all at once.

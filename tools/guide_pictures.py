@@ -1,4 +1,4 @@
-"""Draws the pictures of the README and the guide from the made-up scenes of the window, in German.
+"""Draws the pictures of the README and the guide from the made-up scenes of the window, in English.
 
     cargo build -p crucible-desktop
     python tools/guide_pictures.py [<name> ...]
@@ -18,37 +18,37 @@ ROOT = Path(__file__).parent.parent
 OUT = ROOT / "docs/images"
 SIZE = "1340x840"
 
-# The picture, the scene, and the theme behind it.
+# The picture, the scene, and the theme it is drawn in. Each has a picture behind the window.
 PICTURES = {
-    "crucible": ("harbor-pill-agents", "carina"),
-    "willkommen": ("harbor-welcome", "crucible"),
-    "anbieter": ("harbor-providers", "crucible"),
+    "crucible": ("harbor-pill-agents", "cloudbreaker"),
+    "welcome": ("harbor-welcome", "alpenglow"),
+    "providers": ("harbor-providers", "iris"),
     "threads": ("harbor-rail-icons", "cloudbreaker"),
-    "neuer-thread": ("harbor-new", "crucible"),
-    "mehrere-modelle": ("several-models", "crucible"),
-    "modelle": ("harbor-models", "crucible"),
-    "diktieren": ("voice-recording", "aurora"),
-    "freigabe": ("harbor-approval", "carina"),
-    "frage": ("harbor-question", "carina"),
-    "subagenten": ("harbor-subagents", "carina"),
-    "aenderungen": ("harbor-diff-split", "crucible"),
-    "committen": ("harbor-details-git", "crucible"),
+    "new-thread": ("harbor-new", "aurora"),
+    "several-models": ("several-models", "ember"),
+    "models": ("harbor-models", "grove"),
+    "dictation": ("voice-recording", "aurora"),
+    "approval": ("harbor-approval", "alpenglow"),
+    "question": ("harbor-question", "iris"),
+    "subagents": ("harbor-subagents", "cloudbreaker"),
+    "changes": ("harbor-diff-split", "cloudbreaker"),
+    "commit": ("harbor-details-git", "alpenglow"),
     "pull-requests": ("harbor-pulls-page", "iris"),
     "pull-request": ("harbor-pull-page", "iris"),
-    "leitfaden": ("harbor-pull-guide", "crucible"),
-    "issue": ("harbor-issue", "crucible"),
-    "posteingang": ("inbox", "crucible"),
-    "dateien": ("harbor-file", "crucible"),
-    "terminal": ("terminal", "crucible"),
-    "browser": ("browser", "crucible"),
-    "nutzung": ("harbor-usage-limits", "crucible"),
-    "umgebungen": ("environments-balance", "crucible"),
-    "maschinen": ("hosts", "crucible"),
-    "worktrees": ("storage", "crucible"),
-    "darstellung": ("harbor-settings", "crucible"),
-    "tastenkuerzel": ("harbor-keys", "crucible"),
-    "befehle": ("harbor-palette", "crucible"),
-    "lizenzen": ("licenses", "crucible"),
+    "review-guide": ("harbor-pull-guide", "rose"),
+    "issue": ("harbor-issue", "graphite"),
+    "inbox": ("inbox", "aurora"),
+    "files": ("harbor-file", "graphite"),
+    "terminal": ("terminal", "ember"),
+    "browser": ("browser", "alpenglow"),
+    "usage": ("harbor-usage-limits", "aurora"),
+    "environments": ("environments-balance", "andromeda"),
+    "machines": ("hosts", "graphite"),
+    "worktrees": ("storage", "grove"),
+    "appearance": ("harbor-settings", "cloudbreaker"),
+    "shortcuts": ("harbor-keys", "iris"),
+    "commands": ("harbor-palette", "aurora"),
+    "licenses": ("licenses", "graphite"),
 }
 
 # One window in four themes, on one picture.
@@ -64,7 +64,7 @@ def draw(scene: str, theme: str) -> Image.Image:
         call += ["--snap", png]
         # Its own data folder, so that nothing of whoever draws gets into a picture.
         env = {"RUST_MIN_STACK": str(16 << 20)} | os.environ
-        env |= {"CRUCIBLE_DEMO_LANGUAGE": "de", "CRUCIBLE_DEMO_THEME": theme, "CRUCIBLE_DATA": folder}
+        env |= {"CRUCIBLE_DEMO_LANGUAGE": "en", "CRUCIBLE_DEMO_THEME": theme, "CRUCIBLE_DATA": folder}
         subprocess.run(call, env=env, check=True, cwd=folder, capture_output=True, timeout=60)
         with Image.open(png) as picture:
             return picture.convert("RGB")

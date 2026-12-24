@@ -1,25 +1,25 @@
-# Installieren und erster Start
+# Install and first start
 
-## Herunterladen
+## Download
 
-Die Pakete hängen an der [neuesten Version](https://github.com/MosesCommitsFraud/Crucible/releases/latest).
+The packages are attached to the [latest release](https://github.com/MosesCommitsFraud/Crucible/releases/latest).
 
-| System | Datei |
+| System | File |
 |---|---|
-| Windows (x64) | `…-setup.exe`, oder das Archiv `.zip` ohne Installation |
+| Windows (x64) | `…-setup.exe`, or the `.zip` archive without an installer |
 | macOS (Apple Silicon) | `….app.zip` |
-| Linux (x64) | `….AppImage`, `.deb` oder das Archiv `.tar.gz` |
+| Linux (x64) | `….AppImage`, `.deb`, or the `.tar.gz` archive |
 
-Für andere Systeme kannst du Crucible [selbst bauen](../development.md#bauen).
+For other systems you can [build Crucible yourself](../development.md#build).
 
-## Warnung beim ersten Start
+## Warning on the first start
 
-Die Pakete sind nicht mit einem Zertifikat von Microsoft oder Apple signiert. Deshalb warnen beide Systeme:
+The packages are not signed with a certificate from Microsoft or Apple, so both systems warn you:
 
-- **Windows:** Wähle „Weitere Informationen“ und dann „Trotzdem ausführen“.
-- **macOS:** Gib die App unter Systemeinstellungen › Datenschutz & Sicherheit frei.
+- **Windows:** Choose "More info", then "Run anyway".
+- **macOS:** Allow the app under System Settings › Privacy & Security.
 
-Ob eine Datei unverändert ist, zeigt der Vergleich mit `SHA256SUMS` aus derselben Version:
+To check that a file is unchanged, compare it with `SHA256SUMS` from the same release:
 
 ```powershell
 Get-FileHash .\crucible-desktop-windows-x86_64-setup.exe
@@ -29,25 +29,25 @@ Get-FileHash .\crucible-desktop-windows-x86_64-setup.exe
 sha256sum crucible-desktop-linux-x86_64.AppImage
 ```
 
-## Erster Start
+## First start
 
-![Die Willkommensseite mit gefundenen Agenten und der Suche nach Projekten](../images/welcome.webp)
+![The welcome page with the agents it found and the search for projects](../images/welcome.webp)
 
-1. Crucible zeigt, welche [Agenten](agents.md) es gefunden hat. Fehlt einer, richtest du ihn hier ein.
-2. **Meine Projekte finden** liest auf Wunsch den Verlauf von Claude Code und Codex und schlägt die Ordner vor, in denen du gearbeitet hast.
-3. **Starten** öffnet das Fenster. Mit dem Plus in der Projektleiste fügst du weitere Projekte hinzu.
+1. Crucible shows which [agents](agents.md) it found. If one is missing, you can set it up here.
+2. **Find my projects** reads the history of Claude Code and Codex, if you want, and suggests the folders you worked in.
+3. **Start** opens the window. Add more projects with the plus in the project bar.
 
-Die Seite erreichst du später unter Einstellungen › Über.
+You can return to this page under Settings › About.
 
-Bevor ein Agent zum ersten Mal in einem Ordner arbeitet, fragt Crucible, ob du ihm vertraust. Der Agent liest und ändert dort Dateien und übernimmt Einstellungen, die darin liegen.
+Before an agent works in a folder for the first time, Crucible asks whether you trust it. The agent reads and changes files there and uses the settings stored in that folder.
 
 ## Updates
 
-Crucible sucht kurz nach dem Start und danach alle vier Stunden nach einer neuen Version. Es installiert nichts von selbst.
+Crucible looks for a new version shortly after it starts and then every four hours. It never installs anything by itself.
 
-| Paket | Was beim Update passiert |
+| Package | What happens on an update |
 |---|---|
-| Setup für Windows, AppImage | Crucible ersetzt sich auf Knopfdruck. Vor dem Neustart fragt es. |
-| alle anderen | Crucible sagt Bescheid und öffnet die Seite der neuen Version. |
+| Windows setup, AppImage | Crucible replaces itself when you press the button. It asks before it restarts. |
+| all others | Crucible tells you and opens the page of the new version. |
 
-Agenten und Terminals laufen dabei weiter. Neue Versionen der Agenten zeigt Einstellungen › Anbieter.
+Agents and terminals keep running. New versions of the agents are listed under Settings › Providers.

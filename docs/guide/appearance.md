@@ -1,25 +1,25 @@
-# Aussehen
+# Appearance
 
-Alles hier steht unter Einstellungen › Darstellung.
+Everything here is under Settings › Appearance.
 
-![Die Seite Darstellung mit Farbschema und Themes](../images/appearance.webp)
+![The Appearance page with color scheme and themes](../images/appearance.webp)
 
 ## Themes
 
-Es gibt ein helles und ein dunkles Theme ohne Bild. Zwölf weitere liegen als Glas über einem gerasterten Bild: Cloudbreaker Evening und Cloudbreaker Bright, Alpenglow, Ember, Rose, Iris, Aurora, Grove, Carina, Andromeda, Keyhole und Graphite.
+There is one light and one dark theme without a picture. Twelve more are glass over a dithered picture: Cloudbreaker Evening and Cloudbreaker Bright, Alpenglow, Ember, Rose, Iris, Aurora, Grove, Carina, Andromeda, Keyhole and Graphite.
 
-![Dasselbe Fenster in vier Themes: Alpenglow, Aurora, Ember und Cloudbreaker](../images/themes.webp)
+![The same window in four themes: Alpenglow, Aurora, Ember and Cloudbreaker](../images/themes.webp)
 
-Ein Klick zeigt ein Theme sofort. Folgt Crucible dem System, wählst du je eines für hell und dunkel.
+One click shows a theme right away. If Crucible follows the system, you choose one for light and one for dark.
 
-## Eigene Themes
+## Your own themes
 
-- **Theme erstellen** macht aus zwei Farben ein ganzes Theme.
-- **Theme hinzufügen** nimmt eine Datei oder sucht unter den Themes für VS Code auf [Open VSX](https://open-vsx.org).
+- **Create theme** turns two colors into a whole theme.
+- **Add theme** takes a file or searches the VS Code themes on [Open VSX](https://open-vsx.org).
 
-## Schrift, Größe und Ruhe
+## Font, size and calm
 
-- `Strg++` und `Strg+-` ändern die Größe, `Strg+0` setzt sie zurück.
-- Schriften für Oberfläche, Nachrichten, Code und Terminal wählst du einzeln.
-- „Deckkraft von Glas“ macht Menüs und Dialoge fester.
-- Verlangt dein System mehr Kontrast oder weniger Transparenz, zeigt Crucible kein Bild. Weniger Bewegung übernimmt es ebenso.
+- `Ctrl++` and `Ctrl+-` change the size, `Ctrl+0` resets it.
+- You choose the fonts for the interface, messages, code and terminal separately.
+- "Glass opacity" makes menus and dialogs more solid.
+- If your system asks for more contrast or less transparency, Crucible shows no picture. It also follows the setting for less motion.

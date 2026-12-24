@@ -1,52 +1,52 @@
-# 0013: Zwei Backends, Rust und Blood
+# 0013: Two backends, Rust and Blood
 
-**Entscheidung vom 23.12.2026:** Das Backend in Blood kommt auf `main` und steht dort neben dem in Rust. Es wird im eigenen Alltag benutzt, denn nur so zeigt sich, ob es taugt. Was es kann und wie man es baut, steht in [blood.md](../blood.md).
+**Decision of 23 December 2026:** The backend in Blood comes to `main` and stands there next to the one in Rust. It is used in our own daily work, because only that shows whether it is any good. What it can do and how to build it is in [blood.md](../blood.md).
 
-- **Das Backend in Rust bleibt.** Pakete, macOS, Linux, Updates und CI benutzen weiter nur dieses. Es ist der Rückweg und der Maßstab, an dem die Vergleiche das andere messen.
-- **Jedes hat eigene Daten.** Threads des einen erscheinen im anderen nicht.
-- **Beide sagen dasselbe.** Ändert sich etwas am Protokoll oder daran, was der Daemon tut, dann in beiden. Sonst stimmt die Fassung in Blood nicht mehr.
-- **Bekannt und in Kauf genommen:** Blood ist vor 1.0, Windows gilt dort als experimentell, die Prüfung der Speichersicherheit hat Lücken. In ausgelieferte Pakete kommt es deshalb erst nach einer eigenen Entscheidung.
+- **The backend in Rust stays.** Packages, macOS, Linux, updates and CI keep using only this one. It is the way back and the yardstick by which the comparisons measure the other.
+- **Each has its own data.** Threads of one do not appear in the other.
+- **Both say the same.** If something changes in the protocol or in what the daemon does, then in both. Otherwise the version in Blood is no longer right.
+- **Known and accepted:** Blood is before 1.0, Windows counts as experimental there, the check for memory safety has gaps. It therefore only goes into shipped packages after a decision of its own.
 
-Entschieden wird danach, ob ein bis zwei Wochen Alltag ohne Datenverlust und Hänger vergehen, auch mit Codex, Freigaben und langen Läufen.
+The decision depends on whether one to two weeks of daily use pass without data loss and hangs, also with Codex, approvals and long runs.
 
-## Die Entscheidung davor
+## The decision before it
 
-Was folgt, galt vom 22. bis zum 23.12.2026 und nennt die Gründe von damals.
+What follows applied from 22 to 23 December 2026 and gives the reasons from back then.
 
-Stand 22.12.2026. Gehört zu [Plan, Abschnitt 5](../plan.md#5-blood) und [Issue 11](https://github.com/MosesCommitsFraud/Crucible/issues/11).
+As of 22 December 2026. Belongs to [Plan, section 5](../plan.md#5-blood) and [issue 11](https://github.com/MosesCommitsFraud/Crucible/issues/11).
 
-**Entscheidung:** Das Backend entsteht vollständig in Rust. Blood ist zurückgestellt, aber nicht gestrichen: Später sind Versuche in Dev-Builds vorgesehen. Was ausgeliefert wird und im Alltag läuft, muss sicher sein und enthält deshalb kein Blood.
+**Decision:** The backend is written entirely in Rust. Blood is put off but not dropped: Later, trials in dev builds are planned. What is shipped and runs in daily use must be safe and therefore contains no Blood.
 
-**Für die Arbeit heißt das:** Nichts wartet auf Blood. Was dafür vorgesehen war, kann sofort in Rust gebaut werden.
+**For the work this means:** Nothing waits for Blood. What was planned for it can be built in Rust right away.
 
-## Warum
+## Why
 
-Grundlage sind Doku und Repository von Blood 0.0.19, der ersten öffentlichen Version vom 22.12.2026. Mit Blood gebaut oder gemessen wurde nichts.
+The basis is the documentation and repository of Blood 0.0.19, the first public version of 22 December 2026. Nothing was built or measured with Blood.
 
-| Frage | Stand |
+| Question | Status |
 |---|---|
-| Lizenz | MIT |
-| Linux x64 | fertiges Paket, braucht Clang ab Version 16 |
-| Windows x64 | experimentell, kein fertiges Paket. Der erste Compiler muss auf einem anderen System erzeugt werden |
-| Dateien, JSON, Pipes, Threads, SQLite | laut Doku vorhanden, SQLite als eigener Nachbau |
-| Speichersicherheit | Die Prüfung hat laut Projekt bekannte Lücken und lässt manche unsicheren Programme durch |
-| Kryptografie und TLS | ungeprüft, laut Projekt nicht für den Produktiveinsatz |
-| Stabilität | keine Rückwärtskompatibilität vor 1.0 |
-| Reproduzierbar bauen | Version lässt sich festlegen, die Builds des Compilers sind nicht bytegenau gleich |
+| License | MIT |
+| Linux x64 | finished package, needs Clang from version 16 |
+| Windows x64 | experimental, no finished package. The first compiler must be made on another system |
+| Files, JSON, pipes, threads, SQLite | available according to the documentation, SQLite as its own reimplementation |
+| Memory safety | According to the project, the check has known gaps and lets some unsafe programs through |
+| Cryptography and TLS | unaudited, according to the project not for production use |
+| Stability | no backward compatibility before 1.0 |
+| Reproducible builds | The version can be pinned, the builds of the compiler are not identical byte for byte |
 
-Dazu kommt: Der Nutzungs-Scan, der als erster Versuch gedacht war, läuft schon in Rust. Die [Messungen](../measurements.md) zeigen keine Stelle, die eine andere Sprache schneller machen würde. Langsam sind dort vor allem gestartete Prozesse.
+In addition: The usage scan that was meant as the first trial already runs in Rust. The [measurements](../measurements.md) show no place that another language would make faster. What is slow there is mostly started processes.
 
-Aus demselben Grund kommt auch keine andere zweite Sprache dazu, etwa Zig.
+For the same reason, no other second language is added either, such as Zig.
 
-## Wann wieder hinschauen
+## When to look again
 
-**Versuch in einem Dev-Build,** wenn beides zutrifft:
+**A trial in a dev build,** if both are true:
 
-1. Es gibt ein offizielles Paket für Windows x64.
-2. Es gibt eine abgegrenzte Rechenarbeit, an der sich Blood mit der Rust-Version vergleichen lässt.
+1. There is an official package for Windows x64.
+2. There is a self-contained piece of computation on which Blood can be compared with the Rust version.
 
-**In einer ausgelieferten Version** erst nach einer eigenen Entscheidung, und nur wenn zusätzlich gilt:
+**In a shipped version** only after a decision of its own, and only if in addition:
 
-1. Die bekannten Lücken bei der Speichersicherheit sind geschlossen.
-2. Es gibt stabile Versionen, die bestehenden Code nicht mehr brechen.
-3. Der Versuch zeigt einen messbaren Vorteil gegenüber Rust.
+1. The known gaps in memory safety are closed.
+2. There are stable versions that no longer break existing code.
+3. The trial shows a measurable advantage over Rust.

@@ -1,39 +1,39 @@
-# Agenten einrichten
+# Set up agents
 
-Crucible bringt keinen Agenten mit. Es steuert die Programme auf deinem Rechner, mit deren Anmeldung, Einstellungen und Limits.
+Crucible does not come with an agent. It runs the programs on your computer, with their sign-in, settings and limits.
 
-| Agent | Befehl | Einrichten in Crucible |
+| Agent | Command | Set up in Crucible |
 |---|---|---|
-| Claude Code | `claude` | ja |
-| Codex | `codex` | ja |
-| Antigravity | `agy` | ja |
-| OpenCode | `opencode` | nach Anleitung des Herstellers |
-| fx | `fx` | nach Anleitung des Herstellers |
-| Grok Build | `grok` | nach Anleitung des Herstellers |
-| Kiro | `kiro-cli` | nach Anleitung des Herstellers |
-| Muse Code | `muse` | nach Anleitung des Herstellers |
-| Pi | `pi` | nach Anleitung des Herstellers |
+| Claude Code | `claude` | yes |
+| Codex | `codex` | yes |
+| Antigravity | `agy` | yes |
+| OpenCode | `opencode` | follow the maker's instructions |
+| fx | `fx` | follow the maker's instructions |
+| Grok Build | `grok` | follow the maker's instructions |
+| Kiro | `kiro-cli` | follow the maker's instructions |
+| Muse Code | `muse` | follow the maker's instructions |
+| Pi | `pi` | follow the maker's instructions |
 
-![Die Seite Anbieter mit Codex und Claude Code](../images/providers.webp)
+![The Providers page with Codex and Claude Code](../images/providers.webp)
 
-## Einen Agenten hinzufügen
+## Add an agent
 
-1. Öffne Einstellungen › Anbieter.
-2. Ist das Programm installiert, steht es schon in der Liste. Sonst wähle **Anbieter hinzufügen**.
-3. Melde dich an. Die Anmeldung macht das Programm des Agenten selbst, Crucible liest dabei nicht mit.
+1. Open Settings › Providers.
+2. If the program is installed, it is already in the list. Otherwise choose **Add provider**.
+3. Sign in. The agent's own program handles the sign-in, and Crucible does not read along.
 
-Findet Crucible ein Programm nicht, trägst du seinen Pfad auf der Seite des Anbieters unter „Laufzeit“ ein.
+If Crucible cannot find a program, enter its path on the provider's page under "Runtime".
 
-## Mehrere Konten
+## Several accounts
 
-Füge denselben Anbieter noch einmal hinzu und gib ihm einen Namen, etwa „Arbeit“. Jedes Konto hat eine eigene Anmeldung und eigene Limits. Welches ein Thread nutzt, wählst du dort, wo auch das Modell steht.
+Add the same provider again and give it a name, such as "Work". Each account has its own sign-in and its own limits. You choose which one a thread uses in the same place as the model.
 
-## Wenn ein Limit erreicht ist
+## When you reach a limit
 
-Unter Einstellungen › Threads legst du fest, was dann geschieht:
+Settings › Threads decides what happens then:
 
-- **Nach Nutzungslimits fortsetzen:** Der Thread arbeitet weiter, sobald das Limit neu beginnt.
-- **Bis zum Zurücksetzen der Limits zurückstellen:** Der Thread verschwindet so lange aus der Liste.
-- **Ersatzmodell:** Neue Threads nehmen ein anderes Modell, wenn der übliche Anbieter kein Kontingent mehr hat.
+- **Resume after usage limits:** The thread continues as soon as the limit resets.
+- **Snooze until limits reset:** The thread leaves the list until then.
+- **Fallback model:** New threads use another model when the usual provider has no quota left.
 
-Wie viel noch übrig ist, zeigt die [Nutzung](usage.md).
+[Usage](usage.md) shows how much is left.

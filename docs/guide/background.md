@@ -1,38 +1,38 @@
-# Hintergrund und Kommandozeile
+# Background and command line
 
-Crucible besteht aus zwei Teilen: dem Fenster und dem Daemon `crucibled`. Der Daemon startet die Agenten und Terminals und merkt sich alles. Schließt du das Fenster, läuft er weiter.
+Crucible has two parts: the window and the daemon `crucibled`. The daemon starts the agents and terminals and remembers everything. It keeps running when you close the window.
 
-## Der Befehl `crucible`
+## The `crucible` command
 
-Er liegt im selben Ordner wie die App und fragt den laufenden Daemon.
+It lies in the same folder as the app and asks the running daemon.
 
-| Befehl | Wirkung |
+| Command | What it does |
 |---|---|
-| `crucible status` | zeigt, ob der Daemon läuft und was er tut |
-| `crucible logs --lines 100` | zeigt das Ende seines Protokolls |
-| `crucible storage` | listet die Build-Ordner aller Projekte und Worktrees |
-| `crucible storage clean <Ordner>` | löscht einen davon, der nächste Build dauert länger |
-| `crucible stop` | beendet den Daemon und unterbricht laufende Agenten |
+| `crucible status` | shows whether the daemon is running and what it is doing |
+| `crucible logs --lines 100` | shows the end of its log |
+| `crucible storage` | lists the build folders of all projects and worktrees |
+| `crucible storage clean <folder>` | deletes one of them, the next build takes longer |
+| `crucible stop` | ends the daemon and interrupts running agents |
 
-`status` und `storage` verstehen `--json`. Läuft kein Daemon, endet der Befehl mit dem Code 3.
+`status` and `storage` accept `--json`. If no daemon is running, the command exits with code 3.
 
-## Wo die Daten liegen
+## Where the data is
 
-| System | Ordner |
+| System | Folder |
 |---|---|
 | Windows | `%LOCALAPPDATA%\Crucible` |
 | macOS | `~/Library/Application Support/Crucible` |
 | Linux | `~/.local/share/Crucible` |
 
-Dort liegen die Datenbank `state.db`, das Protokoll `crucibled.log`, die Worktrees und die Anmeldungen weiterer Konten. Mit der Umgebungsvariable `CRUCIBLE_DATA` nutzt Crucible einen anderen Ordner.
+It holds the database `state.db`, the log `crucibled.log`, the worktrees and the sign-ins of additional accounts. Set the environment variable `CRUCIBLE_DATA` to make Crucible use another folder.
 
-## Neustart und Ruhezustand
+## Restart and sleep
 
-Unter Einstellungen › Threads kannst du festlegen, dass
+Under Settings › Threads you can choose that
 
-- unterbrochene Threads nach einem Neustart oder Absturz weiterlaufen,
-- der Rechner wach bleibt, solange Agenten arbeiten.
+- interrupted threads continue after a restart or crash,
+- the computer stays awake while agents are working.
 
-## Speicherplatz
+## Disk space
 
-Worktrees und ihre Build-Ordner werden schnell groß. Einstellungen › Worktrees zeigt, was wie viel belegt, und löscht auf Wunsch von selbst. Worktrees mit offenen Änderungen behält Crucible dabei, solange du dort nichts anderes einstellst.
+Worktrees and their build folders grow quickly. Settings › Worktrees shows how much each one takes and deletes them by itself if you want. Crucible keeps worktrees with uncommitted changes unless you choose otherwise there.

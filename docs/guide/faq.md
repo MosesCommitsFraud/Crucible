@@ -1,47 +1,47 @@
-# Häufige Fragen
+# FAQ
 
-### Kostet Crucible etwas?
+### Does Crucible cost anything?
 
-Nein. Du brauchst nur das Abo oder den API-Schlüssel für deinen Agenten.
+No. You only need the subscription or API key for your agent.
 
-### Warum zeigt die Nutzung Kosten, obwohl ich ein Abo habe?
+### Why does usage show a cost when I have a subscription?
 
-Das ist eine Schätzung nach API-Preisen und keine Rechnung. [Mehr dazu](usage.md#kosten-und-tokens)
+It is an estimate at API prices, not a bill. [More about cost](usage.md#cost-and-tokens)
 
-### Kann ich das Fenster schließen, während ein Agent arbeitet?
+### Can I close the window while an agent is working?
 
-Ja. Die Agenten laufen im [Daemon](background.md) weiter. Geht der Rechner in den Ruhezustand, pausieren sie.
+Yes. The agents keep running in the [daemon](background.md). They pause when the computer goes to sleep.
 
-### Warum warnt Windows oder macOS beim ersten Start?
+### Why does Windows or macOS warn me on the first start?
 
-Die Pakete sind nicht mit einem Zertifikat der Systeme signiert. [Was zu tun ist](install.md#warnung-beim-ersten-start)
+The packages are not signed with a certificate from Microsoft or Apple. [What to do](install.md#warning-on-the-first-start)
 
-### Crucible findet meinen Agenten nicht.
+### Crucible does not find my agent.
 
-Öffne ein neues Terminal und prüfe, ob der [Befehl](agents.md) dort startet. Wenn ja, trag seinen Pfad unter Einstellungen › Anbieter ein.
+Open a new terminal and check whether the [command](agents.md) starts there. If it does, enter its path under Settings › Providers.
 
-### Es werden keine Pull Requests angezeigt.
+### No pull requests are shown.
 
-Prüfe im Terminal `gh auth status` (oder `glab auth status`). Danach hilft Einstellungen › Versionskontrolle & Issues mit „Scannen“.
+Run `gh auth status` (or `glab auth status`) in a terminal. Then use "Scan" under Settings › Source control & issues.
 
-### Kann ich Threads aus Claude Code oder Codex übernehmen?
+### Can I bring over threads from Claude Code or Codex?
 
-Ja. Auf der Willkommensseite importierst du Projekte mit ihren Threads.
+Yes. The welcome page imports projects together with their threads.
 
-### Ein Agent hat etwas kaputt gemacht. Wie komme ich zurück?
+### An agent broke something. How do I go back?
 
-Setze die Dateien auf den [Stand vor deiner Nachricht](changes.md#zu-einem-früheren-stand-zurück) zurück.
+Bring the files back to the [state before your message](changes.md#go-back-to-an-earlier-state).
 
-### Gibt es Crucible für das Handy oder im Browser?
+### Is there a Crucible for phones or the browser?
 
-Nein, nur als Desktop-App.
+No, only the desktop app.
 
-### Welche fremde Arbeit steckt in Crucible?
+### Whose work is in Crucible?
 
-Das steht unter Einstellungen › Über › Open-Source-Lizenzen: alle Bibliotheken, Schriften, Icons und Bilder mit ihren Lizenztexten.
+Settings › About › Open source licenses lists all libraries, fonts, icons and pictures with their license texts.
 
-![Die Seite mit den Open-Source-Lizenzen und einer Suche darüber](../images/licenses.webp)
+![The page with the open source licenses and a search field above them](../images/licenses.webp)
 
-### Wo melde ich einen Fehler?
+### Where do I report a bug?
 
-In den [Issues](https://github.com/MosesCommitsFraud/Crucible/issues). Kopiere die Version unter Einstellungen › Über und häng das Ende von `crucible logs` an. Entferne vorher, was privat ist.
+In the [issues](https://github.com/MosesCommitsFraud/Crucible/issues). Copy the version under Settings › About and attach the end of `crucible logs`. Remove anything private first.

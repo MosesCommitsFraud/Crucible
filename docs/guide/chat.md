@@ -1,75 +1,75 @@
 # Chat
 
-## Eingabefeld
+## Composer
 
-`Eingabe` sendet, `Umschalt+Eingabe` beginnt eine neue Zeile. Das lässt sich unter Einstellungen › Chat umstellen.
+`Enter` sends, `Shift+Enter` starts a new line. You can change this under Settings › Chat.
 
-| Zeichen | Öffnet |
+| Character | Opens |
 |---|---|
-| `@` | Dateien des Projekts |
-| `$` | Skills |
-| `/` | Befehle |
-| `#` | Pull Requests und Issues |
+| `@` | files of the project |
+| `$` | skills |
+| `/` | commands |
+| `#` | pull requests and issues |
 
-Befehle von Crucible, dazu kommen die des Agenten:
+These commands come from Crucible. The agent adds its own.
 
-| Befehl | Wirkung |
+| Command | What it does |
 |---|---|
-| `/model`, `/effort`, `/permissions` | Modell, Aufwand und Rechte wechseln |
-| `/goal` | ein Ziel setzen, an dem der Agent arbeitet, bis es erreicht ist |
-| `/side` | eine Nebenfrage stellen, ohne den Thread zu stören |
-| `/fork` | ab der letzten Antwort einen neuen Thread abzweigen |
-| `/undo`, `/redo` | die letzte Nachricht zurücknehmen und wiederherstellen |
-| `/compact` | das Gespräch zusammenfassen und Kontext freigeben |
-| `/clear` | eine neue Sitzung beginnen, der Verlauf bleibt sichtbar |
-| `/worktree` | den Thread zwischen Projektordner und eigenem Worktree verschieben |
-| `/secret` | einen Schlüssel übergeben, der nicht im Chat steht |
+| `/model`, `/effort`, `/permissions` | change the model, effort and permissions |
+| `/goal` | set a goal the agent works on until it is reached |
+| `/side` | ask a side question without disturbing the thread |
+| `/fork` | branch off a new thread from the last answer |
+| `/undo`, `/redo` | take back the last message and restore it |
+| `/compact` | summarize the conversation and free up context |
+| `/clear` | start a new session, the history stays visible |
+| `/worktree` | move the thread between the project folder and its own worktree |
+| `/secret` | hand over a key that does not appear in the chat |
 
-Bilder und Dateien ziehst du ins Feld oder hängst sie mit der Büroklammer an. Einen Entwurf legst du mit `Strg+S` zur Seite.
+Drag pictures and files into the composer, or attach them with the paper clip. `Ctrl+S` puts a draft aside.
 
-## Modell und Aufwand
+## Model and effort
 
-![Die Modellauswahl über dem Eingabefeld](../images/models.webp)
+![The model picker above the composer](../images/models.webp)
 
-Beide wechselst du auch mitten im Thread. Hinter jedem Modell steht, was von seinem Limit übrig ist.
+You can change both in the middle of a thread. If a model has a limit, the list shows how much of it is left.
 
-## Rechte
+## Permissions
 
-| Stufe | Was der Agent ohne Rückfrage darf |
+| Level | What the agent may do without asking |
 |---|---|
-| **Beaufsichtigt** | nur lesen. Vor Befehlen und Änderungen fragt er. |
-| **Änderungen automatisch annehmen** | Dateien ändern. Vor allem anderen fragt er. |
-| **Automatisch** | Routine. Was dazu zählt, entscheidet der Agent, und nicht jeder unterstützt es. |
-| **Vollzugriff** | alles, was auch dein Benutzer darf. |
+| **Supervised** | only read. It asks before commands and changes. |
+| **Auto-accept edits** | change files. It asks before everything else. |
+| **Auto** | routine work. The agent decides what that includes, and not every agent supports it. |
+| **Full access** | everything your user may do. |
 
-Nimm Vollzugriff nur dort, wo ein Fehler nicht wehtut.
+Use full access only where a mistake does no harm.
 
-## Freigaben und Fragen
+## Approvals and questions
 
-![Ein Agent fragt, ob er eine Migration ausführen darf](../images/approval.webp)
+![An agent asks whether it may run a migration](../images/approval.webp)
 
-Braucht dich ein Agent, öffnet sich eine Karte über dem Eingabefeld. `Strg+Eingabe` erlaubt, `Strg+Umschalt+Rücktaste` lehnt ab. Schreibst du stattdessen eine Nachricht, lehnst du ab und sagst gleich, was er tun soll.
+When an agent needs you, a card opens above the composer. `Ctrl+Enter` approves, `Ctrl+Shift+Backspace` declines. If you write a message instead, you decline and tell the agent what to do in one step.
 
-![Eine Frage mit drei Antworten zur Auswahl](../images/question.webp)
+![A question with three answers to choose from](../images/question.webp)
 
-Bei Fragen wählst du eine Antwort oder schreibst deine eigene.
+For questions, choose an answer or write your own.
 
-## Während der Agent arbeitet
+## While the agent is working
 
-Eine neue Nachricht lenkt ihn um, sobald der laufende Schritt fertig ist. `Strg+Eingabe` stellt sie stattdessen hinten an. Welches von beidem üblich ist, legst du unter Einstellungen › Chat fest. `Esc` hält den Agenten an, solange das Eingabefeld leer ist.
+A new message redirects the agent as soon as its current step is done. `Ctrl+Enter` puts the message in the queue instead. Settings › Chat sets which of the two is the default. `Esc` stops the agent while the composer is empty.
 
-## Subagenten
+## Subagents
 
-![Subagenten neben dem Chat, einer wartet auf eine Freigabe](../images/subagents.webp)
+![Subagents beside the chat, one of them waiting for an approval](../images/subagents.webp)
 
-Ein Agent kann Teile seiner Arbeit an andere geben, auch an einen anderen Anbieter. Sie stehen rechts neben dem Chat. Braucht einer von ihnen eine Freigabe, antwortest du direkt im Thread darüber.
+An agent can hand parts of its work to others, even to another provider. They appear to the right of the chat. When one of them needs an approval, you answer right in the thread above it.
 
-Mit **Team** verteilt der Agent von sich aus. „Sparsam“, „Ausgewogen“ und „Gründlich“ bestimmen, wie starke Modelle die Arbeiter bekommen. Eigene Mischungen legst du unter Einstellungen › Team-Vorlagen an.
+With **Team**, the agent hands out work by itself. "Frugal", "Balanced" and "Thorough" set how strong the workers' models are. Create your own mixes under Settings › Team templates.
 
-## Diktieren
+## Voice input
 
-![Eine laufende Aufnahme als Linie über dem Eingabefeld](../images/dictation.webp)
+![A running recording, shown as a waveform above the composer](../images/dictation.webp)
 
-Das Mikrofon neben dem Senden-Knopf oder `Strg+Umschalt+D` startet und beendet eine Aufnahme, `Esc` verwirft sie. Was du sagst, wird auf deinem Rechner zu Text und verlässt ihn nicht.
+The microphone next to the send button, or `Ctrl+Shift+D`, starts and ends a recording. `Esc` discards it. Your speech is turned into text on your computer and never leaves it.
 
-Beim ersten Mal lädt Crucible dafür ein Sprachmodell herunter (2,4 GB). Es versteht 14 Sprachen. Auf Windows mit ARM-Prozessor geht Diktieren noch nicht.
+The first time, Crucible downloads a speech model for this (2.4 GB). It understands 14 languages. Voice input does not work on Windows with an ARM processor yet.

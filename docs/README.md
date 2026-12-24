@@ -1,38 +1,38 @@
-# Dokumentation
+# Documentation
 
-## Crucible benutzen
+## Using Crucible
 
-Neu hier? Beginne mit [Installieren und erster Start](guide/install.md).
+New here? Start with [Install and first start](guide/install.md).
 
-| Seite | Inhalt |
+| Page | What is in it |
 |---|---|
-| [Installieren](guide/install.md) | Pakete, erster Start, Updates, Entfernen |
-| [Agenten](guide/agents.md) | Programme einrichten, anmelden, mehrere Konten |
-| [Projekte und Threads](guide/threads.md) | Projektleiste, Worktrees, zurückstellen, erledigen |
-| [Chat](guide/chat.md) | Eingabefeld, Rechte, Freigaben, Subagenten, Diktieren |
-| [Änderungen](guide/changes.md) | Diffs, Kommentare, Commits, Zurücksetzen |
-| [Pull Requests und Issues](guide/pull-requests.md) | Listen, Review, Checks, Mergen, Posteingang |
-| [Terminal, Dateien und Browser](guide/tools.md) | alles, was neben dem Chat liegt, und MCP-Server |
-| [Nutzung](guide/usage.md) | Limits, Kosten und Tokens |
-| [Andere Rechner](guide/other-computers.md) | Arbeiten über SSH, Server und VMs |
-| [Aussehen](guide/appearance.md) | Themes, Schriften, Größe |
-| [Tastenkürzel](guide/shortcuts.md) | alle üblichen Tasten |
-| [Hintergrund und Kommandozeile](guide/background.md) | der Daemon, `crucible`, Protokolle, Speicherplatz |
-| [Daten und Sicherheit](guide/data-and-security.md) | was wo liegt und was den Rechner verlässt |
-| [Häufige Fragen](guide/faq.md) | kurze Antworten und Hilfe bei Problemen |
+| [Install](guide/install.md) | packages, first start, updates |
+| [Agents](guide/agents.md) | set up programs, sign in, several accounts |
+| [Projects and threads](guide/threads.md) | project bar, worktrees, snooze, settle |
+| [Chat](guide/chat.md) | composer, permissions, approvals, subagents, voice input |
+| [Changes](guide/changes.md) | diffs, comments, commits, going back |
+| [Pull requests and issues](guide/pull-requests.md) | lists, review, checks, merging, inbox |
+| [Terminal, files and browser](guide/tools.md) | everything beside the chat, and MCP servers |
+| [Usage](guide/usage.md) | limits, cost and tokens |
+| [Other computers](guide/other-computers.md) | work over SSH, servers and VMs |
+| [Appearance](guide/appearance.md) | themes, fonts, size |
+| [Keyboard shortcuts](guide/shortcuts.md) | all default keys |
+| [Background and command line](guide/background.md) | the daemon, `crucible`, logs, disk space |
+| [Data and security](guide/data-and-security.md) | what is stored where and what leaves your computer |
+| [FAQ](guide/faq.md) | short answers and help with problems |
 
-Was sich je Version geändert hat, steht bei den [Releases](https://github.com/MosesCommitsFraud/Crucible/releases).
+The [releases](https://github.com/MosesCommitsFraud/Crucible/releases) say what changed in each version.
 
-## An Crucible arbeiten
+## Working on Crucible
 
-| Seite | Inhalt |
+| Page | What is in it |
 |---|---|
-| [Entwickeln](development.md) | bauen, prüfen, Bilder und Pakete erzeugen |
-| [Portierung](porting.md) | was als Nächstes kommt und welche Vorlagen gelten |
-| [Plan](plan.md) | Umfang, Architektur, Anbieter, Sicherheit und Updates |
-| [Entscheidungen](decisions/) | warum etwas so aussieht oder so funktioniert |
-| [Blood](blood.md) | die zweite Fassung des Daemons |
-| [Messungen](measurements.md) | wie schnell das Fenster ist und was der Daemon im Leerlauf braucht |
-| [Befunde](findings.md) | was vor dem Bau geprüft wurde und was noch offen ist |
-| [Übernahmeliste](adoption.md) | welche Teile aus anderen Projekten infrage kommen |
-| [Markenassets](../design/final/) | Logo, Schriftzug und Icons |
+| [Development](development.md) | build, check, make pictures and packages |
+| [Porting](porting.md) | what comes next and which models apply |
+| [Plan](plan.md) | scope, architecture, providers, security and updates |
+| [Decisions](decisions/) | why something looks or works the way it does |
+| [Blood](blood.md) | the second version of the daemon |
+| [Measurements](measurements.md) | how fast the window is and what the daemon needs when idle |
+| [Findings](findings.md) | what was checked before building and what is still open |
+| [Adoption list](adoption.md) | which parts of other projects could be used |
+| [Brand assets](../design/final/) | logo, wordmark and icons |

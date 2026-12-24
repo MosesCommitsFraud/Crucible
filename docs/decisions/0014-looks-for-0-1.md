@@ -1,93 +1,93 @@
-# 0014: Aussehen für 0.1.0
+# 0014: Looks for 0.1.0
 
-Stand 23.12.2026. Anlass: Vor dem ersten Release soll Crucible an einigen Stellen besser aussehen. Wo dieses Dokument [0001](0001-design.md), [0004](0004-depth-and-color.md) oder [0005](0005-project-rail.md) widerspricht, gilt dieses.
+As of 23 December 2026. Reason: Before the first release, Crucible should look better in some places. Where this document contradicts [0001](0001-design.md), [0004](0004-depth-and-color.md) or [0005](0005-project-rail.md), this one applies.
 
-- **Entschieden** heißt: ausdrücklich gewünscht.
-- **Abgeleitet** heißt: daraus gefolgert. Darf ohne neue Grundsatzfrage angepasst werden.
-- **Offen** heißt: noch zu klären.
+- **Decided** means: explicitly asked for.
+- **Derived** means: concluded from that. May be adjusted without a new question of principle.
+- **Open** means: still to be settled.
 
-## Glas über einem Bild
+## Glass over a picture
 
-**Entschieden:** Das Aussehen von [Cloudbreaker](https://github.com/Haaris-7/Cloudbreaker) gibt es als Theme, mit dem gerasterten Bild hinter dem Fenster und den Flächen aus Glas.
+**Decided:** The look of [Cloudbreaker](https://github.com/Haaris-7/Cloudbreaker) is available as a theme, with the dithered picture behind the window and the surfaces made of glass.
 
-**Abgeleitet:**
+**Derived:**
 
-- Cloudbreaker gibt es als zwei Themes, „Cloudbreaker Evening“ und „Cloudbreaker Bright“.
-- Das Bild deckt das ganze Fenster und steht in seiner Mitte. Jeder Punkt des Bilds ist genau eine ganze Zahl von Punkten des Bildschirms breit, bei jeder Skalierung. Sonst flimmert das Raster.
-- Liste und Chat dunkeln das Bild nur ab. Das Panel rechts, die Terminals unten, die Einstellungen und alles, was sich über dem Fenster öffnet, sind Glas mit Unschärfe dahinter.
-- Der Regler „Glas“ gilt auch hier. Ganz zugedreht gibt es keine Unschärfe.
-- Text liegt damit zum ersten Mal auf einem Bild. Jede Schriftfarbe hat auch über der hellsten Stelle des Bilds einen Kontrast von mindestens 4,5 zu 1, und ein Test hält das fest.
-- Wer das System um mehr Kontrast oder um weniger Durchsichtiges bittet, sieht kein Bild.
-- Quelltext, Diffs und Nachrichten behalten eine feste Fläche.
+- Cloudbreaker comes as two themes, "Cloudbreaker Evening" and "Cloudbreaker Bright".
+- The picture covers the whole window and stands in its middle. Every dot of the picture is exactly a whole number of screen pixels wide, at every scaling. Otherwise the dithering flickers.
+- List and chat only darken the picture. The panel on the right, the terminals at the bottom, the settings and everything that opens above the window are glass with blur behind it.
+- The "Glass" slider applies here too. Turned all the way down, there is no blur.
+- With this, text lies on a picture for the first time. Every text color has a contrast of at least 4.5 to 1 even over the lightest spot of the picture, and a test makes sure of it.
+- Whoever asks the system for more contrast or for less transparency sees no picture.
+- Source code, diffs and messages keep a solid surface.
 
-**Offen:** ob man ein eigenes Bild wählen kann, das Crucible selbst rastert, und ob es Bilder für ein helles Fenster gibt.
+**Open:** whether you can choose a picture of your own that Crucible dithers itself, and whether there are pictures for a light window.
 
 ## Themes
 
-**Entschieden:** Ohne Bild gibt es nur noch ein helles und ein dunkles Theme. Alle anderen liegen über einem Bild, von Bergen, Polarlicht oder dem Weltall, das wie das von Cloudbreaker gerastert ist. Knöpfe und Verläufe haben die Farben des Bilds. Die Auswahl in den Einstellungen richtet sich danach. Glas und Abdunklung sind so stark wie bei Cloudbreaker und die Farben nicht zu kräftig, damit jeder Text gut zu lesen ist.
+**Decided:** Without a picture there is now only one light and one dark theme. All others lie over a picture, of mountains, aurora or space, that is dithered like the one of Cloudbreaker. Buttons and gradients have the colors of the picture. The picker in the settings follows from that. Glass and darkening are as strong as with Cloudbreaker and the colors not too vivid, so that every text is easy to read.
 
-**Abgeleitet:**
+**Derived:**
 
-- Zu Cloudbreaker kommen zehn Themes: Alpenglow, Ember, Rose, Iris, Aurora, Grove, Carina, Andromeda, Keyhole und Graphite. Damit gilt die Liste der Themes in [0001](0001-design.md) nicht mehr.
-- Alle mit Bild gibt es nur dunkel. Wer das Fenster hell stellt, bekommt dort das Theme, das für hell gewählt ist.
-- Wer eines der früheren Themes gewählt hatte, bekommt im Dunkeln das mit Bild in derselben Farbe: Grove, Ember und Iris heißen noch so, aus Ocean wird Carina und aus Orchid wird Rose. Im Hellen bekommt er das helle Theme.
-- `tools/scenes.py` macht aus einem Foto das Bild: 768 × 480 Punkte, elf Stufen von Schwarz an in einer oder zwei Farben, geordnet gerastert, nach unten schwarz. Keine Stufe ist heller als der Himmel von Cloudbreaker, damit alles lesbar bleibt. Die Farben sind gedämpft, und was fein und unruhig ist, etwa Sterne, ist schwächer als auf dem Foto.
-- Die Fotos sind gemeinfrei oder unter CC0. Woher jedes kommt, steht in `tools/licenses.toml`.
-- In den Einstellungen steht jedes Theme als kleines Fenster mit seinem Bild: oben „Crucible Hell“ und „Crucible Dunkel“, darunter die mit Bild, zuletzt die eigenen.
-- Ein Klick zeigt das Theme sofort: Ein Fenster, das immer hell ist, wird für ein dunkles Theme dunkel, und umgekehrt. Wer dem System folgt, tut das weiter. Dann sind zwei Karten gewählt, und Sonne und Mond sagen, welche wofür gilt.
+- Ten themes join Cloudbreaker: Alpenglow, Ember, Rose, Iris, Aurora, Grove, Carina, Andromeda, Keyhole and Graphite. The list of themes in [0001](0001-design.md) therefore no longer applies.
+- All with a picture exist only in dark. Whoever sets the window to light gets the theme there that is chosen for light.
+- Whoever had chosen one of the earlier themes gets, in dark, the one with a picture in the same color: Grove, Ember and Iris are still called that, Ocean becomes Carina and Orchid becomes Rose. In light they get the light theme.
+- `tools/scenes.py` turns a photo into the picture: 768 × 480 dots, eleven levels from black up in one or two colors, ordered dithering, black towards the bottom. No level is lighter than the sky of Cloudbreaker, so that everything stays readable. The colors are muted, and what is fine and restless, such as stars, is weaker than on the photo.
+- The photos are in the public domain or under CC0. Where each one comes from is in `tools/licenses.toml`.
+- In the settings, every theme is shown as a small window with its picture: at the top "Crucible Light" and "Crucible Dark", below them the ones with a picture, last the user's own.
+- A click shows the theme right away: A window that is always light turns dark for a dark theme, and the other way round. Whoever follows the system keeps doing so. Then two cards are chosen, and sun and moon say which applies to what.
 
-## Projektleiste
+## Project rail
 
-**Entschieden:** Die Leiste mit den Projekten aus [0005](0005-project-rail.md) kommt zurück. Die Projekte stehen links wie die Server bei Discord, daneben nur die Threads des gewählten.
+**Decided:** The rail with the projects from [0005](0005-project-rail.md) comes back. The projects stand on the left like the servers in Discord, next to them only the threads of the chosen one.
 
-**Abgeleitet:**
+**Derived:**
 
-- Oben steht das Zeichen von Crucible für alle Projekte, darunter jedes Projekt als Kachel von 40 px mit seinem Bild oder seinen zwei Buchstaben. Das gewählte hebt sich ab und hat einen Strich am Rand des Fensters.
-- An der Ecke einer Kachel steht, was in diesem Projekt am wichtigsten ist: etwas wartet, etwas ist fehlgeschlagen oder etwas ist fertig. Es ist dasselbe Zeichen in derselben Farbe wie am Thread in der Liste. Rund um das Zeichen ist die Kachel ausgeschnitten, damit dort der Hintergrund zu sehen ist und kein Kreis in einer eigenen Farbe.
-- Arbeitet in einem Projekt ein Agent, läuft ein Licht um den Rand seiner Kachel, auch neben einem solchen Zeichen. Ein Punkt sagt das nicht deutlich genug.
-- Angeheftete Threads stehen in ihrem Projekt oben und nirgends sonst. Ihr Projekt steht deshalb nicht an ihnen.
-- Unten in der Leiste stehen die Wege, die vorher unter der Liste standen: Pull Requests, Issues, Nutzung, Umgebungen, Maschinen, Eingang und in der Ecke die Einstellungen.
-- Ist ein Projekt gewählt, steht sein Name über der Liste und öffnet sein Menü. In der Liste entfällt die Überschrift, und alle seine Threads stehen da. Bei allen Projekten sieht die Liste aus wie bisher.
-- Wer einen Thread oder einen neuen Entwurf eines anderen Projekts öffnet, ist danach in der Leiste dort. Sind alle Projekte gewählt, bleibt es dabei.
-- Wer ein Projekt wählt, kommt zu dem Thread, den er dort zuletzt offen hatte.
-- Strg+Alt+↓ und Strg+Alt+↑ gehen durch die Leiste, mit „Alle Projekte“ über dem ersten.
-- Kacheln lassen sich ziehen, ein Rechtsklick öffnet das Menü des Projekts. Angeheftete Projekte stehen oben.
-- Die Leiste bleibt, wenn die Liste ausgeblendet ist. Wer sie nicht will, schaltet sie unter „Allgemein“ ab. Dann ist alles wie vorher, mit dem Filter über der Liste.
-- Die Leiste nimmt 60 Punkt. Damit daneben alles bleibt wie bisher, öffnet sich das Fenster 1340 statt 1280 Punkt breit, und das kleinste ist 780 statt 720 Punkt breit.
-- Der Filter über der Liste ist mit der Leiste nur da, wo es mehrere Computer gibt, oder solange die Liste auf mehrere Projekte beschränkt ist.
+- At the top is Crucible's logo for all projects, below it every project as a tile of 40 px with its picture or its two letters. The chosen one stands out and has a bar at the edge of the window.
+- At the corner of a tile is what matters most in this project: something is waiting, something has failed or something is done. It is the same icon in the same color as at the thread in the list. The tile is cut out around the icon, so that the background can be seen there and not a circle in a color of its own.
+- If an agent works in a project, a light runs around the edge of its tile, also next to such an icon. A dot does not say that clearly enough.
+- Pinned threads stand at the top in their project and nowhere else. Their project is therefore not named on them.
+- At the bottom of the rail are the ways that used to be below the list: Pull requests, Issues, Usage, Environments, Machines, Inbox and, in the corner, the settings.
+- If a project is chosen, its name stands above the list and opens its menu. In the list the heading goes away, and all its threads are there. With all projects, the list looks as before.
+- Whoever opens a thread or a new draft of another project is there in the rail afterwards. If all projects are chosen, it stays that way.
+- Whoever chooses a project gets to the thread they last had open there.
+- Ctrl+Alt+↓ and Ctrl+Alt+↑ go through the rail, with "All projects" above the first.
+- Tiles can be dragged, a right-click opens the project's menu. Pinned projects are at the top.
+- The rail stays when the list is hidden. Whoever does not want it turns it off under "General". Then everything is as before, with the filter above the list.
+- The rail takes 60 points. So that everything next to it stays as before, the window opens 1340 instead of 1280 points wide, and the smallest is 780 instead of 720 points wide.
+- With the rail, the filter above the list is only there where there are several computers, or as long as the list is limited to several projects.
 
-## Pull Requests und Issues
+## Pull requests and issues
 
-**Entschieden:** Die Listen und die Seiten eines Pull Requests und eines Issues sehen aus wie in [refined-t3code](https://github.com/giovaborgogno/refined-t3code). Dessen Seitenleiste kommt nicht dazu.
+**Decided:** The lists and the pages of a pull request and an issue look as in [refined-t3code](https://github.com/giovaborgogno/refined-t3code). Its sidebar is not added.
 
-**Abgeleitet:**
+**Derived:**
 
-- Jeder Eintrag steht in einer Zeile von 36 px, in Gruppen, die sich einklappen lassen. Ein Vorsatz wie „fix(cart):“ ist leiser als der Rest des Titels.
-- Ab 672 Punkt Breite stehen Zustand, Reviewer, Checks, Branch, Dateien und Labels rechts neben dem Gespräch. Auf schmaleren Seiten stehen sie darüber.
-- Kommentare sind Karten, Ereignisse einzelne Zeilen dazwischen, das älteste zuerst. Das Feld für einen Kommentar bleibt unten stehen.
-- Labels stehen nur auf der Seite, nicht in der Liste.
-- Zuoberst steht die Gruppe „Braucht dich“ (**vom Nutzer gewünscht**, 24.12.2026): erst eigene Pull Requests, an denen etwas klemmt (Änderungen gewünscht, Konflikte, fehlgeschlagene Checks), dann die, die sich mergen lassen, dann die, die auf ein Review von einem selbst warten. Die übrigen Gruppen wiederholen sie nicht. Das gilt für die übliche Reihenfolge. Jede andere gibt eine einzige Liste ohne Gruppen, und ihr Knopf nennt sie beim Namen.
-- In diesen Zeilen steht der Grund in Worten, solange der Titel daneben ganz zu lesen ist (**vom Nutzer gewünscht**, 24.12.2026). Unter dem Zeiger oder mit der Tastatur erscheint am Ende der eine Knopf dazu: mergen, prüfen oder öffnen. Er liegt über dem, was dort steht, und verschiebt nichts. Mergen fragt an derselben Stelle noch einmal nach. Die Aktionen mit Umschalt bleiben.
-- Mergen lässt sich auch, was kein Review verlangt und dessen Checks alle bestanden sind.
-- Auf der Seite eines Pull Requests sagt ein Satz unter dem Titel, wie es steht, mit dem Knopf dazu (**vom Nutzer gewünscht**, 24.12.2026). Oben in der Leiste steht der Knopf erst, wenn der Satz aus dem Blick gerollt ist.
-- Bei Issues steht „Dir zugewiesen“ in der Zeile, wenn man es selbst ist (**vom Nutzer gewünscht**, 24.12.2026). Wer man dort ist, sagt das Programm des Dienstes oder ein eigener Pull Request. Weiß es keiner von beiden, steht dort nichts.
-- Solange eine Liste lädt, steht dort eine einzige ruhige Zeile statt grauer Balken (**vom Nutzer gewünscht**, 24.12.2026).
-- In den Glas-Themes scheint das Bild auch durch diese Seiten. Die Überschriften der Abschnitte scrollen dort mit, denn oben stehend müssten sie den Text unter sich mit einem Balken verdecken.
-- Wer etwas gemergt oder geschlossen hat und ob ein Review vom Team statt von einem selbst gewünscht ist, sagt der Dienst nicht. Deshalb steht beides nirgends.
+- Every entry stands in a row of 36 px, in groups that can be collapsed. A prefix like "fix(cart):" is quieter than the rest of the title.
+- From 672 points of width, state, reviewers, checks, branch, files and labels stand on the right next to the conversation. On narrower pages they stand above it.
+- Comments are cards, events are single lines between them, the oldest first. The field for a comment stays at the bottom.
+- Labels are only on the page, not in the list.
+- At the very top is the group "Needs you" (**asked for by the user**, 24 December 2026): first your own pull requests where something is stuck (changes requested, conflicts, failed checks), then those that can be merged, then those waiting for your review. The other groups do not repeat them. That applies to the usual order. Any other gives a single list without groups, and its button names it.
+- In these rows, the reason stands in words as long as the title next to it can be read in full (**asked for by the user**, 24 December 2026). Under the pointer or with the keyboard, the one button for it appears at the end: merge, review or open. It lies on top of what is there and shifts nothing. Merging asks once more in the same place. The actions with Shift stay.
+- What requires no review and whose checks have all passed can be merged too.
+- On the page of a pull request, a sentence below the title says how it stands, with the button for it (**asked for by the user**, 24 December 2026). In the bar at the top the button only appears once the sentence has scrolled out of view.
+- With issues, "Assigned to you" stands in the row if it is you (**asked for by the user**, 24 December 2026). The service's program says who you are there, or a pull request of your own does. If neither knows, nothing stands there.
+- As long as a list is loading, a single calm line stands there instead of gray bars (**asked for by the user**, 24 December 2026).
+- In the glass themes, the picture shines through these pages too. The headings of the sections scroll along there, because if they stayed at the top they would have to cover the text below them with a bar.
+- Who merged or closed something, and whether a review is wanted from the team instead of from you, the service does not say. That is why neither stands anywhere.
 
-## Fenster und Eingabefelder
+## Window and input fields
 
-**Entschieden:** Crucible zeichnet seine Titelleiste selbst, und die Fensterknöpfe stehen darin. Um die Eingabefelder für Nachrichten und Kommentare liegt kein weißer Rand.
+**Decided:** Crucible draws its title bar itself, and the window buttons are in it. There is no white border around the input fields for messages and comments.
 
-**Abgeleitet:**
+**Derived:**
 
-- Unter Windows und Linux stehen die Knöpfe rechts in der obersten Zeile, unter macOS links. Was die App dort zeigt, hält ihnen auf jeder Seite Platz frei, auch neben einem Pull Request.
-- Ist die Randfarbe eines dunklen Themes durchscheinend, bleibt es auch der Rand des Eingabefelds. Ein Test hält ihn in jedem mitgelieferten Theme leise.
+- On Windows and Linux the buttons are on the right in the topmost row, on macOS on the left. What the app shows there keeps room for them on every page, also next to a pull request.
+- If the border color of a dark theme is translucent, the border of the input field stays so too. A test keeps it quiet in every theme that comes with the app.
 
-## Die Seite über Crucible
+## The page about Crucible
 
-**Entschieden:** Sie sieht wieder aus wie vor dem Umbau: oben das Zeichen, der Name, ein Satz und die Version zum Kopieren, darunter die Angaben und die Arbeit anderer. Dort stehen nur Lucide, T3 Code, OpenCode und Blood.
+**Decided:** It looks again as before the rebuild: at the top the logo, the name, a sentence and the version to copy, below them the details and the work of others. Only Lucide, T3 Code, OpenCode and Blood are listed there.
 
-**Entschieden am 24.12.2026:** Alle anderen Lizenzhinweise stehen wie bei T3 Code in der App und nicht als Markdown im Repository.
+**Decided on 24 December 2026:** As with T3 Code, all other license notices are in the app and not as Markdown in the repository.
 
-**Abgeleitet:** Von der Seite führt eine Zeile zu den Open-Source-Lizenzen. Dort stehen alle Bibliotheken, Schriften, Zeichen und Bilder mit ihren Lizenztexten und einer Suche. Der Bau sammelt sie aus `Cargo.lock` und `tools/licenses.toml`. Eigene Projekte des Autors stehen nicht darin.
+**Derived:** From the page, a row leads to the open source licenses. All libraries, fonts, icons and pictures are there with their license texts and a search. The build collects them from `Cargo.lock` and `tools/licenses.toml`. The author's own projects are not in it.

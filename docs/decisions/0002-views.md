@@ -1,351 +1,351 @@
-# 0002: Ansichten und Bedienung
+# 0002: Views and controls
 
-> Während der [Portierung](../porting.md) gilt das Aussehen von T3 Code und DevBench.
+> During the [port](../porting.md), the look of T3 Code and DevBench applies.
 
-> Teilweise abgelöst durch [0004: Tiefe und Farbe](0004-depth-and-color.md): Fenster, Farbe, Schrift der Oberfläche und der Aufbau mehrerer Ansichten.
+> Partly replaced by [0004: Depth and color](0004-depth-and-color.md): window, color, interface font and the structure of several views.
 
-Stand 19.12.2026. Baut auf [0001](0001-design.md) auf und verwendet dessen Schriften, Farben und Maße.
+As of 19 December 2026. Builds on [0001](0001-design.md) and uses its fonts, colors and dimensions.
 
-**Auftrag:** T3 Code, OpenCode und DevBench genau durchsehen und daraus ein stimmiges Gesamtdesign zusammenfügen, sauber wie der Browser Ardia. Nutzung und Seitenleiste sollen sich an T3 Code orientieren, Diffs an OpenCode und T3 Code.
+**Task:** Look through T3 Code, OpenCode and DevBench closely and put together a coherent overall design from them, clean like the browser Ardia. Usage and sidebar should follow T3 Code, diffs OpenCode and T3 Code.
 
-**Status:** Am 19.12.2026 vorläufig angenommen und damit Grundlage für den Bau. Einzelheiten werden später verfeinert. Gezeichnet ist alles außer den Punkten in [Abschnitt 18](#18-offen).
+**Status:** Provisionally accepted on 19 December 2026 and therefore the basis for building. Details will be refined later. Everything is drawn except the items in [section 18](#18-open).
 
-**Ergänzt am 19.12.2026** nach der Durchsicht von Raycast Agents, dessen Funktionen und Gestaltung ausdrücklich gefallen: einzeilige Threads mit Unterthreads, Projektseite, einzeiliges Eingabefeld, Freigabe am Eingabefeld, Prüfung durch andere Modelle, Einrichtung von Worktrees und erster Start. Die Einzelheiten dazu sind abgeleitet. Wo die App schon anders gebaut ist, gilt dieser Stand.
+**Added on 19 December 2026** after looking through Raycast Agents, whose features and design were explicitly liked: single-line threads with child threads, project page, single-line composer, approval at the composer, review by other models, setup of worktrees and first start. The details of these are derived. Where the app is already built differently, this version applies.
 
-Alle px-Angaben sind logische Pixel bei 100 % Skalierung.
+All px values are logical pixels at 100% scaling.
 
-## Kurzfassung
+## Summary
 
-| Bereich | Entscheidung |
+| Area | Decision |
 |---|---|
-| Grundsatz | Zeilen statt Karten, jede Information an einem Ort, Farbe nur für Zustände |
-| Seitenleiste | nach Projekt gruppiert, eine Zeile je Thread mit Zustand als Symbol, Unterthreads eingerückt |
-| Projektseite | Eingabefeld, darunter Threads, Issues, Pull Requests und Aktionen des Projekts |
-| Eingabefeld | eine Zeile, wächst beim Schreiben. Freigaben und Fragen hängen direkt daran |
-| Prüfung | andere Modelle lesen die Änderungen, Funde lassen sich auswählen und beheben |
-| Modell und Aufwand | ein Knopf, ein Fenster, darin auch Allein, Mit Advisor und Team |
-| Infos zum Thread | eine Spalte mit 280 px rechts im Chat, bei offener Arbeitsfläche ein Menü |
-| Subagenten | Zeile im Verlauf, Liste in den Infos, eigene Threads zusätzlich in der Seitenleiste |
-| Issues und Pull Requests | eine gemeinsame Form: Liste 440 px, Detail daneben |
-| Worktrees | Speicherplatz je Worktree mit Auswahl und Löschen |
-| Nutzung | Limits, Verlauf, Tabelle, ohne Kacheln |
+| Principle | Rows instead of cards, every piece of information in one place, color only for states |
+| Sidebar | grouped by project, one row per thread with its state as an icon, child threads indented |
+| Project page | composer, with the project's threads, issues, pull requests and actions below it |
+| Composer | one line, grows while you type. Approvals and questions are attached directly to it |
+| Review | other models read the changes, findings can be selected and fixed |
+| Model and effort | one button, one window, which also holds Alone, With an advisor and Team |
+| Thread info | a 280 px column on the right in the chat, a menu when the work area is open |
+| Subagents | line in the conversation, list in the info, threads of their own also in the sidebar |
+| Issues and pull requests | one shared form: 440 px list, detail next to it |
+| Worktrees | disk space per worktree with selection and deletion |
+| Usage | limits, history, table, without tiles |
 
-## 1. Regeln gegen Beliebigkeit
+## 1. Rules against arbitrariness
 
-Diese Regeln gelten für jede neue Ansicht.
+These rules apply to every new view.
 
-1. **Zeilen statt Karten.** Listen, Einstellungen und Kennzahlen stehen auf der Fläche und sind durch Abstand oder eine feine Linie getrennt. Einen Rahmen bekommen nur Diffs, das Eingabefeld, die Liste der Funde und Stellen, die eine Antwort brauchen. Kein Rahmen im Rahmen, außer einer Codefläche.
-2. **Farbe nur für Zustände.** Bernstein heißt „du bist dran“, Rot heißt Fehler. Grün und Rot gibt es sonst nur in Diffs und im Terminal. Erfolg ist ein graues Häkchen. Diagrammlinien dürfen je Anbieter eine Farbe haben.
-3. **Ein Zustand ist ein Wort oder ein Symbol.** Keine gefüllten Pillen, keine bunten Labels. Steht nur ein Symbol da, hat jeder Zustand eine eigene Form. Das Wort steht im Hinweis beim Zeigen und für Screenreader.
-4. **Jede Information hat einen Ort.** Der Branch steht in den Infos und nicht zusätzlich unter dem Eingabefeld.
-5. **Eine gefüllte Hauptaktion je Bereich.** Alles andere ist Text oder hat einen feinen Rand.
-6. **Keine Dekoration.** Keine Verläufe, kein Leuchten, keine Texturen, keine Illustrationen in leeren Ansichten, keine Vorschlagskacheln. Einzige Ausnahme: Über dem Eingabefeld läuft der Chat auf 24 px in die Kartenfarbe aus, damit der Text nicht hart abreißt.
-7. **Keine gesperrten Großbuchstaben** und keine Anbieterlogos. Gruppen heißen schlicht „Claude“, „Codex“, „OpenCode“.
-8. **Ein Symbol nur, wenn es etwas unterscheidet.** Menüeinträge, die schon eindeutig heißen, brauchen keins.
-9. **Zahlen** haben gleich breite Ziffern und stehen rechtsbündig. Unbekanntes heißt „unbekannt“ und nicht 0.
-10. **Text** nennt, was passiert. „Mergen geht, sobald alle Checks grün sind“ statt eines gesperrten Knopfes ohne Grund.
+1. **Rows instead of cards.** Lists, settings and figures stand on the surface and are separated by spacing or a fine line. Only diffs, the composer, the list of findings and places that need an answer get a frame. No frame within a frame, except for a code surface.
+2. **Color only for states.** Amber means "your turn", red means error. Otherwise green and red appear only in diffs and in the terminal. Success is a gray check mark. Chart lines may have one color per provider.
+3. **A state is a word or an icon.** No filled pills, no colorful labels. If there is only an icon, every state has its own shape. The word is in the tooltip on hover and for screen readers.
+4. **Every piece of information has one place.** The branch is in the info and not also below the composer.
+5. **One filled primary action per area.** Everything else is text or has a fine border.
+6. **No decoration.** No gradients, no glow, no textures, no illustrations in empty views, no suggestion tiles. The only exception: above the composer, the chat fades into the card color over 24 px, so that the text does not break off hard.
+7. **No letter-spaced capitals** and no provider logos. Groups are simply called "Claude", "Codex", "OpenCode".
+8. **An icon only if it tells something apart.** Menu items with a name that is already clear need none.
+9. **Numbers** have digits of equal width and are right-aligned. Anything unknown is called "unknown" and not 0.
+10. **Text** says what happens. "You can merge as soon as all checks are green" instead of a disabled button without a reason.
 
-## 2. Bausteine
+## 2. Building blocks
 
-| Baustein | Maß |
+| Building block | Dimension |
 |---|---|
-| Zeile | 30 px, 8 px Rundung, 8 px Innenabstand |
-| Zeile mit zwei Textzeilen | 52 px in Listen, 50 px in der Seitenleiste, falls dort eingeschaltet. Oben 13 px, unten 12 px |
-| Eingabefeld | 44 px leer, sonst nach Inhalt |
-| Schritt im Verlauf | 28 px |
-| Knopf | 30 px, klein 24 px mit 6 px Rundung |
-| Symbolknopf | 28 × 28 px |
-| Kopfzeile | 44 px, zweite Leiste in der Arbeitsfläche 36 px |
-| Menü | 10 px Rundung, 4 px Innenabstand, Zeilen darin 6 px Rundung |
-| Fläche beim Zeigen | Weiß 6 % dunkel, Schwarz 4 % hell |
-| Ausgewählte Zeile auf der Karte | Weiß 8 % dunkel, Schwarz 6 % hell |
-| Menüfläche | `#1E1E1E` dunkel, `#FFFFFF` hell |
-| Balken | 4 px, neutral |
-| Ladekreis | 12 px, Strich 1,5 px |
+| Row | 30 px, 8 px rounding, 8 px padding |
+| Row with two lines of text | 52 px in lists, 50 px in the sidebar, if turned on there. 13 px at the top, 12 px at the bottom |
+| Composer | 44 px when empty, otherwise by content |
+| Step in the conversation | 28 px |
+| Button | 30 px, small 24 px with 6 px rounding |
+| Icon button | 28 × 28 px |
+| Header | 44 px, second bar in the work area 36 px |
+| Menu | 10 px rounding, 4 px padding, rows in it 6 px rounding |
+| Surface on hover | white 6% dark, black 4% light |
+| Selected row on the card | white 8% dark, black 6% light |
+| Menu surface | `#1E1E1E` dark, `#FFFFFF` light |
+| Bar | 4 px, neutral |
+| Spinner | 12 px, 1.5 px stroke |
 
-Neue Farben:
+New colors:
 
-| Rolle | Dunkel | Hell | Kontrast auf der Karte |
+| Role | Dark | Light | Contrast on the card |
 |---|---|---|---|
-| „Du bist dran“, auf der Karte | `#E0B060` | `#865800` | 9,1:1 und 6,2:1 |
-| „Du bist dran“, auf dem Rahmen | `#F0C67E` | `#744C00` | |
-| Fehler, auf dem Rahmen | `#FFB3B3` | `#9E1F15` | |
-| Diagramm, Claude | `#D97757` | `#B85432` | 5,8:1 und 4,8:1 |
-| Diagramm, Codex | Textfarbe | Textfarbe | |
-| Diagramm, OpenCode | `#5B9BBD` | `#3A7897` | 5,9:1 und 4,9:1 |
+| "Your turn", on the card | `#E0B060` | `#865800` | 9.1:1 and 6.2:1 |
+| "Your turn", on the frame | `#F0C67E` | `#744C00` | |
+| Error, on the frame | `#FFB3B3` | `#9E1F15` | |
+| Chart, Claude | `#D97757` | `#B85432` | 5.8:1 and 4.8:1 |
+| Chart, Codex | text color | text color | |
+| Chart, OpenCode | `#5B9BBD` | `#3A7897` | 5.9:1 and 4.9:1 |
 
-Die Werte für den Rahmen erreichen auch bei 88 % Deckkraft über Weiß oder Schwarz mindestens 4,6:1, ausgewählte Zeilen eingeschlossen.
+The values for the frame reach at least 4.6:1 even at 88% opacity over white or black, selected rows included.
 
-## 3. Seitenleiste
+## 3. Sidebar
 
-Vorbild sind die Projektordner aus T3 Code. DevBench hat Projektgruppen und zweizeilige Threads schon als Standard.
+The model is the project folders from T3 Code. DevBench already has project groups and two-line threads as the default.
 
-- **Oben:** Suche, Filter, neuer Thread. Darunter „Wartet auf dich“ mit Anzahl. Dort stehen alle offenen Freigaben und Fragen aller Threads, auch die von Subagenten.
-- **Projekt:** Anfangsbuchstabe, Name, Pfeil. Eingeklappt zeigt es die Anzahl.
-- **Thread:** eine Zeile mit Titel, rechts das Symbol des Pull Requests und ganz außen genau ein Zustand. Beim Zeigen stehen an derselben Stelle die Aktionen, ohne dass sich etwas verschiebt.
-- **Unterthreads:** Subagenten mit eigenem Thread stehen eingerückt unter ihrem Elternthread, verbunden durch eine feine Linie. Native Subagenten stehen hier nicht, weil man sie nur lesen kann.
-- **Zweite Zeile:** in den Einstellungen wählbar: Aus, Branch oder Letzter Schritt. Voreingestellt ist „Aus“.
-- **Nummern:** Solange Strg gedrückt ist (macOS: ⌘), stehen statt der Zustände die Nummern 1 bis 9. Strg und Nummer öffnet den Thread.
-- **Darunter:** „Zurückgestellt“ und „Erledigt“.
-- **Unten:** Issues, Pull Requests, Nutzung, Maschinen, Einstellungen.
-- **Nach Zustand gruppieren** ist im Filter und in den Einstellungen wählbar. Dann steht vorn, was dich braucht, danach „Arbeitet“.
-- **Eingeklappt:** Symbolleiste aus 0001. Ein Punkt am Projekt zeigt, dass etwas auf dich wartet. Unter macOS liegen die Fensterknöpfe dann am Anfang der Karte.
+- **At the top:** search, filter, new thread. Below that "Waiting for you" with a count. It holds all open approvals and questions of all threads, including those from subagents.
+- **Project:** first letter, name, arrow. When collapsed, it shows the count.
+- **Thread:** one row with the title, on the right the icon of the pull request and at the far edge exactly one state. On hover, the actions appear in the same place, without anything moving.
+- **Child threads:** Subagents with a thread of their own are indented below their parent thread, connected by a fine line. Native subagents are not listed here, because you can only read them.
+- **Second line:** can be chosen in the settings: Off, Branch or Last step. The default is "Off".
+- **Numbers:** While Ctrl is held down (macOS: ⌘), the numbers 1 to 9 appear instead of the states. Ctrl and a number opens the thread.
+- **Below that:** "Snoozed" and "Settled".
+- **At the bottom:** Issues, Pull requests, Usage, Machines, Settings.
+- **Group by state** can be chosen in the filter and in the settings. Then whatever needs you comes first, followed by "Working".
+- **Collapsed:** icon bar from 0001. A dot on the project shows that something is waiting for you. On macOS, the window buttons are then at the start of the card.
 
-| Zustand | Symbol |
+| State | Icon |
 |---|---|
-| wartet auf Freigabe | Hand, Bernstein |
-| hat eine Frage | Fragezeichen im Kreis, Bernstein |
-| Fehler | Ausrufezeichen im Kreis, Rot |
-| arbeitet | Ladekreis |
-| fertig und ungelesen | Punkt in Textfarbe |
-| ruht | nichts |
+| waiting for approval | hand, amber |
+| has a question | question mark in a circle, amber |
+| error | exclamation mark in a circle, red |
+| working | spinner |
+| finished and unread | dot in the text color |
+| idle | nothing |
 
-Das Symbol des Pull Requests ist grau und wird nur rot, wenn ein Check fehlgeschlagen ist. Alle Symbole erreichen auf dem Rahmen mindestens 3:1, auch ausgewählt und über hellem oder dunklem Hintergrund. Die Verbindungslinie ist Zierde, die Einrückung allein reicht zum Verstehen.
+The icon of the pull request is gray and only turns red when a check has failed. All icons reach at least 3:1 on the frame, also when selected and over a light or dark background. The connecting line is decoration; the indentation alone is enough to understand it.
 
-Die Kopfzeile zeigt den Weg: „Crucible › Wiederanlauf prüfen“, bei einem Unterthread mit dem Elternthread dazwischen. Jeder Teil ist anklickbar.
+The header shows the path: "Crucible › Check recovery", for a child thread with the parent thread in between. Every part can be clicked.
 
-## 4. Eingabefeld
+## 4. Composer
 
-- Leer ist es eine Zeile: links `+`, rechts Modell mit Aufwand, Freigabestufe und Senden. Beim Schreiben wächst es nach oben, die Bedienelemente rutschen dann unter den Text.
-- **Vorschlag:** Im leeren Feld steht nach einem Turn grau der nächste sinnvolle Schritt, zum Beispiel „Committen und Pull Request öffnen“. Tab übernimmt ihn als Text, abgeschickt wird erst von dir. Er folgt festen Regeln aus dem Zustand des Threads und kostet keinen Modellaufruf. Abschaltbar.
-- **Tastatur:** Wer einen Thread mit Strg+N, dem Knopf „Neuer Thread“, der Palette oder Strg+1 bis 9 beginnt oder wählt, schreibt sofort ins Feld (macOS: ⌘). Ein Klick in die Liste lässt die Tastatur in der Liste, damit die Pfeiltasten dort weitergehen.
-- Senden wird zu Stopp, solange der Agent läuft und das Feld leer ist.
-- Rechner, Ausgangsbranch und „Eigener Worktree“ stehen nur auf der Projektseite, über dem Feld. Danach stehen sie in den Infos.
-- Eingereihte Nachrichten stehen gestrichelt am Ende des Verlaufs, also dort, wo sie landen. Aktionen: „Jetzt senden“, „Bearbeiten“, „Entfernen“.
+- When empty, it is one line: `+` on the left, model with effort, permission level and send on the right. While you type, it grows upward, and the controls then slide below the text.
+- **Suggestion:** After a turn, the empty field shows the next sensible step in gray, for example "Commit and open a pull request". Tab accepts it as text, but only you send it. It follows fixed rules based on the state of the thread and costs no model call. Can be turned off.
+- **Keyboard:** Whoever starts or chooses a thread with Ctrl+N, the "New thread" button, the palette or Ctrl+1 to 9 types straight into the field (macOS: ⌘). A click in the list leaves the keyboard in the list, so that the arrow keys continue there.
+- Send becomes stop while the agent is running and the field is empty.
+- Computer, base branch and "Own worktree" appear only on the project page, above the field. After that, they are in the info.
+- Queued messages stand dashed at the end of the conversation, which is where they will land. Actions: "Send now", "Edit", "Remove".
 
-### Befehle mit `/`
+### Commands with `/`
 
-`/` am Anfang öffnet eine Liste über dem Feld, jede Zeile mit einer kurzen Erklärung. Darunter stehen die Skills.
+`/` at the start opens a list above the field, each row with a short explanation. The skills are below it.
 
-| Befehl | Wirkung |
+| Command | Effect |
 |---|---|
-| `/prüfen` | andere Modelle sehen die Änderungen durch, siehe [Abschnitt 9](#9-prüfung-durch-andere-modelle) |
-| `/modell` | Modell und Aufwand wechseln |
-| `/freigabe` | Freigabestufe wechseln |
-| `/worktree` | Thread in einen eigenen Worktree verschieben oder zurück |
-| `/beheben` | Checks und Kommentare am Pull Request selbst beheben |
-| `/kürzen` | Verlauf zusammenfassen und Kontext freigeben |
-| `/nutzung` | Limits und Rücksetzung |
+| `/review` | other models look through the changes, see [section 9](#9-review-by-other-models) |
+| `/model` | switch model and effort |
+| `/permissions` | switch permission level |
+| `/worktree` | move the thread to its own worktree or back |
+| `/fix` | fix checks and comments on the pull request by itself |
+| `/compact` | summarize the conversation and free up context |
+| `/usage` | limits and reset |
 
-Die Namen folgen der Sprache der Oberfläche. Die englischen gelten immer.
+The names follow the language of the interface. The English ones always work.
 
-### Modell und Aufwand
+### Model and effort
 
-Ein Fenster, 500 px breit und immer gleich hoch, öffnet nach oben.
+One window, 500 px wide and always the same height, opens upward.
 
-- **Oben:** Allein, Mit Advisor, Team. Das fasst die getrennte Auswahl aus Abschnitt 6.8 des Plans mit der Modellauswahl zusammen.
-- **Links:** Suche und Modelle nach Anbieter. Lokale Modelle stehen mit Rechnername dabei.
-- **Rechts, 190 px:** Aufwand, darunter „Schnell“ und Kontextgröße.
-- Nach der Modellwahl bleibt das Fenster offen und springt zum Aufwand. ↑ und ↓ wechseln die Zeile, ← und → die Spalte, Esc schließt.
-- **Team:** Vorlage, Modell je Rolle und Budget an derselben Stelle.
-- Der Knopf zeigt danach „Opus 5.5 Hoch“ oder „Team Ausgewogen“.
+- **At the top:** Alone, With an advisor, Team. This combines the separate choice from section 6.8 of the plan with the model picker.
+- **On the left:** search and models by provider. Local models are listed with the name of the computer.
+- **On the right, 190 px:** effort, below it "Fast" and context size.
+- After you choose the model, the window stays open and jumps to the effort. ↑ and ↓ change the row, ← and → the column, Esc closes.
+- **Team:** template, model per role and budget in the same place.
+- After that, the button shows "Opus 5.5 High" or "Team Balanced".
 
-### Freigabestufe
+### Permission level
 
-Immer sichtbar, mit Wort. Das Menü zeigt alle fünf Stufen mit je einer Zeile Erklärung. Voreingestellt ist „Überwacht“.
+Always visible, with a word. The menu shows all five levels with one line of explanation each. The default is "Supervised".
 
-## 5. Infos zum Thread
+## 5. Thread info
 
-Eine Spalte mit 280 px rechts neben dem Chat, ohne eigenen Rahmen und ohne Schatten. Ist die Arbeitsfläche offen, erscheint derselbe Inhalt als Menü unter dem Knopf in der Kopfzeile.
+A 280 px column on the right next to the chat, without a frame of its own and without a shadow. When the work area is open, the same content appears as a menu under the button in the header.
 
-| Reihenfolge | Inhalt |
+| Order | Content |
 |---|---|
-| 1 | Arbeitsort, Branch, Änderungen mit `+` und `−` |
-| 2 | Pull Request mit einem Zustand und genau einer Aktion, verknüpftes Issue |
-| 3 | Läuft: Programme im Hintergrund, mit Port oder Laufzeit und einem Knopf zum Stoppen |
-| 4 | Aufgaben mit Anzahl |
-| 5 | Subagenten oder Team, mit Laufzeit und letztem Schritt |
-| 6 | Kontext mit Balken |
+| 1 | place of work, branch, changes with `+` and `−` |
+| 2 | pull request with one state and exactly one action, linked issue |
+| 3 | Running: programs in the background, with port or running time and a button to stop them |
+| 4 | tasks with a count |
+| 5 | subagents or team, with running time and last step |
+| 6 | context with a bar |
 
-- Leere Abschnitte fehlen ganz.
-- Aktion am Pull Request nach Vorrang: Konflikt lösen, Beheben, Bereit melden, Mergen.
-- „Selbst beheben“ am Pull Request ist ein Schalter und am Anfang aus. Ist er an, wecken ein roter Check oder ein neues Review den Thread. Das ist „Beobachten“ aus Abschnitt 7.4 des Plans.
-- Ein Klick auf einen Port öffnet den Browser in der Arbeitsfläche.
-- Im Team zeigt Reihe 5 auch Orchestrator, Advisor und Verbrauch. Das ersetzt die eigene Leiste über der Unterhaltung aus Abschnitt 6.8 des Plans.
+- Empty sections are left out entirely.
+- Action on the pull request in order of priority: resolve conflict, fix, mark ready, merge.
+- "Fix by itself" on the pull request is a switch and off at first. When it is on, a red check or a new review wakes the thread. This is "Watch" from section 7.4 of the plan.
+- A click on a port opens the browser in the work area.
+- In a team, row 5 also shows orchestrator, advisor and consumption. This replaces the separate bar above the conversation from section 6.8 of the plan.
 
-## 6. Subagenten
+## 6. Subagents
 
-- **Im Verlauf** eine Zeile: Aufgabe, Modell, letzter Schritt, Laufzeit, Zustand.
-- **In den Infos** die Liste, auch mit fertigen Subagenten.
-- **In der Seitenleiste** stehen Crucible-Subagenten als Unterthread. Dort geöffnet, füllt der Verlauf die ganze Karte.
-- **Ein Klick** im Verlauf oder in den Infos öffnet den Subagenten neben dem Elternthread in der Arbeitsfläche. Oben stehen Modell, Aufwand, Ort, Laufzeit und „Stoppen“, dann der Auftrag.
-- Crucible-Subagenten haben unten „Schreiben“. Native Subagenten sind nur lesbar, dort entfällt der Knopf.
-- „Stoppen“ fragt im Knopf selbst nach: Der erste Klick macht daraus drei Sekunden lang „Wirklich stoppen?“.
-- Freigaben und Fragen eines Subagenten erscheinen auch im Elternthread, mit dem Namen des Subagenten.
+- **In the conversation** one line: task, model, last step, running time, state.
+- **In the info** the list, including finished subagents.
+- **In the sidebar**, Crucible subagents appear as a child thread. Opened there, the conversation fills the whole card.
+- **A click** in the conversation or in the info opens the subagent next to the parent thread in the work area. At the top are model, effort, place, running time and "Stop", then the task.
+- Crucible subagents have "Write" at the bottom. Native subagents are read-only, so the button is left out there.
+- "Stop" asks for confirmation in the button itself: the first click turns it into "Really stop?" for three seconds.
+- Approvals and questions from a subagent also appear in the parent thread, with the name of the subagent.
 
-## 7. Arbeitsfläche und Diff
+## 7. Work area and diff
 
-Tabs: Diff, Terminal, Browser, geöffnete Subagenten, Pull Request, Dateien, Bildschirm einer Maschine. `+` zeigt dieselbe Liste mit je einem Buchstaben als Kürzel.
+Tabs: diff, terminal, browser, opened subagents, pull request, files, screen of a machine. `+` shows the same list with one letter each as a shortcut.
 
-- **Diff:** einspaltig, umschaltbar auf geteilt. Quelle links, seltene Optionen in einem Menü.
-- Balken links 2 px, geänderte Wörter kräftiger hinterlegt, unveränderte Zeilen als aufklappbare Zeile mit Anzahl.
-- Neue Dateien stehen ohne grüne Fläche da, weil sonst alles grün wäre.
-- **Angesehen:** ein Kreis je Datei. Die Leiste zählt mit, zum Beispiel „1 von 3 angesehen“. Ändert sich eine angesehene Datei, ist sie wieder offen.
-- Kommentare an Zeilen werden gesammelt und gemeinsam an den Agenten geschickt.
-- **Dateien:** Im Text einer Datei rückt Tab ein. Esc, dann Tab oder Umschalt+Tab führt mit der Tastatur wieder hinaus; nach dem Esc sagt die Zeile über der Datei „Tab verlässt den Text“. Jede andere Taste nimmt das zurück, ein zweites Esc lässt die Tastatur los wie in jedem Feld.
-- **Terminal:** eigener Tab, teilbar, Auswahl lässt sich an den Agenten geben.
-- **Browser:** Solange der Agent bedient, steht unten, was er tut, daneben „Steuerung übernehmen“.
+- **Diff:** single-column, can be switched to split. Source on the left, rare options in a menu.
+- 2 px bar on the left, changed words with a stronger background, unchanged lines as an expandable line with a count.
+- New files are shown without a green surface, because otherwise everything would be green.
+- **Viewed:** a circle per file. The bar keeps count, for example "1 of 3 viewed". If a viewed file changes, it is open again.
+- Comments on lines are collected and sent to the agent together.
+- **Files:** In the text of a file, Tab indents. Esc, then Tab or Shift+Tab leads out again with the keyboard; after the Esc, the line above the file says "Tab leaves the text". Any other key takes that back, and a second Esc releases the keyboard as in every field.
+- **Terminal:** a tab of its own, can be split, a selection can be given to the agent.
+- **Browser:** While the agent is in control, the bottom says what it is doing, with "Take control" next to it.
 
-Werte im Diff:
+Values in the diff:
 
-| Rolle | Dunkel | Hell |
+| Role | Dark | Light |
 |---|---|---|
-| Zeile neu | `#0DBE4E` 10 % | `#18A46C` 10 % |
-| Zeile entfernt | `#FF2E3F` 10 % | `#D52C36` 8 % |
-| Wort neu | `#0DBE4E` 25 % | `#18A46C` 24 % |
-| Wort entfernt | `#FF2E3F` 28 % | `#D52C36` 15 % |
+| Line added | `#0DBE4E` 10% | `#18A46C` 10% |
+| Line removed | `#FF2E3F` 10% | `#D52C36` 8% |
+| Word added | `#0DBE4E` 25% | `#18A46C` 24% |
+| Word removed | `#FF2E3F` 28% | `#D52C36` 15% |
 
-Im dunklen Modus werden Syntaxfarben auf markierten Wörtern zur Hälfte mit der Textfarbe gemischt. Violett käme dort sonst nur auf 2,8:1, gemischt sind es 4,9:1.
+In dark mode, syntax colors on highlighted words are mixed half and half with the text color. Otherwise purple would reach only 2.8:1 there; mixed, it is 4.9:1.
 
-## 8. Verlauf: Freigaben, Fragen, Fehler
+## 8. Conversation: approvals, questions, errors
 
-- **Schritte** sind graue Sätze ohne Symbol: „3 Dateien gelesen, 2 Suchen“. Befehle stehen in OpenMono. Nur Fehler haben ein Symbol.
-- **Fertige Turns** schrumpfen auf „48 s gearbeitet“ und die Antwort. Ein Klick zeigt, was geschah, [in drei Stufen](0004-depth-and-color.md). Ohne Antwort bleibt alles offen.
-- **Freigabe** am Eingabefeld, mit ihm in einem Rahmen: Befehl, Ort, Grund, „Ablehnen“ und „Erlauben“. Im Verlauf steht nur „Wartet auf deine Freigabe“. „Erlauben“ gilt einmalig, ein „Immer erlauben“ gibt es nicht.
-- **Text statt Knopf** lehnt ab und gibt dem Agenten den Text als neue Richtung. Im Feld steht deshalb „Oder sag, was stattdessen passieren soll“.
-- **Tasten:** Strg+Eingabe erlaubt, Strg+Umschalt+Rücktaste lehnt ab, unter macOS ⌘↩ und ⌘⇧⌫. Beides gilt für die Freigabe und den Plan, die gerade gezeigt werden, und nur, solange im Eingabefeld nichts steht: Geschriebenes wird wie bisher mit Eingabe als Ablehnung mit Begründung gesendet. Liegt eine Einstellungsseite oder die Palette darüber, tun die Tasten nichts, denn niemand soll erlauben, was er nicht sieht. Fragen bleiben bei Ziffern und Eingabe. Die Tasten stehen als Hinweis an den Knöpfen und lassen sich in den Einstellungen ändern.
-- **Mehrere offene Freigaben** kommen nacheinander, mit „1 von 2“.
-- **Systemhinweise** nennen nur den Thread und dass er wartet. Befehl und Antwortknöpfe stehen nicht darin, weil andere den Bildschirm sehen können und niemand einen Befehl ungelesen erlauben soll. Ein Klick öffnet die Freigabe.
-- **Frage** am Eingabefeld, Antworten mit 1 bis 9 oder als eigener Text.
-- **Plan** mit „Ändern“ und „Plan umsetzen“.
-- **Fehler, Limit, schlafender Server, Vorbereitung eines Worktrees:** immer eine Zeile mit Symbol, Text und einer Aktion. Kein farbiger Kasten.
-- Lief ein Schritt auf einem anderen Rechner, steht dessen Name in der Zeile.
+- **Steps** are gray sentences without an icon: "Read 3 files, 2 searches". Commands are in OpenMono. Only errors have an icon.
+- **Finished turns** shrink to "Worked for 48s" and the answer. A click shows what happened, [in three levels](0004-depth-and-color.md). Without an answer, everything stays open.
+- **Approval** at the composer, in one frame with it: command, place, reason, "Deny" and "Allow". The conversation only says "Waiting for your approval". "Allow" applies once, there is no "Always allow".
+- **Text instead of a button** denies and gives the agent the text as a new direction. That is why the field says "Or say what should happen instead".
+- **Keys:** Ctrl+Enter allows, Ctrl+Shift+Backspace denies, on macOS ⌘↩ and ⌘⇧⌫. Both apply to the approval and the plan that are being shown, and only while there is nothing in the composer: what you have written is sent with Enter as before, as a denial with a reason. If a settings page or the palette lies over it, the keys do nothing, because nobody should allow what they cannot see. Questions stay with digits and Enter. The keys are shown as a hint on the buttons and can be changed in the settings.
+- **Several open approvals** come one after another, with "1 of 2".
+- **System notifications** name only the thread and that it is waiting. They do not contain the command or answer buttons, because others can see the screen and nobody should allow a command unread. A click opens the approval.
+- **Question** at the composer, answers with 1 to 9 or as your own text.
+- **Plan** with "Change" and "Implement plan".
+- **Error, limit, sleeping server, preparation of a worktree:** always one line with an icon, text and one action. No colored box.
+- If a step ran on another computer, its name is in the line.
 
-## 9. Prüfung durch andere Modelle
+## 9. Review by other models
 
-`/prüfen` oder der Vorschlag im Eingabefeld macht daraus einen Satz: „Prüfe **alle Änderungen** mit **Opus 5.5** und **GPT-6.2 Sol**“. Jeder fette Teil ist ein Menü. Darunter ist Platz für „Worauf besonders achten?“.
+`/review` or the suggestion in the composer turns it into a sentence: "Review **all changes** with **Opus 5.5** and **GPT-6.2 Sol**". Every bold part is a menu. Below it is room for "What to pay special attention to?".
 
-- **Umfang:** alle Änderungen, nicht committet, gegen Basis oder ein Commit.
-- **Prüfer** haben die Stufe „Nur lesen“ und laufen als eigene Subagenten. Mehrere Modelle arbeiten unabhängig voneinander. Gleiche Funde werden zusammengefasst.
-- **Ergebnis:** eine Liste im Verlauf, gruppiert nach Fehler, Testlücken und Verbesserungen. Jeder Fund hat Stufe, Titel, einen Satz, Datei mit Zeile und wer ihn gefunden hat.
-- **Stufen** P0 bis P3. Nur P0 und P1 sind rot.
-- **Auswählen und beheben:** P0 bis P2 unter „Fehler“ sind vorausgewählt. Die Hauptaktion nennt die Anzahl: „2 beheben“.
-- **Je Fund:** „Nachfragen“, „Erledigt“, „Verwerfen“. Ein Klick auf die Datei zeigt ihn an der Zeile im Diff.
-- **Erneut prüfen** merkt sich erledigte und verworfene Funde und zeigt, was offen ist.
-- Ein Fund ist eine Behauptung des Prüfers. Geändert wird erst nach deiner Auswahl und unter der Freigabestufe des Threads.
+- **Scope:** all changes, uncommitted, against base or one commit.
+- **Reviewers** have the level "Read only" and run as subagents of their own. Several models work independently of each other. Identical findings are combined.
+- **Result:** a list in the conversation, grouped by errors, test gaps and improvements. Every finding has a level, title, one sentence, file with line and who found it.
+- **Levels** P0 to P3. Only P0 and P1 are red.
+- **Select and fix:** P0 to P2 under "Errors" are preselected. The primary action names the count: "Fix 2".
+- **Per finding:** "Ask", "Done", "Dismiss". A click on the file shows it at the line in the diff.
+- **Reviewing again** remembers finished and dismissed findings and shows what is open.
+- A finding is a claim by the reviewer. Nothing is changed until you have made your selection, and then under the permission level of the thread.
 
-## 10. Issues und Pull Requests
+## 10. Issues and pull requests
 
-Beide nutzen dieselbe Form: links die Liste, rechts das Detail.
+Both use the same form: the list on the left, the detail on the right.
 
 **Issues**
 
-- Eine Zeile zeigt Titel, Nummer, Projekt, Labels und Alter. „in Arbeit“ mit Ladekreis heißt, dass ein Thread daran arbeitet.
-- Labels sind Text ohne Farbe.
-- „Daran arbeiten“ öffnet einen neuen Thread mit verknüpftem Issue und eigenem Worktree. Abgeschickt wird erst von dir.
-- Mehrere markieren: Unten erscheint „Je einen Agenten starten“.
-- Neues Issue: Dialog mit Vorlage des Repos, Titel, Feldern, Labels und Zuweisung. „Erstellen und daran arbeiten“ ist die zweite Aktion.
+- A row shows title, number, project, labels and age. "in progress" with a spinner means that a thread is working on it.
+- Labels are text without color.
+- "Work on this" opens a new thread with the issue linked and its own worktree. Only you send it.
+- Selecting several: "Start one agent each" appears at the bottom.
+- New issue: dialog with the repo's template, title, fields, labels and assignee. "Create and work on this" is the second action.
 
-**Pull Requests**
+**Pull requests**
 
-- Gruppen: Deine, Zum Review, Andere. Rechts steht genau ein Zustand, der wichtigste zuerst: Check fehlgeschlagen, Konflikt, Änderungen verlangt, Wartet auf dich, Checks laufen, Entwurf, Bereit zum Mergen.
-- Tabs: Übersicht, Commits, Dateien, Checks.
-- **Checks:** fehlgeschlagene zuerst und aufgeklappt, mit Fehlermeldung und Ausschnitt aus dem Log. Dazu „Ganzes Log“, „Neu starten“, „Auf GitHub“.
-- Die Hauptaktion richtet sich nach dem Zustand, hier „Check beheben“. Mergen steht unten mit dem Grund, falls es noch nicht geht.
-- „Auschecken“ erklärt beide Wege: eigener Worktree oder dieses Repo.
+- Groups: Yours, For review, Others. On the right is exactly one state, the most important first: check failed, conflict, changes requested, waiting for you, checks running, draft, ready to merge.
+- Tabs: overview, commits, files, checks.
+- **Checks:** failed ones first and expanded, with the error message and an excerpt from the log. Plus "Whole log", "Re-run", "On GitHub".
+- The primary action depends on the state, here "Fix check". Merge is at the bottom, with the reason if it is not possible yet.
+- "Check out" explains both ways: own worktree or this repo.
 
-## 11. Worktrees und Speicher
+## 11. Worktrees and storage
 
-Einstellungen → Speicher, umgesetzt nach Abschnitt 7.12 des Plans.
+Settings → Storage, implemented according to section 7.12 of the plan.
 
-- Tabelle: Worktree, Thread mit Zustand, Balken, Größe, zuletzt benutzt. Größte zuerst.
-- Vorausgewählt sind nur Worktrees, deren Build-Ordner sicher löschbar sind. Gesperrte nennen den Grund.
-- Hauptaktion „Build-Ordner löschen“, daneben „Ganze Worktrees entfernen“.
-- Umschalter: Worktrees, Projekte, App-Daten.
+- Table: worktree, thread with state, bar, size, last used. Largest first.
+- Only worktrees whose build folders are safe to delete are preselected. Locked ones give the reason.
+- Primary action "Delete build folders", next to it "Remove whole worktrees".
+- Switch: worktrees, projects, app data.
 
-## 12. Nutzung
+## 12. Usage
 
-- **Limits** zuerst: Anbieter, Zeitraum, Balken, Rest, Rücksetzung. Der Strich im Balken zeigt, wie viel vom Zeitraum vorbei ist. Reicht der Balken über den Strich hinaus, ist das Limit vor der Rücksetzung erreicht, wenn es so weitergeht. Ab 85 % wird die Zahl bernsteinfarben.
-- **Verlauf:** Linien mit 1,5 px, feines Raster, ohne gefüllte Flächen. Links die Summe als „Gegenwert in API-Preisen“ und der Anteil je Anbieter.
-- **Tabelle** nach Modell, Projekt, Thread, Rolle oder Rechner.
+- **Limits** first: provider, period, bar, remainder, reset. The mark in the bar shows how much of the period has passed. If the bar goes past the mark, the limit will be reached before the reset if things continue like this. From 85%, the number turns amber.
+- **History:** 1.5 px lines, fine grid, without filled areas. On the left the total as "Equivalent at API prices" and the share per provider.
+- **Table** by model, project, thread, role or computer.
 
-## 13. Maschinen
+## 13. Machines
 
-- Je Maschine Name, Zustand als Wort und eine sichtbare Aktion. CPU, Speicher, Platte und GPU als Zeilen mit Balken.
-- VMs stehen eingerückt unter ihrem Server.
-- Rechte für Agenten als vier Schalter: Status lesen, Befehle und Dateien, Strom, Bildschirm bedienen. Alle sind am Anfang aus.
+- For each machine, the name, the state as a word and one visible action. CPU, memory, disk and GPU as rows with bars.
+- VMs are indented below their server.
+- Permissions for agents as four switches: read status, commands and files, power, control the screen. All are off at first.
 
-## 14. Projektseite, Worktrees und erster Start
+## 14. Project page, worktrees and first start
 
-**Projektseite**
+**Project page**
 
-Sie ersetzt die Ansicht „Neuer Thread“ und öffnet sich mit einem Klick auf das Projekt.
+It replaces the "New thread" view and opens with a click on the project.
 
-- Oben der Name, darunter in einer Reihe Rechner, Ausgangsbranch und „Eigener Worktree“, dann das Eingabefeld.
-- Darunter Tabs: Threads, Issues, Pull Requests, Aktionen. Sie zeigen nur dieses Projekt.
-- „Neuer Thread“ öffnet die Seite des zuletzt benutzten Projekts. Über den Namen wechselt man das Projekt oder wählt „Ohne Projekt“.
+- At the top the name, below it in one row computer, base branch and "Own worktree", then the composer.
+- Below that tabs: Threads, Issues, Pull requests, Actions. They show only this project.
+- "New thread" opens the page of the project used last. Through the name you switch the project or choose "Without a project".
 
-**Worktree einrichten**
+**Setting up a worktree**
 
-Einstellungen → Projekte, je Projekt:
+Settings → Projects, per project:
 
-| Feld | Wirkung |
+| Field | Effect |
 |---|---|
-| Nach dem Anlegen | Befehl, zum Beispiel `cargo fetch`. Die erste Nachricht wartet, bis er fertig ist |
-| Mitkopieren | Dateien, die Git ignoriert, zum Beispiel `.env` |
-| Vor dem Entfernen | Befehl zum Aufräumen |
+| After creation | command, for example `cargo fetch`. The first message waits until it is done |
+| Copy along | files that Git ignores, for example `.env` |
+| Before removal | command for cleaning up |
 
-- Die Angaben stehen in `.crucible/worktree.json` im Repo und gelten für alle, die daran arbeiten.
-- Befehle aus dem Repo laufen erst, wenn der Ordner vertraut ist. Ändern sie sich, fragt Crucible erneut und zeigt den Unterschied.
-- Schlägt der Befehl fehl, steht das als Zeile im Thread: „Erneut versuchen“ oder ohne Einrichtung weiterarbeiten.
-- Vorhandene Einrichtungsdateien anderer Programme werden erkannt und zur Übernahme angeboten, nie ungefragt ausgeführt.
-- Aktionen kann ein Repository in `.crucible/actions.json` vorschlagen: `{ "actions": [{ "name": "Test", "command": "cargo test", "sign": "test" }] }`, mit denselben Feldern, die der Dialog hat (`page`, `opens_page`, `on_worktree`, `first`, `on_settle`, `ends`). Sie tun nichts, bis der Nutzer eine im Dialog gesehen und gespeichert hat. Danach ist sie seine eigene, und eine Änderung an der Datei ändert sie nicht.
+- The entries are in `.crucible/worktree.json` in the repo and apply to everyone who works on it.
+- Commands from the repo only run once the folder is trusted. If they change, Crucible asks again and shows the difference.
+- If the command fails, that appears as a line in the thread: "Retry" or continue without the setup.
+- Existing setup files of other programs are recognized and offered for import, never run without asking.
+- A repository can suggest actions in `.crucible/actions.json`: `{ "actions": [{ "name": "Test", "command": "cargo test", "sign": "test" }] }`, with the same fields the dialog has (`page`, `opens_page`, `on_worktree`, `first`, `on_settle`, `ends`). They do nothing until the user has seen one in the dialog and saved it. After that it is the user's own, and a change to the file does not change it.
 
-**Thread verschieben**
+**Moving a thread**
 
-Ein Thread kann vom Projektordner in einen eigenen Worktree wechseln und zurück. Crucible fragt, ob die offenen Änderungen mitkommen oder der neue Ort sauber beginnt. Am alten Ort wird dabei nichts gelöscht. Gesperrt, solange der Agent arbeitet.
+A thread can move from the project folder to a worktree of its own and back. Crucible asks whether the open changes come along or the new place starts clean. Nothing is deleted in the old place. Locked while the agent is working.
 
-**Erster Start**
+**First start**
 
-Eine Seite statt mehrerer Schritte: oben die gefundenen Agenten mit Anmeldung und „Installieren“, darunter Projekte aus Claude Code und Codex zum Ankreuzen. „Überspringen“ geht immer. Beim Übernehmen wird nichts verschoben oder geändert.
+One page instead of several steps: at the top the agents that were found, with sign-in and "Install", below them projects from Claude Code and Codex to check off. "Skip" is always possible. Nothing is moved or changed during the import.
 
-## 15. Übrige Ansichten
+## 15. Other views
 
-- **Befehlspalette:** 560 px, Threads, Issues, Pull Requests und Aktionen in einer Liste.
-- **Einstellungen:** Die Navigation ersetzt die Seitenleiste. Eine Zeile je Einstellung, das Bedienelement rechts.
-- **Löschen und Archivieren:** Rückgängig statt Nachfrage, solange sich der Schritt wirklich zurücknehmen lässt. Das gilt nicht für Dateien auf der Platte.
+- **Command palette:** 560 px, threads, issues, pull requests and actions in one list.
+- **Settings:** The navigation replaces the sidebar. One row per setting, the control on the right.
+- **Deleting and archiving:** Undo instead of a confirmation, as long as the step can really be taken back. This does not apply to files on disk.
 
-## 16. Platzmangel
+## 16. Lack of space
 
-| Breite der Karte | Verhalten |
+| Width of the card | Behavior |
 |---|---|
-| ab 1040 px | Chat und Infospalte nebeneinander |
-| darunter | Infos als Menü |
-| Arbeitsfläche | Start 600 px, mindestens 400 px, der Chat behält mindestens 400 px |
-| kein Platz für beide | Arbeitsfläche liegt über dem Chat |
+| from 1040 px | chat and info column side by side |
+| below that | info as a menu |
+| Work area | starts at 600 px, at least 400 px, the chat keeps at least 400 px |
+| no room for both | work area lies over the chat |
 
-In der Kopfzeile entfällt zuerst der Projektname, dann wird der Titel gekürzt. Im Eingabefeld entfällt zuerst das Wort der Freigabestufe, dann der Aufwand. Senden bleibt immer.
+In the header, the project name is dropped first, then the title is shortened. In the composer, the word of the permission level is dropped first, then the effort. Send always stays.
 
-## 17. Was woher kommt
+## 17. What comes from where
 
-Übernommen werden Verhalten und Aufbau, kein Code, keine Marken und keine Themes.
+Behavior and structure are adopted, no code, no brands and no themes.
 
-| Quelle | Übernommen | Weggelassen |
+| Source | Adopted | Left out |
 |---|---|---|
-| T3 Code, `bc53b79` | ein Knopf für Modell und Aufwand, feste Höhe, Infos mit einer Aktion je Pull Request, eingereihte Nachrichten im Verlauf, Aufbau der Nutzungsseite, Projektordner | Anbieterleiste, Favoriten und „NEW“ im Modellfenster, 16 einstellbare Infopunkte, dieselbe Information an mehreren Orten, blaue Hauptfarbe |
-| OpenCode, `0ec852c` | Diff mit schmalem Balken und Wortmarkierung, Subagent als eine Zeile, Stopp in zwei Schritten, Karten ohne Trennlinien zum Rahmen, Rückgängig statt Dialog | verstreute Sitzungsdaten, zwei Modellauswahlen, „Immer erlauben“ als Hauptknopf, versteckte Freigabestufe |
-| DevBench, `598c9ed` | Projektgruppen mit zwei Zeilen, „Daran arbeiten“, Logausschnitt bei Checks, Maschinen mit vier Rechten, VMs unter ihrem Server | Pillen und Kästen in Kommentaren, überladene Menüs und Werkzeugleisten |
-| Raycast Agents, Handbuch und Bilder | einzeilige Threads mit Unterthreads, Projektseite mit Eingabefeld, einzeiliges Feld mit Vorschlag, Freigabe am Feld, Schritte als graue Sätze, Prüfung durch mehrere Modelle, „angesehen“ je Datei, Einrichtung von Worktrees, Übernahme beim ersten Start | schwebende Knopfgruppen, Inter, sehr blasser Text, blaue Links, farbige Symbole in den Einstellungen, dauerhafte Erlaubnis, Funktionen für Teams |
-| Ardia | durchscheinender Rahmen mit deckender Karte, wenige gleiche Bausteine, Zeilen ohne eigene Rahmen | Browser-Tabs |
+| T3 Code, `bc53b79` | one button for model and effort, fixed height, info with one action per pull request, queued messages in the conversation, structure of the usage page, project folders | provider bar, favorites and "NEW" in the model window, 16 configurable info items, the same information in several places, blue main color |
+| OpenCode, `0ec852c` | diff with a narrow bar and word highlighting, subagent as one line, stop in two steps, cards without dividers to the frame, undo instead of a dialog | scattered session data, two model pickers, "Always allow" as the main button, hidden permission level |
+| DevBench, `598c9ed` | project groups with two lines, "Work on this", log excerpt for checks, machines with four permissions, VMs below their server | pills and boxes in comments, overloaded menus and toolbars |
+| Raycast Agents, manual and pictures | single-line threads with child threads, project page with composer, single-line field with suggestion, approval at the field, steps as gray sentences, review by several models, "viewed" per file, setup of worktrees, import at the first start | floating button groups, Inter, very pale text, blue links, colored icons in the settings, permanent permission, features for teams |
+| Ardia | translucent frame with an opaque card, few identical building blocks, rows without frames of their own | browser tabs |
 
-Für Issue-Vorlagen, mehrere markierte Issues und eine ständige Übersicht über den Platz je Worktree fand sich in T3 Code, OpenCode und DevBench keine Oberfläche. Diese Teile sind neu entworfen. Diese drei wurden am Quelltext ausgewertet, Raycast Agents am [Handbuch](https://manual.raycast.com) und an veröffentlichten Bildern, Stand 19.12.2026. Ausgeführt wurde keines.
+No interface was found in T3 Code, OpenCode and DevBench for issue templates, several selected issues and a constant overview of the space per worktree. These parts are newly designed. These three were evaluated from their source code, Raycast Agents from the [manual](https://manual.raycast.com) and from published pictures, as of 19 December 2026. None of them was run.
 
-## 18. Offen
+## 18. Open
 
-1. **Feinschliff** der einzelnen Ansichten, sobald sie in der App zu sehen sind.
-2. **Übrige Themes:** Bernstein, Fehler und Diagrammfarben sind nur für „Monochrom“ geprüft.
-3. **Schmale Fenster** sind beschrieben, aber noch nicht gezeichnet.
-4. **Theme-Editor** ist noch nicht gezeichnet, siehe 0001.
-5. **Alte Threads übernehmen:** Ob sich Verläufe aus Claude Code und Codex zuverlässig lesen und fortsetzen lassen, ist nicht geprüft. Bis dahin übernimmt der erste Start nur Projekte.
-6. **Strg und Nummer** kann sich mit anderen Kürzeln überschneiden, vor allem im Terminal. Beim Bau der Tastenkürzel klären.
-7. **Dateiname** `.crucible/worktree.json` ist ein Vorschlag.
+1. **Polishing** of the individual views, as soon as they can be seen in the app.
+2. **Other themes:** Amber, error and chart colors are only checked for "Monochrome".
+3. **Narrow windows** are described but not drawn yet.
+4. **Theme editor** is not drawn yet, see 0001.
+5. **Importing old threads:** Whether conversations from Claude Code and Codex can be read and continued reliably has not been checked. Until then, the first start only imports projects.
+6. **Ctrl and a number** can overlap with other shortcuts, above all in the terminal. To be settled when building the keyboard shortcuts.
+7. **File name** `.crucible/worktree.json` is a suggestion.
 
-Für später vorgemerkt, nicht gezeichnet: Aufträge nach Zeitplan, die der Daemon auch ohne Fenster startet, und ein Tastenkürzel, das das gerade aktive Fenster als Bild an einen Thread hängt.
+Noted for later, not drawn: scheduled tasks that the daemon starts even without a window, and a keyboard shortcut that attaches the currently active window to a thread as a picture.
 
-## Auswirkungen auf den Plan
+## Effects on the plan
 
-- Abschnitt 6.8: „Allein, Mit Advisor, Team“ sitzt im Modellfenster. Die Team-Leiste wird Teil der Infos.
-- Abschnitt 7.1: Projektseite, Einrichtung und Verschieben von Worktrees, Übernahme beim ersten Start.
-- Abschnitt 7.2: Prüfung durch andere Modelle und „angesehen“ je Datei.
-- Abschnitt 8: Die Maschinenauswahl „Arbeiten auf“ steht auf der Projektseite über dem Eingabefeld, später in den Infos.
-- Abschnitt 1, „Später“: Zeitpläne und das aktive Fenster anhängen.
+- Section 6.8: "Alone, With an advisor, Team" sits in the model window. The team bar becomes part of the info.
+- Section 7.1: project page, setup and moving of worktrees, import at the first start.
+- Section 7.2: review by other models and "viewed" per file.
+- Section 8: The machine picker "Work on" is on the project page above the composer, later in the info.
+- Section 1, "Later": schedules and attaching the active window.

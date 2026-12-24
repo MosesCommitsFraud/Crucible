@@ -1,32 +1,32 @@
-# Änderungen
+# Changes
 
-`Strg+D` öffnet die Änderungen des Threads neben dem Chat.
+`Ctrl+D` opens the changes of the thread beside the chat.
 
-![Änderungen eines Branches, alt und neu nebeneinander](../images/changes.webp)
+![Changes of a branch, old and new side by side](../images/changes.webp)
 
-## Was du vergleichst
+## What you compare
 
-Oben links wählst du, was zu sehen ist: die letzte Runde, alles, was noch nicht committet ist, den ganzen Branch oder einen einzelnen Commit. Beim Branch kannst du auch das Ziel des Vergleichs ändern.
+At the top left you choose what to see: the last turn, everything not committed yet, the whole branch or a single commit. For a branch you can also change what it is compared with.
 
-Die Knöpfe rechts daneben stellen die Ansicht um: untereinander oder nebeneinander, mit oder ohne Umbruch, mit oder ohne reine Leerraum-Änderungen.
+The buttons on the right change the view: stacked or side by side, with or without line wrapping, with or without changes that only touch whitespace.
 
-## Zeilen kommentieren
+## Comment on lines
 
-Wähle eine oder mehrere Zeilen und schreib einen Kommentar. Die Kommentare sammeln sich im Eingabefeld und gehen mit deiner nächsten Nachricht an den Agenten.
+Select one or more lines and write a comment. Comments collect in the composer and go to the agent with your next message.
 
-## Committen, pushen, Pull Request
+## Commit, push, pull request
 
-![Das Menü zum Committen, Pushen und Erstellen eines Pull Requests](../images/commit.webp)
+![The menu to commit, push and create a pull request](../images/commit.webp)
 
-Crucible bietet immer den nächsten Schritt an. Lässt du die Nachricht leer, schreibt ein Modell sie für dich. Welches Modell und welchen Stil es nutzt, steht unter Einstellungen › Versionskontrolle & Issues.
+Crucible always offers the next step. If you leave the message empty, a model writes it for you. Settings › Source control & issues sets which model and which style it uses.
 
-Liegt die Änderung auf dem Standard-Branch, fragt Crucible nach und bietet einen eigenen Branch an.
+If the change is on the default branch, Crucible asks first and offers a separate branch.
 
-## Zu einem früheren Stand zurück
+## Go back to an earlier state
 
-Vor jeder Runde sichert Crucible den Stand der Dateien. Im Menü deiner Nachricht findest du **Dateien auf den Stand vor dieser Nachricht zurücksetzen**. Vorher siehst du, was sich ändert.
+Crucible saves the state of your files before every turn. The menu of your message has **Bring the files back to before this message**. You see what will change first.
 
 > [!IMPORTANT]
-> Das nimmt auch zurück, was du seitdem selbst geändert hast. Commits bleiben erhalten.
+> This also takes back what you changed yourself since then. Commits are kept.
 
-Mit **Ab hier bearbeiten** schreibst du eine frühere Nachricht neu und setzt das Gespräch von dort fort.
+**Edit from here** lets you rewrite an earlier message and continue the conversation from there.

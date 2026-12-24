@@ -1,119 +1,119 @@
-# Befunde aus Phase 0
+# Findings from phase 0
 
-Stand 19.12.2026. Geprüft auf einem Mac mit Apple-Prozessor, dazu laufen alle Tests in der CI unter Linux, Windows und macOS. „Offen“ heißt: Es gibt noch keinen Nachweis. Die Fragen stehen in [Abschnitt 11 des Plans](plan.md#11-phasen).
+As of 19 December 2026. Tested on a Mac with an Apple processor, and all tests also run in CI on Linux, Windows and macOS. "Open" means there is no proof yet. The questions are in [section 11 of the plan](plan.md#11-phases).
 
-## Überblick
+## Overview
 
-| Prüfung | Ergebnis | Offen |
+| Check | Result | Open |
 |---|---|---|
-| S1 Blood | am 22.12.2026 als 0.0.19 erschienen, erst zurückgestellt, seit 23.12.2026 als zweites Backend auf `main` ([0013](decisions/0013-blood.md)) | eigener Versuch, siehe [Issue 11](https://github.com/MosesCommitsFraud/Crucible/issues/11) |
-| S2 Rune | trägt die Oberfläche, Zeiten unter den Zielen ([Messungen](measurements.md)) | Screenreader, hohe DPI unter Windows, Speicher mit zehn Threads |
-| S3 OpenCode | angebunden über ACP | ein Turn mit echtem Modell, MCP, Kinder |
-| S4 Browser | gestreamt über CDP: schnell und scharf genug ([Messungen](measurements.md)) | Hochladen in die Grafikkarte im echten Fenster, Server |
-| S5 Übernahme | neu geschrieben statt übernommen | Referenzbuild der alten Crates |
-| S6 Claude | angebunden über `stream-json` | ein Turn mit echtem Modell, Advisor |
-| S7 Wiederanlauf | umgesetzt und getestet | Stromausfall |
-| S8 Updates | Regeln und Prüfbefehl stehen | Renovate-Probelauf, Updates der App |
-| S9 Maschinen | noch nicht begonnen | vor Phase 8 und 9 |
+| S1 Blood | released on 22 December 2026 as 0.0.19, postponed at first, on `main` as a second backend since 23 December 2026 ([0013](decisions/0013-blood.md)) | separate experiment, see [issue 11](https://github.com/MosesCommitsFraud/Crucible/issues/11) |
+| S2 Rune | carries the interface, times below the targets ([measurements](measurements.md)) | screen readers, high DPI on Windows, memory with ten threads |
+| S3 OpenCode | connected over ACP | a turn with a real model, MCP, children |
+| S4 Browser | streamed over CDP: fast and sharp enough ([measurements](measurements.md)) | upload to the graphics card in the real window, server |
+| S5 Adoption | rewritten instead of taken over | reference build of the old crates |
+| S6 Claude | connected over `stream-json` | a turn with a real model, advisor |
+| S7 Recovery | implemented and tested | power failure |
+| S8 Updates | rules and check command are in place | Renovate trial run, updates of the app |
+| S9 Machines | not started yet | before phases 8 and 9 |
 
 ## S2 Rune
 
-**Weiter mit Rune.** Fenster, Seitenleiste, Verlauf, Eingabefeld und Dialoge laufen in headless Tests mit echten Klicks und Tasten, ohne Maus oder Bildschirm zu berühren.
+**Continue with Rune.** Window, sidebar, conversation, composer and dialogs run in headless tests with real clicks and keys, without touching the mouse or the screen.
 
-- Lange Verläufe liegen in der virtuellen Liste von Rune. Auch mit 1200 Einträgen oder 20.000 geänderten Zeilen liegt ein Bild in der Mitte unter 4 ms, gemessen ohne GPU. Am 20.12.2026 ist das unter Windows nachgemessen, dazu Start und Leerlauf im echten Fenster.
-- Den Zeilen einer Liste, die mit den Pfeiltasten durchlaufen wird, gibt Rune keinen Ring für die Tastatur. Crucible zeichnet ihn dort selbst. Ein Test geht mit Tab durch das ganze Fenster und verlangt an jedem Halt, dass zu sehen ist, wo die Tastatur steht.
-- Auf macOS kann ein einzelner Teil des Fensters durchsichtig sein. Auf den anderen Systemen zeichnet Crucible die Seitenleiste deckend.
-- Mitteilungen brauchen auf macOS ein App-Bundle.
-- Rune hat noch keine stabile Ausgabe. Crucible hängt deshalb an einem festen Commit, und nur `apps/desktop`, `apps/setup` und `ui/` dürfen Rune verwenden. `cargo xtask deps verify` prüft das.
+- Long conversations are in Rune's virtual list. Even with 1,200 entries or 20,000 changed lines, the median frame is below 4 ms, measured without a GPU. On 20 December 2026 this was measured again on Windows, along with start and idle in the real window.
+- Rune gives no keyboard ring to the rows of a list that you go through with the arrow keys. Crucible draws it there itself. A test goes through the whole window with Tab and requires at every stop that you can see where the keyboard is.
+- On macOS a single part of the window can be transparent. On the other systems Crucible draws the sidebar opaque.
+- Notifications need an app bundle on macOS.
+- Rune has no stable release yet. Crucible therefore depends on a fixed commit, and only `apps/desktop`, `apps/setup` and `ui/` may use Rune. `cargo xtask deps verify` checks that.
 
-**Ausweichweg:** Daemon, Protokoll und CLI kennen Rune nicht. Eine andere Oberfläche ersetzt nur `apps/desktop`, `apps/setup` und `ui/`.
+**Fallback:** Daemon, protocol and CLI do not know Rune. Another interface replaces only `apps/desktop`, `apps/setup` and `ui/`.
 
 ## S3 OpenCode
 
-Version 1, geprüft mit OpenCode 1.19.6 über `opencode acp`:
+Version 1, tested with OpenCode 1.19.6 over `opencode acp`:
 
-- In der Grundeinstellung fragt OpenCode fast nie. Crucible gibt die Rechte beim Start über die Umgebung mit. Bestätigt OpenCode sie nicht, beginnt die Sitzung nicht.
-- Jede Sitzung ist ein eigener Prozess. Zwei Sitzungen im selben Ordner haben deshalb getrennte Rechte.
-- Das Protokoll kann keine Nachricht in einen laufenden Turn geben. Crucible reiht sie ein.
-- „Automatisch“ gibt es bei OpenCode nicht und steht dort nicht zur Wahl.
+- With its default settings OpenCode hardly ever asks. Crucible passes the permissions through the environment at the start. If OpenCode does not confirm them, the session does not begin.
+- Every session is its own process. Two sessions in the same folder therefore have separate permissions.
+- The protocol cannot put a message into a running turn. Crucible queues it.
+- OpenCode has no "Auto", so it is not offered there.
 
-Ab Version 2 über den HTTP-Server von `opencode serve`, geprüft mit OpenCode 2.6.6, aber ohne eine Nachricht an ein Modell:
+From version 2 over the HTTP server of `opencode serve`, tested with OpenCode 2.6.6, but without a message to a model:
 
-- Auch hier hat jede Sitzung ihren eigenen Prozess. Der Server lauscht nur auf diesem Rechner und verlangt ein Passwort, das mit dem Prozess vergeht.
-- Die Rechte gehören zur Sitzung und kommen nach denen des Nutzers und des Projekts. Lesen, Ändern, Befehle, fremde Ordner und abgeschaltete Server und Skills antworten in jeder Stufe wie gewollt.
-- Befehle des Agenten sähen das Passwort des Servers in ihrer Umgebung und könnten sich damit selbst Rechte geben. Crucible setzt deshalb die Umgebung der Sitzung neu.
-- MCP-Server kommen über die Verbindung dazu, damit ihre Geheimnisse nicht in der Umgebung stehen.
-- Die Liste der Modelle ist direkt nach dem Start noch leer.
+- Here too every session has its own process. The server listens only on this computer and requires a password that is gone when the process ends.
+- The permissions belong to the session and come after those of the user and the project. Reading, changing, commands, other folders and turned-off servers and skills respond as intended at every level.
+- Commands of the agent would see the server's password in their environment and could use it to give themselves permissions. Crucible therefore sets the environment of the session anew.
+- MCP servers are added over the connection so that their secrets are not in the environment.
+- The list of models is still empty right after the start.
 
-**Offen:** Ein Turn mit echtem Modell läuft nur von Hand, weil er Nutzung kostet: `cargo test -p crucible-opencode -- --ignored answers`.
+**Open:** A turn with a real model runs only by hand, because it costs usage: `cargo test -p crucible-opencode -- --ignored answers`.
 
 ## S4 Browser
 
-**Gestreamt, wie im Plan.** Der Daemon startet Chromium ohne Fenster und holt die Bilder über `Page.startScreencast`. Eine eingebettete Engine ist nicht nötig. Gemessen mit `crates/browser` gegen das installierte Edge 159 unter Windows: `cargo test -p crucible-browser --release -- --ignored --nocapture`.
+**Streamed, as in the plan.** The daemon starts Chromium without a window and gets the images through `Page.startScreencast`. An embedded engine is not necessary. Measured with `crates/browser` against the installed Edge 159 on Windows: `cargo test -p crucible-browser --release -- --ignored --nocapture`.
 
-- Ein Druck ist im Mittel nach 8 ms im Bild, bei doppelter Pixeldichte nach 15 ms. Auch das langsamste Zwanzigstel liegt unter 25 ms. Dazu kommt das eine Bild, bis das Fenster es zeigt.
-- Ein JPEG mit 1600 × 1200 Pixeln wird in 3 ms zu Pixeln. Rune tauscht ein Bild an Ort und Stelle aus (`Pixels`), ein laufendes Bild braucht also keinen neuen Baum.
-- **Scharf nur mit dem Startschalter:** Die Pixeldichte aus `Emulation.setDeviceMetricsOverride` kommt im Screencast nicht an. Chromium muss mit `--force-device-scale-factor` in der Dichte des Bildschirms starten, und `startScreencast` braucht `maxWidth` und `maxHeight` in Pixeln. Ändert sich die Dichte, etwa auf einem anderen Bildschirm, startet Chromium neu.
-- Den Port nennt Chromium in der Datei `DevToolsActivePort` im Profil. Das ist verlässlicher als seine Ausgabe.
+- A press is in the image after 8 ms at the median, after 15 ms at double pixel density. Even the slowest twentieth is below 25 ms. On top of that comes the one frame until the window shows it.
+- A JPEG with 1600 × 1200 pixels becomes pixels in 3 ms. Rune swaps an image in place (`Pixels`), so a running image needs no new tree.
+- **Sharp only with the start switch:** The pixel density from `Emulation.setDeviceMetricsOverride` does not reach the screencast. Chromium must start with `--force-device-scale-factor` at the density of the screen, and `startScreencast` needs `maxWidth` and `maxHeight` in pixels. If the density changes, for example on another screen, Chromium restarts.
+- Chromium names the port in the file `DevToolsActivePort` in the profile. That is more reliable than its output.
 
-**Offen:** Wie lange das Hochladen eines solchen Bildes in die Grafikkarte im echten Fenster dauert, und die Verzögerung über SSH vom Server. Beides vor Phase 11.
+**Open:** How long uploading such an image to the graphics card takes in the real window, and the delay over SSH from the server. Both before phase 11.
 
-## S5 Übernahme
+## S5 Adoption
 
-Der Daemon ist neu geschrieben, mit den Erfahrungen aus DevBench als Vorlage. Der Referenzbuild der alten Crates aus [adoption.md](adoption.md) ist nicht gelaufen und für das Fundament nicht mehr nötig. Vor der Übernahme einzelner Bausteine für Server oder VMs bleibt er Pflicht.
+The daemon is newly written, with the experience from DevBench as a model. The reference build of the old crates from [adoption.md](adoption.md) was not run and is no longer needed for the foundation. It stays mandatory before individual building blocks for servers or VMs are taken over.
 
-## S6 Claude Code und Codex
+## S6 Claude Code and Codex
 
-Geprüft mit Claude Code 2.1.330 und Codex 0.171.0.
+Tested with Claude Code 2.1.330 and Codex 0.171.0.
 
-- Claude Code läuft als `claude -p` mit `stream-json` in beide Richtungen. Freigaben kommen als Anfrage über denselben Strom.
-- Codex läuft als `codex app-server`. Alle fünf Rechtestufen öffnen einen Thread. Modelle und Aufwandsstufen nennt Codex ohne Anfrage an ein Modell.
-- Beide CLIs behalten ihre Anmeldung selbst. Crucible liest keine Zugangsdaten.
+- Claude Code runs as `claude -p` with `stream-json` in both directions. Approvals come as a request over the same stream.
+- Codex runs as `codex app-server`. All five permission levels open a thread. Codex names models and effort levels without a request to a model.
+- Both CLIs keep their sign-in themselves. Crucible reads no credentials.
 
-**Offen:** Ein Turn mit echtem Modell, von Hand mit `cargo test -p crucible-claude -- --ignored` und `cargo test -p crucible-codex -- --ignored answers`. Advisor und Nutzungsdaten folgen vor Phase 5.
+**Open:** A turn with a real model, by hand with `cargo test -p crucible-claude -- --ignored` and `cargo test -p crucible-codex -- --ignored answers`. Advisor and usage data follow before phase 5.
 
-**Ausweichweg:** Ein Adapter, der versagt, betrifft nur seinen Anbieter. Die anderen arbeiten weiter.
+**Fallback:** An adapter that fails affects only its provider. The others keep working.
 
-## S7 Wiederanlauf
+## S7 Recovery
 
-- Jeder Befehl hat eine ID. Dieselbe ID liefert die erste Quittung, ein abweichender Inhalt wird abgelehnt.
-- Ereignisse, Quittung und ausstehende Wirkungen stehen in einer Transaktion.
-- War eine Wirkung nach einem Absturz unbestätigt, wird sie einmal gemeldet und nie wiederholt.
-- Laufende Turns gelten nach einem Neustart als unterbrochen. Nichts startet von selbst.
-- Vor dem Zurücksetzen von Dateien sichert Crucible den aktuellen Stand, auch eigene Änderungen. Das geht nur in einem eigenen Worktree, in dem kein Agent arbeitet.
+- Every command has an ID. The same ID returns the first receipt, different content is rejected.
+- Events, receipt and pending effects are in one transaction.
+- If an effect was unconfirmed after a crash, it is reported once and never repeated.
+- Running turns count as interrupted after a restart. Nothing starts by itself.
+- Before resetting files Crucible saves the current state, including your own changes. This only works in a separate worktree in which no agent is working.
 
-Getestet mit verlorener Verbindung, hart beendetem Daemon, beschädigter Datenbank und 200 erzeugten Ereignisfolgen.
+Tested with a lost connection, a killed daemon, a damaged database and 200 generated event sequences.
 
-## S8 Updates und Abhängigkeiten
+## S8 Updates and dependencies
 
-- Versionen stehen nur im Root-Manifest, Git-Abhängigkeiten an vollständigen Commits, Actions an Commits.
-- `cargo xtask deps verify` prüft das in jedem PR. Lizenzen, Quellen und RustSec prüft `cargo-deny`.
-- Die CLIs der Anbieter aktualisiert Crucible nicht. Es zeigt ihre Version.
+- Versions are only in the root manifest, Git dependencies at full commits, Actions at commits.
+- `cargo xtask deps verify` checks that in every PR. `cargo-deny` checks licenses, sources and RustSec.
+- Crucible does not update the providers' CLIs. It shows their version.
 
-**Offen:** Der Probelauf von Renovate braucht die Installation der GitHub-App ([Issue 3](https://github.com/MosesCommitsFraud/Crucible/issues/3)). Updates der App selbst kommen mit den Paketen ([Issue 14](https://github.com/MosesCommitsFraud/Crucible/issues/14)).
+**Open:** The Renovate trial run needs the GitHub app to be installed ([issue 3](https://github.com/MosesCommitsFraud/Crucible/issues/3)). Updates of the app itself come with the packages ([issue 14](https://github.com/MosesCommitsFraud/Crucible/issues/14)).
 
-**Ausweichweg:** `cargo update -p <Paket>` von Hand, geprüft durch dieselbe CI.
+**Fallback:** `cargo update -p <package>` by hand, checked by the same CI.
 
-## Forks von OpenCode und T3 Code
+## Forks of OpenCode and T3 Code
 
-Gelesen wurden die Beschreibungen der Projekte, für OpenCode (Rune) auch der Code. Übernommen ist nichts davon.
+We read the descriptions of the projects, and for OpenCode (Rune) also the code. Nothing of it was taken over.
 
-| Projekt | Grundlage | Idee für Crucible |
+| Project | Basis | Idea for Crucible |
 |---|---|---|
-| [Overtune](https://github.com/dankuomu/opencode-overtune) | OpenCode (Rune) | passt am besten. Threads aller Projekte mit eigenem Status samt Subagenten, Gruppen unabhängig vom Ordner, Vorschau neben dem Chat |
-| [OpenCode Vim](https://github.com/leohenon/opencode-vim) | OpenCode | Vim-Tasten im Eingabefeld, abschaltbar |
-| [shuvcode](https://github.com/shuv1337/shuvcode) | OpenCode | folgt OpenCode eng, nichts Eigenes gefunden |
-| [M3 Code](https://github.com/MiaAI-Lab/m3code) | T3 Code | findet lokale Modellserver selbst und weicht nie still in die Cloud aus. Nützlich für Phase 10 |
-| [N3 Code](https://github.com/jasonkneen/n3code) | T3 Code | native macOS-Hülle statt Electron |
-| [T3 Kanban](https://github.com/what1f/t3kanban) | T3 Code | Threads als Aufgaben mit Ziel und Prüfschritt. Nützlich für Phase 5 |
+| [Overtune](https://github.com/dankuomu/opencode-overtune) | OpenCode (Rune) | fits best. Threads of all projects with their own status including subagents, groups independent of the folder, preview next to the chat |
+| [OpenCode Vim](https://github.com/leohenon/opencode-vim) | OpenCode | Vim keys in the composer, can be turned off |
+| [shuvcode](https://github.com/shuv1337/shuvcode) | OpenCode | follows OpenCode closely, found nothing of its own |
+| [M3 Code](https://github.com/MiaAI-Lab/m3code) | T3 Code | finds local model servers itself and never silently falls back to the cloud. Useful for phase 10 |
+| [N3 Code](https://github.com/jasonkneen/n3code) | T3 Code | native macOS shell instead of Electron |
+| [T3 Kanban](https://github.com/what1f/t3kanban) | T3 Code | threads as tasks with a goal and a check step. Useful for phase 5 |
 
-## Prüfzeitpunkte der offenen Fragen
+## When the open questions are checked
 
-| Frage | Wann | Sonst |
+| Question | When | Otherwise |
 |---|---|---|
-| Echter Turn mit allen drei Anbietern | vor M1, von Hand | nur geprüfte Anbieter anbieten |
-| Screenreader, hohe DPI, GPU | in M1 im Alltag, spätestens Phase 12 | Grenzen notieren |
-| Stromausfall | mit den Updates in 1C | Wiederherstellung aus der Sicherung |
-| Advisor, Nutzungsdaten | vor Phase 5 | ohne Advisor beginnen |
-| Browser: Hochladen im echten Fenster, Weg vom Server | vor Phase 11 | geringere Bildrate, eigenes Fenster |
-| Server, Gast-Daemon, GPU | vor Phase 8 und 9 auf der Zielhardware | nur lokaler Betrieb |
+| Real turn with all three providers | before M1, by hand | offer only tested providers |
+| Screen readers, high DPI, GPU | in M1 in daily use, phase 12 at the latest | note the limits |
+| Power failure | with the updates in 1C | recovery from the backup |
+| Advisor, usage data | before phase 5 | start without the advisor |
+| Browser: upload in the real window, path from the server | before phase 11 | lower frame rate, separate window |
+| Server, guest daemon, GPU | before phases 8 and 9 on the target hardware | local operation only |

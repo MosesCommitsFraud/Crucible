@@ -1,132 +1,132 @@
-# Crucible: Was aus vorhandenem Code übernommen wird
+# Crucible: What is taken over from existing code
 
-Arbeitsliste für die geplante Codeübernahme. Stand 19.12.2026.
-Die Manifeste und ausgewählte Implementierungen sind geprüft. Build, Integration und Abnahmetests stehen für S5 noch aus. Die Größenangaben schätzen den Anpassungsaufwand.
+Working list for the planned adoption of code. As of 19 December 2026.
+The manifests and selected implementations have been checked. Build, integration and acceptance tests are still outstanding for S5. The sizes estimate the effort of adapting the code.
 
-Zeilenzahlen sind Rust-Zeilen einschließlich Kommentaren und Tests.
+Line counts are Rust lines including comments and tests.
 
-## Wichtigster Fund: der frühere Rust-Daemon
+## Most important find: the earlier Rust daemon
 
-In der Git-Geschichte von DevBench liegt beim Commit `9752a5b2` (01.12.2026) ein eigener Rust-Daemon, rund 26.000 Zeilen. Er entspricht in großen Teilen der Architektur im Plan.
+The Git history of DevBench contains, at commit `9752a5b2` (1 December 2026), a Rust daemon of its own, about 26,000 lines. It matches the architecture in the plan in large parts.
 
-Für den Referenzbuild den vollständigen Stand in ein neues, leeres Verzeichnis außerhalb von Crucible entpacken. Die Crates erben Versionen und Abhängigkeiten aus dem Root-Manifest. Das Manifest verweist auch auf `apps/desktop` und `src-tauri`. Ein Export nur der Crates ist kein eigenständig baubarer Workspace.
+For the reference build, unpack the complete state into a new, empty directory outside of Crucible. The crates inherit versions and dependencies from the root manifest. The manifest also refers to `apps/desktop` and `src-tauri`. An export of only the crates is not a workspace that can be built on its own.
 
-Die folgenden Beispiele setzen eine vollständige Arbeitskopie von [DevBench](https://github.com/MosesCommitsFraud/DevBench) voraus. Für die Arbeit am Plan ist dieser Schritt optional. Das Archiv enthält den historischen DevBench-Workspace. Die macOS-Kompatibilität der alten Crates ist noch offen.
+The following examples assume a complete working copy of [DevBench](https://github.com/MosesCommitsFraud/DevBench). This step is optional for working on the plan. The archive contains the historical DevBench workspace. Whether the old crates are compatible with macOS is still open.
 
-### macOS und Linux
+### macOS and Linux
 
-Im Crucible-Ordner ausführen. Liegt DevBench woanders, die erste Zeile entsprechend anpassen. Der Export braucht Git und tar. Die letzte Zeile prüft mit Cargo, ob die drei alten Pakete auf dem aktuellen System kompilieren.
+Run this in the Crucible folder. If DevBench is somewhere else, adjust the first line accordingly. The export needs Git and tar. The last line checks with Cargo whether the three old packages compile on the current system.
 
 ```sh
 (
   set -eu
   repo="../DevBench"
-  stand=9752a5b27a19e691e3c0ca010a6af31428bca0ec
-  ziel="$(mktemp -d)"
-  echo "Referenzstand in $ziel"
-  git -C "$repo" archive --format=tar --output="$ziel/quelle.tar" "$stand"
-  tar -xf "$ziel/quelle.tar" -C "$ziel"
-  cd "$ziel"
+  commit=9752a5b27a19e691e3c0ca010a6af31428bca0ec
+  target="$(mktemp -d)"
+  echo "Reference state in $target"
+  git -C "$repo" archive --format=tar --output="$target/source.tar" "$commit"
+  tar -xf "$target/source.tar" -C "$target"
+  cd "$target"
   cargo check --locked -p devbench-proto -p devbench-client -p devbenchd
 )
 ```
 
 ### Windows
 
-In PowerShell aus dem Crucible-Ordner starten. Die erste Zeile geht ebenfalls von einem benachbarten DevBench-Ordner aus.
+Start this in PowerShell from the Crucible folder. The first line also assumes a DevBench folder next to it.
 
 ```powershell
 $env:DEVBENCH_REPO = (Resolve-Path -LiteralPath '../DevBench' -ErrorAction Stop).Path
-$ziel = Join-Path ([IO.Path]::GetTempPath()) ("crucible-s5-" + [guid]::NewGuid())
-New-Item -ItemType Directory -Path $ziel -ErrorAction Stop | Out-Null
-$archiv = Join-Path $ziel 'quelle.tar'
-git -C "$env:DEVBENCH_REPO" archive --format=tar --output=$archiv 9752a5b27a19e691e3c0ca010a6af31428bca0ec
-if ($LASTEXITCODE -ne 0) { throw 'Git-Export fehlgeschlagen' }
-tar -xf $archiv -C $ziel
-if ($LASTEXITCODE -ne 0) { throw 'Entpacken fehlgeschlagen' }
-Push-Location $ziel
+$target = Join-Path ([IO.Path]::GetTempPath()) ("crucible-s5-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $target -ErrorAction Stop | Out-Null
+$archive = Join-Path $target 'source.tar'
+git -C "$env:DEVBENCH_REPO" archive --format=tar --output=$archive 9752a5b27a19e691e3c0ca010a6af31428bca0ec
+if ($LASTEXITCODE -ne 0) { throw 'Git export failed' }
+tar -xf $archive -C $target
+if ($LASTEXITCODE -ne 0) { throw 'Unpacking failed' }
+Push-Location $target
 try {
     cargo check --locked -p devbench-proto -p devbench-client -p devbenchd
-    if ($LASTEXITCODE -ne 0) { throw 'Referenzbuild fehlgeschlagen' }
+    if ($LASTEXITCODE -ne 0) { throw 'Reference build failed' }
 } finally {
     Pop-Location
 }
 ```
 
-### Auswahl der Crates
+### Selection of the crates
 
-`Cargo.lock`, `LICENSE-MIT` und `LICENSE-APACHE` des Referenzstands für den Vergleich aufbewahren. Für Crucible gelten der eigene Workspace und dessen Lockdatei.
+Keep `Cargo.lock`, `LICENSE-MIT` and `LICENSE-APACHE` of the reference state for comparison. Crucible uses its own workspace and its lock file.
 
-| Crate | Zeilen | Inhalt | Für Crucible |
+| Crate | Lines | Content | For Crucible |
 |---|---|---|---|
-| `devbenchd` | 12.721 | Terminalbetrieb, Sitzungen, SQLite, Alacritty-Terminalzustand | Prozessverwaltung und Verhalten ohne Fenster prüfen. Keine zweite Terminal-Engine dauerhaft einbauen |
-| `devbench-core` | 4.190 | SSH, Weiterleitung, Gäste, Status, Wake-on-LAN, VNC-Client | VNC für `screen`, Rest mit `runebench-machines` vergleichen |
-| `devbench-providers` | 4.097 | CLIs erkennen, aktualisieren, Nutzung | `updates`, `usage` |
-| `devbench-proto` | 2.496 | WebSocket, JSON und Binärframes, `welcome` verlangt exakt gleiche Protokollversion | Typen und Tests prüfen. Längenrahmen und Versionsaushandlung für N und N−1 neu bauen |
-| `devbench-git` | 1.331 | Git | `git` |
-| `devbench-client` | 993 | Verbindung | Wiederverbindung und Abos an neues Protokoll anpassen, keine blinde Wiederholung von Schreibbefehlen |
+| `devbenchd` | 12,721 | running terminals, sessions, SQLite, Alacritty terminal state | Check process management and behavior without a window. Do not build in a second terminal engine permanently |
+| `devbench-core` | 4,190 | SSH, forwarding, guests, status, Wake-on-LAN, VNC client | VNC for `screen`, compare the rest with `runebench-machines` |
+| `devbench-providers` | 4,097 | detecting and updating CLIs, usage | `updates`, `usage` |
+| `devbench-proto` | 2,496 | WebSocket, JSON and binary frames, `welcome` requires exactly the same protocol version | Check types and tests. Build length framing and version negotiation for N and N−1 anew |
+| `devbench-git` | 1,331 | Git | `git` |
+| `devbench-client` | 993 | connection | Adapt reconnecting and subscriptions to the new protocol, no blind repetition of write commands |
 | `devbench-mcp` | 616 | MCP | `mcp-bridge` |
 
-Der Daemon steuerte Agenten über Terminals. Crucible braucht strukturierte Ereignisse, deshalb kommt das Thread-Modell neu. Der alte Plan im selben Commit (`docs/plan-agent-workspace.md`) enthält weitere Überlegungen.
+The daemon controlled agents through terminals. Crucible needs structured events, so the thread model is new. The old plan in the same commit (`docs/plan-agent-workspace.md`) contains further considerations.
 
-## Aus [RuneBench](https://github.com/MosesCommitsFraud/RuneBench)
+## From [RuneBench](https://github.com/MosesCommitsFraud/RuneBench)
 
-Geprüfter Vergleichsstand `54df9930e6e0875d56f821ea9b60392a66e9e2c5`.
+Checked comparison state `54df9930e6e0875d56f821ea9b60392a66e9e2c5`.
 
-| Crate | Zeilen | Hängt an | Aufwand |
+| Crate | Lines | Depends on | Effort |
 |---|---|---|---|
-| `agent-codex` | 6.211 | `rune-core::machine` | mittel bis groß. Zustandsautomaten von Rune lösen, Prozessgrenzen nach Konto und Rechten prüfen. `turn.rs` behandelt ausbleibende Abbruchbestätigung bereits separat |
-| `agent-claude` | 5.255 | `serde_json`, `opencode-kit` nur für Tests | übernommen als `crates/claude`, auf eigene Ereignisse umgestellt. Modelle meldet die laufende Sitzung, `probe.rs` entfällt |
-| `runebench-machines` | 2.907 | nichts aus der App | klein: SSH, Status, Wake-on-LAN, VMs |
-| `runebench-forge` | 2.577 | `gh` als Prozess, Netz-Crates | mittel bis groß. Datenmodell und Tests prüfen, direkte GitHub-API benötigt neuen Transport. Linear und Jira weglassen |
-| `runebench-local-models` | 1.723 | nichts aus der App | klein: llama-server, Ollama, GPU |
-| `terminal` | 8.649 | Rune, `opencode-kit`, WebSocket, `build.rs` und `build_support.rs` für Ghostty und Zig | groß. VT-Kern, PTY-Transport und Darstellung trennen. Versionen und Hashes zentralisieren. Kaltstart ohne Cache und lokales Archiv prüfen |
-| `browser-pane` | 25.635 | Rune, `opencode-i18n`, separate CEF-Engine | groß: nur bei Entscheidung für eingebettet |
-| `opencode-code-view` | 9.721 | vier OpenCode-Crates | mittel bis groß: virtualisierte Diffs |
-| `update-delta` | 1.840 | prüfen | klein: kleinere Update-Downloads |
-| `win-install` | 996 | prüfen | klein: Installation pro Benutzer |
+| `agent-codex` | 6,211 | `rune-core::machine` | medium to large. Detach the state machines from Rune, check process boundaries by account and permissions. `turn.rs` already handles a missing abort confirmation separately |
+| `agent-claude` | 5,255 | `serde_json`, `opencode-kit` only for tests | taken over as `crates/claude`, switched to our own events. The running session reports models, `probe.rs` is dropped |
+| `runebench-machines` | 2,907 | nothing from the app | small: SSH, status, Wake-on-LAN, VMs |
+| `runebench-forge` | 2,577 | `gh` as a process, network crates | medium to large. Check data model and tests, a direct GitHub API needs a new transport. Leave out Linear and Jira |
+| `runebench-local-models` | 1,723 | nothing from the app | small: llama-server, Ollama, GPU |
+| `terminal` | 8,649 | Rune, `opencode-kit`, WebSocket, `build.rs` and `build_support.rs` for Ghostty and Zig | large. Separate VT core, PTY transport and presentation. Centralize versions and hashes. Check a cold start without a cache and with a local archive |
+| `browser-pane` | 25,635 | Rune, `opencode-i18n`, separate CEF engine | large: only if we decide for embedded |
+| `opencode-code-view` | 9,721 | four OpenCode crates | medium to large: virtualized diffs |
+| `update-delta` | 1,840 | to be checked | small: smaller update downloads |
+| `win-install` | 996 | to be checked | small: installation per user |
 
-**Nicht übernehmen:** `session-view`, `opencode-kit`, `opencode-ui`, `opencode-runtime`, `opencode-storage`, `apps/desktop`, `apps/server`. Sie sind um das OpenCode-Modell gebaut. Als Nachschlagewerk für Rune-Lösungen sind sie trotzdem nützlich.
+**Do not take over:** `session-view`, `opencode-kit`, `opencode-ui`, `opencode-runtime`, `opencode-storage`, `apps/desktop`, `apps/server`. They are built around the OpenCode model. They are still useful for looking up Rune solutions.
 
-**Gestaltung:** Werte für Farbe, Schrift und Abstände ansehen und in `ui/theme` neu festlegen. Keine OpenCode-Marken oder -Themes mitnehmen.
+**Design:** Look at the values for color, type and spacing and define them anew in `ui/theme`. Do not take along any OpenCode brands or themes.
 
-## Aus dem aktuellen DevBench (TypeScript)
+## From the current DevBench (TypeScript)
 
-Vergleichsstand `598c9edb10fd075967083be3022cdda55b6b7553`. Als Vorlage für Verhalten, nicht als Code. Zusätzlich die in Abschnitt 9 des [Plans](plan.md) verlinkten T3-Code-Quellen zu Wiederherstellung, Updates und Anbietergrenzen heranziehen.
+Comparison state `598c9edb10fd075967083be3022cdda55b6b7553`. As a model for behavior, not as code. Also consult the T3 Code sources on recovery, updates and provider limits linked in section 9 of the [plan](plan.md).
 
-| Thema | Ort |
+| Topic | Place |
 |---|---|
-| Entscheidungen und Fallen | `docs/internals/01_architecture.md`, `03_providers.md`, `07_server-updates.md` |
-| Claude, Codex und OpenCode im Detail | `apps/server/src/orchestration-v2/Adapters`, `apps/server/src/provider`, `packages/provider-opencode` |
-| PR-Beobachtung und Review | `apps/server/src/pullRequest` |
-| Werkzeuge für Agenten | `apps/server/src/mcp/toolkits` |
-| Maschinen, VMs, VNC | `apps/server/src/machine`, `docs/user/machines.md` |
-| Nutzung und Limits | `apps/server/src/usage`, `docs/user/usage.md` |
-| Browser für Agenten | `apps/server/src/preview` |
+| Decisions and pitfalls | `docs/internals/01_architecture.md`, `03_providers.md`, `07_server-updates.md` |
+| Claude, Codex and OpenCode in detail | `apps/server/src/orchestration-v2/Adapters`, `apps/server/src/provider`, `packages/provider-opencode` |
+| Watching and reviewing PRs | `apps/server/src/pullRequest` |
+| Tools for agents | `apps/server/src/mcp/toolkits` |
+| Machines, VMs, VNC | `apps/server/src/machine`, `docs/user/machines.md` |
+| Usage and limits | `apps/server/src/usage`, `docs/user/usage.md` |
+| Browser for agents | `apps/server/src/preview` |
 | Layout | `apps/web/src/components` |
 
-## Aus kladde-gpui
+## From kladde-gpui
 
-`crates/chat/src/usage` (2.489 Zeilen) als Rust-Referenz. Zuerst `devbench-providers/src/usage` samt Preislogik, `limits` und `tests/usage.rs` prüfen. Beide gegen dieselben anonymisierten Daten vergleichen. Nur einen Rust-Scanner weiterpflegen. Ein späterer Versuch mit Blood ([0013](decisions/0013-blood.md)) verwendet dieselben erwarteten Ergebnisse.
+`crates/chat/src/usage` (2,489 lines) as a Rust reference. First check `devbench-providers/src/usage` including the price logic, `limits` and `tests/usage.rs`. Compare both against the same anonymized data. Keep maintaining only one Rust scanner. A later experiment with Blood ([0013](decisions/0013-blood.md)) uses the same expected results.
 
-## Lizenz
+## License
 
-- RuneBench steht unter MIT mit `Copyright (c) 2026 Anomaly`. Bei übernommenem Code muss dieser Hinweis in `LICENSE` oder `tools/licenses.toml` bleiben.
-- Der historische DevBench-Workspace nennt `MIT OR Apache-2.0`. Vor Übernahme je Datei Quelle, gewählte Lizenz, Hinweise und mitgelieferte Fremdbestandteile prüfen. Bei RuneBench auch die tatsächlich benötigten Einträge aus `THIRD_PARTY_NOTICES.md`, native Bibliotheken und Assets berücksichtigen.
-- Öffentliche Lizenzhinweise ohne lokale Pfade mitliefern. Private Pfade und Zugangsdaten bleiben lokal.
+- RuneBench is under MIT with `Copyright (c) 2026 Anomaly`. For code that is taken over, this notice must stay in `LICENSE` or `tools/licenses.toml`.
+- The historical DevBench workspace names `MIT OR Apache-2.0`. Before taking anything over, check source, chosen license, notices and bundled third-party parts for each file. For RuneBench also consider the entries from `THIRD_PARTY_NOTICES.md` that are really needed, native libraries and assets.
+- Ship public license notices without local paths. Private paths and credentials stay local.
 
-## Spätere Aktualisierungen
+## Later updates
 
-| Baustein | Herkunft, Commit und Pfade | Lokale Änderungen | Vergleichstest und letzter geprüfter Stand |
+| Building block | Origin, commit and paths | Local changes | Comparison test and last checked state |
 |---|---|---|---|
-| Noch keine Übernahme | — | — | — |
+| Nothing taken over yet | - | - | - |
 
-Beim Einbau pro Baustein eine Zeile anlegen. Eine stabile, eigenständig nutzbare Bibliothek möglichst über Cargo beziehen. Bei kopierten Teilen die Anpassung an Crucible vom ursprünglichen Algorithmus trennen. Bei einem Upstream-Update die betroffenen Pfade vom letzten übernommenen Commit bis zum Kandidaten vergleichen, relevante Korrekturen einzeln portieren und die Vergleichstests ausführen. Erst danach die Zeile aktualisieren. Für externe Versionsangaben gilt Abschnitt 9 des Plans.
+Add one row per building block when it is built in. Get a stable library that can be used on its own through Cargo where possible. For copied parts, separate the adaptation to Crucible from the original algorithm. For an upstream update, compare the affected paths from the last commit taken over to the candidate, port relevant fixes one by one and run the comparison tests. Only then update the row. Section 9 of the plan applies to external version information.
 
-## Reihenfolge
+## Order
 
-1. `proto`, `client` und Daemon-Gerüst (Phase 1A)
-2. `agent-claude` (Phasen 1B und 2), `agent-codex` und Live-Nutzung (Phase 3)
-3. Terminal-Kern, Diff-Ansicht (Phase 4)
-4. `forge` (Phase 6), Nutzung (Phase 7)
-5. `machines` (Phase 8), VNC (Phase 9), `models` (Phase 10)
+1. `proto`, `client` and daemon skeleton (phase 1A)
+2. `agent-claude` (phases 1B and 2), `agent-codex` and live usage (phase 3)
+3. Terminal core, diff view (phase 4)
+4. `forge` (phase 6), usage (phase 7)
+5. `machines` (phase 8), VNC (phase 9), `models` (phase 10)

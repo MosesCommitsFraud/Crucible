@@ -1,251 +1,251 @@
 # Backend in Blood
 
-Stand 23.12.2026. Auf `main` stehen beide Backends nebeneinander, siehe [0013](decisions/0013-blood.md). Pakete und CI benutzen das in Rust.
+As of 23 December 2026. On `main`, both backends stand side by side, see [0013](decisions/0013-blood.md). Packages and CI use the one in Rust.
 
-**Ziel:** Das ganze Backend läuft in Blood, und wir sehen im Alltag, wie gut das geht. Ob es das in Rust ablöst, entscheiden wir danach.
+**Goal:** The whole backend runs in Blood, and we see in daily use how well that works. Whether it replaces the one in Rust, we decide after that.
 
-## Was sich ändert
+## What changes
 
-Das Fenster spricht nur über eine benannte Pipe (Windows) oder einen Socket (macOS, Linux) mit dem Daemon. Diese Grenze bleibt, wie sie ist. In Blood entsteht ein zweites Programm `crucibled`, das dasselbe sagt und versteht, und dazu `crucible` für die Kommandozeile und die Werkzeuge der Agenten. Das Fenster bleibt in Rust.
+The window talks to the daemon only through a named pipe (Windows) or a socket (macOS, Linux). This boundary stays as it is. In Blood, a second program `crucibled` is written that says and understands the same, and with it `crucible` for the command line and the tools of the agents. The window stays in Rust.
 
-| Teil | Heute, Zeilen Rust mit Tests | In Blood |
+| Part | Today, lines of Rust with tests | In Blood |
 |---|---|---|
-| Daemon | 46.700 | neu |
-| Protokoll und Zustand (`proto`, `core`) | 15.000 | neu. Die Fassung in Rust bleibt für das Fenster |
-| Anbieter (`agent`, `claude`, `codex`, `opencode`, `muse`, `pi`, `acp`) | 25.800 | neu |
-| Git und Server (`git`, `forge`) | 12.200 | neu. Ruft wie bisher `git`, `gh`, `glab` und `az` auf |
-| Datenbank, Terminal, Übriges | 4.800 | neu |
-| `crucible` (Kommandozeile und MCP-Brücke) | 420 | neu, ein eigenes Paket in `blood/cli` |
+| Daemon | 46,700 | new |
+| Protocol and state (`proto`, `core`) | 15,000 | new. The version in Rust stays for the window |
+| Providers (`agent`, `claude`, `codex`, `opencode`, `muse`, `pi`, `acp`) | 25,800 | new |
+| Git and servers (`git`, `forge`) | 12,200 | new. Calls `git`, `gh`, `glab` and `az` as before |
+| Database, terminal, the rest | 4,800 | new |
+| `crucible` (command line and MCP bridge) | 420 | new, a package of its own in `blood/cli` |
 
-## Stand
+## Status
 
-Alle Stufen sind geschrieben, auch `crucible.exe`, rund 67.000 Zeilen mit 560 eigenen Tests. Das unveränderte Fenster arbeitet mit dem Daemon in Blood, und der kann, was der in Rust kann: alle sechs Anbieter und eigene ACP-Agenten, Konten, Git, Terminals, Pull Requests und Issues bei GitHub, GitLab und Azure DevOps, Nutzung und Suche, das Übernehmen alter Gespräche, Browser, Maschinen und die Werkzeuge, die Agenten von Crucible bekommen.
+All stages are written, including `crucible.exe`, around 67,000 lines with 560 tests of their own. The unchanged window works with the daemon in Blood, and that one can do what the one in Rust can: all six providers and custom ACP agents, accounts, Git, terminals, pull requests and issues at GitHub, GitLab and Azure DevOps, usage and search, importing old conversations, browser, machines and the tools that agents get from Crucible.
 
-**Mit echten Agenten ist es kaum erprobt:** zwei kurze Antworten von Claude Code, ohne Werkzeuge und Freigaben. Alles andere lief nur mit nachgestellten, die dieselben Zeilen schreiben. Das gilt auch für Server, Maschinen und Passwortspeicher. Echt waren Git, Shells, das Fenster und ein Edge: Den haben beide Daemons auf einer lokalen Seite bedient, mit denselben Ergebnissen. Ausprobiert ist alles nur unter Windows.
+**With real agents it is barely tried:** two short answers from Claude Code, without tools and approvals. Everything else only ran with stand-ins that write the same lines. That also applies to servers, machines and password managers. Real were Git, shells, the window and an Edge: Both daemons operated it on a local page, with the same results. Everything has only been tried on Windows.
 
-Beide Daemons bekommen dieselben Aufgaben, in echten Repositorys und mit echten Shells, und ihre Antworten müssen gleich sein. Die Skripte liegen in `blood/tests/`:
+Both daemons get the same tasks, in real repositories and with real shells, and their answers must be the same. The scripts are in `blood/tests/`:
 
-| Skript | Was es vergleicht | Antworten |
+| Script | What it compares | Answers |
 |---|---|---|
-| `state.py` | Befehle ohne Agenten, auch nach einem Abschuss mitten in der Arbeit | 24 |
-| `agent.py`, `follows.py` | Claude Code: Freigaben, Rückfragen, Pläne, Warteschlange, Ziele, Abläufe | 676 und 354 |
-| `choices.py`, `words.py`, `guides.py`, `local.py` | Auswahl für neue Threads, geschriebene Titel und Texte, Anleitungen zu Pull Requests, Modelle auf dem Rechner | 171, 104, 18 und 84 |
-| `codex.py`, `opencode.py`, `muse.py`, `pi.py` | Die anderen Anbieter | 1.103, 847, 619 und 693 |
-| `acp.py` | Grok, Kiro, Factory, Antigravity und ein eigener Agent | 478 bis 593 je Agent |
-| `accounts.py`, `quotas.py`, `installs.py`, `running.py` | Konten, Grenzen, neue Fassungen, laufende Server | 63, 64, 114 und 14 |
-| `files.py`, `trees.py`, `turns.py`, `branches.py`, `moving.py` | Diffs, Commits, Worktrees, Checkpoints, Umzüge | 313, 169, 40, 327 und 147 |
-| `terminals.py`, `declared.py` | Terminals, Anmelden bei einem Agenten im Terminal, Aktionen | 171 und 38 |
-| `commands.py` | `crucible.exe`: Befehle, Ausgaben, Fehler und die MCP-Brücke | 58 |
-| `forge.py`, `gitlab.py`, `azure.py`, `forging.py`, `watch.py` | Server, was Agenten dort tun, und was ohne Zutun gefragt wird | 415, 399, 459, 178 und 76 |
-| `usage.py`, `documents.py`, `bygone.py`, `storage.py`, `attach.py` | Nutzung, Suche und Export, alte Gespräche, Speicher, Anhänge | 94, 174, 430, 109 und 35 |
-| `tools.py`, `mcp.py`, `together.py` | Werkzeuge für Agenten, MCP-Server, Aufgaben und Teams | 66, 192 und 199 |
-| `browser.py`, `machines.py`, `machine_tools.py` | Browser, Maschinen, und beides in der Hand von Agenten | 346, 188 und 397 |
-| `broken.py` | Eine beschädigte Datenbank und ihre Sicherungen | 35 |
+| `state.py` | Commands without agents, also after being killed in the middle of the work | 24 |
+| `agent.py`, `follows.py` | Claude Code: approvals, questions, plans, queue, goals, workflows | 676 and 354 |
+| `choices.py`, `words.py`, `guides.py`, `local.py` | Choices for new threads, written titles and texts, guides to pull requests, models on the computer | 171, 104, 18 and 84 |
+| `codex.py`, `opencode.py`, `muse.py`, `pi.py` | The other providers | 1,103, 847, 619 and 693 |
+| `acp.py` | Grok, Kiro, Factory, Antigravity and a custom agent | 478 to 593 per agent |
+| `accounts.py`, `quotas.py`, `installs.py`, `running.py` | Accounts, limits, new versions, running servers | 63, 64, 114 and 14 |
+| `files.py`, `trees.py`, `turns.py`, `branches.py`, `moving.py` | Diffs, commits, worktrees, checkpoints, moves | 313, 169, 40, 327 and 147 |
+| `terminals.py`, `declared.py` | Terminals, signing in to an agent in the terminal, actions | 171 and 38 |
+| `commands.py` | `crucible.exe`: commands, output, errors and the MCP bridge | 58 |
+| `forge.py`, `gitlab.py`, `azure.py`, `forging.py`, `watch.py` | Servers, what agents do there, and what is asked without anyone doing anything | 415, 399, 459, 178 and 76 |
+| `usage.py`, `documents.py`, `bygone.py`, `storage.py`, `attach.py` | Usage, search and export, old conversations, storage, attachments | 94, 174, 430, 109 and 35 |
+| `tools.py`, `mcp.py`, `together.py` | Tools for agents, MCP servers, tasks and teams | 66, 192 and 199 |
+| `browser.py`, `machines.py`, `machine_tools.py` | Browser, machines, and both in the hands of agents | 346, 188 and 397 |
+| `broken.py` | A damaged database and its backups | 35 |
 
-Was anders ist als in Rust, und so bleiben kann:
+What is different from Rust and can stay that way:
 
-- Wartet ein Agent auf einen anderen, hört er sofort davon und nicht bis zu einer halben Sekunde später.
-- Bei manchen Fehlern lautet der Text anders. Der Grund, nach dem das Fenster sich richtet, ist derselbe.
-- Wird das Fenster in der Größe geändert, bricht ein Terminal lange Zeilen in etwa 6 % der zufälligen Prüfungen anders um. In den angesehenen Fällen zerriss Rust dabei Zeilen, und Blood behielt den Text.
-- Die Agenten sieht der Daemon erst nach, wenn das Fenster seine Übersicht hat, spätestens nach einer Sekunde.
-- Höchstens acht Anleitungen entstehen gleichzeitig, und höchstens zwölf Aufträge an Maschinen laufen nebeneinander. In Rust gibt es keine Grenze.
-- Ein Bild vom Schirm einer Maschine wartet, bis der Schirm ganz da ist.
-- Codex sieht die Variablen einer umgebenden Sitzung von Claude Code nicht.
+- If one agent waits for another, it hears about it right away and not up to half a second later.
+- For some errors the text is different. The reason the window goes by is the same.
+- If the window is resized, a terminal wraps long lines differently in about 6% of the random checks. In the cases looked at, Rust tore lines apart, and Blood kept the text.
+- The daemon only checks for the agents once the window has its overview, at the latest after a second.
+- At most eight guides are written at the same time, and at most twelve jobs on machines run side by side. In Rust there is no limit.
+- A picture of a machine's screen waits until the screen is completely there.
+- Codex does not see the variables of a surrounding Claude Code session.
 
-### Gemessen
+### Measured
 
-Beide Daemons auf demselben Rechner (Windows 11, Release-Builds), nach der Arbeit am Tempo. Mit dem nachgestellten Agenten (`blood/tests/speed.py`, Median aus drei Runden):
+Both daemons on the same computer (Windows 11, release builds), after the work on speed. With the stand-in agent (`blood/tests/speed.py`, median of three rounds):
 
 | | Blood | Rust |
 |---|---|---|
-| Erster Durchlauf eines Threads, mit Start des Agenten | 64 ms | 69 ms |
-| Ein weiterer kurzer Durchlauf | 0,9–1,0 ms | 1,0 ms |
-| Rechenzeit des Daemons dafür | 0,8–1,0 ms | 1,1–1,5 ms |
-| Rechenzeit für eine Antwort aus 20.000 Stücken | 0,05 s | 0,12–0,17 s |
-| Last, während 8 Agenten gleichzeitig schreiben | 2–4 % eines Kerns | 5–6 % eines Kerns |
-| Last, während 8 Agenten ruhen | unter 1 % | 0 % |
-| Mit 8 Agenten wirklich benutzter Speicher | 5 MB | 9 MB |
-| Mit 8 Agenten vorgemerkter Speicher | 17–22 MB | 10–13 MB |
+| First turn of a thread, with the start of the agent | 64 ms | 69 ms |
+| Another short turn | 0.9–1.0 ms | 1.0 ms |
+| CPU time of the daemon for it | 0.8–1.0 ms | 1.1–1.5 ms |
+| CPU time for an answer of 20,000 pieces | 0.05 s | 0.12–0.17 s |
+| Load while 8 agents write at the same time | 2–4% of a core | 5–6% of a core |
+| Load while 8 agents are idle | under 1% | 0% |
+| Memory actually used with 8 agents | 5 MB | 9 MB |
+| Memory committed with 8 agents | 17–22 MB | 10–13 MB |
 
-Ohne Agenten (`blood/tests/boundary.py` dreimal, `state.py`, und einmal mit gefüllter Datenbank):
+Without agents (`blood/tests/boundary.py` three times, `state.py`, and once with a filled database):
 
 | | Blood | Rust |
 |---|---|---|
-| Vom Start bis zur Begrüßung, leer | 37 ms | 53 ms |
-| Dasselbe mit 20 Projekten und 500 Threads | 43 ms | 51 ms |
-| Diese 500 Threads an das Fenster geben | 1,5 ms | 2,5 ms |
-| Ein Befehl, gespeichert und beantwortet | 155 µs | 172 µs |
-| Eine Frage und ihre Antwort, Median | 16 µs | 22 µs |
-| 200 Fragen auf einmal | 273.000 Antworten/s | 193.000 Antworten/s |
-| In Ruhe wirklich benutzter Speicher | 3,5 MB | 7,2 MB |
-| In Ruhe vorgemerkter Speicher | 14–15 MB | 8 MB |
-| Vorgemerkt mit 150 Verbindungen | 34 MB | 16 MB |
-| Programmdatei des Daemons | 16 MB | 35 MB |
-| Programmdatei von `crucible.exe` | 0,7 MB | 5,1 MB |
-| `crucible status`, vom Start bis zum Ende | 5,3 ms | 6,7 ms |
+| From the start to the greeting, empty | 37 ms | 53 ms |
+| The same with 20 projects and 500 threads | 43 ms | 51 ms |
+| Giving these 500 threads to the window | 1.5 ms | 2.5 ms |
+| A command, saved and answered | 155 µs | 172 µs |
+| A question and its answer, median | 16 µs | 22 µs |
+| 200 questions at once | 273,000 answers/s | 193,000 answers/s |
+| Memory actually used when idle | 3.5 MB | 7.2 MB |
+| Memory committed when idle | 14–15 MB | 8 MB |
+| Committed with 150 connections | 34 MB | 16 MB |
+| Program file of the daemon | 16 MB | 35 MB |
+| Program file of `crucible.exe` | 0.7 MB | 5.1 MB |
+| `crucible status`, from start to end | 5.3 ms | 6.7 ms |
 
-**Was die Zahlen sagen und was nicht:**
+**What the numbers say and what they do not:**
 
-- Blood ist bei kurzen Durchläufen so schnell wie Rust oder etwas schneller und braucht weniger Rechenzeit.
-- Für den Nutzer ist der Unterschied kaum zu merken. Ein Durchlauf dauert so lange, wie das Modell braucht. Merken lässt er sich bei großen Verläufen, siehe unten.
-- Jeder Arbeiter in Blood merkt gut 1 MB vor und benutzt davon wenig. Deshalb entstehen weitere erst, wenn alle anderen zu tun haben, und die für Maschinen, Browser und llama-server erst mit ihrer ersten Aufgabe. Die Größe legt der Compiler fest.
-- Vom Start gehen 24 ms in die Suche nach den Programmen der Agenten.
-- Nach einer kleinen Änderung prüft der Compiler das ganze Backend in gut einer Sekunde und baut den Release-Daemon in gut drei. In Rust dauert der Release-Daemon von vorn mehrere Minuten.
+- On short turns, Blood is as fast as Rust or a little faster and needs less CPU time.
+- For the user the difference can hardly be noticed. A turn takes as long as the model needs. It can be noticed with large histories, see below.
+- Every worker in Blood commits a good 1 MB and uses little of it. That is why further ones are only created when all others are busy, and those for machines, browser and llama-server only with their first task. The compiler sets the size.
+- 24 ms of the start go into searching for the agents' programs.
+- After a small change, the compiler checks the whole backend in a good second and builds the release daemon in a good three. In Rust, the release daemon takes several minutes from scratch.
 
-### Womit der Daemon schneller wurde
+### What made the daemon faster
 
-- Was ein Agent auf einmal sagt, wird in einem Zug gespeichert. Erst danach erfährt es jemand.
-- Das Protokoll der Datenbank kommt in die Datei, wenn zwei Sekunden lang nichts geschrieben wurde, sonst erst nach 4.000 Seiten.
-- Ob über einem Projekt ein Repository liegt, merkt sich der Daemon zehn Sekunden. Im Projekt selbst sieht er jedes Mal nach.
-- Zu je 256 Nachrichten merkt sich die Datenbank, welche Folgen aus drei Bytes darin vorkommen (`said_marks`, Schema 5). Teile, in denen ein Wort nicht stehen kann, liest die Suche nicht. Beim ersten Mal nach dem Umstieg legt sie die Merker an.
-- `elsewhere-places.json` hält fest, wie weit die Aufzeichnungen der Agenten gelesen sind. Nach einem Neustart geht das Zählen dort weiter. Viel auf einmal lesen vier Arbeiter gleichzeitig.
+- What an agent says at once is saved in one go. Only after that does anyone learn of it.
+- The database's log goes into the file when nothing has been written for two seconds, otherwise only after 4,000 pages.
+- The daemon remembers for ten seconds whether there is a repository above a project. In the project itself, it looks every time.
+- For every 256 messages, the database remembers which sequences of three bytes occur in them (`said_marks`, schema 5). The search does not read parts in which a word cannot be. The first time after the switch, it creates the marks.
+- `elsewhere-places.json` records how far the agents' records have been read. After a restart, counting continues there. Large amounts are read by four workers in parallel.
 
-### Stärker optimierte Builds
+### More strongly optimized builds
 
-Ein kurzer Durchlauf, 3.000 je Fassung im Wechsel. Die Zeile mit `--opt 3` stammt aus einem früheren Lauf mit 2.400, in dem der normale Build 1,04 ms brauchte. Rust ist normal gebaut, ohne Profil.
+A short turn, 3,000 per version in alternation. The row with `--opt 3` comes from an earlier run with 2,400, in which the normal build needed 1.04 ms. Rust is built normally, without a profile.
 
-| Build | Median | Rechenzeit | Datei | Bauzeit |
+| Build | Median | CPU time | File | Build time |
 |---|---|---|---|---|
-| `--release` | 0,89 ms | 0,89 ms | 16,6 MB | 3 s |
-| `--release` mit Profil | 0,76 ms | 0,75 ms | 16,2 MB | 20 s |
-| `--release --opt 3 --lto full` | 0,96 ms | 0,93 ms | 17,8 MB | 92 s |
-| Rust | 0,95 ms | 1,11 ms | 35 MB | mehrere Minuten |
+| `--release` | 0.89 ms | 0.89 ms | 16.6 MB | 3 s |
+| `--release` with a profile | 0.76 ms | 0.75 ms | 16.2 MB | 20 s |
+| `--release --opt 3 --lto full` | 0.96 ms | 0.93 ms | 17.8 MB | 92 s |
+| Rust | 0.95 ms | 1.11 ms | 35 MB | several minutes |
 
-Fertige Fassungen bekommen deshalb ein Profil, siehe „Bauen unter Windows“. Beides zusammen brachte nicht mehr als das Profil allein.
+Finished versions therefore get a profile, see "Building on Windows". Both together brought no more than the profile alone.
 
-### Große Datenbank
+### Large database
 
-60.000 Nachrichten, Release-Builds, der Start als Median aus sechs, alles andere ein Lauf:
-
-| | Blood | Rust |
-|---|---|---|
-| Vom Start bis zur Begrüßung | 270 ms | 500–650 ms |
-| Ein häufiges Wort suchen | 3–4 ms | 8–9 ms |
-| Nur zwei Buchstaben suchen | 44–57 ms | 171 ms |
-| Ein Wort suchen, das es nicht gibt | 1 ms | 1–2 ms |
-| Dasselbe, solange die Merker noch entstehen (die ersten drei Suchen) | 69, 26 und 20 ms | – |
-| Erste Zählung der Nutzung nach einem Neustart | 61 ms | 153 ms |
-| Nutzung zum ersten Mal zählen | 152 ms | 498 ms |
-| Nutzung noch einmal zählen | 24 ms | 59 ms |
-| Vorgemerkter Speicher | 49 MB | 54 MB |
-
-Beim Start prüfen beide die ganze Datei auf Schäden.
-
-### Browser und Programme, die lauschen
+60,000 messages, release builds, the start as the median of six, everything else one run:
 
 | | Blood | Rust |
 |---|---|---|
-| 1.500 Bilder zu 150 KB vom nachgestellten Browser zum Fenster | 0,70 s | 0,80 s |
-| Rechenzeit des Daemons dafür | 0,28 s | 0,39 s |
-| Einen echten Edge öffnen, einmal gemessen | 0,41 s | 0,73 s |
-| Alle Programme finden, die lauschen | 1–3 ms | 15–23 ms |
+| From the start to the greeting | 270 ms | 500–650 ms |
+| Searching for a common word | 3–4 ms | 8–9 ms |
+| Searching for only two letters | 44–57 ms | 171 ms |
+| Searching for a word that does not exist | 1 ms | 1–2 ms |
+| The same while the marks are still being created (the first three searches) | 69, 26 and 20 ms | – |
+| First count of the usage after a restart | 61 ms | 153 ms |
+| Counting the usage for the first time | 152 ms | 498 ms |
+| Counting the usage again | 24 ms | 59 ms |
+| Committed memory | 49 MB | 54 MB |
 
-### Gemessen in Stufe 5
+At the start, both check the whole file for damage.
 
-Git selbst ist in beiden gleich schnell. Der Unterschied kommt daher, wie oft ein Daemon es aufruft. Zeiten aus `blood/tests/files.py`, in einem kleinen Repository:
-
-| | Blood | Rust |
-|---|---|---|
-| Stand eines Repositorys | 28 ms | 99 ms |
-| Änderungen eines Threads | 19 ms | 89 ms |
-| Was noch nicht gepusht ist | 49 ms | 262 ms |
-| Einen Teil committen | 149 ms | 576 ms |
-| Zweig wechseln | 57–67 ms | 197 ms |
-| Mit dem Server abgleichen | 250–284 ms | 661–676 ms |
-| Was noch nicht committet ist | 66–79 ms | 79–81 ms |
-| Schritte eines Zweigs | 30–40 ms | 27–37 ms |
-| Eine Datei übernehmen | 2,2–2,6 ms | 1,0–1,1 ms |
-
-Terminals, je zwei Läufe mit den Release-Builds:
+### Browser and programs that listen
 
 | | Blood | Rust |
 |---|---|---|
-| Vom Tastendruck bis zum Zeichen, Median | 1,5 ms | 1,5 ms |
-| 7,6 MB Text ausgeben | 4,1 s | 4,1 s |
-| Rechenzeit des Daemons dafür | 0,5 s | 1,9–2,2 s |
-| Last mit einem offenen Terminal, das ruht | 0 % | 0 % |
+| 1,500 pictures of 150 KB from the stand-in browser to the window | 0.70 s | 0.80 s |
+| CPU time of the daemon for it | 0.28 s | 0.39 s |
+| Opening a real Edge, measured once | 0.41 s | 0.73 s |
+| Finding all programs that listen | 1–3 ms | 15–23 ms |
 
-Die 4,1 s braucht die Konsole von Windows, nicht der Daemon. Bei Rust kommt an Speicher etwas dazu, sobald Terminals liefen (36 statt 8 MB). Blood bleibt bei 16 MB.
+### Measured in stage 5
 
-## Was wir über Blood wissen
+Git itself is equally fast in both. The difference comes from how often a daemon calls it. Times from `blood/tests/files.py`, in a small repository:
 
-Aus Doku und Repository von Version 0.0.20, auf die sich Crucible festlegt, und aus der Arbeit damit.
-
-- Windows ist experimentell, und es gibt kein fertiges Paket. Der erste Compiler entsteht unter Linux, zum Beispiel in WSL. Mit 0.0.19 und 0.0.20 hat das ohne Änderung an Blood geklappt. Der Wechsel zwischen beiden brauchte keine Änderung am Backend.
-- Eine Pipe nur für den eigenen Nutzer bietet `std` nicht. Die Aufrufe von Windows gehen aber direkt aus Blood, ohne C. An der Pipe geprüft: Besitzer und Rechte sind dieselben wie bei Rust.
-- Schalter für den Linker lässt Blood kaum zu. Der Daemon ist deshalb ein Konsolenprogramm. Beim Start durch das Fenster stört das nicht, von Hand gestartet öffnet er eine Konsole.
-- Vorhanden sind JSON, Prozesse mit Pipes, Aufgaben mit Abbruch und Zeitlimit, HTTP, JSON-RPC, Pseudoterminals auch für Windows, ein eigener Nachbau von SQLite und ein Terminal-Zustand.
-- Der Nachbau von SQLite (`bsqlite`) ist unter Windows von sich aus langsam, rund 0,9 ms je Speichern gegen 0,04 ms beim Original. Er sucht bei jedem Befehl vier Dateinamen zweimal nach. Liegt vor dem Öffnen eine leere `-shm`-Datei bereit, lässt er das, und es sind etwa 0,05 ms. Der Daemon legt sie deshalb selbst an. Das echte SQLite fand danach keinen Fehler in der Datei.
-- Ein `UPDATE` über eine Id aus Text liest bei `bsqlite` die ganze Tabelle, auch wenn es einen Index gibt. Ein `INSERT … ON CONFLICT DO UPDATE` tut das nicht. Ohne Grenze behält `bsqlite` bis zu 8 MB Seiten, der Daemon wuchs dabei auf 28 MB. Mit einer Grenze von 2 MB bleibt er bei 11 MB.
-- `max(x)` und `WHERE x = (SELECT …)` lesen bei `bsqlite` ebenfalls die ganze Tabelle. `ORDER BY x DESC LIMIT 1` tut das nicht.
-- Ein Enum mit 34 großen Varianten ließ sich nicht übersetzen, der Compiler brach mit einem inneren Fehler ab. Auf zwei verteilt geht es.
-- `bsqlite` kann die Datenbank des Daemons in Rust nicht öffnen, weil ihm `auto_vacuum` und die Suche mit Trigrammen fehlen. Der Daemon in Blood hat eine eigene, `blood.db`. Die Volltextsuche hat deshalb einen eigenen Index.
-- Die Prüfung der Speichersicherheit hat bekannte Lücken. TLS und Kryptografie hat niemand unabhängig geprüft.
-- Lücken in `std` unter Windows, um die wir herumgebaut haben: Verweise auf Ordner verfolgt es nicht überall, ein einzelner `\` gilt als voller Pfad, und die Angaben zu einer Datei zu holen dauert rund 40 µs. Dort ruft der Daemon Windows direkt auf.
-- Ein Paket hat genau ein Programm. `crucible` ist deshalb ein zweites Paket, das den Code des Daemons mitbenutzt. `blood/workspace.blood` hält beide zusammen.
-- `blood lint` prüft mehr als der Compiler. Drei Warnungen bleiben: Dort kommt als Fehler nur ein Enum in Frage, und einzeln aufzählen hilft nicht. In `blood/blood-lint.json` ausgeschaltet ist `empty_catch_swallow`. Es meldet jede Stelle, an der ein Fehler mit Absicht folgenlos bleibt, etwa beim Löschen einer Zwischendatei. Diese rund 100 Stellen sind durchgesehen und nennen, welchen Fehler sie erwarten. Von den Ratschlägen sind etwa 350 offen, die meisten über gleiche Namen für eine Angabe und eine Variable.
-- `blood lint --dead --entry crucibled.main` zeigt, was kein Programm erreicht. So fiel auf, dass das Anmelden im Terminal fehlte.
-- Neue Versionen können bestehenden Code brechen. Crucible legt sich deshalb auf eine Version fest.
-
-## Regeln
-
-1. **Eigene Daten.** Der Daemon in Blood öffnet nie die Daten eines Daemons in Rust. Er bekommt einen eigenen Ordner über `CRUCIBLE_DATA`.
-2. **Geheimnisse und TLS bleiben draußen.** Verschlüsselte Verbindungen laufen über Programme wie `gh` und `curl`, nicht über das TLS von Blood.
-3. **Gleiche Tests.** Was der Daemon über die Pipe sagt, prüfen dieselben Tests bei beiden Fassungen.
-4. **Gemessen, nicht vermutet.** Jede Stufe vergleicht Tempo, Speicher und Größe mit Rust, auf demselben Rechner und mit Release-Builds.
-5. **Kein Teil gilt als fertig,** der nur unter Linux läuft. Der Alltag ist Windows.
-
-## Stufen
-
-| Stufe | Inhalt | Fertig, wenn |
+| | Blood | Rust |
 |---|---|---|
-| **1 Werkzeug** ✅ | Compiler für Windows bauen, Version festlegen, ein kleines Programm bauen und testen | `blood test` läuft unter Windows |
-| **2 Grenze** ✅ | Protokoll lesen und schreiben, Pipe nur für den eigenen Nutzer, Begrüßung, Beenden | Das Fenster verbindet sich und zeigt eine leere Liste |
-| **3 Zustand** ✅ | Ereignisse, Projekte, Threads, Datenbank | Projekte und Threads überstehen einen Neustart |
-| **4 Erster Agent** ✅ | Prozesse starten und lesen, Claude Code, Freigaben und Rückfragen | Ein Turn läuft vom Senden bis zum Ende |
-| **5 Git und Dateien** ✅ | Status, Diffs, Worktrees, Checkpoints, Dateien, Terminal | Diffs und Terminal gehen im Fenster |
-| **6 Übrige Anbieter** ✅ | Codex, dann ACP und die anderen | Ihre Tests laufen gegen die nachgestellten Programme |
-| **7 Rest** ✅ | Pull Requests, Issues, Nutzung, Browser, Maschinen, Werkzeuge für Agenten | Die Tests über die Pipe sind alle grün |
+| State of a repository | 28 ms | 99 ms |
+| Changes of a thread | 19 ms | 89 ms |
+| What is not pushed yet | 49 ms | 262 ms |
+| Committing a part | 149 ms | 576 ms |
+| Switching the branch | 57–67 ms | 197 ms |
+| Syncing with the server | 250–284 ms | 661–676 ms |
+| What is not committed yet | 66–79 ms | 79–81 ms |
+| Steps of a branch | 30–40 ms | 27–37 ms |
+| Copying a file | 2.2–2.6 ms | 1.0–1.1 ms |
 
-## Was offen ist
+Terminals, two runs each with the release builds:
 
-- Ob echte Agenten, Server, Maschinen und Passwortspeicher sich so verhalten wie die nachgestellten.
-- macOS und Linux. Der Daemon ruft an vielen Stellen Windows direkt auf.
-- Ob es das Backend in Rust ablöst.
-- Die CI baut und prüft den Teil in Blood nicht, weil es für Windows keinen fertigen Compiler gibt. `blood check`, `blood test` und die Vergleiche laufen von Hand.
+| | Blood | Rust |
+|---|---|---|
+| From the key press to the character, median | 1.5 ms | 1.5 ms |
+| Printing 7.6 MB of text | 4.1 s | 4.1 s |
+| CPU time of the daemon for it | 0.5 s | 1.9–2.2 s |
+| Load with an open terminal that is idle | 0% | 0% |
 
-## Bauen unter Windows
+The Windows console needs the 4.1 s, not the daemon. In Rust, some memory is added as soon as terminals have run (36 instead of 8 MB). Blood stays at 16 MB.
 
-Gebraucht werden Blood 0.0.20 für Windows, LLVM (Clang ab 16 und `lld-link`) und Visual Studio mit C++. So entsteht der Compiler:
+## What we know about Blood
 
-1. In WSL das fertige Blood 0.0.20 für Linux holen, das Repository bei `v0.0.20` auschecken und dort `blood load .` und `blood build blood.drive.main --emit-ir --target x86_64-pc-windows-msvc -o ir-win` ausführen.
-2. `ir-win` nach Windows kopieren und in einer Developer PowerShell `powershell -File ir-win\bootstrap.ps1` starten. Das übersetzt 279 Teile nacheinander, gleichzeitig dauert es eine halbe Minute.
-3. Weiter wie in `docs/windows-bootstrap.md` von Blood: mit `blood0.exe` den Compiler bauen, damit die Standardbibliothek. Danach zeigt `BLOOD_STD_STORE` auf sie und `BLOOD_CC` auf `clang.exe`.
+From the documentation and repository of version 0.0.20, which Crucible pins, and from working with it.
 
-Dann im Ordner `blood/`, wieder in einer Developer PowerShell:
+- Windows is experimental, and there is no finished package. The first compiler is made on Linux, for example in WSL. With 0.0.19 and 0.0.20 that worked without a change to Blood. Switching between the two needed no change to the backend.
+- `std` does not offer a pipe only for the own user. But the Windows calls work directly from Blood, without C. Checked on the pipe: owner and permissions are the same as with Rust.
+- Blood allows hardly any switches for the linker. The daemon is therefore a console program. When the window starts it, that does not matter, started by hand it opens a console.
+- Available are JSON, processes with pipes, tasks with cancellation and time limit, HTTP, JSON-RPC, pseudoterminals also for Windows, its own reimplementation of SQLite and a terminal state.
+- The reimplementation of SQLite (`bsqlite`) is slow on Windows by itself, around 0.9 ms per save against 0.04 ms with the original. It looks up four file names twice for every command. If an empty `-shm` file is ready before opening, it does not do that, and it is about 0.05 ms. The daemon therefore creates it itself. The real SQLite found no error in the file afterwards.
+- An `UPDATE` by a text id reads the whole table in `bsqlite`, even if there is an index. An `INSERT … ON CONFLICT DO UPDATE` does not. Without a limit, `bsqlite` keeps up to 8 MB of pages, and the daemon grew to 28 MB with it. With a limit of 2 MB it stays at 11 MB.
+- `max(x)` and `WHERE x = (SELECT …)` also read the whole table in `bsqlite`. `ORDER BY x DESC LIMIT 1` does not.
+- An enum with 34 large variants could not be compiled, the compiler stopped with an internal error. Split into two, it works.
+- `bsqlite` cannot open the database of the daemon in Rust, because it lacks `auto_vacuum` and the search with trigrams. The daemon in Blood has its own, `blood.db`. The full-text search therefore has an index of its own.
+- The check for memory safety has known gaps. Nobody has independently audited TLS and cryptography.
+- Gaps in `std` on Windows that we have worked around: It does not follow links to folders everywhere, a single `\` counts as a full path, and getting the details of a file takes around 40 µs. There the daemon calls Windows directly.
+- A package has exactly one program. `crucible` is therefore a second package that shares the daemon's code. `blood/workspace.blood` holds the two together.
+- `blood lint` checks more than the compiler. Three warnings remain: There, only an enum is possible as the error, and listing them one by one does not help. Turned off in `blood/blood-lint.json` is `empty_catch_swallow`. It reports every place where an error is deliberately left without consequences, for example when deleting a temporary file. These roughly 100 places have been looked through and name which error they expect. Of the suggestions, about 350 are open, most of them about the same name for a field and a variable.
+- `blood lint --dead --entry crucibled.main` shows what no program reaches. That is how it came to light that signing in in the terminal was missing.
+- New versions can break existing code. Crucible therefore pins one version.
+
+## Rules
+
+1. **Its own data.** The daemon in Blood never opens the data of a daemon in Rust. It gets a folder of its own through `CRUCIBLE_DATA`.
+2. **Secrets and TLS stay outside.** Encrypted connections go through programs like `gh` and `curl`, not through Blood's TLS.
+3. **Same tests.** What the daemon says over the pipe is checked by the same tests in both versions.
+4. **Measured, not guessed.** Every stage compares speed, memory and size with Rust, on the same computer and with release builds.
+5. **No part counts as finished** that only runs on Linux. Daily use is Windows.
+
+## Stages
+
+| Stage | Content | Finished when |
+|---|---|---|
+| **1 Tool** ✅ | Building the compiler for Windows, pinning the version, building and testing a small program | `blood test` runs on Windows |
+| **2 Boundary** ✅ | Reading and writing the protocol, pipe only for the own user, greeting, quitting | The window connects and shows an empty list |
+| **3 State** ✅ | Events, projects, threads, database | Projects and threads survive a restart |
+| **4 First agent** ✅ | Starting and reading processes, Claude Code, approvals and questions | A turn runs from sending to the end |
+| **5 Git and files** ✅ | Status, diffs, worktrees, checkpoints, files, terminal | Diffs and terminal work in the window |
+| **6 Remaining providers** ✅ | Codex, then ACP and the others | Their tests run against the stand-in programs |
+| **7 The rest** ✅ | Pull requests, issues, usage, browser, machines, tools for agents | The tests over the pipe are all green |
+
+## What is open
+
+- Whether real agents, servers, machines and password managers behave like the stand-ins.
+- macOS and Linux. The daemon calls Windows directly in many places.
+- Whether it replaces the backend in Rust.
+- CI does not build or check the part in Blood, because there is no finished compiler for Windows. `blood check`, `blood test` and the comparisons are run by hand.
+
+## Building on Windows
+
+Needed are Blood 0.0.20 for Windows, LLVM (Clang from 16 and `lld-link`) and Visual Studio with C++. This is how the compiler is made:
+
+1. In WSL, get the finished Blood 0.0.20 for Linux, check out the repository at `v0.0.20` and run `blood load .` and `blood build blood.drive.main --emit-ir --target x86_64-pc-windows-msvc -o ir-win` there.
+2. Copy `ir-win` to Windows and start `powershell -File ir-win\bootstrap.ps1` in a Developer PowerShell. That compiles 279 parts one after another, in parallel it takes half a minute.
+3. Continue as in Blood's `docs/windows-bootstrap.md`: build the compiler with `blood0.exe`, and with that the standard library. After that, `BLOOD_STD_STORE` points to it and `BLOOD_CC` to `clang.exe`.
+
+Then in the folder `blood/`, again in a Developer PowerShell:
 
 ```powershell
 blood test
 blood build crucibled.main --release -o crucibled.exe
 blood build crucible.main --release -o crucible.exe
-python tests\boundary.py crucibled.exe C:\leerer\ordner
-python tests\state.py <crucibled.exe in Rust> crucibled.exe C:\noch\ein\leerer\ordner
-rustc -O tests\stand_in.rs -o C:\nachgestellt\claude.exe
-python tests\agent.py <crucibled.exe in Rust> crucibled.exe C:\nachgestellt C:\dritter\leerer\ordner
-python tests\speed.py <crucibled.exe in Rust> crucibled.exe C:\nachgestellt C:\vierter\leerer\ordner
+python tests\boundary.py crucibled.exe C:\empty\folder
+python tests\state.py <crucibled.exe in Rust> crucibled.exe C:\another\empty\folder
+rustc -O tests\stand_in.rs -o C:\stand-in\claude.exe
+python tests\agent.py <crucibled.exe in Rust> crucibled.exe C:\stand-in C:\third\empty\folder
+python tests\speed.py <crucibled.exe in Rust> crucibled.exe C:\stand-in C:\fourth\empty\folder
 ```
 
-Die übrigen Skripte sagen oben in der Datei, was sie brauchen.
+The other scripts say at the top of the file what they need.
 
-Für eine fertige Fassung zählt ein Build zuerst mit, was oft vorkommt. Der Ordner muss angegeben sein, sonst schreibt der Daemon nichts:
+For a finished version, a build first counts what occurs often. The folder must be given, otherwise the daemon writes nothing:
 
 ```powershell
-blood build crucibled.main --release --pgo generate=C:\profil -o zaehlt.exe
-python tests\speed.py <crucibled.exe in Rust> zaehlt.exe C:\nachgestellt C:\fuenfter\leerer\ordner
-llvm-profdata merge -o C:\profil\daemon.profdata C:\profil
-blood build crucibled.main --release --pgo use=C:\profil\daemon.profdata -o crucibled.exe
+blood build crucibled.main --release --pgo generate=C:\profile -o counting.exe
+python tests\speed.py <crucibled.exe in Rust> counting.exe C:\stand-in C:\fifth\empty\folder
+llvm-profdata merge -o C:\profile\daemon.profdata C:\profile
+blood build crucibled.main --release --pgo use=C:\profile\daemon.profdata -o crucibled.exe
 ```
 
-`bsqlite` holt `blood pkg fetch` aus dem Repository von Blood, festgelegt in `package.lock`. Ausprobiert ist das hier nur mit einer lokalen Kopie. Mit einer flachen Kopie des Repositorys (`git clone --depth`) blieb `blood pkg` bei 0.0.19 hängen, bei 0.0.20 ging es im dritten Anlauf.
+`blood pkg fetch` gets `bsqlite` from Blood's repository, pinned in `package.lock`. Here this has only been tried with a local copy. With a shallow copy of the repository (`git clone --depth`), `blood pkg` hung at 0.0.19, at 0.0.20 it worked on the third try.
 
-Zum Ausprobieren mit dem Fenster `crucibled.exe` neben ein `crucible-desktop.exe` legen und `CRUCIBLE_DATA` auf einen eigenen Ordner setzen. Ohne die Variable startet der Daemon in Blood nicht, und einen Ordner mit den Daten des Daemons in Rust lehnt er ab.
+To try it with the window, put `crucibled.exe` next to a `crucible-desktop.exe` and set `CRUCIBLE_DATA` to a folder of its own. Without the variable the daemon in Blood does not start, and it refuses a folder with the data of the daemon in Rust.

@@ -1,83 +1,83 @@
-# 0009: OpenCode Desktop und DevBench als Vorbilder
+# 0009: OpenCode Desktop and DevBench as models
 
-> Während der [Portierung](../porting.md) gilt das Aussehen von T3 Code und DevBench.
+> During the [port](../porting.md), the look of T3 Code and DevBench applies.
 
-Stand 20.12.2026. Grundlage ist die Rückmeldung nach dem ersten längeren Ausprobieren: Viele Funktionen sind zu mager, und Knöpfe, Schalter und Einstellungen gefallen nicht.
+As of 20 December 2026. The basis is the feedback after the first longer trial: Many functions are too thin, and buttons, switches and settings do not please.
 
-## Wer wofür Vorbild ist
+## Who is the model for what
 
-| Bereich | Vorbild |
+| Area | Model |
 |---|---|
-| Chat, Abzweigen, Zurückgehen, Funktionen des Eingabefelds | OpenCode Desktop |
-| Seitenleiste, Modellauswahl, Aussehen des Eingabefelds, Infos zum Thread, Karte der Änderungen | DevBench |
-| Aufschlüsselung des Kontexts | OpenCode Desktop, möglichst genau |
-| Skills, Plugins, MCP, Browser, Seite „Über Crucible“ | OpenCode Desktop |
-| Konten der Anbieter, Nutzung, Quellcodeverwaltung, Pull Requests, Umgebungen | DevBench |
-| Knöpfe, Schalter, Einstellungen | Raycast, DevBench, T3 Code |
-| Arbeit mit Git und GitHub: Review, Actions, Issues, Posteingang, Verlauf, Releases; ruhiges, dunkles Aussehen | Lycoris |
-| Limits der Abos immer im Blick, mehrere Konten, Rückmeldungen aus GitHub an den Agenten | Orca |
+| Chat, forking, going back, functions of the composer | OpenCode Desktop |
+| Sidebar, model picker, look of the composer, thread details, card of the changes | DevBench |
+| Breakdown of the context | OpenCode Desktop, as exact as possible |
+| Skills, plugins, MCP, browser, the "About Crucible" page | OpenCode Desktop |
+| Accounts of the providers, usage, source control, pull requests, environments | DevBench |
+| Buttons, switches, settings | Raycast, DevBench, T3 Code |
+| Working with Git and GitHub: review, Actions, issues, inbox, history, releases; calm, dark look | Lycoris |
+| Limits of the subscriptions always in view, several accounts, feedback from GitHub to the agent | Orca |
 
-Die schmale Projektleiste am Rand bleibt, wie sie ist. Die Liste der Threads daneben folgt DevBench.
+The narrow project rail at the edge stays as it is. The list of threads next to it follows DevBench.
 
-## Liste der Threads
+## List of threads
 
-Oben stehen die Suche, ein Knopf für ein weiteres Projekt und einer für einen neuen Thread. Ein Projekt ist eine Überschrift, die seine Threads ein- und ausklappt. Eingeklappt nennt sie deren Zahl. Ein Thread hat zwei Zeilen: Titel mit Zustand oder Alter, darunter der eigene Branch oder der Rechner und das Zeichen des Anbieters. Die zweite Zeile lässt sich in den Einstellungen abschalten. Bleibt der Zeiger auf einem Thread, steht daneben eine Karte mit allem, was in der Zeile keinen Platz hat.
+At the top are the search, a button for another project and one for a new thread. A project is a heading that expands and collapses its threads. Collapsed, it names their number. A thread has two lines: title with state or age, below it its own branch or the computer and the icon of the provider. The second line can be turned off in the settings. If the pointer rests on a thread, a card next to it shows everything that has no room in the row.
 
-## Infos zum Thread
+## Thread details
 
-Sie stehen neben dem Chat in einer eigenen Box mit runden Ecken, so hoch wie ihr Inhalt. Oben steht, wo gearbeitet wird: Ordner, Editor und Projektaktionen. Darunter folgen Branch, Pull Request, der nächste Schritt zum Server und die Änderungen. Erst dann kommen Agent, Aufgaben, Subagenten und Dateien. In einem schmalen Fenster ist dieselbe Liste ein Menü.
+They stand next to the chat in a box of their own with rounded corners, as tall as their content. At the top is where the work happens: folder, editor and project actions. Below follow branch, pull request, the next step towards the server and the changes. Only then come agent, tasks, subagents and files. In a narrow window, the same list is a menu.
 
-## Knöpfe
+## Buttons
 
-Knöpfe sind nicht mehr flach. Sie haben dieselbe Tiefe wie die Kacheln der Projektleiste: oben etwas heller als unten, eine Kante, die oben Licht fängt, und einen kurzen Schatten. Der Hauptknopf behält seine Farbe, ist oben etwas heller und hat eine Kante, die oben hell und unten dunkel ist. Das ersetzt für Knöpfe „keine Farbverläufe, keine hellen Kanten“ aus [0004](0004-depth-and-color.md). Der gewählte Reiter steht ebenso erhaben da. Schalter bekommen dieselbe Tiefe: die Bahn einen Schimmer, der Knopf eine Kante und einen Verlauf. Eingabefelder bleiben ohne Schatten. In einem Kontrastthema von Windows fallen Verlauf und Schatten weg, die Kante bleibt.
+Buttons are no longer flat. They have the same depth as the tiles of the project rail: a little lighter at the top than at the bottom, an edge that catches light at the top, and a short shadow. The main button keeps its color, is a little lighter at the top and has an edge that is light at the top and dark at the bottom. For buttons, this replaces "no color gradients, no light edges" from [0004](0004-depth-and-color.md). The chosen tab stands out in the same raised way. Switches get the same depth: the track a sheen, the knob an edge and a gradient. Input fields stay without a shadow. In a Windows contrast theme, gradient and shadow go away, the edge stays.
 
-## Regeln dafür
+## Rules for this
 
-- Alles im Chat gilt für Claude Code, Codex und OpenCode. Was ein Anbieter nicht kann, fehlt dort sichtbar und wird nicht nachgestellt.
-- OpenCode steht unter der MIT-Lizenz. Übernommener oder nachgebauter Code kommt mit Stand und Lizenztext in `tools/licenses.toml`.
-- Lycoris steht unter der GPL-3.0, Crucible unter MIT. Von dort kommen nur Abläufe und Gestaltung, kein Code. Was fehlt, steht in den Issues #404 bis #409.
-- Orca steht unter der MIT-Lizenz. Was davon übernommen wird, steht in den Issues #414 bis #417.
-- Texte in Crucible vergleichen nicht mit anderen Programmen.
+- Everything in the chat applies to Claude Code, Codex and OpenCode. What a provider cannot do is visibly missing there and is not imitated.
+- OpenCode is under the MIT license. Code taken over or rebuilt goes into `tools/licenses.toml` with its revision and license text.
+- Lycoris is under the GPL-3.0, Crucible under MIT. Only workflows and design come from there, no code. What is missing is in issues #404 to #409.
+- Orca is under the MIT license. What is taken from it is in issues #414 to #417.
+- Texts in Crucible do not compare with other programs.
 
-## Zurückgehen und Abzweigen
+## Going back and forking
 
-An jeder Nachricht lässt sich zurückgehen oder in einem neuen Thread weitermachen.
+At every message it is possible to go back or to continue in a new thread.
 
-- **Zurückgehen** blendet die Nachricht und alles danach aus und legt ihren Text ins Eingabefeld. Bis zur nächsten Nachricht lässt sich das rückgängig machen. Erst mit ihr ist der Rest weg. Was er verbraucht hat, bleibt in der Nutzung gezählt.
-- **Abzweigen** legt einen Thread mit demselben Verlauf bis dorthin an. Kopierte Runden zählen nicht in die Nutzung. Er arbeitet im selben Ordner oder auf Wunsch in einem eigenen Worktree mit den Dateien von damals.
-- **Dateien** gehen nie von selbst mit zurück. In einem eigenen Worktree steht der Knopf dafür direkt daneben. Sonst erfährt der Agent mit der nächsten Nachricht, dass in den Dateien schon Späteres stehen kann.
+- **Going back** hides the message and everything after it and puts its text into the composer. Until the next message, this can be undone. Only with that message is the rest gone. What it used stays counted in the usage.
+- **Forking** creates a thread with the same history up to that point. Copied turns do not count towards the usage. It works in the same folder or, if wanted, in a worktree of its own with the files from back then.
+- **Files** never go back by themselves. In a worktree of its own, the button for that is right next to it. Otherwise the agent learns with the next message that the files may already contain later work.
 
-Jede Runde merkt sich ihre Stelle beim Anbieter. Die nächste Sitzung zweigt dort ab, die alte bleibt beim Anbieter unverändert.
+Every turn remembers its place at the provider. The next session branches off there, the old one stays unchanged at the provider.
 
-| Anbieter | Weg |
+| Provider | Way |
 |---|---|
-| Claude Code | `--resume`, `--resume-session-at` mit der letzten Nachricht des Agenten und `--fork-session` |
-| Codex | `thread/fork` mit `lastTurnId` |
-| OpenCode ab Version 2 | `fork` mit der Nachricht, die auf die Stelle folgt |
-| OpenCode 1 über ACP | kennt nur das Abzweigen ganzer Sitzungen. Die Knöpfe fehlen dort. |
+| Claude Code | `--resume`, `--resume-session-at` with the last message of the agent and `--fork-session` |
+| Codex | `thread/fork` with `lastTurnId` |
+| OpenCode from version 2 | `fork` with the message that follows the place |
+| OpenCode 1 over ACP | only knows forking whole sessions. The buttons are missing there. |
 
-Runden aus der Zeit davor haben keine solche Stelle. Hinter ihnen geht es nicht zurück.
+Turns from the time before have no such place. It is not possible to go back beyond them.
 
-## Kontext
+## Context
 
-Ein Ring im Kopf des Chats zeigt, wie voll der Kontext ist. Er öffnet den Reiter „Kontext“ neben dem Chat: Summe, Karte, Verlauf über die Runden und zwei Listen, deren Einträge zur Stelle im Chat führen.
+A ring in the header of the chat shows how full the context is. It opens the "Context" tab next to the chat: total, map, history over the turns and two lists whose entries lead to the place in the chat.
 
-| Angabe | Woher |
+| Figure | From where |
 |---|---|
-| Summe und Größe | zählt der Anbieter |
-| Systemanweisung, Werkzeuge, MCP, Agenten, Regeldateien, Skills | Claude Code nennt sie auf `get_context_usage`, einmal je Sitzung. Dafür geht keine Nachricht an das Modell. |
-| Dateien, Befehle, Nachrichten, Gedanken, Bilder, Subagenten | aus der Länge der Einträge geschätzt und in den Rest der Summe eingepasst |
-| Nicht zugeordnet | was dann noch übrig ist. Codex und OpenCode über ACP nennen ihre Grundausstattung nicht, dort steht sie hier. |
+| Total and size | counted by the provider |
+| System prompt, tools, MCP, agents, rule files, skills | Claude Code names them on `get_context_usage`, once per session. No message goes to the model for this. |
+| Files, commands, messages, thoughts, images, subagents | estimated from the length of the entries and fitted into the rest of the total |
+| Unattributed | what is then still left. Codex and OpenCode over ACP do not name their base equipment, there it stands here. |
 
-Nach einer Zusammenfassung zählt nur, was danach kam. Was ein Subagent liest, zählt nicht, weil es in seinem eigenen Kontext liegt.
+After a compaction, only what came later counts. What a subagent reads does not count, because it lies in its own context.
 
-## Limits der Abos
+## Limits of the subscriptions
 
-Unten in der Seitenleiste steht je Abo das Zeitfenster, das seinem Limit am nächsten ist, darüber auf Druck alle Fenster mit Stand und Neubeginn. Es zählt nur, was die Programme der Anbieter selbst sagen:
+At the bottom of the sidebar, each subscription has the time window that is closest to its limit, and pressing it shows all windows above with level and reset. Only what the providers' programs say themselves counts:
 
-| Anbieter | Weg |
+| Provider | Way |
 |---|---|
-| Claude Code | `rate_limit_event` in einer laufenden Sitzung |
-| Codex | `account/rateLimits/read` am `app-server`, beim Start und in jeder Sitzung |
+| Claude Code | `rate_limit_event` in a running session |
+| Codex | `account/rateLimits/read` at the `app-server`, at the start and in every session |
 
-Crucible liest keine Zugangsdaten der Anbieter und fragt keine Schnittstellen der Anbieter selbst ab. Anthropic erlaubt Programmen anderer nur, das unveränderte Claude Code zu starten, mit der Anmeldung, die die Person dort selbst vorgenommen hat.
+Crucible reads no credentials of the providers and does not query the providers' interfaces itself. Anthropic only allows other people's programs to start the unmodified Claude Code, with the sign-in the person has done there themselves.

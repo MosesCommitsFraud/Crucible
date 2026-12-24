@@ -1,86 +1,86 @@
-# 0016: Eingabefeld und Pille
+# 0016: Composer and pill
 
-Stand 24.12.2026. Anlass: Aus [refurnish](https://github.com/maria-rcks/refurnish) kommt, was es gegenüber T3 Code geändert hat. Farben, Projektleiste und alles, was wir schon bewusst entschieden haben, bleiben. Wo dieses Dokument [0002](0002-views.md) widerspricht, gilt dieses.
+As of 24 December 2026. Reason: From [refurnish](https://github.com/maria-rcks/refurnish) comes what it has changed compared to T3 Code. Colors, project rail and everything we have already deliberately decided stay. Where this document contradicts [0002](0002-views.md), this one applies.
 
-- **Entschieden** heißt: ausdrücklich gewünscht.
-- **Abgeleitet** heißt: daraus gefolgert. Darf ohne neue Grundsatzfrage angepasst werden.
+- **Decided** means: explicitly asked for.
+- **Derived** means: concluded from that. May be adjusted without a new question of principle.
 
-## Eingabefeld
+## Composer
 
-**Entschieden:** Das Eingabefeld ist kompakt wie bei refurnish.
+**Decided:** The composer is compact as in refurnish.
 
-**Abgeleitet:**
+**Derived:**
 
-- Solange eine Zeile reicht, stehen Anhängen, Text und Senden nebeneinander, 48 px hoch. Mit mehr Text, Anhängen oder Schlüsseln hat der Text die volle Breite, und darunter stehen Anhängen, die Chips und Senden.
-- Anhänge sind Chips in einer Zeile, die sich seitlich scrollen lässt. Ein kleines Bild davor zeigt, was es ist. Das Kreuz erscheint erst unter dem Zeiger oder mit der Tastatur über dem Ende des Chips, der dabei so breit bleibt, wie er ist (vom Nutzer gewünscht, 24.12.2026).
-- Senden und Stoppen sind abgerundete Quadrate. Nach einem Druck auf Stoppen ist der Knopf blass und ohne Wirkung, bis die Runde zu Ende ist (vom Nutzer gewünscht, 24.12.2026). Senden behält die Akzentfarbe des Themes, einen Schatten gibt es nicht. Mikrofon und Zusammenfassen stehen mit Senden auf einer gemeinsamen Fläche (vom Nutzer gewünscht, 24.12.2026).
-- Darunter gehört eine ruhige Zeile fest zum Feld, auch in Threads, die schon laufen: links Rechner, Ordner und Branch, rechts Modell, Aufwand und Rechte. Damit steht der Branch auch hier und nicht nur in den Infos, und die Einstellung „Kontext im Eingabefeld“ entfällt. Vom Ordner steht dort nur das Zeichen, sein Name im Hinweis, und direkt daneben der Branch ohne eigenes Zeichen. Bei einem neuen Thread sagt „von main“, dass ein Worktree entsteht (vom Nutzer gewünscht, 24.12.2026).
-- Den Aufwand zeigt überall ein Tacho, dessen Nadel mit der Stufe steigt (vom Nutzer gewünscht, 24.12.2026). Balken gibt es dafür nicht mehr, auch nicht in der Nutzung, und die Einstellung „Aufwandsanzeige“ entfällt.
-- Wird es eng, verschwinden erst die Worte von Aufwand und Rechten, dann die des Rechners. Verteilt Crucible selbst auf Rechner, bleibt das am längsten stehen.
-- Modell und Aufwand haben je ein eigenes Menü. Das Fenster der Modelle schließt sich mit der Wahl. Hinter jedem Modell steht, was von seinem Limit übrig ist, und unten, wann es für das gewählte neu beginnt. Das Menü daneben hat Aufwand, Tempo, Denken und Kontext in einer Liste und bleibt offen, bis man fertig ist. → und ← wechseln zwischen beiden.
-- Die Rechte haben überall einen eigenen Knopf und stehen nicht mehr unten im Fenster der Modelle.
+- As long as one line is enough, attach, text and send stand side by side, 48 px high. With more text, attachments or secrets, the text has the full width, and below it are attach, the chips and send.
+- Attachments are chips in one row that can be scrolled sideways. A small picture in front shows what it is. The cross only appears under the pointer or with the keyboard, over the end of the chip, which stays as wide as it is (asked for by the user, 24 December 2026).
+- Send and stop are rounded squares. After pressing stop, the button is pale and has no effect until the turn is over (asked for by the user, 24 December 2026). Send keeps the accent color of the theme, there is no shadow. Microphone and compact stand with send on a shared surface (asked for by the user, 24 December 2026).
+- Below it, a calm line belongs firmly to the field, also in threads that are already running: on the left computer, folder and branch, on the right model, effort and permissions. With this, the branch is here too and not only in the thread details, and the setting "Composer context" goes away. Of the folder, only the icon is there, its name in the tooltip, and right next to it the branch without an icon of its own. For a new thread, "From main" says that a worktree is created (asked for by the user, 24 December 2026).
+- Everywhere, the effort is shown by a gauge whose needle rises with the level (asked for by the user, 24 December 2026). There are no more bars for it, not in the usage either, and the setting "Effort display" goes away.
+- When it gets tight, first the words of effort and permissions disappear, then those of the computer. If Crucible itself distributes across computers, that stays the longest.
+- Model and effort each have a menu of their own. The window of the models closes with the choice. Behind every model is what is left of its limit, and at the bottom when it resets for the chosen one. The menu next to it has effort, speed, thinking and context in one list and stays open until you are done. → and ← switch between the two.
+- The permissions have a button of their own everywhere and are no longer at the bottom of the window of the models.
 
-## Pille
+## Pill
 
-**Entschieden:** Was gerade zu wissen oder zu entscheiden ist, steht in einer Pille über dem Feld.
+**Decided:** What there is to know or to decide right now stands in a pill above the field.
 
-**Abgeleitet:**
+**Derived:**
 
-- Zu sehen ist immer nur eines, in dieser Reihenfolge: Freigabe, Frage oder Geheimnis des Threads, dieselben von Subagenten, ein erreichtes Limit, eine zurückgehaltene Nachricht, Warnungen, dass der Agent arbeitet und wie lange, was im Hintergrund läuft, Hinweise. Ein Druck auf den Pfeil zeigt den Rest.
-- Offen zeigt sie den laufenden Befehl, die bisher geänderten Dateien und bis zu vier Subagenten (vom Nutzer gewünscht, 24.12.2026).
-- Nach einer Runde, die man miterlebt hat, sagt sie zwölf Sekunden lang, wie viele Dateien geändert wurden. Ein Druck öffnet die Änderungen (vom Nutzer gewünscht, 24.12.2026).
-- Der Weg ans Ende des Chats ist ein runder Pfeil an ihrem rechten Rand. Hat sie sonst nichts zu sagen, sagt sie das selbst, mit der Zahl der wartenden Nachrichten, und der Chat rückt dafür nicht. Auch die abgelegten Entwürfe stehen in ihr, als Lesezeichen mit einer Zahl (vom Nutzer gewünscht, 24.12.2026).
-- Sie wächst und schrumpft in einer Viertelsekunde, ihr Inhalt blendet ein, und der Chat bleibt dabei ruhig (vom Nutzer gewünscht, 24.12.2026).
-- Ein zu langer Prompt steht dort, bis er kürzer ist, und dass ein langer Text zur Datei wurde, solange sie anhängt (vom Nutzer gewünscht, 24.12.2026).
-- Anfragen öffnen sich von selbst, und der Chat macht ihnen Platz. Sie lassen sich zuklappen, ihr Kopf steht in der Mitte. Bis zu drei kurze Antworten ohne Erklärung stehen nebeneinander (vom Nutzer gewünscht, 24.12.2026). Tasten und Antworten bleiben, wie sie waren: Der eigene Text zu einer Frage kommt weiter ins Eingabefeld.
-- Fragen, Freigaben und Geheimnisse von Subagenten beantwortet man im Thread darüber, mit Namen und einem Schritt von einer zur nächsten. Das Feld gehört ihrer Frage nur, solange sie offen ist. Zugeklappt gehört es wieder dem Thread, und während man schreibt, kommt sie zugeklappt. Eine begonnene Antwort behält ihre Frage (vom Nutzer gewünscht, 24.12.2026).
-- „Genehmigen“ ist als Hauptaktion in der Akzentfarbe, anders als bei refurnish.
-- Der Plan, eingereihte und verlorene Nachrichten bleiben im Gespräch, weil man sie dort liest.
-- „Arbeitet seit“ steht nur noch in der Pille. Der Chat daneben hat keine und behält seine Zeile.
-- Das Menü von `/`, `@`, `$` und `#` und die abgelegten Entwürfe stehen in voller Breite auf dem Feld, das oben so lange keine runden Ecken hat. So lange ist die Pille weg.
-- Aufgeklappt schließt ein Druck irgendwo anders die Pille wieder. Der Druck tut trotzdem, wofür er da ist.
+- Only one thing is ever visible, in this order: approval, question or secret of the thread, the same from subagents, a reached limit, a message held back, warnings, that the agent is working and for how long, what is running in the background, notices. Pressing the arrow shows the rest.
+- Open, it shows the running command, the files changed so far and up to four subagents (asked for by the user, 24 December 2026).
+- After a turn that you were there for, it says for twelve seconds how many files were changed. Pressing it opens the changes (asked for by the user, 24 December 2026).
+- The way to the end of the chat is a round arrow at its right edge. If it has nothing else to say, it says that itself, with the number of waiting messages, and the chat does not move for it. The stashed drafts are in it too, as a bookmark with a number (asked for by the user, 24 December 2026).
+- It grows and shrinks in a quarter of a second, its content fades in, and the chat stays still meanwhile (asked for by the user, 24 December 2026).
+- A prompt that is too long stands there until it is shorter, and that a long text became a file, as long as it is attached (asked for by the user, 24 December 2026).
+- Requests open by themselves, and the chat makes room for them. They can be collapsed, their header is in the middle. Up to three short answers without an explanation stand side by side (asked for by the user, 24 December 2026). Keys and answers stay as they were: Your own text for a question still goes into the composer.
+- Questions, approvals and secrets of subagents are answered in the thread above, with their names and one step from one to the next. The field belongs to their question only as long as it is open. Collapsed, it belongs to the thread again, and while you are writing, the question comes collapsed. An answer that was started keeps its question (asked for by the user, 24 December 2026).
+- "Approve" is in the accent color as the main action, unlike in refurnish.
+- The plan, queued and lost messages stay in the conversation, because that is where they are read.
+- "Working for" is now only in the pill. The chat next to it has none and keeps its line.
+- The menu of `/`, `@`, `$` and `#` and the stashed drafts stand at full width on the field, which has no round corners at the top for that time. The pill is gone for that long.
+- Expanded, pressing anywhere else closes the pill again. The press still does what it is there for.
 
-## Diktieren
+## Dictation
 
-**Entschieden:** Die Aufnahme hat einen eigenen Platz und steht nie in der Karte einer Frage oder unter dem, was sonst in der Pille ist. Alles andere rückt für sie nach oben. Sie sieht aus wie bei refurnish.
+**Decided:** The recording has a place of its own and never stands in the card of a question or below what else is in the pill. Everything else moves up for it. It looks as in refurnish.
 
-**Abgeleitet:**
+**Derived:**
 
-- Nirgends blinkt ein Punkt, auch nicht am Knopf für Aufnahmen im Browser, der dann nur rot ist.
-- Sie ist eine eigene Pille direkt über dem Feld. Während jemand spricht, zeigt sie nur, wie laut es ist, als Linie, die an beiden Rändern ausläuft. Es gibt keinen Text, keinen Punkt, keine Uhr und kein Kreuz. Der Knopf im Feld beendet die Aufnahme, Esc verwirft sie, und das sagt sein Hinweis.
-- Während aus der Aufnahme Text wird, bleibt die Linie blasser stehen, wie sie zuletzt war. Worte gibt es nur, wo man sie braucht: beim ersten Laden des Modells, wenn nichts zu hören war und bei Fehlern.
-- Gehört die Aufnahme zu einem anderen Thread, nennt der Hinweis seinen Namen, und ein Druck auf die Pille führt dorthin.
-- Auf Seiten ohne Eingabefeld, etwa in den Einstellungen, steht dieselbe Linie unten in der Mitte, mit einem Knopf, der die Aufnahme beendet (vom Nutzer gewünscht, 24.12.2026).
+- No dot blinks anywhere, not even on the button for recordings in the browser, which is then only red.
+- It is a pill of its own right above the field. While someone is speaking, it only shows how loud it is, as a line that fades out at both edges. There is no text, no dot, no clock and no cross. The button in the field ends the recording, Esc discards it, and its tooltip says so.
+- While the recording is turned into text, the line stays paler, as it last was. There are only words where they are needed: when the model loads for the first time, if nothing could be heard, and on errors.
+- If the recording belongs to another thread, the tooltip gives its name, and pressing the pill leads there.
+- On pages without a composer, for example in the settings, the same line stands at the bottom in the middle, with a button that ends the recording (asked for by the user, 24 December 2026).
 
-## Chat und Meldungen
+## Chat and notices
 
-**Entschieden:** Der Chat ist ruhiger und kompakter, wie bei refurnish.
+**Decided:** The chat is calmer and more compact, as in refurnish.
 
-**Abgeleitet:**
+**Derived:**
 
-- Eine fertige Runde hat eine einzige kleine Zeile mit der Dauer, ohne Trennstrich. Sie öffnet alles, was der Agent darin getan hat, auch nach einer Nachricht, die dazwischenkam. Zugeklappt stehen die eigenen Nachrichten beisammen darüber.
-- Was der Agent gerade tut, sagt die Pille. Die laufenden Schritte sind im Chat nur die Zeile „Aktivität“, bis man sie öffnet. Fehlgeschlagene stehen weiter offen da. Der Chat daneben hat keine Pille und bleibt, wie er war.
-- Ein Fehler steht nur einmal da: der einer Runde in der Runde, alles andere und der Zustand des Anbieters in der Pille. Seiten ohne Eingabefeld zeigen ihn weiter oben.
+- A finished turn has a single small line with the duration, without a divider. It opens everything the agent did in it, even after a message that came in between. Collapsed, the user's own messages stand together above it.
+- The pill says what the agent is doing right now. In the chat, the running steps are only the line "Activity" until it is opened. Failed ones still stand there open. The chat next to it has no pill and stays as it was.
+- An error stands there only once: that of a turn in the turn, everything else and the state of the provider in the pill. Pages without a composer still show it at the top.
 
-## Dialoge, Befehle und Panel
+## Dialogs, commands and panel
 
-**Abgeleitet:**
+**Derived:**
 
-- Dialoge haben kleinere Titel und Abstände und unten nur eine Linie statt einer gefärbten Leiste. Nachfragen sind 400 px breit, und ihr Knopf nennt, was er tut: „Archivieren“, „Löschen“, „Schließen“.
-- Die Befehle haben unten keine Hinweise zu Tasten mehr.
-- Ein leeres Panel und das Plus daneben bieten nur an, was sich gerade öffnen lässt.
+- Dialogs have smaller titles and spacing and at the bottom only a line instead of a colored bar. Confirmations are 400 px wide, and their button names what it does: "Archive", "Delete", "Close".
+- The commands no longer have hints about keys at the bottom.
+- An empty panel and the plus next to it only offer what can be opened right now.
 
-## Kopfzeile und Nachrichten
+## Header and messages
 
-**Abgeleitet:**
+**Derived:**
 
-- Vor dem Titel des Threads steht vom Projekt nur das Zeichen, ohne Namen und Schrägstrich. Es öffnet einen neuen Thread darin. Kam die Aufgabe aus einem anderen Thread, führt ein Pfeil dorthin.
-- Die Knöpfe oben rechts bleiben stehen, wenn das Panel daneben aufgeht. Der für die Infos rückt mit in dessen Zeile.
-- Eine Nachricht, die der Agent während der Arbeit noch nicht gelesen hat, zeigt das mit drei Punkten daneben. Ist sie gelesen, steht dort nichts mehr.
-- Hinweise oben rechts lassen die Karte mit den Infos frei.
-- Wer den Browser steuert, steht dort erst, wenn eine Seite offen ist.
-- `#123` und `besitzer/name#123` sind Links, wenn das Projekt ein Repository auf einem Server hat. Ruht der Zeiger darauf, zeigt eine kleine Karte Titel, Zustand, Verfasser, Branch und Checks oder Labels (**vom Nutzer gewünscht**, 24.12.2026). Was nicht bekannt ist, wird erst dann erfragt. Einstellige Nummern zählen nur nach einem Wort wie „PR“ oder „Issue“, weil „#1“ sonst auch ein Platz sein kann.
-- Die Kapitel stehen am linken Rand des Chats, als dünne Striche. Der in Sicht ist heller und länger (**vom Nutzer gewünscht**, 24.12.2026).
-- Nachrichten des Nutzers direkt hintereinander gehören zusammen: 2 px dazwischen und kleine Ecken auf der rechten Seite. Uhrzeit und Knöpfe stehen dann neben der Blase (**vom Nutzer gewünscht**, 24.12.2026).
-- Dateien, Ordner, Skills, Schlüssel, Computer, Modelle und Threads sind im Feld und in gesendeten Nachrichten dieselbe graue Pille. Welche Art es ist, sagt nur das Zeichen. Farbige Namen gibt es dort nicht. Beim Agenten bleiben sie Links mit den Farben ihrer Dateiart.
-- Ein Zitat ist in der Nachricht ein kleinerer, grauer Text mit einer Linie links, ohne Kasten.
+- Before the title of the thread, only the icon of the project stands, without name and slash. It opens a new thread in it. If the task came from another thread, an arrow leads there.
+- The buttons at the top right stay put when the panel next to them opens. The one for the thread details moves along into its row.
+- A message that the agent has not read yet while working shows this with three dots next to it. Once it is read, nothing stands there anymore.
+- Notices at the top right keep the card with the thread details clear.
+- Who is in control of the browser only stands there when a page is open.
+- `#123` and `owner/name#123` are links if the project has a repository on a server. If the pointer rests on one, a small card shows title, state, author, branch and checks or labels (**asked for by the user**, 24 December 2026). What is not known is only asked for then. Single-digit numbers only count after a word like "PR" or "Issue", because "#1" can otherwise also be a rank.
+- The chapters stand at the left edge of the chat, as thin strokes. The one in view is lighter and longer (**asked for by the user**, 24 December 2026).
+- Messages of the user directly after one another belong together: 2 px in between and small corners on the right side. Time and buttons then stand next to the bubble (**asked for by the user**, 24 December 2026).
+- Files, folders, skills, secrets, computers, models and threads are the same gray pill in the field and in sent messages. Only the icon says which kind it is. There are no colored names there. With the agent, they stay links with the colors of their file type.
+- A quote is smaller, gray text in the message with a line on the left, without a box.

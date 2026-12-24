@@ -1,42 +1,42 @@
-# Daten und Sicherheit
+# Data and security
 
-## Was auf deinem Rechner bleibt
+## What stays on your computer
 
-Gespräche, Einstellungen und Dateistände liegen im [Datenordner](background.md#wo-die-daten-liegen). Crucible hat keinen eigenen Server, kein Konto und keine Telemetrie.
+Conversations, settings and file states are in the [data folder](background.md#where-the-data-is). Crucible has no server of its own, no account and no telemetry.
 
-## Was den Rechner verlässt
+## What leaves your computer
 
-| Wohin | Was | Wann |
+| Where to | What | When |
 |---|---|---|
-| Anbieter deines Agenten | dein Gespräch und was der Agent liest | während er arbeitet, über sein eigenes Programm |
-| GitHub, GitLab, Azure DevOps | Abfragen und deine Aktionen | wenn du mit Pull Requests und Issues arbeitest |
-| GitHub | Abfrage nach einer neuen Version | kurz nach dem Start und alle vier Stunden |
-| GitHub | Abfrage einer öffentlichen Preisliste, ohne Angaben über dich | wenn für ein Modell der Preis fehlt |
-| Hersteller der Agenten | Abfrage nach neuen Versionen ihrer Programme | wenn die Prüfung eingeschaltet ist |
-| Hugging Face und npm | Download zum Diktieren | beim ersten Mal, nach einem Druck auf das Mikrofon |
-| Google | Download von Chrome for Testing | nur wenn kein Browser da ist und du ihn lädst |
-| Open VSX | deine Suche nach Themes | nur wenn du suchst |
+| your agent's provider | your conversation and what the agent reads | while it works, through its own program |
+| GitHub, GitLab, Azure DevOps | requests and your actions | when you work with pull requests and issues |
+| GitHub | a check for a new version | shortly after the start and every four hours |
+| GitHub | a request for a public price list, with nothing about you | when the price of a model is missing |
+| makers of the agents | a check for new versions of their programs | when that check is turned on |
+| Hugging Face and npm | the download for voice input | the first time, after you press the microphone |
+| Google | the download of Chrome for Testing | only if there is no browser and you download it |
+| Open VSX | your search for themes | only when you search |
 
-Dazu kommt, was du selbst einrichtest, etwa MCP-Server oder andere Rechner.
+On top of that comes what you set up yourself, such as MCP servers or other computers.
 
-## Was Agenten dürfen
+## What agents may do
 
-- In einem neuen Ordner arbeitet ein Agent erst, wenn du dem Ordner vertraust. Das kannst du in den Einstellungen des Projekts zurücknehmen.
-- Die [Rechte](chat.md#rechte) gelten je Thread. Mit **Vollzugriff** kann ein Agent alles, was dein Benutzer kann. Crucible kann ihn dann nicht zurückhalten.
-- Befehle, die ein Repository für neue Worktrees mitbringt, laufen erst nach deiner Genehmigung. Ändern sie sich, fragt Crucible neu.
-- Der Browser, das Ändern von Issues und Pull Requests, VMs und lokale Modelle sind für Agenten aus, bis du sie einschaltest.
+- An agent only works in a new folder after you trust it. You can take that back in the project's settings.
+- [Permissions](chat.md#permissions) apply per thread. With **Full access**, an agent can do everything your user can do. Crucible cannot hold it back then.
+- Commands that a repository brings for new worktrees only run after you approve them. If they change, Crucible asks again.
+- The browser, changing issues and pull requests, VMs and local models are off for agents until you turn them on.
 
-## Geheimnisse
+## Secrets
 
-Schreib Passwörter und Schlüssel nicht in den Chat. `/secret` übergibt sie außerhalb des Verlaufs. Sie liegen in privaten Dateien, die die Befehle dieses Agenten 24 Stunden lang lesen können.
+Do not write passwords and keys in the chat. `/secret` hands them over outside the history. They are kept in private files that this agent's commands can read for 24 hours.
 
-## Verbindungen
+## Connections
 
-- Der Daemon ist nur für deinen Benutzer erreichbar, über eine Pipe oder einen Socket. Er öffnet keinen Port.
-- Andere Rechner erreicht Crucible nur über SSH. Einen unbekannten Schlüssel nimmt es nie ohne deine Bestätigung an.
+- Only your user can reach the daemon, through a pipe or a socket. It opens no port.
+- Crucible reaches other computers only over SSH. It never accepts an unknown key without your confirmation.
 
 ## Updates
 
-Das Verzeichnis der Versionen ist signiert. Crucible prüft Signatur, Größe und Hash, lehnt ältere Versionen ab und installiert erst auf Knopfdruck.
+The list of versions is signed. Crucible checks the signature, size and hash, refuses older versions and only installs when you press the button.
 
-Eine Sicherheitslücke gefunden? So [meldest du sie](../../SECURITY.md).
+Found a security problem? Here is how to [report it](../../SECURITY.md).

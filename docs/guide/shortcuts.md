@@ -1,128 +1,128 @@
-# Tastenkürzel
+# Keyboard shortcuts
 
-Hier stehen die üblichen Kürzel. Unter macOS steht `⌘` für `Strg` und `⌥` für `Alt`, außer beim Wechsel mit `Strg+Tab` und beim Aufwand.
+These are the default shortcuts. On macOS, `⌘` stands for `Ctrl` and `⌥` for `Alt`, except when switching with `Ctrl+Tab` and when changing the effort.
 
-Unter Einstellungen › Tastenkürzel änderst du sie, fügst weitere hinzu und legst fest, wann sie gelten. Befehle ohne übliches Kürzel stehen nur dort.
+Under Settings › Keybindings you can change them, add more and set when they apply. Commands without a default shortcut are only listed there.
 
-![Die Seite Tastenkürzel in den Einstellungen](../images/shortcuts.webp)
+![The Keybindings page in the settings](../images/shortcuts.webp)
 
 ## Navigation
 
-| Kürzel | Wirkung |
+| Shortcut | What it does |
 |---|---|
-| `F6`, `Strg+F6` | Nächsten Arbeitsbereich fokussieren |
-| `Umschalt+F6`, `Strg+Umschalt+F6` | Vorherigen Arbeitsbereich fokussieren |
-| `Strg+[` | Navigation: Zurück |
-| `Strg+]` | Navigation: Vorwärts |
-| `Strg+K` | Befehlspalette: Ein- und ausblenden |
-| `Strg+O` | Editor: Ordner im gewählten öffnen |
-| `Strg+E` | Dateien: Ein- und ausblenden |
-| `Strg+P` | Gehe zu Datei |
-| `Strg+Alt+↓` | Projekt: Nächstes |
-| `Strg+Alt+↑` | Projekt: Voriges |
-| `Strg+Umschalt+F` | Projektsuche: Öffnen |
-| `Strg+W` | Rechter Bereich: Schließen |
-| `Strg+T` | Rechter Bereich: Neu |
-| `Strg+Alt+B` | Rechter Bereich: Ein- und ausblenden |
-| `Strg+Umschalt+T` | Geschlossenen Tab wieder öffnen |
-| `Strg+Alt+E` | Rechter Bereich: Maximieren umschalten |
-| `Strg+Komma` | Einstellungen: Ein- und ausblenden |
-| `Strg+B` | Seitenleiste: Ein- und ausblenden |
+| `F6`, `Ctrl+F6` | Focus Next Workspace Area |
+| `Shift+F6`, `Ctrl+Shift+F6` | Focus Previous Workspace Area |
+| `Ctrl+[` | Navigation: Back |
+| `Ctrl+]` | Navigation: Forward |
+| `Ctrl+K` | Command Palette: Toggle |
+| `Ctrl+O` | Editor: Open Favorite |
+| `Ctrl+E` | Files: Toggle |
+| `Ctrl+P` | Go to file |
+| `Ctrl+Alt+↓` | Project: Next |
+| `Ctrl+Alt+↑` | Project: Previous |
+| `Ctrl+Shift+F` | Project Search: Toggle |
+| `Ctrl+W` | Right Panel: Close |
+| `Ctrl+T` | Right Panel: New |
+| `Ctrl+Alt+B` | Right Panel: Toggle |
+| `Ctrl+Shift+T` | Reopen Closed Tab |
+| `Ctrl+Alt+E` | Right Panel: Toggle Maximized |
+| `Ctrl+Comma` | Settings: Toggle |
+| `Ctrl+B` | Sidebar: Toggle |
 
 ## Threads
 
-| Kürzel | Wirkung |
+| Shortcut | What it does |
 |---|---|
-| `Strg+Umschalt+B` | Threadbereich: Ein- und ausblenden |
-| `Strg+F` | Chat: Suchen |
-| `Strg+N`, `Strg+Umschalt+O` | Chat: Neu |
-| `Strg+Umschalt+N` | Chat: Neu im Projekt |
-| `Strg+Alt+N` | Chat: Neu ohne Projekt |
-| `Alt+↓` | Chat: Nächste Nachricht |
-| `Alt+↑` | Chat: Vorige Nachricht |
-| `Strg+Eingabe` | Anfrage: Erlauben, solange eine offen ist |
-| `Strg+Umschalt+Rücktaste` | Anfrage: Ablehnen |
-| `Strg+Umschalt+]`, `Strg+Tab` | Thread: Nächster |
-| `Strg+Umschalt+P` | Thread: Anheften |
-| `Strg+Umschalt+[`, `Strg+Umschalt+Tab` | Thread: Voriger |
-| `Strg+Umschalt+C` | Thread: Kopieren |
-| `Strg+Z` | Thread: Rückgängig |
-| `Strg+Umschalt+S` | Thread: Erledigen |
-| `Esc` | Thread: Anhalten |
-| `Strg+Umschalt+K` | Pull Request: Nummer kopieren |
-| `Strg+1` bis `Strg+9` | Thread: Springen zu 1 bis 9 |
+| `Ctrl+Shift+B` | Thread Panel: Toggle |
+| `Ctrl+F` | Chat: Find |
+| `Ctrl+N`, `Ctrl+Shift+O` | Chat: New |
+| `Ctrl+Shift+N` | Chat: New Local |
+| `Ctrl+Alt+N` | Chat: New Without Project |
+| `Alt+↓` | Chat: Next Message |
+| `Alt+↑` | Chat: Previous Message |
+| `Ctrl+Enter` | Request: Approve, while one is open |
+| `Ctrl+Shift+Backspace` | Request: Deny |
+| `Ctrl+Shift+]`, `Ctrl+Tab` | Thread: Next |
+| `Ctrl+Shift+P` | Thread: Pin |
+| `Ctrl+Shift+[`, `Ctrl+Shift+Tab` | Thread: Previous |
+| `Ctrl+Shift+C` | Thread: Copy Reference |
+| `Ctrl+Z` | Thread: Undo |
+| `Ctrl+Shift+S` | Thread: Settle |
+| `Esc` | Thread: Stop |
+| `Ctrl+Shift+K` | Pull Request: Copy Number |
+| `Ctrl+1` to `Ctrl+9` | Thread: Jump to 1 to 9 |
 
-## Eingabefeld
+## Composer
 
-| Kürzel | Wirkung |
+| Shortcut | What it does |
 |---|---|
-| `Strg+Umschalt+Eingabe` | Warteschlange: Erste eingereihte Nachricht senden |
-| `Alt+↑` | Warteschlange: Letzte eingereihte Nachricht bearbeiten |
-| `Strg+Umschalt+H` | Eingabefeld: Host |
-| `Strg+Umschalt+X` | Eingabefeld: Arbeitsbereich |
-| `Strg+Umschalt+L` | Eingabefeld: Vorheriger Worktree |
-| `Strg+Umschalt+G` | Eingabefeld: Branch |
-| `Strg+Umschalt+A` | Eingabefeld: Modus |
-| `Strg+Umschalt+E` | Eingabefeld: Aufwand |
-| `Strg+Umschalt+,` | Eingabefeld: Aufwand verringern |
-| `Strg+Umschalt+.` | Eingabefeld: Aufwand erhöhen |
-| `Strg+Eingabe` | Solange ein Agent arbeitet: gegenteilige Aktion (Einreihen oder Umlenken) |
-| `Strg+Eingabe`, `Strg+Alt+Eingabe` | In einem neuen Thread: im Hintergrund starten |
-| `Strg+Alt+Eingabe` | In einem bestehenden Thread: senden und neuen Thread starten |
-| `Strg+Eingabe` | In einem ruhenden Thread: senden und zum nächsten wechseln |
-| `Strg+S` | Eingabefeld: Ablegen |
-| `Strg+Umschalt+D` | Eingabefeld: Diktieren |
-| `Strg+Umschalt+M` | Modellauswahl: Ein- und ausblenden |
-| `Strg+Umschalt+↑` | Modellauswahl: Vorheriger Anbieter |
-| `Strg+Umschalt+↓` | Modellauswahl: Nächster Anbieter |
-| `Strg+1` bis `Strg+9` | Modellauswahl: eines der ersten neun Modelle nehmen |
+| `Ctrl+Shift+Enter` | Queue: Send First Queued Message |
+| `Alt+↑` | Queue: Edit Last Queued Message |
+| `Ctrl+Shift+H` | Composer: Host |
+| `Ctrl+Shift+X` | Composer: Workspace |
+| `Ctrl+Shift+L` | Composer: Previous Worktree |
+| `Ctrl+Shift+G` | Composer: Branch |
+| `Ctrl+Shift+A` | Composer: Mode |
+| `Ctrl+Shift+E` | Composer: Effort |
+| `Ctrl+Shift+,` | Composer: Decrease Effort |
+| `Ctrl+Shift+.` | Composer: Increase Effort |
+| `Ctrl+Enter` | While an agent is working: the opposite action (queue or redirect) |
+| `Ctrl+Enter`, `Ctrl+Alt+Enter` | In a new thread: start in the background |
+| `Ctrl+Alt+Enter` | In an existing thread: send and start a new thread |
+| `Ctrl+Enter` | In an idle thread: send and go to the next one |
+| `Ctrl+S` | Composer: Stash |
+| `Ctrl+Shift+D` | Composer: Voice input |
+| `Ctrl+Shift+M` | Model Picker: Toggle |
+| `Ctrl+Shift+↑` | Model Picker: Previous Provider |
+| `Ctrl+Shift+↓` | Model Picker: Next Provider |
+| `Ctrl+1` to `Ctrl+9` | Model Picker: take one of the first nine models |
 
 ## Terminal
 
-| Kürzel | Wirkung |
+| Shortcut | What it does |
 |---|---|
-| `Strg+W` | Terminal: Schließen |
-| `Strg+N` | Terminal: Neu |
-| `Strg+Alt+]` | Terminal: Nächstes |
-| `Strg+Alt+[` | Terminal: Voriges |
-| `Strg+D` | Terminal: Teilen |
-| `Strg+Umschalt+D` | Terminal: Untereinander teilen |
-| `Strg+J` | Terminal: Ein- und ausblenden |
+| `Ctrl+W` | Terminal: Close |
+| `Ctrl+N` | Terminal: New |
+| `Ctrl+Alt+]` | Terminal: Next |
+| `Ctrl+Alt+[` | Terminal: Previous |
+| `Ctrl+D` | Terminal: Split |
+| `Ctrl+Shift+D` | Terminal: Split Vertical |
+| `Ctrl+J` | Terminal: Toggle |
 
-## Änderungen, Dateien und Browser
+## Changes, files and browser
 
-| Kürzel | Wirkung |
+| Shortcut | What it does |
 |---|---|
-| `Strg+D` | Änderungen: Ein- und ausblenden |
-| `Strg+S` | Datei: Speichern |
-| `Strg+Umschalt+J` | Vorschau: Ein- und ausblenden |
-| `Strg+F` | In der Seite suchen |
-| `Strg+R` | Vorschau: Aktualisieren |
-| `Strg+L` | Vorschau: URL fokussieren |
-| `Strg+Plus` | Vorschau: Vergrößern |
-| `Strg+Minus` | Vorschau: Verkleinern |
-| `Strg+0` | Vorschau: Zoom zurücksetzen |
+| `Ctrl+D` | Diff: Toggle |
+| `Ctrl+S` | File: Save |
+| `Ctrl+Shift+J` | Preview: Toggle |
+| `Ctrl+F` | Find on page |
+| `Ctrl+R` | Preview: Refresh |
+| `Ctrl+L` | Preview: Focus URL |
+| `Ctrl+Plus` | Preview: Zoom In |
+| `Ctrl+Minus` | Preview: Zoom Out |
+| `Ctrl+0` | Preview: Reset Zoom |
 
-## Darstellung
+## Appearance
 
-| Kürzel | Wirkung |
+| Shortcut | What it does |
 |---|---|
-| `Strg+Alt+Umschalt+A` | Darstellung: Hell und dunkel wechseln |
-| `Strg+Alt+A` | Design: Auswählen |
-| `Strg+Alt+Umschalt+T` | Design-Editor: Ein- und ausblenden |
-| `Strg+Plus` | Darstellung: Größer |
-| `Strg+Minus` | Darstellung: Kleiner |
-| `Strg+0` | Darstellung: Normale Größe |
+| `Ctrl+Alt+Shift+A` | Appearance: Cycle |
+| `Ctrl+Alt+A` | Theme: Select |
+| `Ctrl+Alt+Shift+T` | Theme Editor: Toggle |
+| `Ctrl+Plus` | Appearance: Zoom In |
+| `Ctrl+Minus` | Appearance: Zoom Out |
+| `Ctrl+0` | Appearance: Reset Zoom |
 
-## Nutzung
+## Usage
 
-| Kürzel | Wirkung |
+| Shortcut | What it does |
 |---|---|
-| `Strg+U` | Nutzung: Ein- und ausblenden |
-| `C` | Nutzung: Kosten |
-| `T` | Nutzung: Tokens |
-| `L` | Nutzung: Limits |
-| `Strg+Umschalt+1` | Nutzung: Zeitraum: Letzte 24 Std. |
-| `Strg+Umschalt+2` | Nutzung: Zeitraum: 7 Tage |
-| `Strg+Umschalt+3` | Nutzung: Zeitraum: 30 Tage |
-| `Strg+Umschalt+4` | Nutzung: Zeitraum: 90 Tage |
+| `Ctrl+U` | Usage: Toggle |
+| `C` | Usage: Cost |
+| `T` | Usage: Tokens |
+| `L` | Usage: Limits |
+| `Ctrl+Shift+1` | Usage: Period: Past 24h |
+| `Ctrl+Shift+2` | Usage: Period: 7 days |
+| `Ctrl+Shift+3` | Usage: Period: 30 days |
+| `Ctrl+Shift+4` | Usage: Period: 90 days |

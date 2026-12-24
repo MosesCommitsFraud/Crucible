@@ -1,75 +1,75 @@
-# 0006: Nutzung
+# 0006: Usage
 
-Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbraucht haben und was das verursacht hat, ohne zu raten. Ergänzt Abschnitt 7.5 im [Plan](../plan.md).
+As of 20 December 2026. Reason: Whoever works with agents should see what they have used and what caused it, without guessing. Adds to section 7.5 in the [plan](../plan.md).
 
-- **Entschieden** heißt: ausdrücklich gewünscht.
-- **Abgeleitet** heißt: daraus gefolgert. Darf ohne neue Grundsatzfrage angepasst werden.
+- **Decided** means: explicitly asked for.
+- **Derived** means: concluded from that. May be adjusted without a new question of principle.
 
-## Was die Seite zeigt
+## What the page shows
 
-**Entschieden:**
+**Decided:**
 
-- Die Nutzung ist klar verständlich und aufgeschlüsselt: Man sieht, was die Summe verursacht hat.
-- Sie muss nicht aussehen wie bei anderen Programmen.
+- The usage is easy to understand and broken down: you see what caused the total.
+- It does not have to look like it does in other programs.
 
-**Abgeleitet:**
+**Derived:**
 
-- Die Seite steht in den Einstellungen und hat in der Leiste unten links einen eigenen Knopf.
-- Am Fuß der Thread-Liste steht, was die letzten 24 Stunden gekostet haben. Die Zeile führt zur Seite. Hat in dieser Zeit kein Agent gearbeitet, steht dort nichts. Nennt kein Agent einen Preis, stehen dort Tokens.
-- Das Fenster fragt dafür alle fünf Minuten nach, und sobald eine Anfrage endet.
-- Alles steht auf einer Seite, höchstens 760 px breit: zuerst die Limits, darunter die Kosten. Oben wählt man Rechner, Anbieter und Zeitraum (24 Stunden, 7, 30 oder 90 Tage).
-- Bei den Limits hat jeder Anbieter eine Zeile mit dem Zeitfenster, das zuerst ausgeht: groß, wie viel übrig ist, daneben ein Balken je Konto und wann es neu beginnt. Ein Strich im Balken zeigt, wo er bei gleichmäßigem Verbrauch stünde. Ein Druck auf den Namen öffnet die übrigen Zeitfenster. Ab 20 % und ab 10 % ändert sich die Farbe. Fenster für einzelne Modelle zählen dabei nicht, weil sie die anderen Modelle nicht aufhalten.
-- Ein Rechtsklick auf diese Zeile lässt weitere Zeitfenster dauerhaft darunter stehen („Auch zeigen“) (**vom Nutzer gewünscht**, 24.12.2026). Die Wahl gilt für den Anbieter und bleibt erhalten.
-- Die Karte an einem Balken zeigt alle Zeitfenster des Kontos mit Rest und Neubeginn, dazu das Abo und den gleichmäßigen Verbrauch (**vom Nutzer gewünscht**, 24.12.2026).
-- Die Balken wachsen einmal, wenn die Seite aufgeht, jede Zeile etwas nach der darüber. Kosten und Tokens blenden im Verlauf ineinander über (**vom Nutzer gewünscht**, 24.12.2026).
-- Darunter stehen Kosten, Tokens und was der Cache gespart hat in einer Zeile. Ein Druck auf Kosten oder Tokens bestimmt, was der Verlauf und die Anteile zeigen.
-- Unter dem Zeiger sagt der Verlauf zu einem Tag oder einer Stunde Kosten und Tokens zugleich: zusammen, je Anbieter, nach Art der Tokens und je Modell (**vom Nutzer gewünscht**, 24.12.2026).
-- Der Verlauf hat eine Kurve je Anbieter. Darunter hat jeder Anbieter eine Zeile mit Anteil, Kosten und Tokens. Sie öffnet, woraus sich das zusammensetzt: Eingabe, Cache, Ausgabe und was höhere Geschwindigkeit gekostet hat. „Alle Anbieter“ zeigt dasselbe für alle zusammen.
-- „Aufschlüsselung“ teilt nach Modell, Zeit, Aufwand, Projekt oder Thread, das Größte zuerst. Ein Modell öffnet ein eigenes Fenster, ein Projekt oder Thread führt zu sich.
+- The page is in the settings and has a button of its own at the bottom left of the rail.
+- The foot of the thread list says what the last 24 hours cost. The row leads to the page. If no agent worked during that time, nothing is shown there. If no agent names a price, it shows tokens.
+- The window asks for this every five minutes, and as soon as a request ends.
+- Everything is on one page, at most 760 px wide: first the limits, below them the cost. At the top you choose the computer, provider and period (24 hours, 7, 30 or 90 days).
+- Under the limits, every provider has a row with the time window that runs out first: in large type how much is left, next to it a bar per account and when it resets. A mark in the bar shows where it would be with even consumption. A press on the name opens the other time windows. The color changes at 20% and at 10%. Windows for individual models do not count here, because they do not hold up the other models.
+- A right-click on this row keeps more time windows permanently below it ("Also show") (**asked for by the user**, 24 December 2026). The choice applies to the provider and is kept.
+- The card on a bar shows all time windows of the account with what is left and when they reset, plus the subscription and the even consumption (**asked for by the user**, 24 December 2026).
+- The bars grow once when the page opens, each row a little after the one above it. In the history, cost and tokens fade into each other (**asked for by the user**, 24 December 2026).
+- Below that, cost, tokens and what the cache has saved are in one row. A press on cost or tokens determines what the history and the shares show.
+- Under the pointer, the history gives both cost and tokens for a day or an hour: in total, per provider, by kind of token and per model (**asked for by the user**, 24 December 2026).
+- The history has one curve per provider. Below it, every provider has a row with share, cost and tokens. It opens what that is made up of: input, cache, output and what higher speed cost. "All providers" shows the same for all of them together.
+- "Breakdown" splits by model, time, effort, project or thread, the largest first. A model opens a window of its own, a project or thread leads to itself.
 
-## Ehrlichkeit
+## Honesty
 
-**Abgeleitet:**
+**Derived:**
 
-- Kosten sind der Gegenwert nach API-Preisen, so wie der Agent ihn meldet, und so beschriftet: nicht deine Abrechnung.
-- Meldet ein Agent für eine Anfrage in Crucible keinen Preis und kennt Crucible keinen für das Modell, steht dort „Preis unbekannt“, und unter der Summe steht, wie viele Anfragen fehlen. Eine Null wäre eine falsche Auskunft.
-- Die Seite zählt Kosten, bis man selbst wählt. Nennt im gezeigten Zeitraum keine einzige Anfrage einen Preis, zählt sie von selbst Tokens: Eine Seite, auf der überall „Preis unbekannt“ steht und das Diagramm leer bleibt, sagt nichts. Wer Kosten wählt, bekommt sie trotzdem.
-- Der Satz, wie viele Anfragen ohne Preis fehlen, steht beim Preis und nicht bei den Tokens, denn Tokens zählen jede Anfrage mit. Fehlt der Preis überall, sagt „Preis unbekannt“ schon alles, und der Satz entfällt in der Token-Ansicht.
-- Jede Anfrage hält fest, auf welches Modell und welchen Aufwand ihr Thread gestellt war, als sie begann. Die Aufteilung nach Modell nimmt das Modell der Anfrage. Ein Wechsel mitten im Thread verschiebt deshalb nichts.
-- Der Aufwand zählt über alle Agenten hinweg, von „Standard“ für das, was der Agent von sich aus nimmt, bis „Max“. Sein Zeichen sind die Balken aus der Eingabe.
-- In einem schmalen Fenster steht die Wahl der Aufteilung unter ihrem Namen statt daneben. Ebenso stehen dort Kosten oder Tokens unter dem Zeitraum und die Angaben neben der Summe unter ihr. Der Tag heißt dann kurz „24 Std.“.
-- Anfragen von vor dieser Änderung kennen weder ihr Modell noch ihren Aufwand. Sie zählen zu dem, was ihr Thread jetzt hat, und die Seite sagt das, solange solche im Zeitraum liegen.
-- Limits eines Abos meldet Claude Code, während es arbeitet: je Fenster (fünf Stunden, Woche, Woche je Modell) den verbrauchten Anteil, wann es neu beginnt und ob es warnt oder aufgebraucht ist. Crucible legt das mit dem Verbrauch der Anfrage ab und zeigt je Konto, was zuletzt gemeldet wurde, mit Balken und Neubeginn. Ist ein Fenster seitdem neu begonnen, steht das da statt des alten Anteils. Liegt der Verbrauch über dem Anteil der verstrichenen Zeit, sagt die Seite, dass es bei diesem Tempo vor dem Neubeginn aufgebraucht ist; im ersten Zehntel eines Fensters noch nicht. Eine Restlaufzeit rechnet sie nicht aus. Bei Codex fragt Crucible beim Start einer Sitzung danach (`account/rateLimits/read`, das liest nur das Konto und kostet nichts), danach meldet Codex Änderungen selbst; je Topf ein erstes und ein zweites Fenster mit Anteil, Dauer und Neubeginn, für einen eigenen Topf eines Modells unter dessen Namen; ein Fenster heißt dann nach seiner Dauer. OpenCode meldet nichts; wo kein Agent etwas gemeldet hat, sagt die Seite das.
-- Verbrauch gelöschter Threads bleibt in der Summe und steht als „Gelöschte Threads“ in der Aufteilung.
+- Cost is the equivalent at API prices, as the agent reports it, and labeled that way: not your bill.
+- If an agent reports no price for a request in Crucible and Crucible knows none for the model, it says "Price unknown" there, and below the total it says how many requests are missing. A zero would be false information.
+- The page counts cost until you choose yourself. If not a single request in the period shown names a price, it counts tokens on its own: a page that says "Price unknown" everywhere and whose chart stays empty says nothing. Whoever chooses cost gets it anyway.
+- The sentence saying how many requests without a price are missing is with the price and not with the tokens, because tokens count every request. If the price is missing everywhere, "Price unknown" already says it all, and the sentence is left out in the token view.
+- Every request records which model and which effort its thread was set to when it began. The split by model uses the model of the request. A switch in the middle of a thread therefore shifts nothing.
+- Effort counts across all agents, from "Default" for what the agent uses on its own to "Max". Its icon is the bars from the composer.
+- In a narrow window, the choice of the split is below its name instead of next to it. In the same way, cost or tokens are below the period there, and the details next to the total are below it. The day is then called "24h" for short.
+- Requests from before this change know neither their model nor their effort. They count toward what their thread has now, and the page says so as long as there are any in the period.
+- Claude Code reports the limits of a subscription while it works: per window (five hours, week, week per model) the share used, when it resets and whether it is warning or used up. Crucible stores that with the consumption of the request and shows per account what was last reported, with a bar and the reset. If a window has reset since then, it says that instead of the old share. If consumption is above the share of time that has passed, the page says that at this pace it will be used up before the reset; not yet in the first tenth of a window. It does not calculate a remaining time. With Codex, Crucible asks for it at the start of a session (`account/rateLimits/read`, which only reads the account and costs nothing), after that Codex reports changes itself; per pool a first and a second window with share, duration and reset, for a model's own pool under its name; a window is then named after its duration. OpenCode reports nothing; where no agent has reported anything, the page says so.
+- Consumption of deleted threads stays in the total and appears as "Deleted threads" in the split.
 
-## Woher die Zahlen kommen
+## Where the numbers come from
 
-**Abgeleitet:**
+**Derived:**
 
-- Jede Anfrage speichert schon, was sie verbraucht hat. Die Seite fragt den Daemon nach allen Anfragen der letzten 90 Tage und zählt selbst zusammen. Ein Wechsel des Zeitraums oder der Aufteilung braucht deshalb keine neue Frage.
-- Der Daemon liest dafür nur und über eine eigene Verbindung, wie bei der Suche in den Gesprächen. Die Arbeit der Agenten wartet nicht darauf.
-- Die Seite fragt bei jedem Öffnen neu. Ein Knopf zählt auf Wunsch noch einmal zusammen.
+- Every request already stores what it used. The page asks the daemon for all requests of the last 90 days and adds them up itself. Changing the period or the split therefore needs no new query.
+- For this, the daemon only reads, and over a connection of its own, as with the search in the conversations. The agents' work does not wait for it.
+- The page asks anew each time it is opened. A button adds everything up again on request.
 
-## Was ohne Crucible lief
+## What ran without Crucible
 
-**Entschieden:** Die Nutzung zeigt auch, was die Agenten außerhalb von Crucible verbraucht haben.
+**Decided:** The usage also shows what the agents used outside Crucible.
 
-**Abgeleitet:**
+**Derived:**
 
-- Claude Code und Codex schreiben ihre Gespräche in eigene Verlaufsdateien. Crucible liest sie erst nach einem Ja, für jeden Agenten einzeln. Solange die Antwort fehlt, steht die Frage an der Stelle der Kosten, danach ein Schalter am Ende. Wer ihn ausschaltet, löscht auch das Gelesene aus dem Speicher des Daemons.
-- Übernommen werden Tokens, Modell, Aufwand, Ordner und Zeit, nie der Text. Nichts davon verlässt den Rechner.
-- Jede Antwort zählt einmal, auch wenn eine abgezweigte oder fortgesetzte Sitzung sie wiederholt. Gespräche, die Crucible selbst geführt hat, zählen nur als Thread.
-- Konten, die in Crucible angelegt wurden, haben einen eigenen Ordner, den nur Crucible nutzt. Nach ihnen wird nicht gefragt.
-- Ein Ordner innerhalb eines Projekts zählt zum Projekt, jeder andere steht unter seinem Namen.
-- Der Daemon merkt sich, wie weit er eine Datei gelesen hat, und liest danach nur, was dazukam. Nach einem Neustart liest er einmal alles.
-- Claude Code und Codex löschen alte Verlaufsdateien nach einer Weile. Deshalb legt der Daemon jede gelesene Antwort in einer eigenen Datei in seinem Datenordner ab, mit denselben Angaben wie oben und ohne Text. Was dort steht, zählt weiter, auch wenn die Verlaufsdatei fehlt oder der Daemon neu startet. Älter als 400 Tage fällt weg. Wer das Lesen ausschaltet, löscht auch diese Ablage für den Agenten.
-- Grok Build schreibt am Ende jeder Anfrage in seine Verlaufsdateien, was sie verbraucht und gekostet hat, je Modell. Crucible liest auch sie erst nach einem Ja. Den Ordner einer Sitzung nennen sie nicht.
-- Die Verlaufsdateien von Claude Code und Codex nennen meist keinen Preis. Crucible rechnet ihn für sie nach den veröffentlichten API-Preisen der Hersteller aus (Stand 23.12.2026, in `crates/claude/src/history.rs` und `crates/codex/src/history.rs`). Für Anfragen in Crucible gilt, was der Agent meldet, sonst dieselbe Rechnung.
-- Fehlt ein Modell dort, etwa weil es neuer ist als diese Version, holt der Daemon die öffentliche Preisliste von LiteLLM von GitHub und nimmt daraus nur, was beim Hersteller selbst gilt. Ohne ein solches Modell fragt er nie danach. Er sendet dabei nichts über die Nutzung, hält die Seite höchstens zehn Sekunden auf, versucht es höchstens einmal je Minute und hält eine gute Liste einen Tag lang für aktuell. Die eigenen Preise von Crucible gehen vor, denn sie sind bei den Herstellern nachgesehen. Steht ein Modell auch dort nicht, bleibt „Preis unbekannt“.
+- Claude Code and Codex write their conversations to history files of their own. Crucible only reads them after a yes, for each agent separately. As long as there is no answer, the question stands in the place of the cost, after that a switch at the end. Whoever turns it off also deletes what was read from the daemon's memory.
+- What is taken over is tokens, model, effort, folder and time, never the text. None of it leaves the computer.
+- Every answer counts once, even if a forked or resumed session repeats it. Conversations that Crucible itself ran count only as a thread.
+- Accounts created in Crucible have a folder of their own that only Crucible uses. It does not ask about them.
+- A folder inside a project counts toward the project, any other appears under its own name.
+- The daemon remembers how far it has read a file and after that reads only what was added. After a restart it reads everything once.
+- Claude Code and Codex delete old history files after a while. That is why the daemon stores every answer it has read in a file of its own in its data folder, with the same details as above and without text. What is there continues to count, even if the history file is missing or the daemon restarts. Anything older than 400 days is dropped. Whoever turns reading off also deletes this store for that agent.
+- At the end of every request, Grok Build writes to its history files what it used and what it cost, per model. Crucible reads these too only after a yes. They do not name the folder of a session.
+- The history files of Claude Code and Codex usually name no price. Crucible works it out for them from the vendors' published API prices (as of 23 December 2026, in `crates/claude/src/history.rs` and `crates/codex/src/history.rs`). For requests in Crucible, what the agent reports applies, otherwise the same calculation.
+- If a model is missing there, for example because it is newer than this version, the daemon fetches LiteLLM's public price list from GitHub and takes from it only what applies at the vendor itself. Without such a model it never asks for it. It sends nothing about the usage when doing so, holds up the page for ten seconds at most, tries at most once a minute and treats a good list as current for one day. Crucible's own prices take precedence, because they were looked up at the vendors. If a model is not listed there either, it stays "Price unknown".
 
-## Offen
+## Open
 
-- Limits von OpenCode, sobald es sie meldet.
-- Was Claude Code oder Codex gelöscht haben, bevor Crucible es zum ersten Mal las, fehlt.
-- Die Nutzung von OpenCode und Antigravity außerhalb von Crucible. Antigravity schreibt sie in eigene Datenbanken, deren Aufbau es nicht beschreibt.
-- Aufteilung nach Rolle im Team und nach Rechner (Plan 7.5).
+- Limits of OpenCode, as soon as it reports them.
+- What Claude Code or Codex deleted before Crucible read it for the first time is missing.
+- The usage of OpenCode and Antigravity outside Crucible. Antigravity writes it to databases of its own, whose structure it does not describe.
+- Split by role in the team and by computer (plan 7.5).

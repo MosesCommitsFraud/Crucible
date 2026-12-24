@@ -1,117 +1,117 @@
-# Messungen
+# Measurements
 
-Stand der Zielwerte aus [Abschnitt 12 des Plans](plan.md#12-qualität).
+Status of the target values from [section 12 of the plan](plan.md#12-quality).
 
-## 21.12.2026, Windows, Browser (S4)
+## 21 December 2026, Windows, browser (S4)
 
-Gleicher Rechner, Release-Profil. Edge 159 ohne Fenster, eine Seite von 800 × 600 Punkten, die bei jedem Druck die Farbe wechselt. Bilder als JPEG mit Qualität 80. Gemessen vom Senden des Drucks bis zum entpackten Bild, das ihn zeigt, je 40 Drucke in drei Läufen; hier der schlechteste.
+Same computer, release profile. Edge 159 without a window, a page of 800 × 600 points that changes color on every press. Images as JPEG with quality 80. Measured from sending the press to the decoded image that shows it, 40 presses each in three runs; the worst one is given here.
 
-| Pixeldichte | Bild | Druck bis Bild, 50 % | 95 % | Entpacken, 50 % |
+| Pixel density | Image | Press to image, 50% | 95% | Decoding, 50% |
 |---|---|---|---|---|
-| 1 | 800 × 600, 6 kB | 8,3 ms | 19,4 ms | 0,9 ms |
-| 2 | 1600 × 1200, 19 kB | 15,7 ms | 24,1 ms | 2,9 ms |
+| 1 | 800 × 600, 6 kB | 8.3 ms | 19.4 ms | 0.9 ms |
+| 2 | 1600 × 1200, 19 kB | 15.7 ms | 24.1 ms | 2.9 ms |
 
-## 20.12.2026, Windows
+## 20 December 2026, Windows
 
-AMD Ryzen 7 9800X3D, 62 GB, Windows 11 (10.0.26200), Skalierung 125 %. Dev-Profil, eigene Crates mit `opt-level=3`, Abhängigkeiten mit 2. Jeweils der schlechtere von zwei Läufen.
+AMD Ryzen 7 9800X3D, 62 GB, Windows 11 (10.0.26200), scaling 125%. Dev profile, our own crates with `opt-level=3`, dependencies with 2. The worse of two runs in each case.
 
-| Was | Ziel | 50 % | 95 % | 99 % |
+| What | Target | 50% | 95% | 99% |
 |---|---|---|---|---|
-| Thread wechseln, mit dem Weg zum Daemon und zurück | 50 ms | 8,0 ms | 35,5 ms | 64,0 ms |
-| Tastendruck, Gespräch mit 120 Einträgen | 16 ms | 1,2 ms | 1,8 ms | 4,6 ms |
-| Tastendruck, Gespräch mit 1200 Einträgen | 16 ms | 3,5 ms | 16,5 ms | 102,2 ms |
-| Ein Bild, während acht Threads je 100 Wörter pro Sekunde schreiben | 16 ms | 1,7 ms | 2,2 ms | 2,5 ms |
-| Scrollen in Änderungen mit 200 Zeilen | 16 ms | 1,6 ms | 2,2 ms | 3,4 ms |
-| Scrollen in Änderungen mit 20.000 Zeilen | 16 ms | 3,1 ms | 4,0 ms | 4,6 ms |
+| Switching threads, with the way to the daemon and back | 50 ms | 8.0 ms | 35.5 ms | 64.0 ms |
+| Key press, conversation with 120 entries | 16 ms | 1.2 ms | 1.8 ms | 4.6 ms |
+| Key press, conversation with 1,200 entries | 16 ms | 3.5 ms | 16.5 ms | 102.2 ms |
+| One frame while eight threads each write 100 words per second | 16 ms | 1.7 ms | 2.2 ms | 2.5 ms |
+| Scrolling in changes with 200 lines | 16 ms | 1.6 ms | 2.2 ms | 3.4 ms |
+| Scrolling in changes with 20,000 lines | 16 ms | 3.1 ms | 4.0 ms | 4.6 ms |
 
-Zwei Werte liegen am Rand über dem Ziel:
+Two values are above the target at the edge:
 
-- **Thread wechseln:** Die langsamen Wechsel sind die, bei denen der Daemon gleichzeitig für den vorigen Thread Git und die lauschenden Programme abfragt. Unter Windows startet ein Prozess langsamer als auf dem Mac. Seit [#331](https://github.com/MosesCommitsFraud/Crucible/pull/331) wartet das Gespräch nicht mehr darauf, vorher lag schon die Mitte bei 75 ms.
-- **Tastendruck im langen Gespräch:** Die langsamen fallen in die ersten Sekunden, nachdem der Zug mit 1200 Einträgen geendet hat. Der Daemon läuft im Test im selben Prozess und arbeitet dann noch. Danach war von 300 Tastendrücken keiner über 8 ms.
+- **Switching threads:** The slow switches are those where the daemon is querying Git and the listening programs for the previous thread at the same time. On Windows a process starts more slowly than on the Mac. Since [#331](https://github.com/MosesCommitsFraud/Crucible/pull/331) the conversation no longer waits for that, before that even the median was at 75 ms.
+- **Key press in the long conversation:** The slow ones fall into the first seconds after the turn with 1,200 entries has ended. In the test the daemon runs in the same process and is still working then. After that, none of 300 key presses was above 8 ms.
 
-Die Liste der Threads legt seit [#372](https://github.com/MosesCommitsFraud/Crucible/pull/372) nur die Zeilen in Sicht an und zeichnet nur sie. Seit dem PR zu [#320](https://github.com/MosesCommitsFraud/Crucible/issues/320) baut sie auch nur diese auf. Was mit der Zahl der Threads noch wächst, ist ihr Sortieren und Zählen. Ein Bild, nachdem sich der Zustand geändert hat, Mitte von 100, Abhängigkeiten wie im Release:
+Since [#372](https://github.com/MosesCommitsFraud/Crucible/pull/372) the list of threads lays out only the rows in view and draws only those. Since the PR for [#320](https://github.com/MosesCommitsFraud/Crucible/issues/320) it also builds only those. What still grows with the number of threads is sorting and counting them. One frame after the state has changed, median of 100, dependencies as in the release:
 
-| Threads in der Liste | alle Zeilen | nur in Sicht angelegt | nur in Sicht gebaut |
+| Threads in the list | all rows | laid out only in view | built only in view |
 |---|---|---|---|
-| 7 | 0,6 ms | 0,6 ms | 0,7 ms |
-| 107 | 1,7 ms | 1,6 ms | 1,5 ms |
-| 407 | 4,9 ms | 2,9 ms | 1,6 ms |
-| 1607 | 22,5 ms | 9,3 ms | 2,1 ms |
+| 7 | 0.6 ms | 0.6 ms | 0.7 ms |
+| 107 | 1.7 ms | 1.6 ms | 1.5 ms |
+| 407 | 4.9 ms | 2.9 ms | 1.6 ms |
+| 1,607 | 22.5 ms | 9.3 ms | 2.1 ms |
 
-Die letzten beiden Spalten sind zweimal gemessen, auch die vorletzte einmal neu: 3,1 und 10,0 ms. Unterschiede um 0,1 ms sind Rauschen.
+The last two columns were measured twice, the second to last also once anew: 3.1 and 10.0 ms. Differences around 0.1 ms are noise.
 
-Ein Bild ohne Änderung braucht bei 1607 Threads 0,2 statt 1,5 ms.
+With 1,607 threads, a frame without a change takes 0.2 instead of 1.5 ms.
 
-Im Dev-Profil prüft Rune zusätzlich, das kostet hier etwa die Hälfte der Zeit.
+In the dev profile Rune does additional checks, which cost about half of the time here.
 
-Im echten Fenster, Release-Profil, mit eigenem Datenordner und eigenem Daemon, ohne Projekte und Threads. Das Fenster zeigt die Seite für den ersten Start:
+In the real window, release profile, with its own data folder and its own daemon, without projects and threads. The window shows the page for the first start:
 
-| Was | Ziel | Wert |
+| What | Target | Value |
 |---|---|---|
-| Kaltstart, bis das Fenster sichtbar ist, der Daemon startet dabei mit | 500 ms | 229 ms, ein Lauf |
-| Warmstart, bis das Fenster sichtbar ist | 500 ms | 31, 32 und 35 ms |
-| Leerlauf über 30 s, Prozessorzeit | keine dauernde Last | Fenster 16 ms, Daemon 0 ms |
-| Leerlauf über 30 s, Anteil an der Grafikkarte | keine dauernde Last | 0 % in sechs Stichproben |
-| Daemon im Leerlauf, ohne Threads | 50 MB | 23 MB Arbeitssatz, 5 MB privat |
-| Fenster, ohne Threads | | 113 MB Arbeitssatz, 154 MB privat |
+| Cold start until the window is visible, the daemon starts along with it | 500 ms | 229 ms, one run |
+| Warm start until the window is visible | 500 ms | 31, 32 and 35 ms |
+| Idle for 30 s, processor time | no constant load | window 16 ms, daemon 0 ms |
+| Idle for 30 s, share of the graphics card | no constant load | 0% in six samples |
+| Daemon idle, without threads | 50 MB | 23 MB working set, 5 MB private |
+| Window, without threads | | 113 MB working set, 154 MB private |
 
-„Sichtbar“ heißt, dass Windows das Fenster zeigt. Wann das erste Bild darin fertig ist, misst das nicht. Die Grafikkarte ist über die Zähler von Windows je Prozess abgelesen.
+"Visible" means that Windows shows the window. It does not measure when the first frame in it is finished. The graphics card is read from the Windows counters per process.
 
-Dasselbe mit einem Projekt und zehn Threads darin, jeder mit drei Turns aus Gedanken, Werkzeugen und Antworten. Das Fenster zeigt das Projekt mit seinen Threads, geöffnet ist keiner:
+The same with one project and ten threads in it, each with three turns of thoughts, tools and answers. The window shows the project with its threads, none is open:
 
-| Was | Ziel | Wert |
+| What | Target | Value |
 |---|---|---|
-| Kaltstart, bis das Fenster sichtbar ist | 500 ms | 268 ms, ein Lauf |
-| Warmstart, bis das Fenster sichtbar ist | 500 ms | 24, 47 und 30 ms |
-| Leerlauf über 30 s, Prozessorzeit | keine dauernde Last | Fenster 16 ms, Daemon 0 ms |
-| Leerlauf über 30 s, Anteil an der Grafikkarte | keine dauernde Last | 0 % in sechs Stichproben |
-| App mit 10 Threads | unter 300 MB | Fenster 114 MB Arbeitssatz (152 MB privat), Daemon 16 MB (6 MB privat) |
+| Cold start until the window is visible | 500 ms | 268 ms, one run |
+| Warm start until the window is visible | 500 ms | 24, 47 and 30 ms |
+| Idle for 30 s, processor time | no constant load | window 16 ms, daemon 0 ms |
+| Idle for 30 s, share of the graphics card | no constant load | 0% in six samples |
+| App with 10 threads | below 300 MB | window 114 MB working set (152 MB private), daemon 16 MB (6 MB private) |
 
-Die zehn Threads kosten das Fenster also so gut wie nichts, solange keiner offen ist. Einen Thread zu öffnen lädt sein Gespräch dazu; das ist hier nicht gemessen, weil die Messung das Fenster nicht bedient.
+So the ten threads cost the window next to nothing as long as none is open. Opening a thread also loads its conversation; that is not measured here because the measurement does not operate the window.
 
-**Noch nicht gemessen:** Speicher mit einem geöffneten, langen Gespräch. Start bis zum ersten fertigen Bild. Linux fehlt ganz, der Mac mit dem richtigen Schritt.
+**Not measured yet:** memory with an open, long conversation. Start until the first finished frame. Linux is missing completely, the Mac with the correct step.
 
-## 19.12.2026, Mac
+## 19 December 2026, Mac
 
-Die Zeiten je Bild in diesem Abschnitt sind zu hoch. Das Testfenster meldete damals jedem Bild die ganze Zeit seit dem Start des Tests statt 1/60 s, und was ein Bild kostet, hängt an dieser Zeit ([#334](https://github.com/MosesCommitsFraud/Crucible/issues/334)). Die Ziele waren auch so erreicht. Neu gemessen ist auf dem Mac noch nicht.
+The times per frame in this section are too high. Back then the test window reported to every frame the whole time since the start of the test instead of 1/60 s, and what a frame costs depends on this time ([#334](https://github.com/MosesCommitsFraud/Crucible/issues/334)). The targets were met even so. It has not been measured again on the Mac yet.
 
-Apple M4, 16 GB, macOS 27.2.1. Dev-Profil, eigene Crates mit `opt-level=3`, Abhängigkeiten mit 2. Jeweils der schlechtere von zwei Läufen.
+Apple M4, 16 GB, macOS 27.2.1. Dev profile, our own crates with `opt-level=3`, dependencies with 2. The worse of two runs in each case.
 
-| Was | Ziel | 50 % | 95 % | 99 % |
+| What | Target | 50% | 95% | 99% |
 |---|---|---|---|---|
-| Thread wechseln, mit dem Weg zum Daemon und zurück | 50 ms | 14,0 ms | 15,6 ms | 15,9 ms |
-| Tastendruck, Gespräch mit 120 Einträgen | 16 ms | 9,6 ms | 11,6 ms | 11,7 ms |
-| Tastendruck, Gespräch mit 1200 Einträgen | 16 ms | 7,1 ms | 8,9 ms | 9,3 ms |
-| Ein Bild, während acht Threads je 100 Wörter pro Sekunde schreiben | 16 ms | 10,6 ms | 11,4 ms | 11,9 ms |
-| Scrollen in Änderungen mit 200 Zeilen | 16 ms | 6,4 ms | 9,6 ms | 9,8 ms |
-| Scrollen in Änderungen mit 20.000 Zeilen | 16 ms | 8,8 ms | 13,2 ms | 13,7 ms |
+| Switching threads, with the way to the daemon and back | 50 ms | 14.0 ms | 15.6 ms | 15.9 ms |
+| Key press, conversation with 120 entries | 16 ms | 9.6 ms | 11.6 ms | 11.7 ms |
+| Key press, conversation with 1,200 entries | 16 ms | 7.1 ms | 8.9 ms | 9.3 ms |
+| One frame while eight threads each write 100 words per second | 16 ms | 10.6 ms | 11.4 ms | 11.9 ms |
+| Scrolling in changes with 200 lines | 16 ms | 6.4 ms | 9.6 ms | 9.8 ms |
+| Scrolling in changes with 20,000 lines | 16 ms | 8.8 ms | 13.2 ms | 13.7 ms |
 
-| Was | Ziel | Wert |
+| What | Target | Value |
 |---|---|---|
-| Daemon im Leerlauf, ohne Threads | 50 MB | 10 MB (RSS), 0 % CPU |
+| Daemon idle, without threads | 50 MB | 10 MB (RSS), 0% CPU |
 
-Die Zeiten entstehen ohne echtes Fenster. Sie enthalten Eingabe, Aufbau und Layout, aber weder GPU noch Bildschirm.
+The times come about without a real window. They include input, building and layout, but neither GPU nor screen.
 
-**Auf dem Mac noch nicht gemessen:** Start der App, Speicher der App mit zehn Threads und die GPU-Last im Leerlauf. Dafür braucht es ein echtes Fenster und das Release-Profil.
+**Not measured on the Mac yet:** start of the app, memory of the app with ten threads and the GPU load when idle. That needs a real window and the release profile.
 
-## Wiederholen
+## Repeating
 
-Nichts anderes dabei laufen lassen:
+Let nothing else run at the same time:
 
 ```sh
 cargo test -p crucible-desktop --config 'profile.dev.opt-level=3' -- --ignored measures --nocapture
 ```
 
-Mit Abhängigkeiten wie im Release, also ohne die zusätzlichen Prüfungen von Rune:
+With dependencies as in the release, that is without Rune's additional checks:
 
 ```sh
 cargo test -p crucible-desktop --config 'profile.dev.opt-level=3' --config 'profile.dev.package."*".opt-level=3' --config 'profile.dev.package."*".debug-assertions=false' -- --ignored measures --nocapture
 ```
 
-Für das echte Fenster: `cargo build --release`, dann das Fenster mit `CRUCIBLE_DATA` auf einen leeren Ordner starten. So bekommt es einen eigenen Daemon und fasst die eigene Installation nicht an. Danach `crucible stop` mit derselben Variable.
+For the real window: `cargo build --release`, then start the window with `CRUCIBLE_DATA` set to an empty folder. This way it gets its own daemon and does not touch your own installation. Afterwards `crucible stop` with the same variable.
 
-Für die Messung mit zehn Threads füllt ein Test den Ordner vorher über den Daemon, mit dem Agenten, der nur nachspricht. Der Ordner des Projekts muss ein Git-Repository sein:
+For the measurement with ten threads, a test first fills the folder through the daemon, with the agent that only repeats what it is told. The folder of the project must be a Git repository:
 
 ```sh
-CRUCIBLE_FILL=<leerer Datenordner> CRUCIBLE_FILL_ROOT=<Ordner des Projekts> cargo test -p crucibled --test daemon fill_a_data_folder -- --ignored
+CRUCIBLE_FILL=<empty data folder> CRUCIBLE_FILL_ROOT=<folder of the project> cargo test -p crucibled --test daemon fill_a_data_folder -- --ignored
 ```

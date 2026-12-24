@@ -250,7 +250,7 @@ const OWN: &[Scene] = &[
     }),
     ("settled", |app| {
         conversation(app, TurnState::Finished);
-        let done = app.state.threads.values().find(|it| it.title == "Abhängigkeiten aktualisieren");
+        let done = app.state.threads.values().find(|it| it.title == "Update dependencies");
         let done = done.map(|it| it.id).expect("it is listed");
         app.state.threads.get_mut(&done).expect("it is listed").state = ThreadState::Settled;
         app.list.notice = Some(Notice::Settled(vec![done], None));
@@ -1086,8 +1086,7 @@ const OWN: &[Scene] = &[
         app.racks = vec![Rack::of_groups(app.terminals[0].place, vec![both], Vec::new())];
         app.look_at_terminal();
         write(app, one, &on_screen());
-        let output =
-            "\x1b[1;32m➜\x1b[0m \x1b[36mpufferung\x1b[0m tail -f app.log\r\nstarted\r\nlistening\r\n";
+        let output = "\x1b[1;32m➜\x1b[0m \x1b[36mlogger\x1b[0m tail -f app.log\r\nstarted\r\nlistening\r\n";
         write(app, other, output);
     }),
     ("terminal-find", |app| {
@@ -1857,7 +1856,7 @@ const OWN: &[Scene] = &[
     ("commit-message", |app| {
         committing(app, false);
         if let Some(committing) = app.leaving.as_mut().and_then(|it| it.commit.as_mut()) {
-            committing.message = TextEdit::new("Pufferung im Logger prüfen");
+            committing.message = TextEdit::new("Check the logger's buffering");
         }
     }),
     ("commit-files", |app| {
@@ -2141,7 +2140,7 @@ fn machines(app: &mut App) {
     let (Some(mut place), Some(mut thread)) = (some.0.cloned(), some.1.cloned()) else { return };
     (place.id, place.name, place.root) = (project, "api".into(), "/srv/code/api".into());
     (thread.id, thread.project, thread.branch, thread.unread) = (id, Some(project), None, false);
-    (thread.title, thread.workdir) = ("Nachts die Last messen".into(), place.root.clone());
+    (thread.title, thread.workdir) = ("Measure the load at night".into(), place.root.clone());
     let overview = Overview { projects: vec![place], threads: vec![thread], ..Overview::default() };
     let server: Arc<str> = "anna@server".into();
     app.hear(News::Other(server.clone(), Box::new(Update::Met { version: "0.4.0".into(), built: None })));
@@ -2587,7 +2586,7 @@ pub const HISTORY: [(&str, &str, &str, Time, &[&str]); 5] = [
         1_500,
         &["v0.4.0"],
     ),
-    ("1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d", "Schriften selbst ausliefern", "Moritz", 3_000, &[]),
+    ("1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d", "Serve our own fonts", "Moritz", 3_000, &[]),
     ("e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3", "Erste Fassung", "Moritz", 9_000, &["v0.1.0"]),
 ];
 
@@ -3276,7 +3275,7 @@ fn ruled_servers(app: &mut App) {
 fn overview(app: &mut App) {
     app.clock = || NOW;
     app.now = NOW;
-    app.here = "Werkbank".into();
+    app.here = "workbench".into();
     app.user = Some("anna".into());
     app.connection = Connection::Connected;
     let project = |name: &str| Project {
@@ -3322,19 +3321,16 @@ fn overview(app: &mut App) {
     };
     let (crucible, website) = (&projects[0], &projects[1]);
     let threads = vec![
-        Thread { pinned: true, ..thread(crucible, "Pufferung im Logger prüfen", "fix/logger-flush", 4) },
-        Thread {
-            unread: true,
-            ..thread(crucible, "Seitenleiste lässt sich nicht verschieben", "ui/sidebar", 38)
-        },
-        thread(crucible, "Abhängigkeiten aktualisieren", "", 190),
-        thread(website, "Startseite für Mobilgeräte anpassen", "mobile", 3),
-        thread(website, "Kontaktformular", "", 2_900),
+        Thread { pinned: true, ..thread(crucible, "Check the logger's buffering", "fix/logger-flush", 4) },
+        Thread { unread: true, ..thread(crucible, "Sidebar cannot be moved", "ui/sidebar", 38) },
+        thread(crucible, "Update dependencies", "", 190),
+        thread(website, "Adapt the home page for phones", "mobile", 3),
+        thread(website, "Contact form", "", 2_900),
         Thread {
             snoozed_until: Some(NOW + 600 * MINUTE),
-            ..thread(website, "Schriften selbst ausliefern", "", 1_500)
+            ..thread(website, "Serve our own fonts", "", 1_500)
         },
-        Thread { state: ThreadState::Settled, ..thread(crucible, "Lizenzprüfung in der CI", "", 4_400) },
+        Thread { state: ThreadState::Settled, ..thread(crucible, "License check in CI", "", 4_400) },
     ];
     let turns = vec![
         Turn { started: NOW - 3 * MINUTE, ..turn(threads[3].id, TurnState::Running) },
@@ -3411,7 +3407,7 @@ fn welcome(app: &mut App) {
     *app = App::new();
     (app.clock, app.now) = (|| NOW, NOW);
     app.connection = Connection::Connected;
-    app.here = "Werkbank".into();
+    app.here = "workbench".into();
     app.accounts = accounts;
     let others = [
         ("antigravity", "Antigravity"),
@@ -3730,7 +3726,8 @@ fn conversation(app: &mut App, state: TurnState) {
     overview(app);
     // What is in the files is what matters here.
     app.review.fold_new(false);
-    let id = app.state.threads.values().find(|it| it.title.starts_with("Pufferung")).expect("just made").id;
+    let id =
+        app.state.threads.values().find(|it| it.title.starts_with("Check the logger")).expect("just made").id;
     let turn = turn(id, state);
     let item = |kind| Item { id: ItemId::new(), thread: id, turn: turn.id, started: None, ended: None, kind };
     let tool = |class, title: &str, output: &str| Tool {
@@ -3746,12 +3743,12 @@ fn conversation(app: &mut App, state: TurnState) {
         images: Vec::new(),
     };
     let mut items = vec![
-        item(ItemKind::User { text: "Der Logger verliert beim Beenden die letzten Zeilen. Finde heraus, warum, und behebe es.".into(), attachments: Vec::new() }),
-        item(ItemKind::Thinking { text: "**Suche nach dem Puffer**\n\nDer Logger schreibt in einen Puffer. Wird er beim Beenden geleert?".into(), done: true }),
+        item(ItemKind::User { text: "The logger loses the last lines when it exits. Find out why and fix it.".into(), attachments: Vec::new() }),
+        item(ItemKind::Thinking { text: "**Looking for the buffer**\n\nThe logger writes into a buffer. Is it flushed on exit?".into(), done: true }),
         item(ItemKind::Tool(tool(ToolClass::Read, "src/log/writer.rs", ""))),
         item(ItemKind::Tool(tool(ToolClass::Read, "src/main.rs", ""))),
         item(ItemKind::Tool(tool(ToolClass::Search, "flush", ""))),
-        item(ItemKind::Text { text: "Der Schreiber puffert 8 KiB und leert den Puffer nur, wenn er voll ist. `main` verlässt sich auf `Drop`, aber `std::process::exit` ruft keine Destruktoren auf:\n\n```rust\nfn main() {\n    let log = Writer::open(\"app.log\");\n    // Beendet sofort, ohne `Drop`\n    std::process::exit(run(&log));\n}\n```\n\nIch gebe den Code aus `main` zurück, statt den Prozess hart zu beenden.".into() }),
+        item(ItemKind::Text { text: "The writer buffers 8 KiB and flushes only when the buffer is full. `main` relies on `Drop`, but `std::process::exit` runs no destructors:\n\n```rust\nfn main() {\n    let log = Writer::open(\"app.log\");\n    // Exits at once, without `Drop`\n    std::process::exit(run(&log));\n}\n```\n\nI return the code from `main` instead of ending the process the hard way.".into() }),
         item(ItemKind::Tool(Tool {
             diff: Some("--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1,7 +1,8 @@\n use crate::log::Writer;\n+use std::process::ExitCode;\n \n-fn main() {\n+fn main() -> ExitCode {\n     let log = Writer::open(\"app.log\");\n-    std::process::exit(run(&log));\n+    ExitCode::from(run(&log))\n }\n".into()),
             ..tool(ToolClass::Edit, "src/main.rs", "")
@@ -3764,7 +3761,7 @@ fn conversation(app: &mut App, state: TurnState) {
         items[item].ended = Some(NOW - MINUTE + seconds * 1000);
     }
     if state == TurnState::Finished {
-        items.push(item(ItemKind::Text { text: "Behoben. Der Logger schreibt jetzt auch die letzten Zeilen:\n\n- `main` gibt einen `ExitCode` zurück, dadurch läuft `Drop` und leert den Puffer.\n- Ein Test prüft, dass die letzte Zeile in der Datei steht.".into() }));
+        items.push(item(ItemKind::Text { text: "Fixed. The logger now writes the last lines too:\n\n- `main` returns an `ExitCode`, so `Drop` runs and flushes the buffer.\n- A test checks that the last line is in the file.".into() }));
     }
     app.open(id);
     app.hear(News::Conversation(id, Conversation { seq: 1, turns: vec![turn.clone()], items }));

@@ -1537,7 +1537,7 @@ fn a_thread_gone_to_from_elsewhere_is_unfolded_in_the_list() {
     assert!(shown(&window, thread) && !window.rt.state.list.closed.contains(&project));
 
     // The same for what lies on a shelf that shows only how much it holds.
-    let done = titled(&window.rt.state, "Lizenzprüfung in der CI").id;
+    let done = titled(&window.rt.state, "License check in CI").id;
     assert!(!window.rt.state.list.settled && !shown(&window, done));
     window.rt.update(|app, _| app.go_to(done));
     window.settle();
@@ -2115,8 +2115,8 @@ fn events_that_arrive_while_a_conversation_loads_are_kept() {
 fn a_thread_has_one_state() {
     let app = scene("one-list");
     let status = |title| overview::status(&app, titled(&app, title));
-    assert_eq!(status("Pufferung"), Status::Permission);
-    assert_eq!(status("Kontaktformular"), Status::Failed);
+    assert_eq!(status("Check the logger"), Status::Permission);
+    assert_eq!(status("Contact form"), Status::Failed);
     assert!(matches!(status("Startseite"), Status::Working(_)));
     assert!(matches!(status("Abhängigkeiten"), Status::Idle(_)));
     // What asks for the user, what works on its own, and the rest, all without what is pinned.
@@ -2125,7 +2125,7 @@ fn a_thread_has_one_state() {
         it.into_iter().map(|it| it.title.split(' ').next().unwrap().to_owned()).collect::<Vec<_>>()
     };
     // The last one has news.
-    assert_eq!(titles(waiting), ["Kontaktformular", "Seitenleiste"]);
+    assert_eq!(titles(waiting), ["Contact form", "Sidebar"]);
     assert_eq!(titles(working), ["Startseite"]);
     assert_eq!(titles(idle), ["Abhängigkeiten"]);
 }
@@ -2983,7 +2983,7 @@ fn the_palette_finds_the_pull_requests_of_the_project() {
 #[test]
 fn the_palette_opens_threads_and_runs_actions() {
     let mut window = Window::new(|app| *app = scene("new"));
-    let wanted = titled(&window.rt.state, "Kontaktformular").id;
+    let wanted = titled(&window.rt.state, "Contact form").id;
     window.command('k');
     window.rt.settle_all();
     window.frame();
@@ -3073,7 +3073,7 @@ fn the_palette_leads_to_lists_and_back() {
     // With a sign before them the words only mean actions.
     window.command('k');
     window.settle();
-    assert!(window.shows(texts.recent_threads) && window.shows("Kontaktformular"));
+    assert!(window.shows(texts.recent_threads) && window.shows("Contact form"));
     window.press(Key::Text(">".into()));
     window.settle();
     assert!(!window.shows(texts.recent_threads) && window.shows(texts.change_theme));
@@ -3105,7 +3105,7 @@ fn a_new_thread_asks_for_its_project() {
 #[test]
 fn the_palette_looks_through_messages() {
     let mut window = Window::new(|app| *app = scene("new"));
-    let other = titled(&window.rt.state, "Kontaktformular").id;
+    let other = titled(&window.rt.state, "Contact form").id;
     window.command('k');
     window.settle();
     window.press(Key::Text("spamschutz".into()));
@@ -3978,7 +3978,7 @@ fn older_turns_open_to_show_what_was_done() {
     app.chat.seek(thread, first);
     window.command('b');
     window.settle();
-    assert!(window.shows("Der Schreiber puffert"));
+    assert!(window.shows("The writer buffers"));
 }
 
 #[test]
@@ -4002,7 +4002,7 @@ fn threads_have_a_second_line_and_open_with_their_number() {
     assert!(!window.shows("ui/sidebar"));
     let asking = window.rt.state.open.unwrap();
     assert!(has(&window, format!("/{asking}/top/end/state/glyph")));
-    let unread = titled(&window.rt.state, "Seitenleiste").id;
+    let unread = titled(&window.rt.state, "Sidebar").id;
     assert!(has(&window, format!("/{unread}/top/end/state/glyph")));
 
     let hold = |window: &mut Window, mods| {
@@ -4038,7 +4038,7 @@ fn threads_have_a_second_line_and_open_with_their_number() {
 fn a_thread_under_the_pointer_shows_its_card() {
     let mut window = Window::new(|app| *app = scene("permission"));
     window.settle();
-    let id = titled(&window.rt.state, "Seitenleiste").id;
+    let id = titled(&window.rt.state, "Sidebar").id;
     let card = |window: &Window| {
         window.rt.elements().iter().any(|it| !it.exiting && it.path.contains("thread-card"))
     };
@@ -4110,7 +4110,7 @@ fn shortcuts_are_changed_and_kept_in_a_file_of_their_own() {
         app.page = None;
     });
     assert_eq!(next.rt.state.shortcuts, window.rt.state.shortcuts);
-    let thread = titled(&next.rt.state, "Kontaktformular").id;
+    let thread = titled(&next.rt.state, "Contact form").id;
     next.rt.state.open(thread);
     next.settle();
     // The one that was set last counts.
@@ -4595,9 +4595,9 @@ fn the_last_answer_can_be_copied() {
     let asked = said.iter().find(|it| matches!(it.kind, ItemKind::User { .. })).unwrap().id;
     let answered = said.iter().rfind(|it| matches!(it.kind, ItemKind::Text { .. })).unwrap().id;
     window.click(&format!("/{asked}/#0/about/tools/copy"));
-    assert!(clipboard.text().unwrap().starts_with("Der Logger verliert"));
+    assert!(clipboard.text().unwrap().starts_with("The logger loses"));
     window.click(&format!("/{answered}/#0/about/tools/copy"));
-    assert!(clipboard.text().unwrap().starts_with("Behoben. Der Logger"));
+    assert!(clipboard.text().unwrap().starts_with("Fixed. The logger"));
 }
 
 #[test]
@@ -6477,17 +6477,17 @@ fn words_are_found_in_the_conversation_also_where_it_is_folded() {
     let mut window = Window::new(|app| *app = scene("conversation"));
     window.command('f');
     window.settle();
-    window.press(Key::Text("puffer".into()));
+    window.press(Key::Text("buffer".into()));
     window.settle();
     // The answer at the end comes first, then what is further up.
-    assert!(window.shows("2 / 2") && !window.shows("Der Schreiber puffert"));
+    assert!(window.shows("2 / 2") && !window.shows("The writer buffers"));
     // The words are marked where they stand, not what holds them.
     let marks =
         |window: &Window| window.rt.elements().iter().filter(|it| !it.exiting && it.role == "mark").count();
     assert!(marks(&window) >= 1);
     window.press(Key::Enter);
     window.settle();
-    assert!(window.shows("1 / 2") && window.shows("Der Schreiber puffert"));
+    assert!(window.shows("1 / 2") && window.shows("The writer buffers"));
     window.press(Key::Text("xyz".into()));
     window.settle();
     assert!(window.shows(texts().nothing_found));

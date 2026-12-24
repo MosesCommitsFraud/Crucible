@@ -1,103 +1,105 @@
-# Crucible
+<p align="center">
+  <img src="design/final/icons/crucible-256.png" width="88" height="88" alt="Zeichen von Crucible">
+</p>
 
-Crucible ist eine Desktop-App für die Arbeit mit mehreren Coding-Agenten. Im Mittelpunkt steht der Chat. Sie steuert die Programme, die du schon installiert hast: Claude Code, Codex, OpenCode, fx, Grok Build, Kiro, Antigravity, Muse Code und Pi. Anmeldung, Einstellungen und Limits bleiben dort.
+<h1 align="center">Crucible</h1>
 
-**Stand 24. Dezember 2026** · Frühe Entwicklung. Die aktuelle Version ist 0.2.3. Was als Nächstes kommt, steht in den [Issues](https://github.com/MosesCommitsFraud/Crucible/issues).
+<p align="center">Eine Desktop-App für alle deine Coding-Agenten.</p>
 
-## Was schon geht
+<p align="center">
+  <a href="https://github.com/MosesCommitsFraud/Crucible/releases/latest"><strong>Download</strong></a> ·
+  <a href="docs/README.md">Dokumentation</a> ·
+  <a href="docs/anleitung/faq.md">Häufige Fragen</a> ·
+  <a href="https://github.com/MosesCommitsFraud/Crucible/issues">Issues</a>
+</p>
 
-- Projekte hinzufügen und mehrere Threads nebeneinander laufen lassen
-- Verlauf mit Antworten, Gedanken, Befehlen, Suchen, Bildern und Diffs
-- Freigaben und Fragen des Agenten beantworten, Rechte und Modell je Thread wählen, mehrere Konten je Anbieter
-- Eigene Arbeitsordner je Thread, auf Wunsch fertig eingerichtet, mit Dateistand vor jeder Runde und Wiederherstellen. Threads lassen sich zwischen Projektordner und eigenem Arbeitsordner verschieben
-- Nachrichten diktieren, umgewandelt auf dem eigenen Rechner
-- Befehle und Skills mit `/`, dazu ein Vorschlag für den nächsten Schritt
-- Sehen, welche Server und Aufgaben ein Agent gestartet hat, und sie beenden
-- Änderungen prüfen und kommentieren, committen und pushen
-- Dateien und Terminals neben dem Chat
-- Eine Aufgabe an mehrere Modelle geben und die Ergebnisse vergleichen
-- Themes, auch eigene
-- Weiterarbeiten ohne Fenster: Die Agenten laufen im Daemon `crucibled`. Schließt du das Fenster, arbeiten sie weiter.
-- Pull Requests und Issues aller Projekte lesen, kommentieren und mergen
+<p align="center">
+  <img src="docs/bilder/crucible.webp" width="100%" alt="Crucible mit mehreren Threads: Ein Agent arbeitet an einem dunklen Modus, darüber stehen seine Aufgaben und Subagenten">
+</p>
+
+Crucible steuert die Agenten, die auf deinem Rechner installiert sind, und zeigt sie in einem Fenster. Mehrere arbeiten gleichzeitig, jeder auf Wunsch in seinem eigenen Worktree. Du siehst, wer fertig ist und wer dich braucht.
+
+Es läuft mit Claude Code, Codex, OpenCode, fx, Grok Build, Kiro, Antigravity, Muse Code und Pi auf Windows, macOS und Linux.
+
+> [!NOTE]
+> Crucible ist jung und ändert sich schnell. Was als Nächstes kommt, steht in den [Issues](https://github.com/MosesCommitsFraud/Crucible/issues).
+
+## Was du bekommst
+
+- **Deine Abos.** Crucible verkauft keine Tokens. Es nutzt die Agenten, bei denen du schon angemeldet bist, auch mit mehreren Konten.
+- **Agenten arbeiten weiter.** Sie laufen in einem Daemon. Du kannst das Fenster schließen und später nachsehen.
+- **Der ganze Weg an einem Ort.** Issue, Agent, Diff, Commit, Pull Request, Checks und Merge, ohne die App zu wechseln.
+- **Nichts geht verloren.** Vor jeder Runde sichert Crucible den Stand der Dateien. Ein Klick bringt ihn zurück.
+- **Schnell.** Das Fenster ist nativ in Rust gebaut, ohne Browser-Engine. Wie schnell es ist, steht in den [Messungen](docs/messungen.md).
+- **Offen.** Der Quelltext steht unter der [MIT-Lizenz](LICENSE).
+
+### Änderungen prüfen
+
+Sieh dir an, was eine Runde oder der ganze Branch geändert hat, und schreib Kommentare direkt an die Zeilen. Der Agent bekommt sie mit deiner nächsten Nachricht. [Mehr dazu](docs/anleitung/aenderungen.md)
+
+![Änderungen eines Branches, alt und neu nebeneinander](docs/bilder/aenderungen.webp)
+
+### Pull Requests und Issues
+
+Alle Projekte stehen in einer Liste. Ganz oben steht, was dich braucht: ein fehlgeschlagener Check, ein offenes Review oder ein Pull Request, der sich mergen lässt. [Mehr dazu](docs/anleitung/pull-requests.md)
+
+![Ein Pull Request mit Beschreibung, Checks, Verlauf und dem Knopf zum Mergen](docs/bilder/pull-request.webp)
+
+### Limits und Kosten
+
+Wie viel von deinen Limits übrig ist, wann sie neu beginnen und was die Arbeit nach API-Preisen gekostet hätte. [Mehr dazu](docs/anleitung/nutzung.md)
+
+![Limits, Kosten und Verlauf der letzten 30 Tage](docs/bilder/nutzung.webp)
+
+### Dein Aussehen
+
+Ein helles und ein dunkles Theme, dazu zwölf aus Glas über einem gerasterten Bild. Eigene Themes gehen auch. [Mehr dazu](docs/anleitung/aussehen.md)
+
+![Dasselbe Fenster in vier Themes: Alpenglow, Aurora, Ember und Cloudbreaker](docs/bilder/themes.webp)
+
+Dazu kommen [Terminal, Dateien und ein Browser](docs/anleitung/werkzeuge.md) neben dem Chat, [Diktieren](docs/anleitung/chat.md#diktieren) auf dem eigenen Rechner und die [Arbeit auf anderen Rechnern](docs/anleitung/umgebungen.md) über SSH.
 
 ## Installieren
 
-Die Pakete hängen an der [neuesten Version](https://github.com/MosesCommitsFraud/Crucible/releases/latest):
-
-| System | Datei |
+| System | Datei aus der [neuesten Version](https://github.com/MosesCommitsFraud/Crucible/releases/latest) |
 |---|---|
 | Windows (x64) | `…-setup.exe`, oder das Archiv `.zip` ohne Installation |
 | macOS (Apple Silicon) | `….app.zip` |
 | Linux (x64) | `….AppImage`, `.deb` oder das Archiv `.tar.gz` |
 
-Die Pakete sind nicht mit einem Zertifikat von Microsoft oder Apple signiert. Windows warnt deshalb beim ersten Start („Weitere Informationen“, dann „Trotzdem ausführen“). macOS lässt die App erst zu, wenn du sie unter Systemeinstellungen › Datenschutz & Sicherheit freigibst. Ob eine Datei unverändert ist, zeigt der Vergleich mit `SHA256SUMS`.
+Windows und macOS warnen beim ersten Start, weil die Pakete nicht mit einem Zertifikat der Systeme signiert sind. [Was dann zu tun ist](docs/anleitung/installieren.md#warnung-beim-ersten-start)
 
-Das Setup und das AppImage aktualisieren sich danach auf Knopfdruck selbst. Bei allen anderen sagt Crucible Bescheid und öffnet die Seite der neuen Version.
-
-## Selbst bauen
-
-Du brauchst [Rust über rustup](https://rustup.rs) und mindestens einen der drei Agenten, installiert und angemeldet. Die passende Rust-Version wählt das Repository selbst. Unter Linux kommt `libasound2-dev` dazu.
+Du brauchst mindestens einen Agenten, der installiert und angemeldet ist. Claude Code richtest du zum Beispiel so ein:
 
 ```sh
-git clone https://github.com/MosesCommitsFraud/Crucible.git
-cd Crucible
-cargo build
-./target/debug/crucible-desktop
+# macOS und Linux
+curl -fsSL https://claude.ai/install.sh | bash
 ```
 
-Beim ersten Start zeigt die App die gefundenen Agenten und die Projekte, die Claude Code und Codex schon kennen.
+```powershell
+# Windows
+irm https://claude.ai/install.ps1 | iex
+```
 
-`cargo build` baut App, Daemon und Kommandozeile zusammen. Die App startet den Daemon, der im selben Ordner liegt. Der erste Build dauert mehrere Minuten.
+Starte danach einmal `claude` im Terminal und melde dich an. [Agenten einrichten](docs/anleitung/agenten.md) beschreibt es für alle anderen.
 
-| Befehl | Wirkung |
-|---|---|
-| `./target/debug/crucible status` | zeigt, ob der Daemon läuft und was er tut |
-| `./target/debug/crucible logs` | zeigt das Ende seines Protokolls |
-| `./target/debug/crucible stop` | beendet ihn, laufende Agenten werden unterbrochen |
+## Dokumentation
 
-Zum Installieren baut `cargo xtask pakete` ein Paket für das System, auf dem du es aufrufst: ein Setup für Windows, AppImage und `.deb` für Linux oder eine App für macOS. Wie eine Version veröffentlicht wird, steht in [0012](docs/entscheidungen/0012-updates.md).
+- [Installieren und erster Start](docs/anleitung/installieren.md)
+- [Projekte und Threads](docs/anleitung/threads.md)
+- [Chat, Rechte und Subagenten](docs/anleitung/chat.md)
+- [Daten und Sicherheit](docs/anleitung/daten-und-sicherheit.md)
+- [Tastenkürzel](docs/anleitung/tastenkuerzel.md)
+- [Häufige Fragen](docs/anleitung/faq.md)
 
-`cargo run -p crucible-setup` zeigt unter Windows das Fenster des Setups und spielt die Installation nur vor.
-
-Mit der Umgebungsvariable `CRUCIBLE_DATA` nutzt Crucible einen anderen Datenordner, zum Beispiel zum Ausprobieren.
-
-**Plattformen** · Die CI baut und testet auf Windows, Linux und macOS.
-
-## Aufbau
-
-| Ordner | Inhalt |
-|---|---|
-| `apps/` | das Fenster, der Daemon und die Kommandozeile |
-| `crates/` | Protokoll, Regeln, Speicher, Verbindung und je ein Adapter für Claude Code, Codex, OpenCode und Agenten über ACP |
-| `ui/` | Theme, gemeinsame Bausteine und die Ansichten, gebaut mit [Rune](https://github.com/anomalyco/rune) |
-| `xtask/` | Prüfungen für das Repository |
+[Alle Seiten](docs/README.md)
 
 ## Mitarbeiten
 
-| Datei | Inhalt |
-|---|---|
-| [Portierung](docs/portierung.md) | was als Nächstes kommt: der Stand von T3 Code und DevBench in Rune |
-| [Plan](docs/plan.md) | Umfang, Architektur, Anbieter, Sicherheit und Updates |
-| [Entscheidungen](docs/entscheidungen/) | Schriften, Farben und Aufbau der Ansichten |
-| [Befunde](docs/befunde.md) | was vor dem Bau geprüft wurde und was noch offen ist |
-| [Messungen](docs/messungen.md) | wie schnell das Fenster ist und was der Daemon im Leerlauf braucht |
-| [Übernahmeliste](docs/uebernahme.md) | welche Teile aus anderen Projekten infrage kommen |
-| [Markenassets](design/final/) | Logo, Schriftzug und Icons |
+Fehler und Wünsche gehören in die [Issues](https://github.com/MosesCommitsFraud/Crucible/issues). Wie du Crucible selbst baust und was vor einem Pull Request laufen muss, steht unter [Entwickeln](docs/entwickeln.md). Sicherheitslücken meldest du bitte [nicht öffentlich](SECURITY.md).
 
-Vor einem Pull Request:
+## Lizenz
 
-```sh
-cargo fmt --all
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
-cargo xtask deps verify
-cargo xtask beitraege
-```
+Crucible steht unter der [MIT-Lizenz](LICENSE). Auf wessen Arbeit es aufbaut und woher Schriften, Icons und Bilder kommen, steht in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Wer etwas am Aussehen ändert, sieht mit `cargo xtask bilder` jede Szene des Fensters hell und dunkel auf einer Seite, `bilder/index.html` im Zielordner von Cargo. Mit einem Wort dahinter, etwa `cargo xtask bilder settings`, nur die passenden.
-
-Die Tests verbrauchen kein Kontingent. Prüfungen mit einem echten Modell sind mit `ignored` markiert und starten nur von Hand.
-
-## Lizenzen
-
-Für Crucible gilt die [MIT-Lizenz](LICENSE). Die Schriftdateien im Designarchiv haben eigene Hinweise unter [SIL OFL 1.1](design/schmelze/fonts/OFL-1.1.txt) und [Apache 2.0](design/schmelze/fonts/Apache-2.0.txt).
+Die Namen und Logos der Agenten gehören ihren Inhabern. Crucible gehört zu keinem von ihnen.

@@ -131,9 +131,11 @@ fn track(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .build(app, look, layer, choose)
 }
 
-/// The name of each work and what is written below it.
+/// The name of each work the code is based on and what is written below it. The second part of the file, about
+/// fonts, signs and pictures, only comes with the packages.
 fn sections() -> impl Iterator<Item = (&'static str, &'static str)> {
-    NOTICES.split("\n## ").skip(1).filter_map(|it| it.split_once('\n'))
+    let code = NOTICES.split_once("\n# ").map_or(NOTICES, |it| it.0);
+    code.split("\n## ").skip(1).filter_map(|it| it.split_once('\n'))
 }
 
 /// Paragraphs as they are read, and licenses as they are written, which is said first.

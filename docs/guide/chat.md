@@ -1,0 +1,75 @@
+# Chat
+
+## Composer
+
+`Enter` sends, `Shift+Enter` starts a new line. You can change this under Settings › Chat.
+
+| Character | Opens |
+|---|---|
+| `@` | files of the project |
+| `$` | skills |
+| `/` | commands |
+| `#` | pull requests and issues |
+
+These commands come from Crucible. The agent adds its own.
+
+| Command | What it does |
+|---|---|
+| `/model`, `/effort`, `/permissions` | change the model, effort and permissions |
+| `/goal` | set a goal the agent works on until it is reached |
+| `/side` | ask a side question without disturbing the thread |
+| `/fork` | branch off a new thread from the last answer |
+| `/undo`, `/redo` | take back the last message and restore it |
+| `/compact` | summarize the conversation and free up context |
+| `/clear` | start a new session, the history stays visible |
+| `/worktree` | move the thread between the project folder and its own worktree |
+| `/secret` | hand over a key that does not appear in the chat |
+
+Drag pictures and files into the composer, or attach them with the paper clip. `Ctrl+S` puts a draft aside.
+
+## Model and effort
+
+![The model picker above the composer](../images/models.webp)
+
+You can change both in the middle of a thread. If a model has a limit, the list shows how much of it is left.
+
+## Permissions
+
+| Level | What the agent may do without asking |
+|---|---|
+| **Supervised** | only read. It asks before commands and changes. |
+| **Auto-accept edits** | change files. It asks before everything else. |
+| **Auto** | routine work. The agent decides what that includes, and not every agent supports it. |
+| **Full access** | everything your user may do. |
+
+Use full access only where a mistake does no harm.
+
+## Approvals and questions
+
+![An agent asks whether it may run a migration](../images/approval.webp)
+
+When an agent needs you, a card opens above the composer. `Ctrl+Enter` approves, `Ctrl+Shift+Backspace` declines. If you write a message instead, you decline and tell the agent what to do in one step.
+
+![A question with three answers to choose from](../images/question.webp)
+
+For questions, choose an answer or write your own.
+
+## While the agent is working
+
+A new message redirects the agent as soon as its current step is done. `Ctrl+Enter` puts the message in the queue instead. Settings › Chat sets which of the two is the default. `Esc` stops the agent while the composer is empty.
+
+## Subagents
+
+![Subagents beside the chat, one of them waiting for an approval](../images/subagents.webp)
+
+An agent can hand parts of its work to others, even to another provider. They appear to the right of the chat. When one of them needs an approval, you answer right in the thread above it.
+
+With **Team**, the agent hands out work by itself. "Frugal", "Balanced" and "Thorough" set how strong the workers' models are. Create your own mixes under Settings › Team templates.
+
+## Voice input
+
+![A running recording, shown as a waveform above the composer](../images/dictation.webp)
+
+The microphone next to the send button, or `Ctrl+Shift+D`, starts and ends a recording. `Esc` discards it. Your speech is turned into text on your computer and never leaves it.
+
+The first time, Crucible downloads a speech model for this (2.4 GB). It understands 14 languages. Voice input does not work on Windows with an ARM processor yet.

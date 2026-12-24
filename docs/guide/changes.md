@@ -1,0 +1,32 @@
+# Changes
+
+`Ctrl+D` opens the changes of the thread beside the chat.
+
+![Changes of a branch, old and new side by side](../images/changes.webp)
+
+## What you compare
+
+At the top left you choose what to see: the last turn, everything not committed yet, the whole branch or a single commit. For a branch you can also change what it is compared with.
+
+The buttons on the right change the view: stacked or side by side, with or without line wrapping, with or without changes that only touch whitespace.
+
+## Comment on lines
+
+Select one or more lines and write a comment. Comments collect in the composer and go to the agent with your next message.
+
+## Commit, push, pull request
+
+![The menu to commit, push and create a pull request](../images/commit.webp)
+
+Crucible always offers the next step. If you leave the message empty, a model writes it for you. Settings › Source control & issues sets which model and which style it uses.
+
+If the change is on the default branch, Crucible asks first and offers a separate branch.
+
+## Go back to an earlier state
+
+Crucible saves the state of your files before every turn. The menu of your message has **Bring the files back to before this message**. You see what will change first.
+
+> [!IMPORTANT]
+> This also takes back what you changed yourself since then. Commits are kept.
+
+**Edit from here** lets you rewrite an earlier message and continue the conversation from there.

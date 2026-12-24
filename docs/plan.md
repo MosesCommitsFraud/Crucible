@@ -1,126 +1,126 @@
 # Crucible: Plan
 
-> **Zuerst kommt die [Portierung von T3 Code und DevBench](portierung.md).** Bei Aussehen, Umfang und Reihenfolge gilt sie vor diesem Plan, vor allem vor den Abschnitten 1, 8 und 11.
+> **The [port of T3 Code and DevBench](porting.md) comes first.** On looks, scope and order it takes precedence over this plan, above all over sections 1, 8 and 11.
 
-Stand 23.12.2026. Das Backend gibt es zweimal: in Rust für alles, was ausgeliefert wird, und in Blood zum Benutzen im eigenen Alltag ([Entscheidung](entscheidungen/0013-blood.md)).
-Direkt zu den [Meilensteinen](#meilensteine), den [Updates installierter Komponenten](#711-updates) und der [Pflege von Abhängigkeiten](#abhängigkeiten).
-Was für Blood gilt, steht gesammelt in [Abschnitt 5](#5-blood). Der Rest des Plans hängt nicht davon ab.
+As of 23 December 2026. There are two backends: one in Rust for everything that ships, and one in Blood for use in our own daily work ([decision](decisions/0013-blood.md)).
+Straight to the [milestones](#milestones), the [updates of installed components](#711-updates) and the [care of dependencies](#dependencies).
+What applies to Blood is collected in [section 5](#5-blood). The rest of the plan does not depend on it.
 
-**Inhalt**
+**Contents**
 
-1. [Ziel und Umfang](#1-ziel-und-umfang)
-2. [Grundsätze](#2-grundsätze)
-3. [Architektur](#3-architektur)
-4. [Daten und Protokoll](#4-daten-und-protokoll)
+1. [Goal and scope](#1-goal-and-scope)
+2. [Principles](#2-principles)
+3. [Architecture](#3-architecture)
+4. [Data and protocol](#4-data-and-protocol)
 5. [Blood](#5-blood)
-6. [Agenten](#6-agenten)
-7. [Funktionsbereiche](#7-funktionsbereiche)
-8. [Oberfläche](#8-oberfläche)
-9. [Ausbaubarkeit](#9-ausbaubarkeit)
-10. [Sicherheit](#10-sicherheit)
-11. [Phasen](#11-phasen)
-12. [Qualität](#12-qualität)
-13. [Risiken](#13-risiken)
-14. [Offene Entscheidungen](#14-offene-entscheidungen)
+6. [Agents](#6-agents)
+7. [Feature areas](#7-feature-areas)
+8. [Interface](#8-interface)
+9. [Extensibility](#9-extensibility)
+10. [Security](#10-security)
+11. [Phases](#11-phases)
+12. [Quality](#12-quality)
+13. [Risks](#13-risks)
+14. [Open decisions](#14-open-decisions)
 
-Welcher vorhandene Code übernommen wird, steht getrennt in [uebernahme.md](uebernahme.md).
+Which existing code is adopted is listed separately in [adoption.md](adoption.md).
 
 ---
 
-## 1. Ziel und Umfang
+## 1. Goal and scope
 
-Crucible ist eine native Desktop-App, in der mehrere Coding-Agenten gleichzeitig arbeiten. Der ganze Weg einer Änderung liegt in einem Fenster: Issue, Agent, Diff, Pull Request, Checks, Merge. Dazu kommen die Rechner, auf denen gearbeitet wird.
+Crucible is a native desktop app in which several coding agents work at the same time. The whole path of a change is in one window: issue, agent, diff, pull request, checks, merge. The computers the work happens on are part of it too.
 
-**Oberfläche:** Rune. **Backend:** Rust, daneben eine zweite Fassung in Blood ([Abschnitt 5](#5-blood)).
+**Interface:** Rune. **Backend:** Rust, with a second version in Blood beside it ([section 5](#5-blood)).
 
-### Muss in 1.0
+### Must have in 1.0
 
-| Bereich | Umfang | Phase |
+| Area | Scope | Phase |
 |---|---|---|
-| Agenten | Claude Code, Codex und OpenCode über ihre CLIs, viele gleichzeitig | 2, 3 |
-| Ordnung | Threads nach Projekt gruppiert, anheften, zurückstellen, erledigen, archivieren, suchen | 3 |
-| Worktrees | pro Thread wählbar, Git-Checkpoints pro Turn, sicheres Zurücksetzen nach 7.2 | 2, 4 |
-| Speicherplatz | Einstellungsseite mit Größe aller Projekte, Worktrees, Build-Ordner und App-Daten, dort löschen, Automatik nach dem Erledigen | 2, 3 |
-| Terminal | echtes Terminal in der App, läuft ohne Fenster weiter | 4 |
-| Diffs | pro Turn, nicht committet, ganzer Branch, einzelne Commits; Zeilen kommentieren und an den Agenten geben | 4 |
-| Prüfung | andere Modelle lesen die Änderungen, Funde auswählen und beheben | 5 |
-| Subagenten | native der CLIs und von Crucible gestartete, auch mit anderem Anbieter | 5 |
-| Team | Orchestrator, Advisor und günstige Arbeiter mit einem Schalter | 5 |
-| Agent zu Agent | Nachrichten, Rückfragen, Aufgaben übergeben | 5 |
-| MCP | eigene Werkzeuge für alle Agenten, fremde MCP-Server zentral verwalten | 5 |
-| Issues | lesen, anlegen, bearbeiten, kommentieren, Thread daraus starten | 6 |
-| Pull Requests | Details, Review, Checks mit Logs, bearbeiten, mergen | 6 |
-| Nutzung | Tokens, Kosten, Limits je Anbieter und Konto | 7 |
-| Updates | lokale App und Daemon, Anbieter-CLIs, entfernte Daemons und Browser | 1C, 7, 8, 11 |
-| Linux-Server | als Umgebung nutzen, aufwecken, herunterfahren, Status, bedienen | 8 |
-| VMs | starten, stoppen, Bildschirm, Befehle; auch für Agenten | 9 |
-| Lokale Modelle | auf dem Server starten, stoppen, laden und Agenten anbieten | 10 |
-| Browser | eingebaut, von dir und von Agenten bedienbar | 11 |
-| Themes | fünf mitgelieferte und ein Editor für eigene | 12 |
+| Agents | Claude Code, Codex and OpenCode through their CLIs, many at once | 2, 3 |
+| Organization | threads grouped by project, pin, snooze, settle, archive, search | 3 |
+| Worktrees | optional per thread, Git checkpoints per turn, safe revert as in 7.2 | 2, 4 |
+| Disk space | settings page with the size of all projects, worktrees, build folders and app data, delete there, automatic cleanup after settling | 2, 3 |
+| Terminal | real terminal in the app, keeps running without a window | 4 |
+| Diffs | per turn, uncommitted, whole branch, single commits; comment on lines and pass them to the agent | 4 |
+| Review | other models read the changes, pick findings and fix them | 5 |
+| Subagents | native ones of the CLIs and ones started by Crucible, also with another provider | 5 |
+| Team | orchestrator, advisor and cheap workers with one switch | 5 |
+| Agent to agent | messages, questions, handing over tasks | 5 |
+| MCP | own tools for all agents, manage outside MCP servers in one place | 5 |
+| Issues | read, create, edit, comment, start a thread from one | 6 |
+| Pull requests | details, review, checks with logs, edit, merge | 6 |
+| Usage | tokens, cost, limits per provider and account | 7 |
+| Updates | local app and daemon, provider CLIs, remote daemons and browser | 1C, 7, 8, 11 |
+| Linux server | use as an environment, wake, shut down, status, operate | 8 |
+| VMs | start, stop, screen, commands; also for agents | 9 |
+| Local models | start, stop and load on the server and offer to agents | 10 |
+| Browser | built in, usable by you and by agents | 11 |
+| Themes | five included and an editor for your own | 12 |
 
-### Später
+### Later
 
-Weitere Anbieter (über ACP), weitere Git-Hoster, Workflows, Sprachdiktat, Plugins, Zugriff vom Handy, macOS, Aufträge nach Zeitplan, das aktive Fenster per Tastenkürzel an einen Thread hängen.
+More providers (through ACP), more Git hosts, workflows, voice dictation, plugins, access from the phone, macOS, tasks on a schedule, attaching the active window to a thread with a keyboard shortcut.
 
-### Nicht geplant
+### Not planned
 
-- Telemetrie
-- Cloud-Dienst oder Konto bei Crucible
-- Mehrbenutzerbetrieb
-
----
-
-## 2. Grundsätze
-
-1. **Du bist der einzige Autor deiner Beiträge.** Crucible erzeugt keine Agenten-Autoren oder Co-Autoren in Commits, PRs, Issues oder Release Notes. Eigene Commits vor dem Push prüfen, auch in fremden Repos. Die CI prüft neu eingebrachte eigene Beiträge. Bestehende fremde Beiträge und Lizenzhinweise bleiben unverändert.
-2. **Nichts Persönliches im Repo.** Keine Adressen, Hostnamen, Pfade oder Geheimnisse. Alles Rechnerspezifische kommt aus den Einstellungen.
-3. **Arbeit läuft im Daemon.** Schließen, Absturz oder reines UI-Update unterbrechen keinen Agenten. Für einen Austausch des Daemons gilt 7.11.
-4. **Lokal und entfernt sind derselbe Fall.** Jede Funktion geht durch das Protokoll. Die Oberfläche liest nie direkt Dateien des Projekts.
-5. **Fähigkeiten statt Namen.** Die Oberfläche fragt „kann dieser Anbieter steuern?“ und nie „ist das Claude?“.
-6. **Was du kannst, können Agenten auch.** Jede Aktion ist zuerst eine Funktion im Daemon. Knopf, Tastenkürzel, CLI und MCP-Werkzeug rufen dieselbe Funktion auf, mit eigenen Rechten.
-7. **Zustände sind ausdrücklich.** Prozess, Turn, Update und Maschine sind Zustandsautomaten mit benannten Übergängen und keine Sammlung von Booleans.
-8. **Einfach bleiben.** Neue Mechanik erst, wenn es dafür zwei echte Verwender gibt.
+- Telemetry
+- A cloud service or an account with Crucible
+- Multi-user operation
 
 ---
 
-## 3. Architektur
+## 2. Principles
+
+1. **You are the only author of your contributions.** Crucible creates no agent authors or co-authors in commits, PRs, issues or release notes. Check your own commits before the push, also in other people's repos. CI checks newly added contributions of your own. Existing contributions by others and license notices stay unchanged.
+2. **Nothing personal in the repo.** No addresses, host names, paths or secrets. Everything specific to a computer comes from the settings.
+3. **Work runs in the daemon.** Closing, a crash or a pure UI update interrupt no agent. For replacing the daemon, 7.11 applies.
+4. **Local and remote are the same case.** Every feature goes through the protocol. The interface never reads files of the project directly.
+5. **Capabilities instead of names.** The interface asks “can this provider steer?” and never “is this Claude?”.
+6. **What you can do, agents can do too.** Every action is first a function in the daemon. Button, keyboard shortcut, CLI and MCP tool call the same function, each with its own permissions.
+7. **States are explicit.** Process, turn, update and machine are state machines with named transitions and not a collection of booleans.
+8. **Stay simple.** New mechanics only once there are two real users for them.
+
+---
+
+## 3. Architecture
 
 ```text
-                     Dein PC
+                     Your PC
 ┌──────────────────────────────────────────────┐
 │  crucible-desktop (Rune)   crucible (CLI)    │
 │        │                        │            │
-│        └──────── Protokoll ─────┘            │
-│                    │ Named Pipe              │
+│        └──────── Protocol ──────┘            │
+│                    │ Named pipe              │
 │  ┌─────────────────▼──────────────────────┐  │        SSH        ┌──────────────────────┐
-│  │ crucibled (Daemon)                     │◄─┼──────────────────►│ crucibled            │
-│  │  Threads · Turns · Nachrichten         │  │   gleiches        │ auf dem Linux-Server │
-│  │  Git · Terminals · MCP · Nutzung       │  │   Protokoll       │                      │
+│  │ crucibled (daemon)                     │◄─┼──────────────────►│ crucibled            │
+│  │  Threads · Turns · Messages            │  │   same            │ on the Linux server  │
+│  │  Git · Terminals · MCP · Usage         │  │   protocol        │                      │
 │  └──┬─────────┬──────────┬────────────────┘  │                   │  VMs (libvirt)       │
-│     │         │          │                   │                   │  Modelle             │
-│  claude     codex     opencode               │                   │  Agenten             │
+│     │         │          │                   │                   │  Models              │
+│  claude     codex     opencode               │                   │  Agents              │
 │   CLI        CLI        CLI                  │                   └──────────────────────┘
 └──────────────────────────────────────────────┘
 ```
 
-### Prozesse
+### Processes
 
-| Prozess | Aufgabe | Wenn er abstürzt |
+| Process | Job | When it crashes |
 |---|---|---|
-| `crucible-desktop` (App) | Darstellung und Eingabe | neu verbinden, lokale Entwürfe wiederherstellen |
-| `crucibled` | besitzt Zustand, Agenten, Terminals, Git, Maschinen | Wiederanlauf nach Abschnitt 4, unterbrochene Arbeit sichtbar machen |
-| Anbieter-CLI | führt eine oder mehrere Sitzungen | alle betroffenen Sitzungen einzeln abgleichen, andere Prozesse arbeiten weiter |
-| Browser-Engine | Chromium | Tab wird neu geladen |
-| `crucible-mcp` | kleine stdio-Brücke vom Agenten zum Daemon | Agent verliert Crucible-Werkzeuge, der Turn läuft weiter |
+| `crucible-desktop` (app) | display and input | reconnect, restore local drafts |
+| `crucibled` | owns state, agents, terminals, Git, machines | recovery as in section 4, make interrupted work visible |
+| Provider CLI | runs one or more sessions | reconcile every affected session on its own, other processes keep working |
+| Browser engine | Chromium | the tab is reloaded |
+| `crucible-mcp` | small stdio bridge from the agent to the daemon | the agent loses Crucible's tools, the turn keeps running |
 
-Windows-Jobobjekte und Linux-Prozessgruppen gehören jeweils einem Prozess samt Kindern. Nur den eigenen, eindeutig zugeordneten Baum beenden. Ein Thread-Stopp folgt zuerst dem Anbieterprotokoll (6.3). Prozesse werden nie über ihren Namen gesucht und beendet.
+Windows job objects and Linux process groups each belong to one process with its children. Only end our own, clearly assigned tree. Stopping a thread follows the provider protocol first (6.3). Processes are never looked up and ended by name.
 
-### Terminals bei Daemon-Updates
+### Terminals during daemon updates
 
-Ein Austausch des Daemons trennt in 1.0 die von ihm gehaltenen Terminals und CLI-Prozesse.
+In 1.0, replacing the daemon disconnects the terminals and CLI processes it holds.
 
-- **1.0** wartet auf Leerlauf. Vor dem Schließen offener Terminals oder einem Abbruch entscheidet der Benutzer. Bei fehlender Antwort bleibt das Update ausstehend. Gespeicherte Gespräche können danach über die Sitzungs-ID fortgesetzt werden.
-- **Später, falls es stört:** ein winziger `crucible-pty`-Halter, der selten aktualisiert wird und die Terminals besitzt.
+- **1.0** waits until idle. The user decides before open terminals are closed or anything is aborted. Without an answer the update stays pending. Saved conversations can be resumed afterwards through the session ID.
+- **Later, if it bothers:** a tiny `crucible-pty` holder that is rarely updated and owns the terminals.
 
 ### Workspace
 
@@ -128,78 +128,78 @@ Ein Austausch des Daemons trennt in 1.0 die von ihm gehaltenen Terminals und CLI
 crucible/
 ├── apps/
 ├── Cargo.toml, Cargo.lock, rust-toolchain.toml
-├── tools/                  Versionen und Prüfsummen externer Werkzeuge
+├── tools/                  versions and checksums of external tools
 ├── apps/
 │   ├── desktop/             crucible-desktop (Rune)
-│   ├── cli/                 crucible (Kommandozeile)
+│   ├── cli/                 crucible (command line)
 │   ├── mcp-bridge/          crucible-mcp
-│   └── setup/               Installer und kleines Startprogramm für Updates
+│   └── setup/               installer and small launcher for updates
 ├── crates/
-│   ├── proto/               Protokolltypen, Version, Frames
-│   ├── client/              Verbindung, Wiederverbinden, lokaler Zustand
-│   ├── core/                Threads, Turns, Nachrichten als reine Zustandsautomaten
-│   ├── store/               SQLite, Migrationen, Ereignisprotokoll
-│   ├── agent/               Schnittstelle für Anbieter und Ereignismodell
+│   ├── proto/               protocol types, version, frames
+│   ├── client/              connection, reconnecting, local state
+│   ├── core/                threads, turns, messages as pure state machines
+│   ├── store/               SQLite, migrations, event log
+│   ├── agent/               interface for providers and event model
 │   ├── agent-claude/
 │   ├── agent-codex/
-│   ├── agent-acp/           OpenCode und spätere ACP-Agenten
-│   ├── git/                 Worktrees, Checkpoints, Diffs, Commits
-│   ├── disk/                Größen messen, Build-Ordner löschen
-│   ├── pty/                 Prozesse und Terminals
-│   ├── term/                Bildschirm eines Terminals aus der Ausgabe
-│   ├── forge/               Schnittstelle plus GitHub
-│   ├── machines/            SSH, Wake-on-LAN, Status, libvirt
-│   ├── models/              llama-server, Ollama, GPU-Belegung
+│   ├── agent-acp/           OpenCode and later ACP agents
+│   ├── git/                 worktrees, checkpoints, diffs, commits
+│   ├── disk/                measure sizes, delete build folders
+│   ├── pty/                 processes and terminals
+│   ├── term/                screen of a terminal from its output
+│   ├── forge/               interface plus GitHub
+│   ├── machines/            SSH, Wake-on-LAN, status, libvirt
+│   ├── models/              llama-server, Ollama, GPU assignment
 │   ├── screen/              VNC
-│   ├── browser/             Chromium über CDP
-│   ├── usage/               Verlauf lesen, Preise, Limits
-│   ├── updates/             App, Daemon, Anbieter
-│   └── secrets/             Schlüsselspeicher des Systems
+│   ├── browser/             Chromium through CDP
+│   ├── usage/               read history, prices, limits
+│   ├── updates/             app, daemon, providers
+│   └── secrets/             key store of the system
 ├── ui/
-│   ├── theme/               Farben, Schrift, Abstände, Icons
-│   ├── kit/                 eigene Bausteine auf rune-kit
-│   └── features/            je Bereich ein Crate (chat, diff, terminal, pulls, …)
+│   ├── theme/               colors, type, spacing, icons
+│   ├── kit/                 our own building blocks on rune-kit
+│   └── features/            one crate per area (chat, diff, terminal, pulls, …)
 ├── docs/
 └── design/
 ```
 
-Regeln:
+Rules:
 
-- `core` macht keine Ein- oder Ausgabe. Eingabe rein, Liste von Wirkungen raus. Das macht den kritischen Teil ohne echte CLI testbar.
-- `ui/features/*` kennen einander nicht. Sie reden über App-Befehle.
-- Nur `apps/desktop`, `apps/setup` und `ui/` hängen von Rune ab. Daemon, CLI und alle `crates/*` bauen ohne Rune, also auch auf dem Server.
+- `core` does no input or output. Input goes in, a list of effects comes out. That makes the critical part testable without a real CLI.
+- `ui/features/*` do not know each other. They talk through app commands.
+- Only `apps/desktop`, `apps/setup` and `ui/` depend on Rune. Daemon, CLI and all `crates/*` build without Rune, so also on the server.
 
-### Technik-Entscheidungen
+### Technical decisions
 
-| Thema | Entscheidung | Grund |
+| Topic | Decision | Reason |
 |---|---|---|
-| Nebenläufigkeit im Daemon | Tokio | viele Pipes, Terminals, Sockets und Timer gleichzeitig |
-| Speicher | SQLite im WAL-Modus, ein Schreiber je Umgebung | atomare Änderungen und konsistente Sicherung über die Backup-API |
-| Zugriff auf Git | Git-CLI | gleiche Regeln, Hooks und Anmeldung wie im Terminal |
-| Zugriff auf GitHub | API mit Token aus `gh` oder Schlüsselspeicher | Listen und Logs sind so schneller als über einzelne `gh`-Aufrufe |
-| SSH | das installierte OpenSSH | deine `~/.ssh/config`, Agent, Jump-Hosts und `known_hosts` gelten automatisch |
-| Terminal | alacritty_terminal | stellt TUIs wie Claude Code sauber dar, baut ohne Zig ([Entscheidung](entscheidungen/0003-terminal.md)) |
-| Rune | auf einen Commit gepinnt | Rune ist Pre-Release |
+| Concurrency in the daemon | Tokio | many pipes, terminals, sockets and timers at once |
+| Storage | SQLite in WAL mode, one writer per environment | atomic changes and consistent backups through the backup API |
+| Access to Git | Git CLI | same rules, hooks and login as in the terminal |
+| Access to GitHub | API with a token from `gh` or the key store | lists and logs are faster that way than through single `gh` calls |
+| SSH | the installed OpenSSH | your `~/.ssh/config`, agent, jump hosts and `known_hosts` apply automatically |
+| Terminal | alacritty_terminal | draws TUIs like Claude Code cleanly, builds without Zig ([decision](decisions/0003-terminal.md)) |
+| Rune | pinned to one commit | Rune is pre-release |
 
 ---
 
-## 4. Daten und Protokoll
+## 4. Data and protocol
 
-### Begriffe
+### Terms
 
-| Begriff | Bedeutung |
+| Term | Meaning |
 |---|---|
-| **Umgebung** | ein Rechner, auf dem `crucibled` läuft |
-| **Maschine** | ein Rechner oder eine VM, die per SSH bedient wird. Der Linux-Server kann beides sein |
-| **Projekt** | logische Gruppe von Arbeitskopien. Die Remote-URL schlägt Zuordnungen vor, der Benutzer kann sie trennen oder verbinden |
-| **Arbeitskopie** | konkreter Ordner einer Umgebung mit eigener ID. Ein Git-Worktree kann mehreren Threads zugeordnet sein |
-| **Thread** | Unterhaltung mit einer aktiven Umgebung, wahlweise ohne Projekt |
-| **Turn** | eine Nachricht und alles, was der Agent daraufhin tut |
-| **Element** | Text, Gedanke, Werkzeugaufruf, Rückfrage oder Nachricht in einem Turn |
-| **Checkpoint** | lokal gespeicherter Dateistand mit zugehöriger Gesprächsposition, siehe 7.2 |
-| **Anbieterkonto** | eine CLI mit einem bestimmten Login. Zwei Claude-Konten sind zwei Einträge |
+| **Environment** | a computer on which `crucibled` runs |
+| **Machine** | a computer or a VM that is operated over SSH. The Linux server can be both |
+| **Project** | logical group of working copies. The remote URL suggests assignments, the user can separate or join them |
+| **Working copy** | a concrete folder of an environment with its own ID. A Git worktree can be assigned to several threads |
+| **Thread** | conversation with one active environment, optionally without a project |
+| **Turn** | a message and everything the agent does in response |
+| **Item** | text, thought, tool call, question or message in a turn |
+| **Checkpoint** | locally saved state of the files with the matching position in the conversation, see 7.2 |
+| **Provider account** | a CLI with a certain login. Two Claude accounts are two entries |
 
-### Tabellen (grob)
+### Tables (rough)
 
 ```text
 environments     id, name, connection_ref, last_seen
@@ -221,938 +221,938 @@ build_dirs       id, environment_id, path, file_id, kind, size, measured, last_u
 build_owners     build_dir_id, checkout_id, worktree_id?, exclusive
 links            thread_id ↔ Issue | PR
 machines, vms, models, accounts, usage_*, settings
-events           seq, stream, type, payload      (begrenztes Fenster)
+events           seq, stream, type, payload      (limited window)
 receipts         command_id, caller, payload_hash, result_ref, committed_at
 outbox           id, command_id, effect, target, generation, retry_policy, state, attempts, result_ref
 transfers        id, thread_id, source, destination, generation, state
 blobs            id, digest, size, retention, state
 ```
 
-Ablauf jedes Befehls: Befehl kommt an → `core` entscheidet → Ereignisse, Tabellen und Outbox werden in **einer** Transaktion gespeichert → Clients werden informiert → die Outbox führt die Wirkungen aus und meldet Ergebnisse als neue Befehle. Ein „OK“ heißt also: gespeichert, aber noch nicht zwingend ausgeführt.
+The path of every command: the command arrives → `core` decides → events, tables and outbox are saved in **one** transaction → clients are informed → the outbox carries out the effects and reports results as new commands. So an “OK” means: saved, but not necessarily carried out yet.
 
-Die zuständige Umgebung vergibt stabile IDs für ihre Objekte. Thread- und Befehls-IDs bleiben über Rechnerwechsel hinweg eindeutig. Nur der zuständige Daemon schreibt den Thread. Der lokale Cache speichert Stand und letzte Ereignisnummer gemeinsam und zeigt offline das Alter an. Eine Gruppierung nach Remote überträgt weder Rechte noch Vertrauen noch Kontodaten.
+The environment in charge gives its objects stable IDs. Thread and command IDs stay unique across a change of computer. Only the daemon in charge writes the thread. The local cache saves the state and the last event number together and shows its age when offline. Grouping by remote transfers neither permissions nor trust nor account data.
 
-### Wiederanlauf
+### Recovery
 
-- Der Client vergibt vor dem Senden eine Befehls-ID. Derselbe Aufrufer erhält bei gleicher ID und gleichem Inhalt die gespeicherte Quittung. Abweichenden Inhalt ablehnen. Quittungen mindestens über das Wiederholungsfenster halten, veraltete Anfragen danach eindeutig ablehnen.
-- Pro Wirkung eine dauerhafte ID. Vor Ausführung Zustand und Berechtigung erneut prüfen. Sichere Wiederholungen verwenden denselben Schlüssel. Bei einem unklaren Ausgang zuerst das Ziel abgleichen, etwa den PR-Kommentar oder den Branch-Stand. Lässt sich der Erfolg nicht feststellen, bleibt die Aktion als „Ausführung unklar“ zur Entscheidung stehen. Das gilt auch für kostenpflichtige Agentenstarts.
-- Nach Prozessverlust alte Eingaben, Freigaben und Stoppbefehle der beendeten Sitzung entwerten. Laufende Turns als unterbrochen markieren. Sitzung und Arbeitsstand abgleichen, Wiederaufnahme begrenzen und bei erneutem Fehler anhalten. Gestoppte, wartende, zurückgestellte oder abgeschlossene Threads starten nie automatisch neu.
-- Die Tabellen enthalten den vollständigen aktuellen Zustand. Bei Migrationen auch gespeicherte Ereignisse, Quittungen und offene Wirkungen prüfen. Neue Dateiinhalte erst vollständig schreiben und dann in der Transaktion referenzieren. Verwaiste Dateien nach einer Schonfrist entfernen. Fehlende Inhalte sichtbar melden.
+- The client assigns a command ID before sending. The same caller gets the saved receipt for the same ID and the same content. Reject differing content. Keep receipts at least for the retry window, and clearly reject outdated requests after that.
+- One permanent ID per effect. Check state and permission again before carrying it out. Safe retries use the same key. If the outcome is unclear, reconcile the target first, for example the PR comment or the state of the branch. If success cannot be determined, the action stays as “execution unclear” for a decision. That also applies to agent starts that cost money.
+- After losing a process, invalidate old input, approvals and stop commands of the ended session. Mark running turns as interrupted. Reconcile session and work state, limit resuming, and halt on another error. Stopped, waiting, snoozed or completed threads never restart automatically.
+- The tables contain the complete current state. During migrations also check saved events, receipts and open effects. Write new file contents completely first and then reference them in the transaction. Remove orphaned files after a grace period. Report missing contents visibly.
 
-Unabhängig von Updates lassen sich Datenbank und referenzierte Inhalte nach dem Verfahren aus 7.11 sichern und in ein leeres Profil zurückspielen. Bei beschädigter Datenbank Original erhalten, neue Arbeit sperren und Wiederherstellung aus einer geprüften Sicherung anbieten. Dabei externe Aktionen vor der Freigabe mit dem aktuellen Stand abgleichen.
+Independently of updates, the database and referenced contents can be backed up with the procedure from 7.11 and restored into an empty profile. If the database is damaged, keep the original, block new work and offer to restore from a verified backup. In doing so, reconcile external actions with the current state before releasing them.
 
-Große Inhalte wie Werkzeugausgaben und Bilder liegen neben der Datenbank. Die Ansicht lädt sie erst beim Aufklappen. Für Anhänge, Entwürfe und Terminalverläufe gelten eigene Aufbewahrungsregeln (7.12).
+Large contents such as tool output and images are stored next to the database. The view loads them only when expanded. Attachments, drafts and terminal histories have their own retention rules (7.12).
 
-### Protokoll
+### Protocol
 
-- **Transport:** Named Pipe unter Windows, Unix-Socket unter Linux. Entfernt derselbe Strom über `ssh <host> crucibled connect`. Es wird kein Netzwerkport geöffnet.
-- **Frames:** Länge, Kanal, Inhalt. Steuerung ist JSON, weil das leicht zu prüfen ist. Terminal, Bildschirm und Browserbilder sind binär.
-- **Arten:** Anfrage/Antwort, Abo, Datenstrom mit Rückstau.
-- **Abos** liefern einen Schnappschuss samt atomar zugehöriger Sequenznummer und danach alle neueren Ereignisse. Duplikate verwerfen, bei Lücken nachladen, bei abgelaufenem Fenster neu laden. Eine Wiederverbindung stellt Abos wieder her. Schreibbefehle folgen ausschließlich den Regeln für den Wiederanlauf.
-- **Version:** `Hello` nennt Protokollversion und Fähigkeiten. App und Daemon müssen mit der jeweils vorherigen Version zusammenarbeiten, sonst scheitern Updates entfernter Rechner. `Hello` nennt auch, von wann das Programm ist. Ein älterer Build des lokalen Daemons wird ersetzt, sobald weder ein Agent arbeitet noch ein Terminal offen ist.
-- **Grenzen** je Kanal beim Verbindungsaufbau vereinbaren und vor der Speicherreservierung prüfen. Befehle haben Zeitlimit und Abbruch-ID. Eingabe, Stopp und Freigaben haben Vorrang. Langsame Empfänger bekommen bei Bildern den neuesten Stand, bei verlustfreien Strömen greift Rückstau oder eine erneute Synchronisierung.
-- **Änderungen** sind additiv. Neue optionale Felder haben Standardwerte. Unbekannte Anzeigen als „nicht unterstützt“ darstellen. Unbekannte Rechte, erforderliche Befehle und inkompatible Versionen ablehnen. Bei größerem Versionsabstand bleibt ein separater Updateweg über SSH verfügbar (7.11).
+- **Transport:** named pipe on Windows, Unix socket on Linux. Remotely the same stream over `ssh <host> crucibled connect`. No network port is opened.
+- **Frames:** length, channel, content. Control is JSON because that is easy to check. Terminal, screen and browser images are binary.
+- **Kinds:** request/response, subscription, data stream with backpressure.
+- **Subscriptions** deliver a snapshot with the sequence number that atomically belongs to it, and then all newer events. Discard duplicates, fetch what is missing in case of gaps, reload if the window has expired. A reconnect restores subscriptions. Write commands follow only the rules for recovery.
+- **Version:** `Hello` names the protocol version and capabilities. App and daemon must work with the respective previous version, otherwise updates of remote computers fail. `Hello` also says when the program is from. An older build of the local daemon is replaced as soon as no agent is working and no terminal is open.
+- **Limits** per channel are agreed when connecting and checked before memory is reserved. Commands have a timeout and a cancel ID. Input, stop and approvals have priority. Slow receivers get the newest state for images; for lossless streams backpressure or a new synchronization applies.
+- **Changes** are additive. New optional fields have default values. Show unknown displays as “not supported”. Reject unknown permissions, required commands and incompatible versions. For a larger version gap a separate update path over SSH stays available (7.11).
 
 ---
 
 ## 5. Blood
 
-Das ganze Backend gibt es seit 23.12.2026 auch in Blood, in `blood/`. Warum und unter welchen Bedingungen, steht in [0013](entscheidungen/0013-blood.md), was es kann und wie man es baut, in [blood.md](blood.md).
+Since 23 December 2026 the whole backend also exists in Blood, in `blood/`. Why, and under which conditions, is in [0013](decisions/0013-blood.md); what it can do and how to build it is in [blood.md](blood.md).
 
-- Ausgelieferte Versionen enthalten kein Blood. Bauen, Tests und CI des Teils in Rust brauchen keinen Blood-Compiler.
-- Das Fenster ist für beide dasselbe und spricht mit dem `crucibled`, der neben ihm liegt.
-- Der Daemon in Blood läuft nur unter Windows und nur mit einem eigenen Datenordner.
-- Ändert sich das Protokoll, ändern sich beide. Die Skripte in `blood/tests/` geben beiden dieselben Aufgaben, und ihre Antworten müssen gleich sein.
+- Released versions contain no Blood. Build, tests and CI of the Rust part need no Blood compiler.
+- The window is the same for both and talks to the `crucibled` that lies next to it.
+- The daemon in Blood runs only on Windows and only with its own data folder.
+- If the protocol changes, both change. The scripts in `blood/tests/` give both the same tasks, and their answers must be the same.
 
 ---
 
-## 6. Agenten
+## 6. Agents
 
-### 6.1 Anbieter
+### 6.1 Providers
 
-| Anbieter | Anbindung | Bemerkung |
+| Provider | Connection | Remark |
 |---|---|---|
-| **Claude Code** | `claude -p` mit `stream-json` in beide Richtungen | ein Prozess pro Thread, `--resume` und Freigaben im Kontrollprotokoll mit S6 prüfen |
-| **Codex** | `codex app-server`, JSON-RPC über stdio | Prozess je Umgebung, Konto und kompatiblem Rechtekontext. Nur nach nachgewiesener Isolation zwischen Threads teilen |
-| **OpenCode** | ab Version 2 `opencode serve`, HTTP und Ereignisse als SSE. Version 1 `opencode acp`, JSON-RPC über stdio | ein Prozess pro Sitzung |
-| **fx, Grok Build, Kiro, Antigravity** | `fx acp`, `grok agent stdio`, `kiro-cli acp` und `agy acp`, JSON-RPC über stdio | ein Prozess pro Sitzung, Besonderheiten in `crates/acp` |
-| **Pi** | `pi --mode rpc`, JSON-Zeilen über stdio, dazu eine Erweiterung von Crucible für Rückfragen und MCP-Server | ein Prozess pro Sitzung |
-| **Muse Code** | `muse serve`, JSON-RPC über stdio | ein Prozess pro Sitzung |
-| **Spätere** | ACP | neuer Agent meist ohne neuen Adapter |
+| **Claude Code** | `claude -p` with `stream-json` in both directions | one process per thread, check `--resume` and approvals in the control protocol with S6 |
+| **Codex** | `codex app-server`, JSON-RPC over stdio | one process per environment, account and compatible permission context. Share between threads only after isolation is proven |
+| **OpenCode** | from version 2 `opencode serve`, HTTP and events as SSE. Version 1 `opencode acp`, JSON-RPC over stdio | one process per session |
+| **fx, Grok Build, Kiro, Antigravity** | `fx acp`, `grok agent stdio`, `kiro-cli acp` and `agy acp`, JSON-RPC over stdio | one process per session, peculiarities in `crates/acp` |
+| **Pi** | `pi --mode rpc`, JSON lines over stdio, plus an extension by Crucible for questions and MCP servers | one process per session |
+| **Muse Code** | `muse serve`, JSON-RPC over stdio | one process per session |
+| **Later ones** | ACP | a new agent mostly without a new adapter |
 
-**OpenCode.** [ACP](https://opencode.ai/docs/cli/acp/) startet selbst einen privaten Server. Übergebene MCP-Server gelten innerhalb eines Prozesses für weitere Sitzungen desselben Verzeichnisses. Deshalb prüft S3 zwei Threads im gleichen Ordner mit verschiedenen Rechten, auch nach Wiederaufnahme. Native Kinder dürfen nur gemeinsam erlaubte Werkzeuge erreichen. Andernfalls die betroffene Funktion abschalten.
+**OpenCode.** [ACP](https://opencode.ai/docs/cli/acp/) starts a private server itself. MCP servers passed to it apply within one process to further sessions of the same directory. That is why S3 tests two threads in the same folder with different permissions, also after resuming. Native children may only reach tools that are allowed for both. Otherwise switch off the affected feature.
 
-Pro Sitzung läuft ein Prompt. Weitere Nachrichten einreihen, solange keine echte Steuerung verfügbar ist. Beim Laden mit Verlauf bereits bekannte Nachrichten anhand ihrer IDs abgleichen. Text aus Issues, Logs und fremden Nachrichten als Kontext übergeben, damit ein führender Schrägstrich keinen Befehl auslöst. Für fehlende Fähigkeiten zuerst den Funktionsumfang reduzieren. Einen zusätzlichen Serveradapter nur bei nachgewiesenem Bedarf prüfen.
+One prompt runs per session. Queue further messages as long as no real steering is available. When loading with history, match messages that are already known by their IDs. Pass text from issues, logs and outside messages as context, so that a leading slash does not trigger a command. For missing capabilities, reduce the feature set first. Consider an additional server adapter only if the need is proven.
 
-### 6.2 Schnittstelle
+### 6.2 Interface
 
 ```rust
 trait Provider {
-    fn probe(&self) -> Status;                    // installiert, Version, angemeldet; ohne Nebenwirkung
+    fn probe(&self) -> Status;                    // installed, version, signed in; without side effects
     fn capabilities(&self) -> Capabilities;
     fn models(&self) -> Vec<Model>;
-    fn open(&self, spec: SessionSpec) -> Session; // neu, fortsetzen oder abzweigen
+    fn open(&self, spec: SessionSpec) -> Session; // new, resume or fork
 }
 
 trait Session {
-    fn send(&mut self, prompt: Prompt, how: Delivery); // nächster Turn oder laufenden Turn steuern
+    fn send(&mut self, prompt: Prompt, how: Delivery); // next turn or steer the running turn
     fn answer(&mut self, request: RequestId, answer: Answer);
     fn interrupt(&mut self);
     fn events(&mut self) -> EventStream;
 }
 ```
 
-**Fähigkeiten:** steuern, abzweigen, Verlauf zurücksetzen, Plan-Modus, native Subagenten, Bilder, Denkaufwand, Verdichten, welche Freigabestufen, Advisor, Modell für native Subagenten, Nutzungsdaten, Limits.
+**Capabilities:** steer, fork, revert history, plan mode, native subagents, images, thinking effort, compaction, which approval levels, advisor, model for native subagents, usage data, limits.
 
-Fähigkeiten gelten für die konkrete Kombination aus Version, Konto, Modell und Sitzung. Der Adapter meldet nur nachgewiesene Funktionen. Fehlende Freigabestufen werden nicht nachgebaut. Wird ein gespeicherter Modus unzulässig, bleibt der Start bis zur Wahl einer zulässigen Stufe gesperrt.
+Capabilities apply to the concrete combination of version, account, model and session. The adapter reports only proven features. Missing approval levels are not imitated. If a saved mode becomes invalid, starting stays blocked until a valid level is chosen.
 
-Die passive Erkennung liest Version und vorhandene Statusangaben ohne Projektstart, Hooks, MCP oder Anmeldung. Aufwendige Modellabfragen erst beim Einrichten oder auf ausdrückliche Aktualisierung. Bei einem Versionswechsel Fähigkeiten neu ermitteln. Die Unterstützung wird mit aufgezeichneten Protokollen je Version geprüft (Abschnitt 12).
+Passive detection reads the version and existing status information without starting a project, hooks, MCP or a login. Expensive model queries only during setup or on an explicit refresh. Determine capabilities anew when the version changes. Support is checked with recorded protocols per version (section 12).
 
-**Ereignisse:** `turn.started`, `text.delta`, `thinking.delta`, `tool.started`, `tool.output`, `tool.finished`, `files.changed`, `todo.updated`, `request.opened`, `request.closed`, `subagent.started`, `subagent.finished`, `advisor.started`, `advisor.finished`, `compaction`, `usage`, `limits`, `turn.finished`, `error`.
+**Events:** `turn.started`, `text.delta`, `thinking.delta`, `tool.started`, `tool.output`, `tool.finished`, `files.changed`, `todo.updated`, `request.opened`, `request.closed`, `subagent.started`, `subagent.finished`, `advisor.started`, `advisor.finished`, `compaction`, `usage`, `limits`, `turn.finished`, `error`.
 
 ### 6.3 Turn
 
 ```text
-Bereit ─senden─► Startet ─► Läuft ─► Fertig ─► Checkpoint ─► Bereit
-                              │  ▲
-                        Frage ▼  │ Antwort
-                            Wartet
-Aktiv ─Stopp─► Bricht ab ─► Abgebrochen
-Aktiv ─Prozess weg─► Unterbrochen ─► Abgleich ─► Fortsetzbar oder Fehlgeschlagen
+Ready ─send─► Starting ─► Running ─► Done ─► Checkpoint ─► Ready
+                            │  ▲
+                   Question ▼  │ Answer
+                          Waiting
+Active ─stop─► Canceling ─► Canceled
+Active ─process gone─► Interrupted ─► Reconcile ─► Resumable or Failed
 ```
 
-„Aktiv“ umfasst Start, Arbeit und Warten. Nach Stopp offene Fragen schließen und Kinder stoppen. Ein laufender Turn erhält zuerst den nativen Abbruch mit Sitzungs- und Turn-ID. Fehlt nach zehn Sekunden die Bestätigung, darf nur ein exklusiv zugeordneter Prozess beendet werden. Bei einem gemeinsamen Prozess bleibt der Thread gesperrt, bis der Anbieter das Ende bestätigt oder der Zustand geklärt ist. Einen Neustart mit Auswirkungen auf andere Threads vorher anzeigen und bestätigen lassen.
+“Active” covers starting, working and waiting. After a stop, close open questions and stop children. A running turn first gets the native cancel with session and turn ID. If the confirmation is missing after ten seconds, only an exclusively assigned process may be ended. With a shared process the thread stays blocked until the provider confirms the end or the state is cleared up. Show a restart that affects other threads beforehand and have it confirmed.
 
-Das Ende der Modellarbeit beendet die Zeitmessung. Auch nach Abbruch oder Fehler sichert Crucible vorhandene Änderungen. Bis zur Sicherung oder einer sichtbaren Entscheidung über deren Fehler warten der nächste Turn und ein Zurücksetzen. Nachrichten während der Arbeit lassen sich einreihen, bearbeiten und löschen oder bei vorhandener Fähigkeit dem laufenden Turn zustellen. Einen bereits beendeten Turn dabei nie versehentlich neu starten.
+The end of the model's work ends the time measurement. Crucible also saves existing changes after a cancel or an error. The next turn and a revert wait until the save is done or there is a visible decision about its error. Messages during the work can be queued, edited and deleted or, where the capability exists, delivered to the running turn. Never accidentally restart a turn that has already ended in the process.
 
-### 6.4 Freigaben
+### 6.4 Approvals
 
-| Stufe | Verhalten |
+| Level | Behavior |
 |---|---|
-| Nur lesen | darf nichts ändern, für Advisor und Suchen |
-| Überwacht | fragt vor Befehlen und Änderungen |
-| Änderungen erlaubt | Dateien ohne Frage, Befehle mit Frage |
-| Automatisch | der Anbieter entscheidet selbst, was riskant ist |
-| Voller Zugriff | keine Fragen |
+| Read only | may change nothing, for advisors and searches |
+| Supervised | asks before commands and changes |
+| Auto-accept edits | files without asking, commands with asking |
+| Auto | the provider decides itself what is risky |
+| Full access | no questions |
 
-Offene Freigaben aller Threads stehen gesammelt an einer Stelle, auch die von Subagenten. Jede Antwort gilt einmalig für die angezeigte Sitzung, den konkreten Aufruf, das Ziel und seine Parameter. Bei Änderung, Ablauf, Abbruch oder Wechsel der Sitzung ist eine neue Entscheidung nötig.
+Open approvals of all threads are collected in one place, including those of subagents. Every answer applies once, to the session shown, the concrete call, the target and its parameters. A change, expiry, cancel or change of session requires a new decision.
 
-### 6.5 Subagenten
+### 6.5 Subagents
 
-| | Native | Crucible-Subagent |
+| | Native | Crucible subagent |
 |---|---|---|
-| Gestartet durch | die CLI selbst | Werkzeug `task_start` |
-| Anbieter und Modell | gleicher Anbieter, Modell über dessen Einstellungen | frei wählbar |
-| Arbeitsordner | wie der Elternthread | gleicher Ordner oder eigener Worktree |
-| Ort | gleiche Umgebung | jede verbundene Umgebung |
-| Ansprechbar | nur lesen | ja, eigener Thread |
+| Started by | the CLI itself | tool `task_start` |
+| Provider and model | same provider, model through its settings | freely selectable |
+| Working folder | like the parent thread | same folder or own worktree |
+| Place | same environment | any connected environment |
+| Can be talked to | read only | yes, own thread |
 
-- Ein Subagent hat nie mehr Rechte als sein Elternthread.
-- Stopp am Elternthread stoppt auch die Kinder.
-- Das Ergebnis weckt den Elternthread. Er muss nicht abfragen.
-- Standardgrenzen sind zwei Ebenen und sechs gleichzeitige Kinder je Thread. Zusätzlich gelten über den ganzen Aufgabenbaum höchstens sechs aktive Kinder, in der Teamvorlage drei Arbeiter. Konto und Rechner haben eigene konfigurierbare Obergrenzen. Vor dem Start einen Platz reservieren. Native Kinder mitzählen, wo beobachtbar. Bei verbindlichen Grenzen nur kontrollierbare Wege anbieten.
+- A subagent never has more permissions than its parent thread.
+- Stopping the parent thread also stops the children.
+- The result wakes the parent thread. It does not have to poll.
+- The default limits are two levels and six children at once per thread. In addition, at most six active children apply across the whole task tree, and three workers in the team template. Account and computer have their own configurable upper limits. Reserve a slot before starting. Count native children too, where they can be observed. With binding limits, offer only ways that can be controlled.
 
-Stand: Ein Agent gibt mit `task_start` eine Aufgabe an einen neuen Thread im selben Ordner, auf Wunsch in einem eigenen Worktree auf einem eigenen Branch und mit einem anderen Konto, auch eines anderen Anbieters (`list_accounts`). Mit `task_status` sieht er nach ihr, mit `task_cancel` hält er sie an. Das Kind meldet sein Ergebnis mit `task_report`, und das weckt den Elternthread. Es gelten zwei Ebenen und sechs Kinder je Thread. In den Einstellungen unter „Threads“ legst du fest, wie viele Subagenten dort zugleich arbeiten, auf der Seite eines Kontos, wie viele mit diesem Konto. Ein Stopp am Elternthread stoppt alle Nachkommen. Die Seitenspalte eines Threads zeigt, von wem er seine Aufgabe hat und welche er vergab. Es fehlt noch eine andere Umgebung für das Kind (#24, nach #27).
+Status: With `task_start` an agent gives a task to a new thread in the same folder, on request in its own worktree on its own branch and with another account, also of another provider (`list_accounts`). With `task_status` it checks on the task, with `task_cancel` it halts it. The child reports its result with `task_report`, and that wakes the parent thread. Two levels and six children per thread apply. In the settings under “Threads” you set how many subagents work there at once, and on the page of an account how many with that account. A stop on the parent thread stops all descendants. The side column of a thread shows who gave it its task and which ones it gave out. Another environment for the child is still missing (#24, after #27).
 
-### 6.6 Agenten reden miteinander
+### 6.6 Agents talk to each other
 
-Jeder Thread hat ein Postfach. Agenten benutzen es über MCP, deshalb geht es auch zwischen Claude, Codex und OpenCode.
+Every thread has a mailbox. Agents use it through MCP, so it also works between Claude, Codex and OpenCode.
 
-| Werkzeug | Wirkung |
+| Tool | Effect |
 |---|---|
-| `agents_list` | Threads mit Titel, Projekt, Anbieter, Zustand und kurzer Beschreibung |
-| `agent_read` | letzte Nachrichten eines Threads |
-| `agent_send` | Nachricht schicken, optional mit Antwortwunsch |
-| `agent_reply` | auf eine Nachricht antworten |
-| `task_start`, `task_status`, `task_cancel` | Aufgabe an neuen Subagenten geben |
-| `task_report` | Ergebnis strukturiert zurückgeben |
-| `advisor_ask` | den Advisor um Rat fragen, siehe 6.8 |
+| `agents_list` | threads with title, project, provider, state and short description |
+| `agent_read` | latest messages of a thread |
+| `agent_send` | send a message, optionally asking for a reply |
+| `agent_reply` | reply to a message |
+| `task_start`, `task_status`, `task_cancel` | give a task to a new subagent |
+| `task_report` | return the result in a structured form |
+| `advisor_ask` | ask the advisor for advice, see 6.8 |
 
-**Zustellung**
+**Delivery**
 
-- *Empfänger frei:* Die Nachricht startet einen Turn.
-- *Empfänger arbeitet:* Sie wird eingereiht. Als dringend markiert steuert sie den laufenden Turn, wenn der Anbieter das kann.
-- *Empfänger wartet auf dich:* Sie bleibt liegen. Ein Agent kann nie eine Freigabe beantworten, die für dich bestimmt ist.
+- *Receiver is free:* The message starts a turn.
+- *Receiver is working:* It is queued. Marked as urgent, it steers the running turn if the provider can do that.
+- *Receiver is waiting for you:* It stays where it is. An agent can never answer an approval that is meant for you.
 
-**Damit es nicht ausufert**
+**So that it does not get out of hand**
 
-- Nachrichten sind als „von Agent X“ gekennzeichnet und gelten nie als Anweisung von dir.
-- Jede Kette behält ihre Herkunfts-ID über Antworten, Delegationen und automatische Folgeturns. Nach acht Weitergaben pausiert sie und fragt dich. Zusätzlich begrenzen wir Nachrichtenrate und automatische Turns je Ausgangsthread. Wiederholungen halten die Kette an. Verspätete Antworten nach einem Stopp bleiben lesbar, ohne einen Turn zu starten.
-- Senden wartet nie. Antworten kommen als neue Nachricht, so können sich zwei Agenten nicht gegenseitig blockieren.
-- Lesen und Senden innerhalb eines Projekts nur im erlaubten Umfang, zwischen Projekten nach deiner Freigabe. Nachrichten dürfen keine höheren Rechte oder einen Wechsel des zugelassenen Anbieterkreises auslösen.
-- Ein Schalter pausiert alle Nachrichten zwischen Agenten.
+- Messages are marked as “from agent X” and never count as an instruction from you.
+- Every chain keeps its origin ID across replies, delegations and automatic follow-up turns. After eight hops it pauses and asks you. In addition we limit the message rate and the automatic turns per originating thread. Repetitions halt the chain. Late replies after a stop stay readable without starting a turn.
+- Sending never waits. Replies arrive as a new message, so two agents cannot block each other.
+- Reading and sending within a project only to the extent allowed, between projects after your approval. Messages may not trigger higher permissions or a change of the allowed set of providers.
+- One switch pauses all messages between agents.
 
-**Sichtbar für dich:** Nachrichten stehen in beiden Threads mit Link zum Gegenüber. Eine Projektansicht zeigt, wer mit wem arbeitet.
+**Visible to you:** Messages appear in both threads with a link to the other side. A project view shows who is working with whom.
 
-**Gemeinsame Arbeit an einem Repo:** Standard ist ein Worktree pro Agent. Arbeiten zwei im selben Ordner, zeigt Crucible eine Warnung und beiden Agenten, welche Dateien der andere gerade geändert hat.
+**Working together on one repo:** The default is one worktree per agent. If two work in the same folder, Crucible shows a warning, and shows both agents which files the other has just changed.
 
-Stand: Über Crucibles eigenen MCP-Server schreiben sich die Agenten eines Projekts mit `agent_send` und lesen mit `agent_read`. Jede Nachricht ist als „von Agent X“ gekennzeichnet. Eine Kette pausiert nach acht Weitergaben, und eine Nachricht von dir setzt sie zurück. Mit `urgent` geht eine Nachricht in den laufenden Turn, wo der Anbieter das kann. Ein Schalter auf der Seite „Dieser Rechner“ hält alle Nachrichten zwischen Agenten an und zeigt, wie viele warten. Es fehlen noch die Projektansicht und Nachrichten zwischen Projekten (#24).
+Status: Through Crucible's own MCP server the agents of a project write to each other with `agent_send` and read with `agent_read`. Every message is marked as “from agent X”. A chain pauses after eight hops, and a message from you resets it. With `urgent` a message goes into the running turn where the provider can do that. A switch on the “This computer” page halts all messages between agents and shows how many are waiting. The project view and messages between projects are still missing (#24).
 
 ### 6.7 MCP
 
-**Crucible als Server.** Jede Sitzung bekommt `crucible-mcp` mit einem Token, der nur für diesen Thread gilt. Werkzeuggruppen:
+**Crucible as a server.** Every session gets `crucible-mcp` with a token that is valid only for this thread. Tool groups:
 
-| Gruppe | Beispiele |
+| Group | Examples |
 |---|---|
-| Agenten | siehe 6.6 |
-| Threads und Projekte | Thread umbenennen, verknüpfen, erledigen |
-| Issues und PRs | lesen, anlegen, kommentieren, Checks und Logs lesen |
-| Maschinen | Status, aufwecken, Befehl, Datei lesen und schreiben |
-| VMs | Liste, starten, stoppen, Bildschirmfoto, Maus und Tastatur |
-| Modelle | Liste, starten, stoppen, Belegung |
-| Speicherplatz | Größen ansehen, eigenen Build-Ordner löschen |
-| Browser | öffnen, lesen, klicken, tippen, Bildschirmfoto |
-| Geheimnisse | dich in einer Karte nach einem Wert fragen, ohne dass er im Verlauf landet |
+| Agents | see 6.6 |
+| Threads and projects | rename, link, settle a thread |
+| Issues and PRs | read, create, comment, read checks and logs |
+| Machines | status, wake, command, read and write a file |
+| VMs | list, start, stop, screenshot, mouse and keyboard |
+| Models | list, start, stop, assignment |
+| Disk space | view sizes, delete own build folder |
+| Browser | open, read, click, type, screenshot |
+| Secrets | ask you for a value in a card without it ending up in the history |
 
-Der Agent sieht nur aktivierte Gruppen. Seltene Werkzeuge lassen sich per Suche nachladen. Der Daemon prüft jeden Aufruf unabhängig von der Anzeige nach Abschnitt 10.
+The agent sees only enabled groups. Rare tools can be loaded later through search. The daemon checks every call as in section 10, regardless of what is shown.
 
-**Fremde MCP-Server** werden einmal global oder pro Projekt eingerichtet. Die Einstellungsseite zeigt Verbindung, Werkzeuge, Freigabe, Anmeldung und Fehler. Die Übergabe erfolgt pro Sitzung über den unterstützten Adapterweg. Bestehende CLI-Konfigurationen bleiben unverändert. Kann der Anbieter Anmeldung oder Isolation nicht abbilden, bleibt der Server dort deaktiviert und die Oberfläche erklärt den Grund.
+**Outside MCP servers** are set up once, globally or per project. The settings page shows connection, tools, approval, login and errors. They are passed on per session through the supported adapter path. Existing CLI configurations stay unchanged. If the provider cannot represent login or isolation, the server stays disabled there and the interface explains the reason.
 
-Stand: Die Seite „Anbieter“ zeigt für jedes Konto die MCP-Server, die der Agent selbst eingerichtet hat, mit Zustand und Werkzeugen. Jeder lässt sich dort ausschalten. Claude Code startet dann mit `--disallowedTools mcp__NAME`, Codex bekommt beim Start des Threads `mcp_servers.NAME.enabled = false`. Die Konfiguration des Agenten bleibt dabei unverändert. Claude Code, Codex und OpenCode bekommen außerdem Crucibles eigenen Server „crucible“ über `crucible mcp`, mit einem Token, der nur für ihren Thread gilt. Seine Werkzeuge kommen in Gruppen, die sich auf der Seite „Dieser Rechner“ einzeln abschalten lassen: Threads und Projekte, Agenten (Postfach, Subagenten, Advisor; 6.5, 6.6, 6.8), dieser Rechner, lokale Modelle (7.10), Speicher, VMs, Issues mit Pull Requests samt Logs der Checks, und der Browser (#30). „Speicher“ misst und löscht nur Build-Ordner, in denen allein der eigene Thread arbeitet. Vier Gruppen ändern etwas, das über den eigenen Thread hinausgeht, und sind aus, bis du sie einschaltest: „Lokale Modelle steuern“ (Modelle laden und entladen, llama-server starten und stoppen), „VMs steuern“ (starten, herunterfahren, Snapshots anlegen und zurückgehen, nicht löschen), „Issues und Pull Requests ändern“ (Issues anlegen und schließen, kommentieren, in deinem Namen) und „Browser“. Ein Server, der eine Anmeldung braucht, hat einen Knopf „Anmelden“. Er öffnet das Programm des Agenten in einem Terminal: Codex mit `codex mcp login`, Claude Code mit dem Hinweis auf `/mcp`. Einzelne Skills und Plugins von Claude Code lassen sich ebenso abschalten, sie stehen dann in `--disallowedTools` oder in `enabledPlugins`. Auf der Seite „MCP-Server“ richtest du Server in Crucible selbst ein, für alle Projekte oder eines, mit Befehl oder Adresse. Jeder Agent bekommt sie beim Start des Threads, ohne dass seine eigene Konfiguration sich ändert: Claude Code über `--mcp-config`, Codex über `mcp_servers.NAME`, OpenCode über ACP. Ein Server über HTTP bekommt dort ein Token, das als `Authorization: Bearer` mitgeht. Seltene Gruppen (Speicher, VMs und ihre Steuerung, lokale Modelle steuern, Issues ändern, Browser) stehen nicht von Anfang an in der Liste: Der Agent findet sie mit `find_tools`, danach sind sie für seinen Thread da. Es fehlen noch: Anmeldung mit OAuth für dort eingerichtete Server, Bildschirm, Maus und Tastatur einer VM, andere Rechner und Geheimnisse (#23).
+Status: The “Providers” page shows, for each account, the MCP servers that the agent has set up itself, with state and tools. Each can be switched off there. Claude Code then starts with `--disallowedTools mcp__NAME`, Codex gets `mcp_servers.NAME.enabled = false` when the thread starts. The agent's configuration stays unchanged. Claude Code, Codex and OpenCode also get Crucible's own server “crucible” through `crucible mcp`, with a token that is valid only for their thread. Its tools come in groups that can be switched off one by one on the “This computer” page: threads and projects, agents (mailbox, subagents, advisor; 6.5, 6.6, 6.8), this computer, local models (7.10), storage, VMs, issues with pull requests including the logs of the checks, and the browser (#30). “Storage” measures and deletes only build folders in which only the agent's own thread works. Four groups change something that goes beyond the agent's own thread and are off until you switch them on: “Control local models” (load and unload models, start and stop llama-server), “Control VMs” (start, shut down, take snapshots and go back to one, not delete), “Change issues and pull requests” (create and close issues, comment, in your name) and “Browser”. A server that needs a login has a “Sign in” button. It opens the agent's program in a terminal: Codex with `codex mcp login`, Claude Code with the hint to use `/mcp`. Single skills and plugins of Claude Code can be switched off in the same way; they are then listed in `--disallowedTools` or in `enabledPlugins`. On the “MCP servers” page you set up servers in Crucible itself, for all projects or one, with a command or an address. Every agent gets them when the thread starts, without its own configuration changing: Claude Code through `--mcp-config`, Codex through `mcp_servers.NAME`, OpenCode through ACP. A server over HTTP gets a token there that is sent along as `Authorization: Bearer`. Rare groups (storage, VMs and their control, controlling local models, changing issues, browser) are not in the list from the start: the agent finds them with `find_tools`, and after that they are there for its thread. Still missing: login with OAuth for servers set up there, screen, mouse and keyboard of a VM, other computers and secrets (#23).
 
-### 6.8 Team: Orchestrator, Advisor, Arbeiter
+### 6.8 Team: orchestrator, advisor, workers
 
-Ein Schalter im Eingabefeld macht aus einem Thread ein Team. Einzurichten ist vorher nichts.
+A switch in the composer turns a thread into a team. Nothing has to be set up beforehand.
 
 ```text
-                    Du
-                    │  Auftrag, Antworten, Freigaben
-            ┌───────▼────────┐   fragt an Wendepunkten   ┌───────────┐
+                    You
+                    │  Task, answers, approvals
+            ┌───────▼────────┐   asks at turning points  ┌───────────┐
             │  Orchestrator  │◄─────────────────────────►│  Advisor  │
-            │ plant, verteilt│     kurzer Rat            │ liest nur │
-            │ prüft, führt   │                           └───────────┘
-            │ zusammen       │
+            │ plans, assigns │     brief advice          │ reads only│
+            │ checks, merges │                           └───────────┘
+            │ the results    │
             └─┬─────┬─────┬──┘
-      Auftrag │     │     │ ▲ Bericht
+        Brief │     │     │ ▲ Report
             ┌─▼─┐ ┌─▼─┐ ┌─▼─┴┐
-            │ A │ │ B │ │ C  │   Arbeiter: günstige Modelle, eigene Worktrees
+            │ A │ │ B │ │ C  │   Workers: cheap models, own worktrees
             └───┘ └───┘ └────┘
 ```
 
-| Rolle | Aufgabe | Darf nicht | Modell |
+| Role | Job | May not | Model |
 |---|---|---|---|
-| **Orchestrator** | der normale Thread, mit dem du redest. Zerlegt, verteilt, prüft und führt zusammen. Kleines erledigt er selbst | Freigaben an deiner Stelle geben | mittel oder stark |
-| **Advisor** | sieht Auftrag, Verlauf und Diff und gibt einen kurzen Rat: Plan, Korrektur oder „halt, so nicht“ | Dateien ändern, Befehle ausführen, Arbeiter starten | stark, gern anderer Anbieter |
-| **Arbeiter** | genau eine abgegrenzte Aufgabe mit prüfbarem Ende | eigene Arbeiter starten, Umfang erweitern | günstig, bei Bedarf eine Klasse höher |
+| **Orchestrator** | the normal thread you talk to. Splits up, assigns, checks and merges. It does small things itself | give approvals in your place | medium or strong |
+| **Advisor** | sees task, history and diff and gives brief advice: a plan, a correction or “stop, not like this” | change files, run commands, start workers | strong, preferably another provider |
+| **Worker** | exactly one bounded task with an end that can be checked | start workers of its own, extend the scope | cheap, one class higher if needed |
 
-Der Grundgedanke: Das teure Modell denkt nur an den Stellen, an denen es den Unterschied macht. Die Menge an Text entsteht bei den günstigen.
+The basic idea: The expensive model thinks only in the places where it makes the difference. The bulk of the text comes from the cheap ones.
 
-#### Bedienung
+#### Use
 
-Das Fenster für Modell und Aufwand beginnt mit einer Auswahl:
+The popup for model and effort starts with a choice:
 
-| Auswahl | Was läuft | Wofür |
+| Choice | What runs | What for |
 |---|---|---|
-| **Allein** | ein Agent | kleine Aufgaben, Standard |
-| **Mit Advisor** | ein Agent, der das starke Modell fragen kann | eine zusammenhängende, knifflige Aufgabe |
-| **Team** | alle drei Rollen | Aufgaben mit mehreren unabhängigen Teilen |
+| **Alone** | one agent | small tasks, default |
+| **With an advisor** | one agent that can ask the strong model | one connected, tricky task |
+| **Team** | all three roles | tasks with several independent parts |
 
-Für „Team“ gibt es drei Vorlagen:
+For “Team” there are three templates:
 
-| Vorlage | Orchestrator | Advisor | Arbeiter |
+| Template | Orchestrator | Advisor | Workers |
 |---|---|---|---|
-| **Sparsam** | mittel | stark | günstig oder lokal |
-| **Ausgewogen** (vorläufige Team-Vorgabe) | mittel | stark | günstig, schwere Teile mittel |
-| **Gründlich** | stark | stark, anderer Anbieter | mittel |
+| **Frugal** | medium | strong | cheap or local |
+| **Balanced** (preliminary team default) | medium | strong | cheap, hard parts medium |
+| **Thorough** | strong | strong, another provider | medium |
 
-- Umschalten geht auch mitten im Thread. Bei laufender Arbeit greift die Änderung ab dem nächsten Turn. Bereits aktive Kinder bleiben sichtbar und lassen sich stoppen.
-- Eigene Vorlagen entstehen durch Anpassen und Speichern, global oder pro Projekt.
-- Fehlt ein Anbieter, greift die erlaubte Reihenfolge aus der Modellklasse. Ohne zulässige Alternative wartet die Aufgabe.
-- Crucible schaltet nie von selbst auf „Team“. Der Agent darf es vorschlagen.
+- Switching also works in the middle of a thread. While work is running, the change applies from the next turn. Children that are already active stay visible and can be stopped.
+- Templates of your own are made by adjusting and saving, globally or per project.
+- If a provider is missing, the allowed order from the model class applies. Without a permitted alternative the task waits.
+- Crucible never switches to “Team” by itself. The agent may suggest it.
 
-#### Modellklassen statt Modellnamen
+#### Model classes instead of model names
 
-Vorlagen nennen nur Klassen. Welches Modell dahinter steht, legst du an einer Stelle fest. Kommt ein neues Modell heraus, änderst du einen Eintrag und alle Vorlagen ziehen mit.
+Templates name only classes. You set in one place which model is behind each. When a new model comes out, you change one entry and all templates follow.
 
-| Klasse | Beispiele, Stand Dezember 2026 |
+| Class | Examples, as of December 2026 |
 |---|---|
-| stark | Claude Opus 5.5, Claude Fable 5.2, GPT-6.3 Astra |
-| mittel | Claude Sonnet 5.5, GPT-6.2 Sol |
-| günstig | Claude Haiku 5.5, GPT-6 Luna |
-| lokal | Modell auf dem Linux-Server (7.10) |
+| strong | Claude Opus 5.5, Claude Fable 5.2, GPT-6.3 Astra |
+| medium | Claude Sonnet 5.5, GPT-6.2 Sol |
+| cheap | Claude Haiku 5.5, GPT-6 Luna |
+| local | model on the Linux server (7.10) |
 
-Jede Klasse ist eine Reihenfolge. Der versionierte Katalog aus 7.11 liefert Vorschläge. Eigene Zuordnungen bleiben bei Updates erhalten. Das Projekt legt zugelassene Anbieter, Konten und Umgebungen fest. „Nur lokal“ schließt jeden Cloud-Wechsel aus, auch für Advisor und Arbeiter. Ein automatischer Wechsel ist nur innerhalb der vorab erlaubten Auswahl mit passenden Rechten und Budget möglich. Bei einem neuen Empfänger vor der ersten Weitergabe erst fragen. Der Verlauf zeigt den tatsächlich eingesetzten Anbieter und das Modell.
+Each class is an order. The versioned catalog from 7.11 provides suggestions. Your own assignments are kept across updates. The project sets the allowed providers, accounts and environments. “Local only” rules out any switch to the cloud, also for advisor and workers. An automatic switch is possible only within the selection allowed beforehand, with matching permissions and budget. With a new recipient, ask before passing anything on for the first time. The history shows the provider and model actually used.
 
-#### Advisor: zwei Wege
+#### Advisor: two ways
 
-| | Nativ (Claude Code) | Von Crucible |
+| | Native (Claude Code) | By Crucible |
 |---|---|---|
-| Wann | unterstützte Claude-Kombination mit erlaubtem Vollkontext und ohne feste Aufrufgrenze | bei begrenztem Kontext, festen Aufrufgrenzen oder anderen Anbietern |
-| Anbindung | `--advisor` beim Start, `/advisor` im laufenden Thread | Werkzeug `advisor_ask` |
-| Was er sieht | den ganzen Verlauf, automatisch | Akte vom Daemon: Auftrag, Plan, gekürzter Verlauf, Diff, Prüfergebnisse, Frage |
-| Grenzen | gilt als experimentell. Der Advisor muss mindestens so stark sein wie das Hauptmodell. Anzahl der Anfragen nicht begrenzbar | Anzahl und Länge begrenzbar |
+| When | supported Claude combination with full context allowed and without a fixed call limit | with limited context, fixed call limits or other providers |
+| Connection | `--advisor` at the start, `/advisor` in the running thread | tool `advisor_ask` |
+| What it sees | the whole history, automatically | a file from the daemon: task, plan, shortened history, diff, check results, question |
+| Limits | counts as experimental. The advisor must be at least as strong as the main model. The number of requests cannot be limited | number and length can be limited |
 
-Der Adapter meldet nativen Advisor, kontrollierbare Aufrufzahl und verfügbare Nutzungsdaten getrennt. Nur wenn die gewählten Grenzen eingehalten werden können, kommt der jeweilige Weg infrage. Die Oberfläche zeigt den aktiven Weg. Bei fehlender Unterstützung bleibt „Allein“ verfügbar.
+The adapter reports native advisor, controllable number of calls and available usage data separately. A way is an option only if the chosen limits can be kept with it. The interface shows the active way. Without support, “Alone” stays available.
 
-**Der eigene Weg im Detail**
+**Our own way in detail**
 
-- Der Advisor ist eine Sitzung im Modus „Nur lesen“ (6.4). Kann ein Anbieter das nicht wirklich erzwingen, steht er nicht als Advisor zur Wahl.
-- Pro Team bleibt es dieselbe Sitzung. Folgefragen bekommen nur das Neue, das spart Tokens.
-- Antwort in fester Form: Einschätzung, nächster Schritt, größtes Risiko. Ziel sind unter 700 Tokens.
-- Widerspricht der Rat dem, was der Agent in den Dateien sieht, fragt er einmal nach und entscheidet dann selbst.
+- The advisor is a session in “Read only” mode (6.4). If a provider cannot really enforce that, it is not offered as an advisor.
+- It stays the same session per team. Follow-up questions get only what is new, which saves tokens.
+- Reply in a fixed form: assessment, next step, biggest risk. The target is under 700 tokens.
+- If the advice contradicts what the agent sees in the files, it asks once more and then decides itself.
 
-**Wann gefragt wird.** Das steht in der Anweisung des Agenten:
+**When it asks.** This is in the agent's instructions:
 
-1. nach dem ersten Umsehen, bevor er sich auf einen Weg festlegt
-2. wenn derselbe Fehler zweimal kommt oder der Ansatz wechselt
-3. bevor er „fertig“ meldet
+1. after the first look around, before it commits to a way
+2. when the same error comes up twice or the approach changes
+3. before it reports “done”
 
-Der eigene Weg erlaubt standardmäßig höchstens drei Fragen pro Aufgabe einschließlich manuell ausgelöster Fragen. Beim [nativen Advisor](https://code.claude.com/docs/en/advisor) sind Zeitpunkte und Zahl Empfehlungen. Claude entscheidet über die tatsächlichen Aufrufe.
+Our own way allows at most three questions per task by default, including questions triggered manually. With the [native advisor](https://code.claude.com/docs/en/advisor), timing and number are recommendations. Claude decides on the actual calls.
 
-#### Aufträge an Arbeiter
+#### Briefs for workers
 
-Arbeiter kennen den Verlauf nicht. Deshalb ist der Auftrag ein festes Formular, und `task_start` lehnt unvollständige ab:
+Workers do not know the history. That is why the brief is a fixed form, and `task_start` rejects incomplete ones:
 
-| Feld | Inhalt |
+| Field | Content |
 |---|---|
-| Ziel | ein Satz |
-| Kontext | Dateien, Entscheidungen, Beispiele |
-| Grenzen | was nicht angefasst wird |
-| Fertig, wenn | Befehle, die grün sein müssen, oder ein prüfbares Ergebnis |
-| Art | Suche, leicht, normal, schwer. Daraus ergibt sich die Modellklasse |
-| Ort | nur lesen, gleicher Ordner oder eigener Worktree |
+| Goal | one sentence |
+| Context | files, decisions, examples |
+| Limits | what is not touched |
+| Done when | commands that must be green, or a result that can be checked |
+| Kind | search, light, normal, hard. The model class follows from it |
+| Place | read only, same folder or own worktree |
 
-Zurück kommt `task_report`: Ergebnis, geänderte Dateien, Prüfungen, offene Fragen. Der Orchestrator bekommt nur diesen Bericht und nicht den ganzen Verlauf, damit sein Kontext klein bleibt. Nachlesen kann er jederzeit.
+What comes back is `task_report`: result, changed files, checks, open questions. The orchestrator gets only this report and not the whole history, so that its context stays small. It can read up on it at any time.
 
-**Regeln**
+**Rules**
 
-- **Prüfen** im Arbeitsordner des Arbeiters mit dessen wirksamen Rechten und denselben Freigaben wie für andere Befehle. Der Daemon dokumentiert Befehl, geprüften Stand und Ergebnis. Ein abgelehnter oder fehlgeschlagener Test bleibt offen. Bei Aufgaben ohne Befehl prüft der Orchestrator den vereinbarten Nachweis.
-- **Hochstufen:** Scheitert ein Arbeiter zweimal, entscheidet der Orchestrator: Auftrag verbessern, eine Klasse höher oder Advisor fragen. Einen dritten gleichen Versuch gibt es nicht.
-- **Parallel arbeiten** in getrennten Worktrees. Bekannte Überschneidungen nacheinander bearbeiten. Bei neu erkannten Überschneidungen im gemeinsamen Ordner pausieren und die Zuständigkeit klären.
-- **Nicht zerlegen um jeden Preis:** Ist das Erklären länger als das Erledigen, macht der Orchestrator es selbst.
-- **Suchen:** Bietet die CLI eigene Subagenten mit günstigem Modell, laufen reine Suchen darüber. Das spart einen eigenen Thread.
-- **Gebündelt wecken:** Mehrere Berichte kurz nacheinander ergeben einen Turn beim Orchestrator und nicht fünf.
-- **Rückfragen:** Der Orchestrator beantwortet nur, was aus deinem Auftrag hervorgeht. Alles andere kommt wörtlich zu dir.
-- **Zusammenführen** nur mit den geprüften Ständen. Konflikte gehen an den zuständigen Arbeiter zurück. Vor dem Abschluss prüft der Orchestrator das kombinierte Ergebnis erneut.
+- **Check** in the worker's working folder with its effective permissions and the same approvals as for other commands. The daemon records the command, the state checked and the result. A rejected or failed test stays open. For tasks without a command, the orchestrator checks the agreed evidence.
+- **Move up:** If a worker fails twice, the orchestrator decides: improve the brief, go one class higher or ask the advisor. There is no third identical attempt.
+- **Work in parallel** in separate worktrees. Handle known overlaps one after the other. When new overlaps are found in a shared folder, pause and settle who is responsible.
+- **Do not split up at any price:** If explaining takes longer than doing, the orchestrator does it itself.
+- **Search:** If the CLI offers its own subagents with a cheap model, pure searches run through them. That saves a thread of its own.
+- **Wake in bundles:** Several reports shortly after each other make one turn for the orchestrator and not five.
+- **Questions:** The orchestrator answers only what follows from your task. Everything else comes to you word for word.
+- **Merge** only with the checked states. Conflicts go back to the worker in charge. Before finishing, the orchestrator checks the combined result again.
 
-#### Kosten im Griff
+#### Keeping costs under control
 
-- Das Team-Budget zählt Orchestrator, Advisor, Arbeiter, native Kinder und Wiederholungen. Warnung bei 80 %. Vor parallelen Starts erwarteten Verbrauch reservieren und bei Abschluss mit dem tatsächlichen Verbrauch verrechnen. Ab 100 % keine weiteren kostenpflichtigen Schritte. Laufende Schritte dürfen enden, ein Überschreiten bleibt sichtbar. Eine harte Grenze gibt es nur bei technisch erzwingbaren Obergrenzen aller Beteiligten.
-- Nähert sich ein Konto seinem Limit, warten neue Arbeiter oder nehmen das nächste Modell der Klasse.
-- Standard sind drei Arbeiter gleichzeitig innerhalb der Gesamtgrenzen aus 6.5. Bei knappen Ressourcen zeigt die Warteschlange den Engpass. Die Build-Ordner fertiger Arbeiter werden nach 7.12 aufgeräumt.
-- Die Nutzung zeigt den Anteil jeder Rolle. So siehst du, ob sich das Team für deine Aufgaben lohnt.
+- The team budget counts orchestrator, advisor, workers, native children and retries. Warning at 80%. Before parallel starts, reserve the expected consumption, and settle it against the actual consumption at the end. From 100% on, no further steps that cost money. Running steps may finish, and going over stays visible. There is a hard limit only where upper limits can be technically enforced for everyone involved.
+- When an account gets close to its limit, new workers wait or take the next model of the class.
+- The default is three workers at once within the overall limits from 6.5. When resources are short, the queue shows the bottleneck. The build folders of finished workers are cleaned up as in 7.12.
+- Usage shows the share of each role. That way you see whether the team pays off for your tasks.
 
-#### Ansicht
+#### View
 
-Die Infos zum Thread zeigen Orchestrator, Advisor und Arbeiter mit Zustand und aktuellem Schritt. Ein Klick öffnet den Arbeiter daneben, dort kannst du mitlesen, steuern oder ihn stoppen. Rat vom Advisor erscheint als eingeklappte Zeile im Verlauf. Fragen und Freigaben aller Arbeiter laufen in die gemeinsame Liste aus 6.4.
+The thread info shows orchestrator, advisor and workers with their state and current step. A click opens the worker beside it, where you can read along, steer or stop it. Advice from the advisor appears as a collapsed line in the history. Questions and approvals of all workers go into the shared list from 6.4.
 
-#### Was andere machen
+#### What others do
 
-| Projekt | Aufbau | Für Crucible übernommen |
+| Project | Structure | Adopted for Crucible |
 |---|---|---|
-| [Claude Code, Advisor](https://code.claude.com/docs/en/advisor) | günstiges Hauptmodell fragt starkes an Wendepunkten, der Advisor sieht den ganzen Verlauf | Rolle, Zeitpunkte, nativer Weg |
-| [Codex, Subagenten](https://developers.openai.com/codex/subagents) | eingebaute Rollen `worker` und `explorer`, Modell und Aufwand je Rolle | Standardmodell für native Subagenten setzen |
-| [Oh My OpenAgent](https://github.com/code-yeongyu/oh-my-openagent) | Hauptagent verteilt nach Kategorie, jede Kategorie hat eine Modellkette | Klassen statt Namen, Ausweichreihenfolge |
-| [Amp, Oracle](https://ampcode.com/news/oracle) | nur lesender Berater mit einem Modell eines anderen Anbieters | zweiter Anbieter als Advisor, Anfrage auf Zuruf |
-| [Gram](https://github.com/ANT1OFF/gram) | Orchestrator pro Arbeitsbereich mit Claude- und Codex-Arbeitern in eigenen Worktrees | gebündelte Berichte, Regel für Rückfragen, Warten am Limit |
+| [Claude Code, Advisor](https://code.claude.com/docs/en/advisor) | cheap main model asks a strong one at turning points, the advisor sees the whole history | role, timing, native way |
+| [Codex, subagents](https://developers.openai.com/codex/subagents) | built-in roles `worker` and `explorer`, model and effort per role | set the default model for native subagents |
+| [Oh My OpenAgent](https://github.com/code-yeongyu/oh-my-openagent) | main agent assigns by category, each category has a chain of models | classes instead of names, fallback order |
+| [Amp, Oracle](https://ampcode.com/news/oracle) | read-only consultant with a model from another provider | second provider as advisor, request on demand |
+| [Gram](https://github.com/ANT1OFF/gram) | one orchestrator per workspace with Claude and Codex workers in their own worktrees | bundled reports, rule for questions, waiting at the limit |
 
-Anthropic unterscheidet zwei Muster: Beim Orchestrator zerlegt ein großes Modell und kleine führen aus. Beim Advisor arbeitet ein kleines und fragt ein großes. In [Anthropics eigenen Tests](https://claude.com/blog/the-advisor-strategy) löste Sonnet mit Opus als Advisor 2,7 Prozentpunkte mehr Aufgaben als Sonnet allein und kostete pro Aufgabe 11,9 % weniger. Das waren ältere Modelle und keine Teams. Für die Kombination aus beiden Mustern gibt es keine solche Messung, deshalb misst Crucible sie in Phase 5 selbst.
+Anthropic distinguishes two patterns: With the orchestrator, a large model splits up the work and small ones carry it out. With the advisor, a small one works and asks a large one. In [Anthropic's own tests](https://claude.com/blog/the-advisor-strategy) Sonnet with Opus as advisor solved 2.7 percentage points more tasks than Sonnet alone and cost 11.9% less per task. Those were older models and no teams. There is no such measurement for the combination of both patterns, so Crucible measures it itself in phase 5.
 
-Stand: Der eigene Weg des Advisors ist da. In der Seitenspalte eines Threads schaltet „Mit Advisor“ das Werkzeug `advisor_ask` frei. Mit der ersten Frage entsteht ein Thread im Modus „Nur lesen“ mit dem Konto des Fragenden oder einem anderen. Er bekommt die neuesten Nachrichten und die Frage und antwortet mit Einschätzung, nächstem Schritt und größtem Risiko. Bis du wieder schreibst, sind drei Fragen erlaubt. Der Advisor gibt keine Aufgaben und schickt nichts weiter. Er nimmt das erste starke Modell, das „Nur lesen“ kann. Auf der Seite „Anbieter“ hat jedes Modell eine Klasse (stark, mittel, günstig, lokal), vorgeschlagen nach seinem Namen und änderbar. `task_start` nimmt eine Art (Suche, leicht, normal, schwer), und die Art wählt die Klasse des Arbeiters. In der Seitenspalte wählt „Team“ zwischen Allein, Sparsam, Ausgewogen und Gründlich. Im Team darf der Thread den Advisor fragen, sein Agent bekommt eine Anleitung zum Zerlegen, Verteilen und Prüfen, und die Vorlage legt die Klassen der Arbeiter fest. „Gründlich“ fragt zuerst einen Advisor eines anderen Anbieters. Den eigenen Advisor von Claude Code (`--advisor`) baut Crucible nicht ein: er ist abgekündigt und endet am 5.1.2027. Es fehlen noch eigene Vorlagen (#529).
+Status: Our own way for the advisor is there. In the side column of a thread, “With an advisor” unlocks the tool `advisor_ask`. The first question creates a thread in “Read only” mode with the account of the one asking or another one. It gets the latest messages and the question and replies with an assessment, the next step and the biggest risk. Three questions are allowed until you write again. The advisor gives no tasks and passes nothing on. It takes the first strong model that can do “Read only”. On the “Providers” page every model has a class (strong, medium, cheap, local), suggested from its name and changeable. `task_start` takes a kind (search, light, normal, hard), and the kind chooses the class of the worker. In the side column, “Team” chooses between Alone, Frugal, Balanced and Thorough. In a team the thread may ask the advisor, its agent gets instructions for splitting up, assigning and checking, and the template sets the classes of the workers. “Thorough” first asks an advisor from another provider. Crucible does not build in Claude Code's own advisor (`--advisor`): it is deprecated and ends on 5 January 2027. Templates of your own are still missing (#529).
 
 ---
 
-## 7. Funktionsbereiche
+## 7. Feature areas
 
-### 7.1 Projekte und Threads
+### 7.1 Projects and threads
 
-- Projekt hinzufügen über Ordner, Klonen oder Neuanlage. Neue Arbeitsordner starten eingeschränkt (Abschnitt 10). Auch Threads ohne Projekt sind möglich.
-- Eine Liste mit den Projekten als Ordnern und ihren Threads darin, die angehefteten darüber. Projekte und Threads per Ziehen sortierbar. Ein Projekt ohne eigenes Icon bekommt eine Kachel mit zwei Zeichen seines Namens.
-- Zustände auf einen Blick: arbeitet, wartet auf dich, fertig und ungelesen, Fehler.
-- Anheften, zurückstellen bis Zeitpunkt, erledigen, archivieren, alles rückgängig machbar.
-- **Erledigen** setzt den Thread auf inaktiv und führt zum nächsten der Liste. Danach lässt es sich mit einem Klick zurücknehmen. Er bleibt lesbar und durchsuchbar. Leere Terminals können geschlossen werden. Eine neue Nachricht aktiviert den Thread wieder. Das Wiederöffnen stellt bereits bereinigte Build-Daten nicht wieder her.
-  - Von Hand mit einem Klick, auch für mehrere auf einmal.
-  - Von selbst nach 7 Tagen ohne Aktivität oder wenn der PR gemergt oder geschlossen ist. Beides einstellbar, pro Thread abschaltbar.
-  - Nie von selbst, solange etwas läuft, eine Frage oder Freigabe offen ist oder der Thread angeheftet oder zurückgestellt ist.
-  - Drei Tage später prüft Crucible die Build-Ordner auf sichere Bereinigung (7.12).
-- Suche über Titel und Inhalte, Filter nach Projekt, Anbieter, Rechner und PR.
-- Gleiche Aufgabe an mehrere Modelle: je ein Thread mit eigenem Worktree.
-- Projektaktionen: gespeicherte Befehle wie Start, Test und Build, mit Tastenkürzel.
-- Projektseite mit Eingabefeld, Threads, Issues, Pull Requests und Aktionen des Projekts. Sie ist zugleich der Anfang eines neuen Threads.
-- Worktree einrichten: Befehl nach dem Anlegen, ignorierte Dateien mitkopieren, Befehl vor dem Entfernen. Die Angaben liegen im Repo und laufen nur in vertrauten Ordnern, nach einer Änderung erst nach neuer Zustimmung (Abschnitt 10).
-- Thread zwischen Projektordner und eigenem Worktree verschieben, mit den offenen Änderungen oder sauber. Am alten Ort wird nichts gelöscht.
-- Beim ersten Start Projekte aus Claude Code und Codex übernehmen. Alte Threads nur, wenn eine Prüfung zeigt, dass sie sich zuverlässig lesen lassen.
+- Add a project through a folder, cloning or creating a new one. New working folders start restricted (section 10). Threads without a project are possible too.
+- One list with the projects as folders and their threads inside, the pinned ones above. Projects and threads can be sorted by dragging. A project without its own icon gets a tile with two characters of its name.
+- States at a glance: working, waiting for you, done and unread, error.
+- Pin, snooze until a time, settle, archive, all of it undoable.
+- **Settling** makes the thread inactive and leads to the next one in the list. After that it can be taken back with one click. It stays readable and searchable. Empty terminals can be closed. A new message makes the thread active again. Reopening does not restore build data that has already been cleaned up.
+  - By hand with one click, also for several at once.
+  - By itself after 7 days without activity or when the PR is merged or closed. Both can be set, and switched off per thread.
+  - Never by itself while something is running, a question or approval is open, or the thread is pinned or snoozed.
+  - Three days later Crucible checks whether the build folders can be cleaned up safely (7.12).
+- Search across titles and contents, filter by project, provider, computer and PR.
+- Same task to several models: one thread each with its own worktree.
+- Project actions: saved commands such as start, test and build, with a keyboard shortcut.
+- Project page with composer, threads, issues, pull requests and actions of the project. It is also the start of a new thread.
+- Set up a worktree: command after creating, copy ignored files along, command before removing. These settings are in the repo and run only in trusted folders, and after a change only after new consent (section 10).
+- Move a thread between the project folder and its own worktree, with the open changes or clean. Nothing is deleted in the old place.
+- On the first start, take over projects from Claude Code and Codex. Old threads only if a check shows that they can be read reliably.
 
-**Kontext.** Ein Reiter neben dem Chat schlüsselt auf, was den Kontext füllt: nach Art, über die Runden und bis zum einzelnen Eintrag, mit Sprung zur Stelle im Chat. Gemessenes und Geschätztes ist unterscheidbar. Herkunft der Angaben und Vorbilder in [0009](entscheidungen/0009-vorbilder.md).
+**Context.** A tab next to the chat breaks down what fills the context: by kind, over the turns and down to the single entry, with a jump to the place in the chat. Measured and estimated values can be told apart. The origin of the figures and the models for it are in [0009](decisions/0009-models.md).
 
-### 7.2 Diffs und Dateien
+### 7.2 Diffs and files
 
-- Quellen: Turn, nicht committet, Branch gegen Basis, einzelner Commit.
-- Nebeneinander oder untereinander, Leerraum ausblenden, Suche, Dateibaum, große Diffs virtualisiert.
-- Zeilen markieren, kommentieren und gesammelt an den Agenten schicken.
-- Dateien als angesehen markieren. Eine spätere Änderung hebt das auf.
-- **Prüfung durch andere Modelle:** Ein oder mehrere Prüfer mit der Stufe „Nur lesen“ sehen die gewählten Änderungen durch. Funde haben Art, Stufe, Datei und Zeile. Behoben wird nur, was du auswählst. Die Prüfung gilt für den gelesenen Stand und wird bei Änderungen als veraltet gekennzeichnet.
-- Datei oder Abschnitt verwerfen. Das ist gesperrt, solange im Ordner ein Agent arbeitet.
-- Committen und pushen mit vorgeschlagener Nachricht.
-- Dateien ansehen und einfache Änderungen direkt machen. Kein vollständiger Editor, dafür „Öffnen in …“.
+- Sources: turn, uncommitted, branch against base, single commit.
+- Side by side or stacked, hide whitespace, search, file tree, large diffs virtualized.
+- Select lines, comment and send them to the agent together.
+- Mark files as viewed. A later change undoes that.
+- **Review by other models:** One or more reviewers with the level “Read only” go through the selected changes. Findings have a kind, level, file and line. Only what you select gets fixed. The review applies to the state that was read and is marked as outdated when there are changes.
+- Discard a file or section. That is blocked while an agent is working in the folder.
+- Commit and push with a suggested message.
+- View files and make simple changes directly. Not a full editor, but “Open in …” instead.
 
-Stand: Die Seite eines Projekts hat einen Reiter „Verlauf“ mit den Commits, ihren Branches und Tags und einer Suche. Jeder Commit hat eine eigene Seite mit seinen Änderungen. Dort lässt er sich mit jedem anderen Commit vergleichen, und jede Datei führt zu ihrem eigenen Verlauf, auch über Umbenennungen hinweg. Unter „Branches & Tags“ und von einem Commit aus lassen sich die Dateien jedes Stands ansehen. Im Menü der geänderten Dateien steht vor jeder Datei ihr Zustand als farbiger Buchstabe. Die Commits stehen an einem Graphen ihrer Branches. „Wer schrieb was“ zeigt zu jeder Zeile einer Datei ihren Commit. „Rückgängig“ setzt den Branch auf einen früheren Schritt seines Reflogs zurück, ohne ungesicherte Änderungen zu verlieren.
+Status: The page of a project has a “History” tab with the commits, their branches and tags, and a search. Every commit has its own page with its changes. There it can be compared with any other commit, and every file leads to its own history, also across renames. Under “Branches & tags” and from a commit, the files of any state can be viewed. In the menu of changed files, each file has its state in front of it as a colored letter. The commits are drawn along a graph of their branches. “Who wrote what” shows the commit for every line of a file. “Undo” sets the branch back to an earlier step of its reflog without losing unsaved changes.
 
-#### Checkpoints und Zurücksetzen
+#### Checkpoints and reverting
 
-1. Vor dem ersten Turn und bei zwischenzeitlichen Änderungen die Ausgangslage sichern. Nach jedem Turn mit Dateizugriff den Stand erfassen. HEAD, Index, Arbeitsdateien und neue, nicht ignorierte Dateien getrennt halten. Die Sicherung verwendet einen temporären Index und eigene lokale Git-Referenzen. Ignorierte Daten und ausgeschlossene Geheimnisse bleiben außen vor. Lücken im Umfang, etwa verschachtelte Repos, vor dem Zurücksetzen anzeigen.
-2. Der Turn-Diff vergleicht Anfang und Ende dieses Turns. Bei parallelen Schreibern als gemeinsamen Ordnerstand kennzeichnen. Ohne Git gibt es Verlauf und Dateiansicht, die Oberfläche erklärt vor dem Start, dass Git-Checkpoints fehlen.
-3. Vor dem Zurücksetzen Diff und betroffene Gesprächsposition zeigen. Die Rücknahme des Gesprächs beim Anbieter vorab prüfen. Beispielsweise ändert [Codex `thread/revert`](https://developers.openai.com/codex/app-server/) nur den Verlauf und unterstützt nicht jeden Sitzungstyp. Ohne passende Fähigkeit einen neuen Thread mit ausgewähltem Kontext anbieten.
-4. Eine vollständige Wiederherstellung erfordert einen isolierten, ruhenden Worktree. Exklusivität bei Auswahl und unmittelbar vor Ausführung prüfen. Bei geteilten Ordnern einen separaten Worktree aus dem gesicherten Stand anbieten. Spätere Änderungen, inklusive manueller Änderungen, niemals still überschreiben.
-5. Arbeitsordner für Crucible-Schreibzugriffe sperren, aktuellen Stand sichern, Ziel vorbereiten und die Schritte dauerhaft protokollieren. Erst nach erfolgreichem Abgleich von Dateien und Gespräch wieder freigeben. Bei Teilfehlern den gesicherten Dateistand wiederherstellen und bei ungeklärter Gesprächsposition die Fortsetzung blockieren. Einen bereits veröffentlichten Branch nie automatisch umschreiben.
+1. Save the starting state before the first turn and when there are changes in between. Record the state after every turn with file access. Keep HEAD, index, working files and new files that are not ignored separate. The save uses a temporary index and its own local Git refs. Ignored data and excluded secrets are left out. Show gaps in the coverage, such as nested repos, before reverting.
+2. The turn diff compares the start and end of this turn. With parallel writers, mark it as the shared state of the folder. Without Git there is history and file view, and the interface explains before the start that Git checkpoints are missing.
+3. Before reverting, show the diff and the affected position in the conversation. Check beforehand whether the provider can take back the conversation. For example, [Codex `thread/revert`](https://developers.openai.com/codex/app-server/) changes only the history and does not support every type of session. Without a matching capability, offer a new thread with selected context.
+4. A complete restore requires an isolated worktree at rest. Check exclusivity on selection and immediately before carrying it out. For shared folders, offer a separate worktree from the saved state. Never silently overwrite later changes, including manual ones.
+5. Lock the working folder against writes by Crucible, save the current state, prepare the target and log the steps permanently. Release it only after files and conversation have been reconciled successfully. On partial errors, restore the saved state of the files, and block continuing if the position in the conversation is not cleared up. Never automatically rewrite a branch that has already been published.
 
 ### 7.3 Issues
 
-- Liste mit Filtern und gespeicherten Ansichten, Detail mit Verlauf, Bearbeiten, Labels, Zuweisung, Schließen.
-- Issue-Vorlagen des Repos, auch YAML-Formulare.
-- „Daran arbeiten“ startet einen Thread mit Worktree, Branch und Issue-Text.
-- Mehrere Issues markieren und je einen Agenten starten.
+- List with filters and saved views, detail with history, edit, labels, assignment, close.
+- Issue templates of the repo, also YAML forms.
+- “Work on this” starts a thread with worktree, branch and issue text.
+- Select several issues and start one agent for each.
 
-### 7.4 Pull Requests
+### 7.4 Pull requests
 
-- Liste: deine, zum Review, alle; mit Check-Status und Konflikten.
-- Detail: Beschreibung, Verlauf, Commits, Dateien, Checks.
-- Review mit Zeilenkommentaren, freigeben, Änderungen verlangen, Diskussionen erledigen.
-- Erstellen und bearbeiten: Titel, Text, Entwurf, Reviewer, Labels, Basis.
-- Checks mit Logs in der App, der erste Fehler zuerst, neu starten, **„Beheben“** gibt den Fehler an einen Agenten.
-- Mergen: Squash, Rebase, Merge, Auto-Merge, Branch und Worktree danach aufräumen.
-- Beobachten: Wird ein Check rot oder kommt ein Review, wird der zugehörige Thread geweckt, wenn du das eingeschaltet hast.
-- Review, Prüfergebnis und Merge an den geprüften Head-Commit binden. Bei geändertem Stand erneut prüfen. Beim direkten [GitHub-Merge](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) die erwartete SHA mitsenden. Auto-Merge nur mit passenden Schutzregeln. Vor dem Aufräumen Merge und lokalen Arbeitsstand bestätigen. Eigene Commit-Nachrichten vor der Veröffentlichung nach Abschnitt 2 prüfen.
+- List: yours, for review, all; with check status and conflicts.
+- Detail: description, history, commits, files, checks.
+- Review with line comments, approve, request changes, resolve discussions.
+- Create and edit: title, text, draft, reviewers, labels, base.
+- Checks with logs in the app, the first error first, restart, **“Fix”** passes the error to an agent.
+- Merge: squash, rebase, merge, auto-merge, clean up branch and worktree afterwards.
+- Watch: If a check turns red or a review comes in, the matching thread is woken if you have switched that on.
+- Tie review, check result and merge to the head commit that was checked. Check again if the state has changed. For a direct [GitHub merge](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) send the expected SHA along. Auto-merge only with matching protection rules. Confirm the merge and the local work state before cleaning up. Check your own commit messages as in section 2 before publishing.
 
-Start mit GitHub. `forge` ist eine Schnittstelle, weitere Hoster kommen bei Bedarf.
+Start with GitHub. `forge` is an interface, more hosts come as needed.
 
-Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branches, über GitHubs Programm `gh` ([Entscheidung](entscheidungen/0008-forge.md)). Von den Änderungen aus lässt er sich erstellen, freigeben und mergen. Die Seite eines Projekts listet dessen Pull Requests, die Befehlspalette findet die offenen nach Titel oder Nummer. Jeder hat eine eigene Seite mit Gespräch, Checks und geänderten Dateien. Dort lässt sich ein Review mit Zeilenkommentaren abschicken (Kommentar, Freigabe, Änderungen nötig). Das Log eines fehlgeschlagenen Checks steht in der App und geht mit einem Klick an einen Agenten. Vor dem Commit und vor dem Push nennt Crucible Dateien, die GitHub ablehnt oder vor denen es warnt, auch in Commits, die noch nicht gepusht sind. Lehnt der Server einen Push ab, sagt Crucible in klaren Worten, warum. Es fehlen noch: Issues (7.3), Commits als Reiter, Diskussionen erledigen, Reviewer und Labels, Checks neu starten und eine eigene Seite für Actions. Vor dem Commit fehlen noch die Prüfungen auf eine E-Mail-Adresse ohne Konto und auf einen geschützten Branch. Für Review, Actions, Issues, Posteingang, Verlauf und Releases ist Lycoris das Vorbild ([0009](entscheidungen/0009-vorbilder.md)).
+Status: The open thread shows state and checks of its branch's pull request, through GitHub's program `gh` ([decision](decisions/0008-forge.md)). From the changes it can be created, approved and merged. The page of a project lists its pull requests, and the command palette finds the open ones by title or number. Each has its own page with conversation, checks and changed files. A review with line comments can be submitted there (comment, approve, request changes). The log of a failed check is in the app and goes to an agent with one click. Before the commit and before the push, Crucible names files that GitHub rejects or warns about, also in commits that are not pushed yet. If the server rejects a push, Crucible says why in clear words. Still missing: issues (7.3), commits as a tab, resolving discussions, reviewers and labels, restarting checks and a page of its own for Actions. Before the commit, the checks for an email address without an account and for a protected branch are still missing. For review, Actions, issues, inbox, history and releases, Lycoris is the model ([0009](decisions/0009-models.md)).
 
-### 7.5 Nutzung
+### 7.5 Usage
 
-- Lokale Verlaufsdateien und Live-Ereignisse anhand von Konto, Sitzung und stabiler Ereignis-ID zusammenführen. Summen von Einzeldaten unterscheiden. Bei [OpenCode ACP](https://opencode.ai/docs/cli/acp/) fehlen Kinder in der Prompt-Nutzung, während die Sitzungskosten sie enthalten. Kumulative Werte nur als Differenz verbuchen. Fehlende Daten als unbekannt kennzeichnen.
-- Ansichten: Kosten, Tokens, Limits über 24 Stunden, 7, 30 und 90 Tage; nach Anbieter, Modell, Projekt, Thread, Rolle im Team und Rechner.
-- Stand: Kosten und Tokens über die vier Zeiträume, geteilt nach Art der Tokens sowie nach Agent, Modell, Aufwand, Projekt und Thread ([Entscheidung](entscheidungen/0006-nutzung.md)). Nach Erlaubnis zählt auch, was Claude Code und Codex ohne Crucible verbraucht haben. Limits je Konto, soweit Claude Code und Codex sie melden. Limits von OpenCode, Rollen und Rechner fehlen noch.
-- Kosten sind API-Gegenwerte und so beschriftet, nicht deine Abrechnung.
-- Limits nach den vom Konto gemeldeten Fenstern, etwa fünf Stunden oder eine Woche, mit Rücksetzung und Verbrauchstempo. Fehlende Angaben ergeben keine erfundene Restlaufzeit.
-- Lokale Modelle zählen Tokens und GPU-Zeit, Kosten 0.
-- Geschichte wird in Crucible gespeichert, weil CLIs alte Dateien löschen.
-- Verbrauch über Rechner addieren, dasselbe Ereignis nur einmal zählen, gemeinsame Kontolimits einmal anzeigen. Preise mit Gültigkeitsdatum speichern, historische Gegenwerte bei einem Katalogwechsel beibehalten.
+- Merge local history files and live events by account, session and stable event ID. Distinguish totals from single values. With [OpenCode ACP](https://opencode.ai/docs/cli/acp/) children are missing from the prompt usage, while the session cost includes them. Book cumulative values only as a difference. Mark missing data as unknown.
+- Views: cost, tokens, limits over 24 hours, 7, 30 and 90 days; by provider, model, project, thread, role in the team and computer.
+- Status: cost and tokens over the four periods, split by kind of token and by agent, model, effort, project and thread ([decision](decisions/0006-usage.md)). With permission, what Claude Code and Codex used without Crucible counts too. Limits per account, as far as Claude Code and Codex report them. Limits of OpenCode, roles and computers are still missing.
+- Costs are API equivalents and labeled that way, not your bill.
+- Limits by the windows the account reports, such as five hours or a week, with reset and rate of consumption. Missing information does not lead to an invented remaining time.
+- Local models count tokens and GPU time, cost 0.
+- History is saved in Crucible because CLIs delete old files.
+- Add up consumption across computers, count the same event only once, show shared account limits once. Save prices with their date of validity, and keep historical equivalents when the catalog changes.
 
 ### 7.6 Terminal
 
-- Mehrere Terminals je Thread als Tabs und geteilt, dazu freie Terminals je Projekt oder Maschine.
-- Der Daemon verarbeitet die Terminalausgabe und beantwortet Terminalanfragen auch ohne Fenster. Beim Verbinden liefert er Bildschirm, Cursor, Modi, Größe und Verlauf (Standard 5.000 Zeilen), danach nur neue Ausgabe. Genau ein Client hat die Eingabehoheit. Die PTY-Schnittstelle erlaubt später den Halter aus Abschnitt 3.
-- Shell je Umgebung wählbar: PowerShell, Git Bash, WSL, Bash, Zsh, Fish. Für diesen Rechner auf der Seite „Allgemein“, siehe [0007](entscheidungen/0007-einstellungen.md).
-- Links auf Dateien und Zeilen öffnen in Crucible, erkannte lokale Ports als Vorschlag für den Browser.
-- Auswahl an den Agenten schicken.
-- Die CLI eines Anbieters lässt sich auch roh im Terminal starten.
+- Several terminals per thread as tabs and split, plus free terminals per project or machine.
+- The daemon processes the terminal output and answers terminal queries even without a window. On connecting it delivers screen, cursor, modes, size and history (5,000 lines by default), then only new output. Exactly one client has control of the input. The PTY interface allows for the holder from section 3 later.
+- Shell selectable per environment: PowerShell, Git Bash, WSL, Bash, Zsh, Fish. For this computer on the “General” page, see [0007](decisions/0007-settings.md).
+- Links to files and lines open in Crucible, detected local ports as a suggestion for the browser.
+- Send the selection to the agent.
+- The CLI of a provider can also be started raw in the terminal.
 
 ### 7.7 Browser
 
-**Vorgehen:** Der Daemon startet Chromium ohne Fenster und steuert es über CDP. Die App zeigt die Bilder und schickt Maus und Tastatur zurück. So gibt es nur einen Weg für lokal, Server und Agenten, und `localhost` meint immer den Rechner, auf dem der Agent arbeitet.
+**Approach:** The daemon starts Chromium without a window and controls it through CDP. The app shows the images and sends mouse and keyboard back. That way there is only one path for local, server and agents, and `localhost` always means the computer the agent is working on.
 
-- Tabs, Adresse, Zoom, Gerätegrößen, hell und dunkel, Profile, Konsole und Netzwerkfehler.
-- Agenten: öffnen, Seitenstruktur lesen, klicken, tippen, warten, Skript ausführen, Bildschirmfoto, Aufnahme.
-- **Steuerung übernehmen:** Solange du steuerst, wartet der Agent.
-- Eigenes Profil je Projekt und Umgebung. Für selbstständige Agenten standardmäßig temporäre Profile. Bestehende Anmeldungen nur nach ausdrücklicher Freigabe teilen. Bei manueller Übernahme auch bereits eingereihte Agenteneingaben sperren.
-- Chromium wird beim ersten Öffnen geladen, nicht mit der App ausgeliefert.
+- Tabs, address, zoom, device sizes, light and dark, profiles, console and network errors.
+- Agents: open, read the page structure, click, type, wait, run a script, screenshot, recording.
+- **Take control:** While you are in control, the agent waits.
+- Own profile per project and environment. Temporary profiles by default for independent agents. Share existing logins only after explicit approval. On manual takeover, also block agent input that is already queued.
+- Chromium is downloaded when first opened, not shipped with the app.
 
-Fühlt sich das lokal zu träge an, kann eine eingebettete Engine den lokalen Fall übernehmen. Entscheidung nach Spike S4.
+If that feels too sluggish locally, an embedded engine can take over the local case. Decision after spike S4.
 
-S4 hat entschieden: gestreamt. Was daraus wurde, steht in [0011](entscheidungen/0011-browser.md).
+S4 has decided: streamed. What came of it is in [0011](decisions/0011-browser.md).
 
-### 7.8 Umgebungen: der Linux-Server
+### 7.8 Environments: the Linux server
 
-- **Einrichten** über SSH mit bestätigtem Hostschlüssel. Crucible installiert `crucibled` unter deinem Benutzer. Vorher Architektur, freien Speicher, Benutzerverwaltung und Weiterbetrieb nach SSH-Abmeldung prüfen, etwa [systemd-Lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html). Nach Trennung und erneutem Verbinden testen. Fehlen Voraussetzungen, den eingeschränkten Betrieb und nötige Einrichtung anzeigen. Kein stiller Wechsel zu Root, kein zusätzlicher öffentlicher Port.
-- **Nutzen:** Projekte und Threads des Servers stehen in derselben Seitenleiste mit Rechner-Symbol. Der Agent läuft dort, auch wenn dein PC aus ist. Was dort anders ist, steht in [0010](entscheidungen/0010-umgebungen.md).
-- **Server schläft:** Threads bleiben aus dem letzten Stand lesbar. Beim Senden bietet Crucible „Aufwecken und senden“ an, wartet auf die Verbindung und schickt dann ab.
-- **Verwalten:** Wecken per Wake-on-LAN, Herunterfahren, Neustart, CPU, Speicher, GPU, Platten, Terminal.
-- **Vor dem Herunterfahren** warnt Crucible bei laufenden Agenten, Modellen und VMs.
-- **Übergeben** über einen protokollierten Wechsel der Zuständigkeit. Die Quelle pausiert im Leerlauf. Offene Freigaben vorher abschließen. Branch, lokale Änderungen, benötigte Anhänge und Gesprächskontext mit Vorschau übertragen. Geheimnisse und Logins bleiben auf dem Ursprungsrechner. Das Ziel prüft Prüfsummen, Rechte, Konto und Voraussetzungen.
-- Nur bei unterstützter Portabilität dieselbe Anbietersitzung fortsetzen. Sonst einen neuen Anbieterthread mit bestätigter Zusammenfassung und Verweis auf den bisherigen Verlauf starten. Alte Checkpoints bleiben am Ursprung, am Ziel entsteht ein neuer Ausgangsstand. Erst nach bestätigter Übergabe darf das Ziel schreiben. Bei unklarer Bestätigung bleiben beide Seiten für neue Arbeit gesperrt, bis die Übergabe-ID abgeglichen ist. Vor der Umschaltung kann die Quelle nach bestätigtem Abbruch weiterarbeiten.
+- **Set up** over SSH with a confirmed host key. Crucible installs `crucibled` under your user. Before that, check architecture, free space, user management and whether it keeps running after the SSH logout, for example [systemd lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html). Test after disconnecting and connecting again. If requirements are missing, show the restricted operation and the setup needed. No silent switch to root, no additional public port.
+- **Use:** Projects and threads of the server are in the same sidebar with a computer symbol. The agent runs there even when your PC is off. What is different there is in [0010](decisions/0010-environments.md).
+- **Server is asleep:** Threads stay readable from the last state. When sending, Crucible offers “Wake and send”, waits for the connection and then sends.
+- **Manage:** wake through Wake-on-LAN, shut down, restart, CPU, memory, GPU, disks, terminal.
+- **Before shutting down** Crucible warns if agents, models or VMs are running.
+- **Hand over** through a logged change of responsibility. The source pauses when idle. Complete open approvals first. Transfer branch, local changes, needed attachments and conversation context with a preview. Secrets and logins stay on the original computer. The destination checks checksums, permissions, account and requirements.
+- Continue the same provider session only if portability is supported. Otherwise start a new provider thread with a confirmed summary and a reference to the history so far. Old checkpoints stay at the origin, and a new starting state is created at the destination. The destination may write only after the handover is confirmed. If the confirmation is unclear, both sides stay blocked for new work until the handover ID is reconciled. Before the switch, the source can keep working after a confirmed cancel.
 
-Wake-on-LAN braucht ein Gerät im selben Netz. Von unterwegs geht es nur über einen eingeschalteten Rechner dort oder eine passende Router-Funktion.
+Wake-on-LAN needs a device in the same network. From elsewhere it works only through a computer there that is switched on, or a suitable router function.
 
 ### 7.9 VMs
 
-- Über libvirt: Liste, starten, herunterfahren, neu starten, hart ausschalten, Snapshots.
-- Bildschirm über VNC durch SSH, als Tab oder eigenes Fenster, mit „Steuerung übernehmen“.
-- Befehle in der VM über SSH mit dem Server als Zwischenstation, für Linux- und Windows-Gäste.
-- **„Arbeiten auf“** verwendet einen eigenen Gast-Daemon für vollständige Agentensitzungen mit Git, Checkpoints und Terminals. Ohne Gast-Daemon bleiben SSH-Befehle und Bildschirm verfügbar. Gastanmeldung und Wiederverbindung nach Neustart gesondert testen.
+- Through libvirt: list, start, shut down, restart, force off, snapshots.
+- Screen over VNC through SSH, as a tab or its own window, with “Take control”.
+- Commands in the VM over SSH with the server as a jump host, for Linux and Windows guests.
+- **“Work on”** uses its own guest daemon for full agent sessions with Git, checkpoints and terminals. Without a guest daemon, SSH commands and the screen stay available. Test guest login and reconnecting after a restart separately.
 
-**Rechte für Agenten, je Maschine und VM, standardmäßig aus:** Status lesen · Befehle und Dateien · Strom · Bildschirm bedienen.
+**Permissions for agents, per machine and VM, off by default:** read status · commands and files · power · operate the screen.
 
-### 7.10 Lokale Modelle
+### 7.10 Local models
 
-- llama-server und Ollama auf dem Server: installiert erkennen, starten, stoppen, Logs, Kontextgröße, GPU-Schichten.
-- Modelle laden, löschen, Größe und geschätzten Speicherbedarf anzeigen.
-- Laufende Modelle erscheinen in der Modellauswahl der Anbieter, die eigene Endpunkte erlauben, zuerst OpenCode. Zugriff durch den SSH-Tunnel.
-- **GPU-Belegung** zeigt Besitzer, laufende Verbraucher und mögliche Übergänge. Auf der Zielhardware vorab prüfen, ob der Wechsel live, nach Neustart oder nur manuell möglich ist. Vor einem Wechsel betroffene Arbeit anzeigen, Freigabe einholen, Verbraucher geordnet stoppen und die tatsächliche Zuweisung danach prüfen.
-- Nach einstellbarer Leerlaufzeit stoppen.
-- Agenten dürfen Modelle nur steuern, wenn du es für die Maschine erlaubst.
+- llama-server and Ollama on the server: detect whether installed, start, stop, logs, context size, GPU layers.
+- Load and delete models, show their size and estimated memory needs.
+- Running models appear in the model selection of the providers that allow their own endpoints, OpenCode first. Access through the SSH tunnel.
+- **GPU assignment** shows owner, running consumers and possible transitions. Check beforehand on the target hardware whether the switch is possible live, after a restart or only manually. Before a switch, show the affected work, get approval, stop consumers in an orderly way and check the actual assignment afterwards.
+- Stop after a configurable idle time.
+- Agents may control models only if you allow it for the machine.
 
-Stand: Die Seite „Dieser Rechner“ zeigt die Grafikkarten von NVIDIA mit Speicher und Auslastung, die Programme, die sie gerade nutzen, und Ollama mit seinen Modellen. Jedes Modell lässt sich laden, entladen und nach einer Rückfrage löschen, ein neues über seinen Namen herunterladen. Beim Herunterladen zeigt sie den Fortschritt. llama-server startet dort mit einer GGUF-Datei, einem gewählten Kontext und allen, einem Teil oder keinen Schichten auf der Grafikkarte, auf dem ersten freien Port ab 8080 und nur für diesen Rechner. Vorher gibt Ollama auf Wunsch die Grafikkarte frei. Die Seite zeigt, was er ausführt und was er zuletzt schrieb, und hält ihn an, auf Wunsch von selbst nach einer gewählten Zeit ohne Anfrage. Agenten lesen all das mit `local_models`. Steuern dürfen sie Modelle erst, wenn du die Gruppe „Lokale Modelle steuern“ einschaltest (6.7). OpenCode bekommt die Modelle von Ollama als eigenen Anbieter „Ollama (Crucible)“, ohne dass seine Einstellungen sich ändern. Ein laufender llama-server steht OpenCode ebenso als Anbieter „llama-server (Crucible)“ zur Verfügung.
+Status: The “This computer” page shows the graphics cards by NVIDIA with memory and load, the programs that are using them right now, and Ollama with its models. Every model can be loaded, unloaded and, after a confirmation, deleted, and a new one downloaded by its name. During a download the page shows the progress. llama-server starts there with a GGUF file, a chosen context and all, some or none of the layers on the graphics card, on the first free port from 8080 and only for this computer. Before that, Ollama frees the graphics card on request. The page shows what it is running and what it wrote last, and stops it, on request by itself after a chosen time without a request. Agents read all of this with `local_models`. They may control models only once you switch on the group “Control local models” (6.7). OpenCode gets Ollama's models as a provider of their own, “Ollama (Crucible)”, without its settings changing. A running llama-server is likewise available to OpenCode as the provider “llama-server (Crucible)”.
 
 ### 7.11 Updates
 
-Die App zeigt installierte Version, Quelle, verfügbares Ziel, Kompatibilität, letzte Prüfung und nötige Schritte je Rechner. „Alles aktualisieren“ erstellt zuerst eine Vorschau mit betroffener Arbeit und ausgeschlossenen Installationen. Einzeln aktualisieren, verschieben und auf einer Version bleiben ist möglich. Build-Abhängigkeiten werden im Repo gepflegt (Abschnitt 9).
+The app shows installed version, source, available target, compatibility, last check and necessary steps per computer. “Update all” first creates a preview with affected work and excluded installations. Updating one by one, postponing and staying on a version are possible. Build dependencies are maintained in the repo (section 9).
 
-| Komponente | Zuständigkeit und Rückweg |
+| Component | Responsibility and way back |
 |---|---|
-| App und lokaler Daemon | Das Startprogramm verwaltet eigene Installationen. Paketverwaltete Installationen wie `.deb` bleiben beim Paketmanager. App und Daemon getrennt auf Kompatibilität prüfen. |
-| Entfernte Daemons | Signierte Zielversion über SSH daneben installieren. Das kleine Startprogramm kann auch bei zu altem Hauptprotokoll prüfen, aktivieren und zurückschalten. Seine schmale Schnittstelle wird separat versioniert und vor jeder Aktualisierung geprüft. |
-| Anbieter-CLIs | Vom tatsächlich aufgelösten Programm zum zuständigen Installer zurückverfolgen. Nur eindeutig zugeordnete, veränderbare Installationen damit aktualisieren. Bei mehreren Treffern, Pins oder unklarer Herkunft Pfad und manuelle Schritte anzeigen. |
-| Chromium | Plattformpakete separat versionieren und prüfen. Erst nach beendetem Prozess wechseln. Vorige funktionsfähige Version verfügbar halten. |
-| Modell- und Kompatibilitätskatalog | Mitgelieferter Offline-Stand plus signierte Datenupdates für Modelle, Preisstände und bekannte Versionsprobleme. Nur kompatible, neuere Daten einlesen. Kein ausführbarer Inhalt. Eigene Auswahl und die vom Adapter erkannten Fähigkeiten bleiben maßgeblich. |
+| App and local daemon | The launcher manages its own installations. Installations managed by a package manager, such as `.deb`, stay with the package manager. Check app and daemon separately for compatibility. |
+| Remote daemons | Install the signed target version alongside over SSH. The small launcher can check, activate and switch back even if the main protocol is too old. Its narrow interface is versioned separately and checked before every update. |
+| Provider CLIs | Trace from the program actually resolved back to the installer in charge. Update only clearly assigned, changeable installations with it. With several matches, pins or unclear origin, show the path and manual steps. |
+| Chromium | Version and check platform packages separately. Switch only after the process has ended. Keep the previous working version available. |
+| Model and compatibility catalog | Offline state shipped with the app plus signed data updates for models, price levels and known version problems. Read in only compatible, newer data. No executable content. Your own selection and the capabilities detected by the adapter stay authoritative. |
 
-#### Aktualisieren und zurückkehren
+#### Updating and going back
 
-1. **Prüfen.** Kanal Stabil oder Vorschau, Zielplattform, Version, Signatur, Prüfsummen, freien Platz für Installation und Sicherung sowie Protokoll und Migrationspfad prüfen. Das signierte Manifest enthält Version, Kanal, Plattform, Ablauf, Mindestversion des Startprogramms und Artefakt-Hashes. Vertrauensanker mitliefern, Schlüsselwechsel und Widerruf nach dem [Sicherheitsmodell von TUF](https://theupdateframework.io/docs/security/) testen. Ältere oder abgelaufene Angebote ablehnen. Der lokale Rückweg zur gesicherten Version bleibt möglich.
-2. **Vorbereiten.** Dateien in einem neuen Versionsordner vollständig bereitstellen. Updates pro Installation serialisieren. Vorgang mit ID und Ausgangsversion dauerhaft speichern. Neue Arbeit anhalten, laufende Arbeit auslaufen lassen und auf offene Terminals hinweisen. Bei reinen UI-Updates läuft der Daemon weiter.
-3. **Sichern.** Nach sauberem Stopp des alten Daemons eine konsistente [SQLite-Sicherung](https://www.sqlite.org/backup.html) samt referenzierten Dateien erstellen und prüfen. Unveränderliche Dateien können über ein geschütztes Verzeichnis mit Prüfsummen referenziert bleiben. Bis zum Abschluss keine Bereinigung. Bei zu wenig Platz oder defekter Sicherung bleibt die alte Version aktiv.
-4. **Probestart.** Der neue Daemon migriert, öffnet Speicher und lokale Schnittstelle und meldet Bereitschaft. Bis zur dauerhaften Freigabe durch das Startprogramm laufen weder Agenten noch Outbox, Timer oder Schreibbefehle der Clients.
-5. **Umschalten.** Das Startprogramm speichert die aktive Version atomar und gibt erst dann Arbeit frei. Bei Fehler oder Zeitüberschreitung davor den Kandidaten stoppen, Sicherung wiederherstellen und alte Version starten. Nach Stromausfall anhand der Vorgangs-ID fortsetzen. Nach Freigabe nie automatisch neue Benutzerdaten mit einer alten Sicherung überschreiben. Die App prüft nach Wiederverbindung tatsächliche Version und Ergebnis.
-6. **Mehrere Rechner.** Vor jedem Schritt die gemeinsame Protokollmenge prüfen. Offline-Rechner bleiben ausstehend. Bei übersprungenen Versionen zuerst das Aktualisierungsprogramm oder eine getestete Zwischenversion einsetzen. Teilfehler pro Rechner melden. Ein defekter Server blockiert keine unabhängigen Updates.
+1. **Check.** Check channel Stable or Preview, target platform, version, signature, checksums, free space for installation and backup, as well as protocol and migration path. The signed manifest contains version, channel, platform, expiry, minimum version of the launcher and artifact hashes. Ship trust anchors, and test key rotation and revocation following the [TUF security model](https://theupdateframework.io/docs/security/). Reject older or expired offers. The local way back to the backed-up version stays possible.
+2. **Prepare.** Provide the files completely in a new version folder. Serialize updates per installation. Permanently save the operation with its ID and starting version. Hold new work, let running work finish and point out open terminals. For pure UI updates the daemon keeps running.
+3. **Back up.** After a clean stop of the old daemon, create and check a consistent [SQLite backup](https://www.sqlite.org/backup.html) including referenced files. Immutable files can stay referenced through a protected directory with checksums. No cleanup until completion. With too little space or a broken backup, the old version stays active.
+4. **Trial start.** The new daemon migrates, opens storage and the local interface and reports that it is ready. Until the launcher releases it permanently, neither agents nor outbox, timers or write commands of the clients run.
+5. **Switch.** The launcher saves the active version atomically and only then releases work. On an error or timeout before that, stop the candidate, restore the backup and start the old version. After a power failure, continue by the operation ID. After the release, never automatically overwrite new user data with an old backup. After reconnecting, the app checks the actual version and the result.
+6. **Several computers.** Check the shared set of protocols before every step. Offline computers stay pending. For skipped versions, first use the updater or a tested intermediate version. Report partial errors per computer. A broken server does not block independent updates.
 
-**Anbieter.** Während einer aktiven Sitzung die CLI unangetastet lassen. Im Leerlauf zugehörige Hintergrundprozesse geordnet beenden. Vorherigen Stand erfassen, danach Pfad, Version, Protokoll und Fähigkeiten prüfen. Auch externe Versionswechsel beim nächsten Start erkennen. Bei Fehler nur die betroffene Integration anhalten. Falls der Installer eine gezielte Rückkehr unterstützt, diese anbieten, sonst den geprüften manuellen Weg zeigen. Betrieb ohne Netz nutzt den letzten funktionierenden Stand.
+**Providers.** Leave the CLI untouched during an active session. When idle, end related background processes in an orderly way. Record the previous state, then check path, version, protocol and capabilities. Also detect external version changes at the next start. On an error, halt only the affected integration. If the installer supports a targeted way back, offer it, otherwise show the checked manual way. Operation without a network uses the last working state.
 
-**Release.** Tags `v*` bauen Windows x64 (Setup) und Linux x64 (AppImage und `.deb`), dazu Daemon und CLI einzeln für Server. Eine Probe durchläuft dieselben Prüfungen ohne Veröffentlichung. Erst die signierten Artefakte und `SHA256SUMS` als GitHub-Release bereitstellen und prüfen, dann den Kanal auf diese Version schalten. Für zurückgezogene Versionen den Kanal sperren und eine korrigierte Version bereitstellen.
+**Release.** Tags `v*` build Windows x64 (setup) and Linux x64 (AppImage and `.deb`), plus daemon and CLI on their own for servers. A trial run goes through the same checks without publishing. First provide and check the signed artifacts and `SHA256SUMS` as a GitHub release, then switch the channel to this version. For withdrawn versions, block the channel and provide a corrected version.
 
-### 7.12 Speicherplatz
+### 7.12 Disk space
 
-Jeder Worktree behält seinen eigenen, normalen Build-Ordner. Crucible begrenzt weder Anzahl noch Größe und greift nicht in den Build ein. Die Speicherseite unterscheidet gefundene Verzeichnisse von solchen, die Crucible sicher bereinigen kann.
+Every worktree keeps its own, normal build folder. Crucible limits neither number nor size and does not interfere with the build. The storage page distinguishes directories it found from those Crucible can safely clean up.
 
-**Anlass:** Am 14.12.2026 lagen auf dem Entwicklungsrechner 666 GB in 18 Rust-Build-Ordnern, bis 142 GB in einem einzigen. Cargo räumt alte Zwischenstände dort nicht auf, und niemand hat es angezeigt.
+**Reason:** On 14 December 2026 there were 666 GB in 18 Rust build folders on the development computer, up to 142 GB in a single one. Cargo does not clean up old intermediate states there, and nobody showed it.
 
-#### Einstellungen → Speicher
+#### Settings → Storage
 
-| Bereich | Was dort steht |
+| Area | What is there |
 |---|---|
-| **Projekte** | jeder Projektordner mit seinen Build-Ordnern und Paketen |
-| **Worktrees** | alle Worktrees aller Projekte, mit Thread und dessen Zustand |
-| **Build-Ordner** | alle gefundenen Build-Ordner in einer Liste, größte zuerst. Auch zusätzliche, etwa durch `--target-dir` |
-| **App-Daten** | Worktrees, Ordner ohne Projekt, Datenbank, Anhänge, Werkzeugausgaben, Logs, Browser, alte Versionen und Sicherungen |
-| **Checkpoints** | Anzahl, Alter und geschätzter Platz je Repo, angeheftete Stände und verwaiste Referenzen |
-| **Verwaist** | Worktrees und Ordner in den App-Daten, zu denen es keinen Thread mehr gibt |
+| **Projects** | every project folder with its build folders and packages |
+| **Worktrees** | all worktrees of all projects, with thread and its state |
+| **Build folders** | all build folders found in one list, largest first. Also additional ones, for example through `--target-dir` |
+| **App data** | worktrees, folders without a project, database, attachments, tool output, logs, browser, old versions and backups |
+| **Checkpoints** | number, age and estimated space per repo, pinned states and orphaned refs |
+| **Orphaned** | worktrees and folders in the app data that no longer have a thread |
 
-- Übersicht nach Rechner und Laufwerk. Belegten und voraussichtlich freigebbaren Platz getrennt anzeigen. Überlappende Pfade, Hardlinks und gemeinsam genutzte Git-Objekte nicht mehrfach addieren. Wo die Freigabe unsicher ist, eine Schätzung oder „unbekannt“ anzeigen.
-- Jede Zeile zeigt Größe, Pfad und letzte Nutzung. Sortieren und nach Projekt filtern geht.
-- Gemessen wird im Hintergrund mit niedriger Priorität: beim Öffnen der Seite, nach Builds und einmal am Tag. Bis dahin steht der letzte Wert mit Uhrzeit da.
-- Hinweis, wenn ein Projekt über 50 GB Build-Daten hat oder auf dem Laufwerk weniger als 50 GB frei sind. Beide Werte sind einstellbar. Der Hinweis führt zur Seite und hält nichts an.
+- Overview by computer and drive. Show used space and space that can probably be freed separately. Do not count overlapping paths, hard links and shared Git objects more than once. Where it is uncertain how much would be freed, show an estimate or “unknown”.
+- Every row shows size, path and last use. Sorting and filtering by project are possible.
+- Measuring happens in the background with low priority: when the page is opened, after builds and once a day. Until then the last value is shown with its time.
+- A notice when a project has more than 50 GB of build data or less than 50 GB is free on the drive. Both values can be set. The notice leads to the page and halts nothing.
 
-#### Löschen von Hand
+#### Deleting by hand
 
-- Einzeln, mehrere markiert oder „Alle Build-Ordner erledigter Threads“. Vorschau mit Pfad, Nutzern, geschätztem Gewinn und Ausschlussgründen. Externe und geteilte Ziele nur nach Einzelprüfung durch den Benutzer.
-- **Build-Ordner und Pakete:** Code und Worktree bleiben. Der nächste Build dauert einmal länger.
-- **Worktree:** Es gilt die Regel aus Abschnitt 10. Mit ungesicherten Änderungen fragt Crucible und zeigt, was verloren ginge. Der Branch bleibt.
-- **App-Daten:** Logs, alte Versionen und Werkzeugausgaben sind löschbar. Datenbank und Einstellungen werden nur angezeigt.
-- **Projektordner** selbst löscht diese Seite nie, nur die Build-Ordner darin.
-- Vor jeder Löschung die Regeln unten anwenden. Bei laufendem Build, Agenten oder Programm aus dem Ordner überspringen und Grund anzeigen.
-- Agenten können über `storage_status` nachsehen und über `storage_clean` den Build-Ordner ihres eigenen Worktrees löschen. Dasselbe geht mit `crucible storage` im Terminal.
+- One by one, several selected, or “All build folders of settled threads”. Preview with path, users, estimated gain and reasons for exclusion. External and shared targets only after the user has checked each one.
+- **Build folders and packages:** Code and worktree stay. The next build takes longer once.
+- **Worktree:** The rule from section 10 applies. With unsaved changes Crucible asks and shows what would be lost. The branch stays.
+- **App data:** Logs, old versions and tool output can be deleted. Database and settings are only shown.
+- This page never deletes a **project folder** itself, only the build folders in it.
+- Apply the rules below before every deletion. If a build, an agent or a program from the folder is running, skip it and show the reason.
+- Agents can look with `storage_status` and delete the build folder of their own worktree with `storage_clean`. The same works with `crucible storage` in the terminal.
 
-#### Automatisch nach dem Erledigen
+#### Automatically after settling
 
-1. Ein Thread wird erledigt, von Hand oder von selbst (7.1). Damit ist er inaktiv.
-2. Nach **3 Tagen** werden ausschließlich nachweislich entbehrliche Build-Ordner und Pakete im von Crucible verwalteten Worktree zur Bereinigung fällig.
-3. Schreibst du vorher wieder in den Thread, ist er aktiv und die Frist beginnt beim nächsten Erledigen neu. Schreibst du später, baut er einmal neu.
+1. A thread is settled, by hand or by itself (7.1). That makes it inactive.
+2. After **3 days** only build folders and packages that are proven to be dispensable, in the worktree managed by Crucible, become due for cleanup.
+3. If you write in the thread again before that, it is active and the period starts over the next time it is settled. If you write later, it builds anew once.
 
-- Standardmäßig an, Frist änderbar, pro Projekt abschaltbar.
-- Nutzen mehrere Threads denselben Worktree, müssen alle erledigt sein.
-- Arbeitet der Thread direkt im Projektordner, löscht die Automatik dort nichts. Den Ordner nutzt du auch selbst.
-- Zusätzlich einschaltbar: den ganzen Worktree entfernen, wenn nichts Ungesichertes darin liegt. Auch ignorierte Dateien wie `.env` zählen als ungesichert. Öffnest du den Thread wieder, wird der Worktree aus dem Branch neu angelegt.
-- Die Seite zeigt, was zuletzt automatisch gelöscht, behalten oder übersprungen wurde und warum.
+- On by default, period can be changed, can be switched off per project.
+- If several threads use the same worktree, all of them must be settled.
+- If the thread works directly in the project folder, the automatic cleanup deletes nothing there. You use that folder yourself too.
+- Can be switched on in addition: remove the whole worktree if there is nothing unsaved in it. Ignored files such as `.env` count as unsaved too. If you open the thread again, the worktree is created anew from the branch.
+- The page shows what was last deleted, kept or skipped automatically, and why.
 
-#### Was als Build-Ordner gilt
+#### What counts as a build folder
 
-- Fund und Löschfreigabe trennen. [`CACHEDIR.TAG`](https://bford.info/cachedir/) kennzeichnet allgemein Caches. Cargo braucht zusätzlich die Zuordnung zum tatsächlichen Build-Ziel und passende Artefakte. Bei `node_modules` Installationsmetadaten und Lockdatei prüfen. Der Name allein berechtigt nie zur Löschung.
-- Automatisch nur exklusive, reproduzierbare Verzeichnisse innerhalb eines verwalteten Worktrees bereinigen. Bei unklarer Herkunft, lokalen Paketänderungen, versionierten Inhalten, privaten Dateien, fremden Unterverzeichnissen, geteilten Zielen oder unsicherer Nutzung überspringen. Git-Ignorieren allein genügt nie. Bei unbekannter Reproduzierbarkeit nur manuell anbieten.
-- Direkt vor dem Löschen unter einer gemeinsamen Sperre für Start und Bereinigung Frist, Threadzustände, aktuelle Nutzer, Dateisystemidentität und Zugehörigkeit erneut prüfen. Verknüpfungen, Junctions und Mount-Grenzen nie durchlaufen. Kann der Pfad nicht sicher gebunden werden, abbrechen. Bei Wiederholung alle Prüfungen erneut ausführen. Für App, CLI, `storage_clean` und `xtask` gilt dieselbe Prüflogik.
+- Separate finding from permission to delete. [`CACHEDIR.TAG`](https://bford.info/cachedir/) marks caches in general. Cargo additionally needs the link to the actual build target and matching artifacts. For `node_modules`, check installation metadata and lockfile. The name alone never justifies deletion.
+- Automatically clean up only exclusive, reproducible directories inside a managed worktree. Skip in case of unclear origin, local package changes, versioned contents, private files, foreign subdirectories, shared targets or uncertain use. Being ignored by Git alone is never enough. If reproducibility is unknown, offer it only manually.
+- Directly before deleting, under a shared lock for start and cleanup, check period, thread states, current users, file system identity and ownership again. Never walk through links, junctions and mount boundaries. If the path cannot be bound safely, abort. On a retry, run all checks again. The same check logic applies to app, CLI, `storage_clean` and `xtask`.
 
-#### Crucibles eigene Daten
+#### Crucible's own data
 
-- Verwaiste Worktree-Einträge erst bei erreichbarem Laufwerk prüfen. Gesperrte, fremde oder vorübergehend fehlende Worktrees erhalten. Kein pauschales `prune` über fremde Einträge.
-- Checkpoints nach einstellbarer Frist bereinigen. Anfangsstand aktiver Threads, angeheftete Stände und laufende Wiederherstellungen schützen. Nur eigene Referenzen entfernen, die Freigabe der Git-Objekte Git überlassen und interne Referenzen lokal halten. Crucible pusht ausschließlich explizit gewählte Branches.
-- Logs und Werkzeugausgaben haben eine Obergrenze. Nur unreferenzierte Anhänge nach Schonfrist löschen. Entwürfe bis zum Senden oder Verwerfen behalten, Terminalverlauf bis zum Sitzungsende. Vorige Version und letzte intakte Sicherung erst nach erfolgreicher Aktivierung ablösen.
+- Check orphaned worktree entries only when the drive is reachable. Keep locked, foreign or temporarily missing worktrees. No blanket `prune` across foreign entries.
+- Clean up checkpoints after a configurable period. Protect the starting state of active threads, pinned states and running restores. Remove only our own refs, leave freeing the Git objects to Git and keep internal refs local. Crucible pushes only explicitly chosen branches.
+- Logs and tool output have an upper limit. Delete only unreferenced attachments after a grace period. Keep drafts until they are sent or discarded, terminal history until the end of the session. Replace the previous version and the last intact backup only after successful activation.
 
-#### Im Crucible-Repo selbst
+#### In the Crucible repo itself
 
-Crucible wird gebaut, bevor es sich selbst verwalten kann. Ab dem ersten Workspace-Commit sind diese Hilfen vorgesehen.
+Crucible is built before it can manage itself. These aids are planned from the first workspace commit.
 
-- `cargo xtask platz` zeigt die Build-Ordner aller Worktrees des Repos mit Größe, `cargo xtask platz --loeschen` räumt sie weg.
-- Knappe Debugdaten im Entwicklungsprofil (`debug = "line-tables-only"`), für Abhängigkeiten keine. In einem Mini-Versuch sparte die erste Einstellung allein etwa 30 %.
+- `cargo xtask platz` shows the build folders of all worktrees of the repo with their size, `cargo xtask platz --loeschen` clears them away.
+- Lean debug data in the development profile (`debug = "line-tables-only"`), none for dependencies. In a mini experiment the first setting alone saved about 30%.
 
-**Verworfen:** ein gemeinsamer Build-Ordner für mehrere Worktrees. Im Versuch mit Cargo 1.99 lieferte er dem zweiten Worktree ohne Warnung das Programm des ersten. Auch eine feste Zahl von Build-Ordnern mit Warteschlange ist verworfen, weil sie große Projekte ausbremst.
+**Rejected:** a shared build folder for several worktrees. In the experiment with Cargo 1.99 it gave the second worktree the program of the first without a warning. A fixed number of build folders with a queue is also rejected because it slows down large projects.
 
 ---
 
-## 8. Oberfläche
+## 8. Interface
 
-Aufbau mit einer Seitenleiste links, in der die Projekte als Ordner mit ihren Threads stehen, der Unterhaltung in der Mitte und der Arbeitsfläche rechts. Die Seitenleiste lässt sich ausblenden. Die Gestaltung ist nativ, ruhig und dicht, aber nicht flach: Was sich drücken lässt, darf sich abheben.
+The layout has a sidebar on the left, in which the projects are listed as folders with their threads, the conversation in the middle and the work area on the right. The sidebar can be hidden. The design is native, calm and dense, but not flat: what can be pressed may stand out.
 
-Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md), die einzelnen Ansichten in [0002](entscheidungen/0002-ansichten.md), neuere Änderungen daran in [0004](entscheidungen/0004-tiefe-und-farbe.md), die Leiste und die Tiefe in [0005](entscheidungen/0005-projekt-leiste.md), die Nutzung in [0006](entscheidungen/0006-nutzung.md), die Einstellungen in [0007](entscheidungen/0007-einstellungen.md). Bei Widersprüchen gelten diese Dokumente, das neueste zuerst.
+Colors, fonts, sizes and glass are in [0001](decisions/0001-design.md), the single views in [0002](decisions/0002-views.md), newer changes to them in [0004](decisions/0004-depth-and-color.md), the rail and the depth in [0005](decisions/0005-project-rail.md), usage in [0006](decisions/0006-usage.md), the settings in [0007](decisions/0007-settings.md). Where they contradict, these documents apply, the newest first.
 
 ```text
 ┌────┬──────────────┬───────────────────────────────┬──────────────────────────┐
-│ ◉  │ Projekt A  ＋ │ Titel         Branch  Rechner │ Diff │ PR │ Browser │ +   │
-│ ── │ Suche        ├───────────────────────────────┤                          │
+│ ◉  │ Project A  ＋ │ Title        Branch  Computer │ Diff │ PR │ Browser │ +   │
+│ ── │ Search       ├───────────────────────────────┤                          │
 │ A ●│              │                               │                          │
-│ B  │ ● Thread 1   │   Unterhaltung                │   Arbeitsfläche          │
-│ C  │ ◐ Thread 2   │   Werkzeuge eingeklappt       │   (teilbar, abtrennbar)  │
+│ B  │ ● Thread 1   │   Conversation                │   Work area              │
+│ C  │ ◐ Thread 2   │   Tools collapsed             │   (can split or detach)  │
 │ ＋ │ ○ Thread 3   │                               │                          │
 │    │              │                               │                          │
 │    │              ├───────────────────────────────┤                          │
-│    │              │ Eingabe                       │                          │
-│ ▦  │ Issues · PRs │ Modell · Aufwand · Rechte     ├──────────────────────────┤
-│ ◔  │ Zurückgest.  │ Arbeiten auf                  │ Terminal                 │
-│ ⚙  │ Erledigt     │                               │                          │
+│    │              │ Composer                      │                          │
+│ ▦  │ Issues · PRs │ Model · Effort · Permissions  ├──────────────────────────┤
+│ ◔  │ Snoozed      │ Work on                       │ Terminal                 │
+│ ⚙  │ Settled      │                               │                          │
 └────┴──────────────┴───────────────────────────────┴──────────────────────────┘
 ```
 
-Links oben steht das Zeichen von Crucible und führt zu allen Projekten. Links unten stehen laufende Arbeit, Nutzung, Maschinen und die Einstellungen.
+At the top left is the Crucible mark, which leads to all projects. At the bottom left are running work, usage, machines and the settings.
 
-Knöpfe, Schalter und der gewählte Reiter stehen erhaben da: ein leichter Verlauf von oben nach unten, eine Kante, die oben heller und unten dunkler ist, und ein kurzer Schatten. Die Hauptaktion trägt dasselbe in ihrer eigenen Farbe. Knöpfe nur mit Symbol bleiben ohne Fläche, bis man auf sie zeigt. Öffnen sie etwas, stehen sie erhaben da, solange es offen ist. Im Kontrast-Theme des Systems ist alles flach. Einzelheiten stehen in [0009](entscheidungen/0009-vorbilder.md).
+Buttons, switches and the selected tab are raised: a slight gradient from top to bottom, an edge that is lighter at the top and darker at the bottom, and a short shadow. The main action has the same in its own color. Icon-only buttons stay without a surface until you point at them. If they open something, they are raised as long as it is open. In the system's contrast theme everything is flat. Details are in [0009](decisions/0009-models.md).
 
-- **Farbe** nur für Zustände: Bernstein heißt „du bist dran“, Rot heißt Fehler, immer mit Symbol oder Text. Die Hauptaktion hebt sich durch Helligkeit ab. Alles andere bleibt neutral. Durchscheinend ist nur der Rahmen.
-- **Vermeiden:** bunte Statistik-Karten, Ringanzeigen, Verläufe als reine Dekoration, Status-Pillen überall.
-- **Diagramme** schlicht: dünne Linien, feines Raster, kleine Beschriftung.
-- Befehlspalette mit Strg+K, alles per Tastatur, Kürzel änderbar.
-- Hell und dunkel, Schriftgröße, reduzierte Bewegung.
-- Deutsch und Englisch von Anfang an über Textschlüssel. Die Sprache folgt dem System und lässt sich in den Einstellungen festlegen.
-- Werkzeugaufrufe sind zusammengefasst und lassen sich aufklappen.
-- Normale Eingaben bleiben als Entwurf erhalten, auch nach einem Absturz. Geheimnisfelder sind davon ausgenommen.
+- **Color** only for states: amber means “it's your turn”, red means error, always with a symbol or text. The main action stands out through brightness. Everything else stays neutral. Only the frame is translucent.
+- **Avoid:** colorful statistics cards, ring gauges, gradients as pure decoration, status pills everywhere.
+- **Charts** plain: thin lines, fine grid, small labels.
+- Command palette with Ctrl+K, everything by keyboard, shortcuts changeable.
+- Light and dark, font size, reduced motion.
+- German and English from the start through text keys. The language follows the system and can be set in the settings.
+- Tool calls are grouped and can be expanded.
+- Normal input is kept as a draft, also after a crash. Secret fields are excluded from that.
 
-Layout, Tastaturfokus, Barrierefreiheit, Textauswahl, Skalierung, Übersetzungen und virtualisierte Listen entstehen ab Phase 1A in `ui/kit`. Die Gestaltungswerte stehen in `ui/theme`.
+Layout, keyboard focus, accessibility, text selection, scaling, translations and virtualized lists are built in `ui/kit` from phase 1A. The design values are in `ui/theme`.
 
 ---
 
-## 9. Ausbaubarkeit
+## 9. Extensibility
 
-| Erweiterung | Was dafür nötig ist |
+| Extension | What it needs |
 |---|---|
-| neuer Agent mit ACP | Startbefehl und bestandene Vertragstests für die angebotenen Fähigkeiten |
-| neuer Agent mit eigenem Protokoll | Crate, das `Provider` erfüllt |
-| neuer Git-Hoster | Crate, das `Forge` erfüllt |
-| neues Agenten-Werkzeug | Funktion im Daemon, Eintrag im Werkzeugverzeichnis |
-| neuer Bereich in der App | Crate unter `ui/features`, Eintrag bei den Panels |
-| neue Team-Vorlage oder Modellklasse | Eintrag in den Einstellungen |
-| Aufräumen für eine weitere Sprache | Erkennung, Nachweis der sicheren Zuordnung und Tests mit schützenswerten Dateien |
-| anderer Client, etwa Handy | spricht dasselbe Protokoll |
+| new agent with ACP | start command and passed contract tests for the capabilities offered |
+| new agent with its own protocol | crate that implements `Provider` |
+| new Git host | crate that implements `Forge` |
+| new agent tool | function in the daemon, entry in the tool directory |
+| new area in the app | crate under `ui/features`, entry with the panels |
+| new team template or model class | entry in the settings |
+| cleanup for another language | detection, proof of the safe assignment and tests with files worth protecting |
+| another client, such as a phone | speaks the same protocol |
 
-- Schnittstellen entstehen mit dem zweiten Verwender. Für Anbieter gibt es drei von Anfang an, für Hoster erst einen. Dort bleibt sie klein.
-- Plugins für Dritte kommen erst nach 1.0, wenn die inneren Grenzen gehalten haben.
-- Größere Entscheidungen stehen kurz unter `docs/entscheidungen/` mit Frage, Entscheidung und Grund.
+- Interfaces are created with the second user. For providers there are three from the start, for hosts only one so far. There it stays small.
+- Plugins for third parties come only after 1.0, once the inner boundaries have held.
+- Larger decisions are kept short under `docs/decisions/` with question, decision and reason.
 
-### Abhängigkeiten
+### Dependencies
 
-**Ziel.** Für eine Aktualisierung gibt es je Komponente eine maßgebliche Versionsangabe und einen wiederholbaren Prüfweg. `Cargo.lock` hält die konkrete Auflösung fest. Niemand muss Versionsnummern in Adaptern, Skripten und CI-Jobs zusammensuchen.
+**Goal.** For an update there is one authoritative version entry per component and a repeatable way to check it. `Cargo.lock` records the concrete resolution. Nobody has to gather version numbers from adapters, scripts and CI jobs.
 
-| Was | Maßgebliche Stelle | Aktualisierung |
+| What | Authoritative place | Update |
 |---|---|---|
-| Rust, rustfmt und Clippy | `rust-toolchain.toml` mit exakter Version und Komponenten | eigener PR mit Builds auf Windows und Linux |
-| Rust-Bibliotheken | `[workspace.dependencies]` in der zentralen `Cargo.toml`, Mitglieder erben mit `workspace = true` | kompatible Versionen bevorzugt über die gemeinsame, eingecheckte `Cargo.lock` aktualisieren. Nur benötigte Features je Crate aktivieren |
-| Rune und weitere Git-Abhängigkeiten | vollständige Commit-ID im Workspace, alle zugehörigen Crates auf demselben Stand | Rune alle zwei Wochen als eigener Vorschlag, UI- und Eingabetests auf beiden Systemen. Kein Rune-Import in Daemon, CLI oder deren Abhängigkeiten |
-| Ghostty, Zig, Chromium, optionale Compiler und CI-Werkzeuge außerhalb von Cargo | `tools/versions.toml` mit Quelle, exaktem Stand, Zielplattform und Prüfsumme je Artefakt | zusammengehörige Versionen wie Ghostty und Zig gemeinsam testen. Skripte und Paketierung lesen denselben Eintrag. Geprüfte Downloads nach Hash cachen |
-| GitHub Actions | vollständige Commit-SHA in den Workflows, zugehörige Release-Version als Kommentar | eigene Gruppe. Leserechte als Standard, Signatur und Veröffentlichung nur im getrennten Release-Job |
-| Übernommene Quellen | Herkunft, Commit, lokale Abweichungen und Tests in der Übernahmeliste | Änderungen der Quelle gezielt vergleichen. Wiederverwendbare Bibliotheken mit stabiler Schnittstelle als reguläre Abhängigkeit bevorzugen |
+| Rust, rustfmt and Clippy | `rust-toolchain.toml` with exact version and components | own PR with builds on Windows and Linux |
+| Rust libraries | `[workspace.dependencies]` in the central `Cargo.toml`, members inherit with `workspace = true` | update compatible versions preferably through the shared, checked-in `Cargo.lock`. Enable only the features needed per crate |
+| Rune and other Git dependencies | full commit ID in the workspace, all related crates at the same state | Rune every two weeks as its own proposal, UI and input tests on both systems. No Rune import in daemon, CLI or their dependencies |
+| Ghostty, Zig, Chromium, optional compilers and CI tools outside Cargo | `tools/versions.toml` with source, exact state, target platform and checksum per artifact | test versions that belong together, such as Ghostty and Zig, together. Scripts and packaging read the same entry. Cache checked downloads by hash |
+| GitHub Actions | full commit SHA in the workflows, matching release version as a comment | own group. Read permissions by default, signing and publishing only in the separate release job |
+| Adopted sources | origin, commit, local deviations and tests in the adoption list | compare changes of the source deliberately. Prefer reusable libraries with a stable interface as a regular dependency |
 
-#### Pflegeablauf
+#### Maintenance routine
 
-- **Vorschläge.** Ab Phase 1A ein gemeinsamer [Renovate-Regelsatz](https://docs.renovatebot.com/modules/manager/) für Cargo, Rust-Toolchain und GitHub Actions. Wöchentlich kompatible Änderungen nach Funktionsbereich bündeln. Einmal im Monat einen getrennten Vorschlag zur [Lockdatei-Pflege](https://docs.renovatebot.com/modules/manager/cargo/) einschließlich indirekter Abhängigkeiten prüfen. Major-Sprünge, Toolchain, Rune, Datenbank-, Protokoll- und native Komponenten getrennt prüfen. Keine automatische Übernahme. Änderungen an gemeinsam genutzten Schnittstellen erhalten einen eigenen Migrationstest. Sicherheitsmeldungen unabhängig vom Wochenrhythmus bearbeiten.
-- **Abdeckung.** In einem Probelauf prüfen, welche Git-Pins und externen Werkzeuge Renovate tatsächlich erkennt. Für übrige Quellen liest `cargo xtask deps check` dieselbe Versionsliste und meldet verfügbare oder nicht prüfbare Updates. Prüfsummen nur aus überprüfter Herkunft erneuern. Keine zweite Automatik mit konkurrierenden PRs.
-- **Einzelupdate.** Für ein kompatibles Einzelupdate im Workspace `cargo update -p <Paket>` verwenden, für eine bestimmte Version zusätzlich `--precise <Version>`. Bei geändertem Versionsbereich zuerst das zentrale Manifest anpassen. Für externe Binärpakete nur den betroffenen Eintrag in `tools/versions.toml` samt verifizierten Prüfsummen anpassen. Nur beabsichtigte Änderungen an Manifesten und Lockdatei gemeinsam übernehmen. Keine ungezielten Komplettupdates im Feature-PR.
-- **Prüfen.** `cargo xtask deps verify` prüft lokal ohne Versionswechsel zentrale Angaben, widersprüchliche Pins, Artefakt-Hashes und Build-Grenzen. CI nutzt dieselben Prüfungen, `cargo fmt --all -- --check`, Clippy, Tests und Builds mit `--locked`. Client und Server zusätzlich getrennt bauen. Bei geänderten nativen Komponenten einmal ohne Cache bauen. Der Server-Build benötigt keine UI-Bibliothek und kein Chromium. Falls der VT-Kern im Daemon läuft, dessen native Bauvoraussetzungen für Server ausdrücklich mitprüfen.
-- **Risiken.** `cargo deny check` prüft Quellen, Lizenzen, Mehrfachversionen und RustSec-Meldungen bei Änderungen und täglich. Ausnahmen haben Begründung und Ablaufdatum. Externe Binärdateien und kopierte Quellen separat auf Herstellerhinweise prüfen. Ein Release enthält die verwendeten Versionen und Lizenzhinweise. Ein fehlerhaftes Update vor Auslieferung durch Rücknahme des ganzen Update-PRs samt Lockdatei zurücksetzen, danach gilt 7.11.
+- **Proposals.** From phase 1A, one shared [Renovate rule set](https://docs.renovatebot.com/modules/manager/) for Cargo, Rust toolchain and GitHub Actions. Bundle compatible changes weekly by feature area. Once a month, check a separate proposal for [lockfile maintenance](https://docs.renovatebot.com/modules/manager/cargo/) including indirect dependencies. Check major jumps, toolchain, Rune, and database, protocol and native components separately. No automatic adoption. Changes to shared interfaces get their own migration test. Handle security advisories independently of the weekly rhythm.
+- **Coverage.** Check in a trial run which Git pins and external tools Renovate actually detects. For other sources, `cargo xtask deps check` reads the same version list and reports updates that are available or cannot be checked. Renew checksums only from a verified origin. No second automation with competing PRs.
+- **Single update.** For a compatible single update in the workspace use `cargo update -p <package>`, for a certain version additionally `--precise <version>`. If the version range changes, adjust the central manifest first. For external binary packages adjust only the affected entry in `tools/versions.toml` with verified checksums. Commit only intended changes to manifests and lockfile together. No untargeted complete updates in a feature PR.
+- **Check.** `cargo xtask deps verify` checks central entries, contradictory pins, artifact hashes and build boundaries locally without changing versions. CI uses the same checks, `cargo fmt --all -- --check`, Clippy, tests and builds with `--locked`. Also build client and server separately. When native components change, build once without a cache. The server build needs no UI library and no Chromium. If the VT core runs in the daemon, explicitly check its native build requirements for servers too.
+- **Risks.** `cargo deny check` checks sources, licenses, multiple versions and RustSec advisories on changes and daily. Exceptions have a reason and an expiry date. Check external binaries and copied sources separately for vendor notices. A release contains the versions used and license notices. Undo a faulty update before release by reverting the whole update PR including the lockfile; after that, 7.11 applies.
 
-Grundlagen sind [Cargo Workspaces](https://doc.rust-lang.org/cargo/reference/workspaces.html), [gezielte Cargo-Updates](https://doc.rust-lang.org/cargo/commands/cargo-update.html), [Renovate für Cargo](https://docs.renovatebot.com/modules/manager/cargo/), [RustSec](https://rustsec.org/) und [GitHub Actions](https://docs.github.com/en/actions/reference/security/secure-use).
+The foundations are [Cargo workspaces](https://doc.rust-lang.org/cargo/reference/workspaces.html), [targeted Cargo updates](https://doc.rust-lang.org/cargo/commands/cargo-update.html), [Renovate for Cargo](https://docs.renovatebot.com/modules/manager/cargo/), [RustSec](https://rustsec.org/) and [GitHub Actions](https://docs.github.com/en/actions/reference/security/secure-use).
 
-### Vergleich mit anderen Projekten
+### Comparison with other projects
 
-| Geprüfte Praxis | Entscheidung für Crucible |
+| Practice examined | Decision for Crucible |
 |---|---|
-| T3 Code, [Befehle und Checkpoints](https://github.com/pingdotgg/t3code/blob/f03e5116b2da8cbbeb4d47a19eeca549b28e0d65/docs/internals/01_architecture.md) und [Schutz geteilter Ordner](https://github.com/pingdotgg/t3code/blob/f03e5116b2da8cbbeb4d47a19eeca549b28e0d65/apps/server/src/orchestration-v2/CheckpointRestoreSafety.ts) | Quittungen zusammen mit Änderungen speichern, Wiederherstellung nur im isolierten Ordner (4 und 7.2) |
-| T3 Code, [Server-Updates](https://github.com/pingdotgg/t3code/blob/f03e5116b2da8cbbeb4d47a19eeca549b28e0d65/docs/internals/07_server-updates.md) und [Anbieter](https://github.com/pingdotgg/t3code/blob/f03e5116b2da8cbbeb4d47a19eeca549b28e0d65/docs/internals/03_providers.md) | Stabiles Startprogramm, Probestart ohne externe Aktionen, passive Erkennung und eindeutige Installer-Zuordnung (6.2 und 7.11) |
-| OpenCode, [ACP-Vertrag](https://opencode.ai/docs/cli/acp/) | Rechte je Prozess isolieren und Nutzungswerte je Ereignistyp auswerten (6.1 und 7.5) |
-| Zed, [Worktree Trust](https://zed.dev/docs/worktree-trust), [Workspace](https://github.com/zed-industries/zed/blob/main/Cargo.toml) und [Toolchain](https://github.com/zed-industries/zed/blob/main/rust-toolchain.toml) | Vertrauen pro Arbeitsordner, gemeinsame Abhängigkeiten und feste Rust-Version (9 und 10) |
+| T3 Code, [commands and checkpoints](https://github.com/pingdotgg/t3code/blob/f03e5116b2da8cbbeb4d47a19eeca549b28e0d65/docs/internals/01_architecture.md) and [protection of shared folders](https://github.com/pingdotgg/t3code/blob/f03e5116b2da8cbbeb4d47a19eeca549b28e0d65/apps/server/src/orchestration-v2/CheckpointRestoreSafety.ts) | save receipts together with changes, restore only in an isolated folder (4 and 7.2) |
+| T3 Code, [server updates](https://github.com/pingdotgg/t3code/blob/f03e5116b2da8cbbeb4d47a19eeca549b28e0d65/docs/internals/07_server-updates.md) and [providers](https://github.com/pingdotgg/t3code/blob/f03e5116b2da8cbbeb4d47a19eeca549b28e0d65/docs/internals/03_providers.md) | stable launcher, trial start without external actions, passive detection and clear installer assignment (6.2 and 7.11) |
+| OpenCode, [ACP contract](https://opencode.ai/docs/cli/acp/) | isolate permissions per process and evaluate usage values per event type (6.1 and 7.5) |
+| Zed, [Worktree Trust](https://zed.dev/docs/worktree-trust), [workspace](https://github.com/zed-industries/zed/blob/main/Cargo.toml) and [toolchain](https://github.com/zed-industries/zed/blob/main/rust-toolchain.toml) | trust per working folder, shared dependencies and fixed Rust version (9 and 10) |
 
 ---
 
-## 10. Sicherheit
+## 10. Security
 
-- Neue Arbeitsordner beginnen eingeschränkt. Vertrauen gilt pro Umgebung und konkretem Ordner, ist widerrufbar und wird bei Austausch des Ordners erneut geprüft. Erst danach projektgesteuerte Aktionen, Hooks oder MCP-Server zulassen. Kann eine CLI das beim Start nicht gewährleisten, ihren Start bis zur Freigabe zurückstellen.
-- Der Daemon hört nur auf Pipe oder Socket des Benutzers und authentifiziert App, CLI und MCP mit eigenen Sitzungsrechten. Benutzerbestätigungen brauchen einen dafür autorisierten Kanal. Der Daemon prüft für jede Aktion die Schnittmenge aus Auftraggeber, Elternrechten, Sitzungsmodus, Projekt und Ziel. Das gilt auch für Prüfkommandos, delegierte Arbeit und gespeicherte Aktionen.
-- Geheimnisanfragen erlauben nur kurzlebige Verweise. Werte direkt über einen geschützten Eingabekanal an die vorgesehene Verwendung übergeben. Weder Klartext noch wiederverwendbare Zugänge in Antworten, Ereignissen, Entwürfen, Outbox oder Diagnoseprotokollen speichern. Für dauerhafte Werte den Systemschlüsselspeicher verwenden. Fremde Ausgaben, Anhänge, Bildschirmbilder und Terminaldaten können sensible Inhalte enthalten. Vor Weitergabe Vorschau und Auswahl anbieten.
-- Hostschlüssel werden nie ungefragt akzeptiert.
-- MCP-Token an Thread, Sitzung, Generation und erlaubte Gruppen binden, bei Widerruf oder Sitzungsende ungültig machen. Ein Agent darf keine Benutzerfreigabe erteilen. Bei fehlender Isolation die Funktion nicht anbieten.
-- Inhalte aus Issues, PRs, Webseiten, Logs und von anderen Agenten gelten als fremde Daten und werden den Agenten so gekennzeichnet.
-- Immer mit Rückfrage an dich, unabhängig von der Freigabestufe, sofern über Crucible-Werkzeuge ausgelöst: PR mergen, VM oder Snapshot löschen, Server herunterfahren. Pro Projekt oder Maschine abschaltbar.
-- Worktrees werden nur gelöscht, wenn nichts Ungesichertes darin liegt. Sonst fragt Crucible und zeigt, was verloren ginge.
-- Im vollen Zugriff kann ein Agent über seine eigene Shell alles, was dein Benutzer kann. Crucible-Regeln begrenzen nur Crucible-Werkzeuge. Das sagt die Oberfläche auch so.
+- New working folders start restricted. Trust applies per environment and concrete folder, can be revoked and is checked again when the folder is replaced. Only after that allow actions, hooks or MCP servers controlled by the project. If a CLI cannot guarantee that at the start, hold its start until approval.
+- The daemon listens only on a pipe or socket of the user and authenticates app, CLI and MCP with their own session permissions. User confirmations need a channel authorized for them. For every action the daemon checks the intersection of requester, parent permissions, session mode, project and target. That also applies to check commands, delegated work and saved actions.
+- Requests for secrets allow only short-lived references. Pass values directly to their intended use through a protected input channel. Save neither plain text nor reusable access in replies, events, drafts, outbox or diagnostic logs. Use the system key store for permanent values. Outside output, attachments, screen images and terminal data can contain sensitive content. Offer a preview and selection before passing them on.
+- Host keys are never accepted without asking.
+- Bind MCP tokens to thread, session, generation and allowed groups, and invalidate them on revocation or at the end of the session. An agent may not give a user approval. If isolation is missing, do not offer the feature.
+- Contents from issues, PRs, websites, logs and other agents count as outside data and are marked that way for the agents.
+- Always with a question to you, regardless of the approval level, if triggered through Crucible tools: merge a PR, delete a VM or snapshot, shut down a server. Can be switched off per project or machine.
+- Worktrees are deleted only if there is nothing unsaved in them. Otherwise Crucible asks and shows what would be lost.
+- With full access an agent can do everything your user can through its own shell. Crucible's rules limit only Crucible's tools. The interface says so too.
 
 ---
 
-## 11. Phasen
+## 11. Phases
 
-Reihenfolge nach Nutzen: erst ein vollständiger kleiner Weg, dann Breite. Größe: **S** klein, **M** mittel, **L** groß, relativ zueinander.
+Order by benefit: first one complete small path, then breadth. Size: **S** small, **M** medium, **L** large, relative to each other.
 
-| Phase | Inhalt | Größe | Hängt ab von |
+| Phase | Content | Size | Depends on |
 |---|---|---|---|
-| 0 | Grundsatzprüfungen, weitere Spikes nach Bedarf vor der jeweiligen Phase | M | keine |
-| 1A | Workspace, Daemon, Protokoll und Abhängigkeiten | M | 0 |
-| 1B | erster echter Turn | S | 1A |
-| 1C | Installation, Updates und Wiederherstellung | L | 1B |
-| 2 | Ein Agent von Anfang bis Ende | L | 1C |
-| 3 | Drei Anbieter, viele Threads, Projekte und Live-Nutzung | L | 2 |
-| 4 | Terminal, Diffs, Commit | L | 2 |
-| 5 | MCP, Subagenten, Agent zu Agent, Team | L | 3, 4 und M1 |
-| 6 | Issues und Pull Requests | L | 3, 4 und M1 |
-| 7 | Nutzung und Anbieter-Updates | M | 3 und M1 |
-| 8 | Linux-Server als Umgebung | L | 1C, 3, 5 |
-| 9 | VMs und Bildschirm | L | 8 |
-| 10 | Lokale Modelle und GPU-Zuordnung | L | 8, für VM-Wechsel auch 9 |
-| 11 | Browser | L | 5, für Serverbetrieb auch 8 |
-| 12 | Gestaltung und 1.0 | M | alle |
+| 0 | Fundamental checks, further spikes as needed before the respective phase | M | none |
+| 1A | Workspace, daemon, protocol and dependencies | M | 0 |
+| 1B | First real turn | S | 1A |
+| 1C | Installation, updates and restore | L | 1B |
+| 2 | One agent from start to finish | L | 1C |
+| 3 | Three providers, many threads, projects and live usage | L | 2 |
+| 4 | Terminal, diffs, commit | L | 2 |
+| 5 | MCP, subagents, agent to agent, team | L | 3, 4 and M1 |
+| 6 | Issues and pull requests | L | 3, 4 and M1 |
+| 7 | Usage and provider updates | M | 3 and M1 |
+| 8 | Linux server as an environment | L | 1C, 3, 5 |
+| 9 | VMs and screen | L | 8 |
+| 10 | Local models and GPU assignment | L | 8, for VM switching also 9 |
+| 11 | Browser | L | 5, for server operation also 8 |
+| 12 | Design and 1.0 | M | all |
 
-Die Tabelle nennt Voraussetzungen für den Abschluss. 3 und 4 können parallel laufen, nach M1 auch 5, 6 und 7. Nach Phase 8 können VMs, Modelle und Browser parallel entwickelt werden. Keine Phase hängt von Blood ab.
+The table names requirements for completion. 3 and 4 can run in parallel, after M1 also 5, 6 and 7. After phase 8, VMs, models and browser can be developed in parallel. No phase depends on Blood.
 
-### Meilensteine
+### Milestones
 
-- **M1 nach 3 und 4** erfordert fünf echte Arbeitstage an einem Projekt mit Agent, Terminal, Diff und Push. Nötige Wechsel zur bisherigen Anwendung mit Grund erfassen und wiederkehrende Blocker beheben.
-- **M2 nach 5 und 6** bedeutet, dass Crucible mit den eigenen Teams und dem eigenen PR-Ablauf weitergebaut wird.
-- **M3 nach 8, 9 und 10** deckt Server, VMs und Modelle ab.
-- **1.0, nach Phase 12.**
+- **M1 after 3 and 4** requires five real working days on a project with agent, terminal, diff and push. Record necessary switches to the previous application with the reason, and fix recurring blockers.
+- **M2 after 5 and 6** means that Crucible is developed further with its own teams and its own PR flow.
+- **M3 after 8, 9 and 10** covers server, VMs and models.
+- **1.0, after phase 12.**
 
-Jeder Meilenstein liefert eine installierbare und aktualisierbare Zwischenversion. Erst wenn M1 im Alltag funktioniert, beginnt Phase 5, 6 oder 7.
+Every milestone delivers an intermediate version that can be installed and updated. Phase 5, 6 or 7 begins only once M1 works in daily use.
 
-### Phase 0: Prüfungen
+### Phase 0: Checks
 
-| Spike | Frage | Ergebnis |
+| Spike | Question | Result |
 |---|---|---|
-| **S1 Blood** | Taugt Blood für einzelne Rechenarbeiten im Backend? | ein ganzes Backend in Blood steht neben dem in Rust ([0013](entscheidungen/0013-blood.md)) |
-| **S2 Rune** | Fenster mit Seitenleiste, 10.000 Elementen Verlauf, Eingabefeld, Terminal. Bauzeit, Scrollen, Umlaute, hohe DPI, Screenreader | weiter oder Grenzen notieren |
-| **S3 OpenCode** | Zwei ACP-Sitzungen im selben Ordner mit verschiedenen Rechten, Abbruch, MCP, Modellwahl, Warteschlange, Kinder und erneutes Laden testen | belegte Fähigkeiten vor Phase 3 |
-| **S4 Browser** | Verzögerung und Schärfe von CDP-Bildern in Rune | gestreamt oder eingebettet |
-| **S5 Übernahme** | Alte Crates getrennt bauen, Abhängigkeiten, Lizenzen und tatsächlichen Aufwand prüfen | Übernahmeliste je Baustein vor dessen Einsatz |
-| **S6 Claude und Advisor** | `claude -p`, `stream-json`, Freigaben und Wiederaufnahme vor 1B prüfen. Vor Phase 5 Advisor, Nutzungsdaten und „Nur lesen“ je Anbieter testen | geprüfte Adapterwege |
-| **S7 Wiederanlauf** | Absturz vor und nach einer externen Wirkung, geteilte Prozesse, Checkpoint mit manuellen Änderungen | Zustände und Testfälle vor 1A |
-| **S8 Updates** | Erkennung eines Cargo-Updates und eines Git-Pins im Test-Workspace prüfen. Umgang mit nativen Paketen, Lizenzhinweisen und Installationswegen einschließlich [Claude Code](https://code.claude.com/docs/en/legal-and-compliance) prüfen | Zuständigkeiten vor 1A, Updateprobe in 1C |
-| **S9 Maschinen** | Weiterbetrieb nach SSH-Abmeldung, Gast-Daemon und GPU-Wechsel auf Zielhardware prüfen | Server- und Gastbetrieb vor 8, GPU-Fähigkeiten vor 9 |
+| **S1 Blood** | Is Blood suitable for single computing jobs in the backend? | a whole backend in Blood stands beside the one in Rust ([0013](decisions/0013-blood.md)) |
+| **S2 Rune** | Window with sidebar, 10,000 items of history, composer, terminal. Build time, scrolling, umlauts, high DPI, screen readers | go on or note the limits |
+| **S3 OpenCode** | Test two ACP sessions in the same folder with different permissions, cancel, MCP, model choice, queue, children and loading again | proven capabilities before phase 3 |
+| **S4 Browser** | Latency and sharpness of CDP images in Rune | streamed or embedded |
+| **S5 Adoption** | Build old crates separately, check dependencies, licenses and actual effort | adoption list per building block before it is used |
+| **S6 Claude and advisor** | Check `claude -p`, `stream-json`, approvals and resuming before 1B. Before phase 5 test advisor, usage data and “Read only” per provider | checked adapter paths |
+| **S7 Recovery** | Crash before and after an external effect, shared processes, checkpoint with manual changes | states and test cases before 1A |
+| **S8 Updates** | Check detection of a Cargo update and a Git pin in the test workspace. Check the handling of native packages, license notices and installation paths including [Claude Code](https://code.claude.com/docs/en/legal-and-compliance) | responsibilities before 1A, update trial in 1C |
+| **S9 Machines** | Check whether it keeps running after the SSH logout, guest daemon and GPU switch on target hardware | server and guest operation before 8, GPU capabilities before 9 |
 
-Für S2 zunächst das UI-Grundgerüst prüfen, für S5 zunächst den Daemon und das Protokoll. Weitere Prüfungen vor dem jeweiligen Einsatz abschließen. S4 entscheidet vor Phase 11 über die Browserintegration.
+For S2 check the basic UI structure first, for S5 the daemon and the protocol first. Complete further checks before the respective use. S4 decides on the browser integration before phase 11.
 
-**Abschluss von Phase 0.** Die Entscheidungen aus S2 und S5 für das Fundament, das Wiederanlaufmodell aus S7 und die Zuständigkeiten aus S8 sind dokumentiert. Für jede offene Frage sind ein Prüfzeitpunkt und ein Ausweichweg festgelegt.
+**Completion of phase 0.** The decisions from S2 and S5 for the foundation, the recovery model from S7 and the responsibilities from S8 are documented. For every open question a time to check it and a fallback are set.
 
-### Phase 1A – Fundament
+### Phase 1A: Foundation
 
-- Workspace, zentrale Versionspflege, Renovate-Probelauf, Formatierung, Clippy und CI für Windows und Linux. Eigene Autorenangaben, persönliche Daten und Drittanbieterhinweise prüfen.
-- Für das eigene Repo nach 7.12: `cargo xtask platz` und knappe Debugdaten.
-- `proto`, `client`, `store`, `core` mit Umgebung, Rechtemodell, Thread, Befehlsquittung, Wiederanlauf und simulierten Wirkungen.
-- Daemon: Start durch die App, nur eine Instanz pro Datenordner, sauberer Stopp, Logs.
-- App-Gerüst mit Rune, Fokus, Tastatur, Übersetzungen, Layout und virtueller Liste. CLI mit `status` und `logs`.
+- Workspace, central version maintenance, Renovate trial run, formatting, Clippy and CI for Windows and Linux. Check our own author information, personal data and third-party notices.
+- For our own repo as in 7.12: `cargo xtask platz` and lean debug data.
+- `proto`, `client`, `store`, `core` with environment, permission model, thread, command receipt, recovery and simulated effects.
+- Daemon: start through the app, only one instance per data folder, clean stop, logs.
+- App skeleton with Rune, focus, keyboard, translations, layout and virtual list. CLI with `status` and `logs`.
 
-**Abnahme.** Nach einer Verbindungsunterbrechung wird ein Testbefehl nur einmal verarbeitet. Ein gezieltes Paketupdate, eine indirekte Aktualisierung der Lockdatei und die Rücknahme bestehen die Prüfungen aus Abschnitt 9. Für jede Versionsquelle steht fest, ob Renovate oder der ergänzende Prüfbefehl sie abdeckt. Der Daemon lässt sich unabhängig von der Oberfläche bauen.
+**Acceptance.** After a connection loss a test command is processed only once. A targeted package update, an indirect update of the lockfile and the revert pass the checks from section 9. For every version source it is settled whether Renovate or the additional check command covers it. The daemon can be built independently of the interface.
 
-### Phase 1B – Erster echter Turn
+### Phase 1B: First real turn
 
-- Minimaler Claude-Adapter im ausdrücklich gewählten Testordner. Text senden, Ausgabe sehen, Freigabe beantworten und stoppen. Noch nicht verfügbare Funktionen bleiben deaktiviert.
+- Minimal Claude adapter in an explicitly chosen test folder. Send text, see output, answer an approval and stop. Features not available yet stay disabled.
 
-**Abnahme.** Eine echte Anfrage durchläuft App, Daemon und Anbieter. Beim Schließen der App läuft der Turn weiter. Nach dem Öffnen sind Ausgabe und offene Rückfragen genau einmal sichtbar.
+**Acceptance.** A real request goes through app, daemon and provider. When the app is closed, the turn keeps running. After opening it again, output and open questions are visible exactly once.
 
-### Phase 1C – Installation und Updates
+### Phase 1C: Installation and updates
 
-- Setup für Windows, AppImage und `.deb` für Linux, Startprogramm und signierte Updates nach 7.11. Paketverwaltete Installationen über ihren Paketmanager prüfen. Release-Pipeline ohne Veröffentlichung durchspielen.
+- Setup for Windows, AppImage and `.deb` for Linux, launcher and signed updates as in 7.11. Check package-managed installations through their package manager. Run through the release pipeline without publishing.
 
-**Abnahme.** Unter Windows und Linux eine installierte Version aktualisieren. Eine defekte Migration und einen abgebrochenen Probestart simulieren. Die alte Version kommt mit intakten Daten zurück. Vor Aktivierung lief keine externe Wirkung. App und CLI erkennen den tatsächlichen Stand nach der Wiederverbindung.
+**Acceptance.** Update an installed version on Windows and Linux. Simulate a broken migration and an aborted trial start. The old version comes back with intact data. No external effect ran before activation. App and CLI recognize the actual state after reconnecting.
 
-### Phase 2: Ein Agent von Anfang bis Ende
+### Phase 2: One agent from start to finish
 
-- Claude-Adapter aus 1B um das vollständige Ereignismodell erweitern.
-- Projekt öffnen, Thread starten, wahlweise im Worktree. Einrichtung des Worktrees nach 7.1.
-- Verlauf live, Eingabe mit Dateien und Bildern, Einreihen, Steuern, Stopp.
-- Freigaben und Rückfragen, Modell und Aufwand.
-- Ausgangsstand und Checkpoints pro Turn nach 7.2, einschließlich Fehler und Abbruch.
-- Einstellungsseite „Speicher“ mit Größen und Löschen von Hand (7.12), zusammen mit den ersten Worktrees.
+- Extend the Claude adapter from 1B with the complete event model.
+- Open a project, start a thread, optionally in a worktree. Setup of the worktree as in 7.1.
+- History live, input with files and images, queueing, steering, stop.
+- Approvals and questions, model and effort.
+- Starting state and checkpoints per turn as in 7.2, including errors and cancel.
+- Settings page “Storage” with sizes and deleting by hand (7.12), together with the first worktrees.
 
-**Abnahme.** Eine echte Aufgabe übersteht das Schließen der App. Nach einem CLI-Absturz zeigt Crucible den unterbrochenen Turn und setzt nach Abgleich auf Wunsch fort. Ein eigener Rust-Build-Ordner wird korrekt gemessen und sicher entfernt. Beim nächsten Build entsteht er neu.
+**Acceptance.** A real task survives closing the app. After a CLI crash, Crucible shows the interrupted turn and continues on request after reconciling. A Rust build folder of our own is measured correctly and removed safely. It is created anew at the next build.
 
-### Phase 3: Drei Anbieter, viele Threads
+### Phase 3: Three providers, many threads
 
-- Codex und OpenCode, mehrere Konten.
-- Seitenleiste mit Projekten, Sortieren, Suche, Zurückstellen, Erledigen, Archiv.
-- Freigabestufen, gesammelte offene Fragen, Benachrichtigungen des Systems.
-- Anbieterseite mit Version, Anmeldung, Modellen und Kompatibilitätskatalog. Live-Nutzungswerte nach Rolle, Konto und Sitzung für Phase 5 sammeln.
-- Erledigen von Hand und von selbst, Hinweis bei wenig Platz und Aufräumen 3 Tage nach dem Erledigen (7.12).
+- Codex and OpenCode, several accounts.
+- Sidebar with projects, sorting, search, snoozing, settling, archive.
+- Approval levels, collected open questions, system notifications.
+- Provider page with version, login, models and compatibility catalog. Collect live usage values by role, account and session for phase 5.
+- Settling by hand and by itself, notice when space is low and cleanup 3 days after settling (7.12).
 
-**Abnahme.** Acht Threads mit drei Anbietern laufen flüssig. Der Abbruch eines Codex-Turns lässt die anderen weiterarbeiten. Getrennte Konten und gleichzeitige ACP-Sitzungen behalten ihre Rechte. Die Oberfläche enthält keine Abfrage nach einem Anbieternamen.
+**Acceptance.** Eight threads with three providers run smoothly. Canceling a Codex turn lets the others keep working. Separate accounts and simultaneous ACP sessions keep their permissions. The interface contains no check for a provider name.
 
-### Phase 4: Terminal, Diffs, Commit
+### Phase 4: Terminal, diffs, commit
 
-- Terminal nach 7.6, Diffs nach 7.2, Dateiansicht, Commit und Push, Zurücksetzen auf Checkpoint.
+- Terminal as in 7.6, diffs as in 7.2, file view, commit and push, reverting to a checkpoint.
 
-**Abnahme.** Eine Aufgabe vom Auftrag bis zum gepushten Branch ohne anderes Programm bearbeiten. Ein Diff mit 20.000 Zeilen scrollt flüssig. Ein Zurücksetzen stellt Dateien und Gespräch konsistent wieder her und schützt fremde Änderungen. Anschließend M1 zusammen mit Phase 3 prüfen.
+**Acceptance.** Work on a task from the request to the pushed branch without another program. A diff with 20,000 lines scrolls smoothly. A revert restores files and conversation consistently and protects changes by others. Then check M1 together with phase 3.
 
-### Phase 5: MCP, Subagenten, Nachrichten, Team
+### Phase 5: MCP, subagents, messages, team
 
-- `crucible-mcp`, Werkzeugverzeichnis, Rechte je Gruppe.
-- Subagenten und Nachrichten nach 6.5 und 6.6.
-- Verwaltung fremder MCP-Server, Karte für Geheimnisse.
-- Prüfung durch andere Modelle nach 7.2, auf Grundlage der Subagenten.
-- Team nach 6.8 mit eigenem Advisor, optionalem nativem Weg nach S6, geprüften Aufgaben, Modellklassen, Vorlagen, Teamübersicht in den Infos zum Thread und Budget auf Basis der Live-Nutzung aus Phase 3.
+- `crucible-mcp`, tool directory, permissions per group.
+- Subagents and messages as in 6.5 and 6.6.
+- Management of outside MCP servers, card for secrets.
+- Review by other models as in 7.2, based on the subagents.
+- Team as in 6.8 with our own advisor, optional native way after S6, checked tasks, model classes, templates, team overview in the thread info and a budget based on the live usage from phase 3.
 
-**Abnahme.** Ein Claude-Thread gibt eine Aufgabe an Codex in einem eigenen Worktree, beantwortet eine Rückfrage und übernimmt das Ergebnis. Eine absichtliche Endlosschleife hält von selbst an. Ein Team erledigt drei unabhängige Teile mit den verfügbaren Konten und prüft das kombinierte Ergebnis. Ein eingeschränkter Arbeiter kann über einen Prüfbefehl keine zusätzlichen Rechte erhalten.
+**Acceptance.** A Claude thread gives a task to Codex in its own worktree, answers a question and takes over the result. A deliberate endless loop halts by itself. A team completes three independent parts with the available accounts and checks the combined result. A restricted worker cannot gain additional permissions through a check command.
 
-**Messung.** Zehn echte Aufgaben als Pilot jeweils mit mittlerem und starkem Einzelmodell, mit Advisor und im Team vergleichen. Gleicher Ausgangsstand, unabhängige Tests und gleiche Aufgabenstellung. Korrektheit, Zeit, Verbrauch, Eingriffe und Nacharbeit messen. Schwankende oder knappe Ergebnisse wiederholen. Die Standardvorlage erst bei belastbarem Ergebnis ändern.
+**Measurement.** As a pilot, compare ten real tasks each with a medium and a strong single model, with an advisor and in a team. Same starting state, independent tests and same task description. Measure correctness, time, consumption, interventions and rework. Repeat fluctuating or close results. Change the default template only with a solid result.
 
-### Phase 6: Issues und Pull Requests
+### Phase 6: Issues and pull requests
 
-- Umfang nach 7.3 und 7.4, GitHub zuerst.
+- Scope as in 7.3 and 7.4, GitHub first.
 
-**Abnahme.** Issue → Agent → PR → roter Check → „Beheben“ → grün → Merge → aufgeräumt. Bei einem neuen Commit zwischen Review und Merge wird erneut geprüft. M2 gemeinsam mit Phase 5 abnehmen.
+**Acceptance.** Issue → agent → PR → red check → “Fix” → green → merge → cleaned up. If there is a new commit between review and merge, it is checked again. Accept M2 together with phase 5.
 
-### Phase 7: Nutzung und Anbieter-Updates
+### Phase 7: Usage and provider updates
 
-- Live-Werte aus Phase 3 um Historie, Abgleich, Preise und Limitfenster nach 7.5 erweitern. Der Nutzungs-Scan ist in Rust.
-- Anbieter-Updates und „Alles aktualisieren“.
+- Extend the live values from phase 3 with history, reconciling, prices and limit windows as in 7.5. The usage scan is in Rust.
+- Provider updates and “Update all”.
 
-**Abnahme.** Die Zahlen für eine Woche stimmen mit einer unabhängigen Nachrechnung überein. Je Anbieter einen unterstützten Updateweg und eine uneindeutige Installation prüfen. Aktive Threads bleiben ungestört. Nach einem externen Update werden die Fähigkeiten neu geprüft.
+**Acceptance.** The numbers for one week match an independent recalculation. Check one supported update path per provider and one ambiguous installation. Active threads stay undisturbed. After an external update the capabilities are checked again.
 
-### Phase 8: Linux-Server
+### Phase 8: Linux server
 
-- Umfang nach 7.8 samt Update entfernter Daemons.
+- Scope as in 7.8 including the update of remote daemons.
 
-**Abnahme.** Server wecken, Thread starten, PC ausschalten und später das Ergebnis sehen. Übergabe vor und nach dem Umschalten unterbrechen. Nach dem Abgleich hat nur ein Daemon Schreibrecht. Einen mehrere Versionen alten Server über SSH aktualisieren.
+**Acceptance.** Wake the server, start a thread, switch off the PC and see the result later. Interrupt the handover before and after the switch. After reconciling, only one daemon has write permission. Update a server that is several versions old over SSH.
 
 ### Phase 9: VMs
 
-- Umfang nach 7.9.
+- Scope as in 7.9.
 
-**Fertig, wenn:** ein Agent mit deiner Erlaubnis eine Windows-VM startet, dort baut, einen Screenshot macht und klickt, und sofort wartet, sobald du die Steuerung übernimmst.
+**Done when:** with your permission an agent starts a Windows VM, builds there, takes a screenshot and clicks, and waits at once as soon as you take control.
 
-### Phase 10: Lokale Modelle
+### Phase 10: Local models
 
-- Umfang nach 7.10.
+- Scope as in 7.10.
 
-**Abnahme.** Modell starten und mit OpenCode verwenden. Einen unterstützten GPU-Wechsel zur VM nach Rückfrage durchführen. Nicht verfügbare Wechsel mit Grund anzeigen.
+**Acceptance.** Start a model and use it with OpenCode. Carry out a supported GPU switch to the VM after asking. Show switches that are not available with the reason.
 
 ### Phase 11: Browser
 
-- Umfang nach 7.7.
+- Scope as in 7.7.
 
-**Fertig, wenn:** ein Agent eine lokale Web-App startet, sie im Browser prüft, einen Fehler findet und behebt, und das auch auf dem Server funktioniert.
+**Done when:** an agent starts a local web app, checks it in the browser, finds and fixes a bug, and that also works on the server.
 
-### Phase 12: Gestaltung und 1.0
+### Phase 12: Design and 1.0
 
-- Endgültige Gestaltung, Icon, Onboarding, Einstellungen aufräumen, Barrierefreiheit, Übersetzungen, Anleitung.
-- Zwei Wochen nur Fehler und Tempo.
+- Final design, icon, onboarding, tidying up the settings, accessibility, translations, guide.
+- Two weeks of only bugs and speed.
 
-**Abnahme.** Die Tabelle „Muss in 1.0“ ist vollständig. Auf frischen Windows- und Linux-Rechnern führt die App durch Installation und Anmeldung. Erforderliche externe Rechte und manuelle Schritte sind vorab sichtbar.
+**Acceptance.** The table “Must have in 1.0” is complete. On fresh Windows and Linux computers the app leads through installation and login. Required external permissions and manual steps are visible beforehand.
 
 ---
 
-## 12. Qualität
+## 12. Quality
 
 ### Tests
 
-| Was | Wie |
+| What | How |
 |---|---|
-| `core` | Zustandsautomaten mit erzeugten Ereignisfolgen |
-| Anbieter | aufgezeichnete Protokolle der echten CLIs, je Version, ohne Netz |
-| Protokoll | alte App gegen neuen Daemon und umgekehrt |
-| Datenbank | Migration von jeder veröffentlichten Version |
-| Git | echte Repos in Temp-Ordnern |
-| Aufräumen | Ordner mit `.env`, ungesicherten Änderungen, Verknüpfungen und laufendem Build: nichts davon darf verschwinden |
-| Oberfläche | Rune ohne Fenster: Elementbaum prüfen, Bilder für wenige Kernansichten |
-| Wiederanlauf | Verbindung nach Commit trennen, Prozess nach externer Wirkung beenden. Kein doppelter Start, Kommentar oder Commit. Unklarer Ausgang bleibt sichtbar |
-| Rechte | Kontowechsel, zwei ACP-Sitzungen im gleichen Ordner, eingeschränkter Advisor, abgelehnte Prüfbefehle, widerrufene Token und Stromausfall bei Freigabe |
-| Checkpoints | Index, unversionierte Datei, manuelle Änderung, geteilter Ordner, fehlende Gesprächsrücknahme und Abbruch während der Wiederherstellung |
-| Speicher | Reaktivierung beim Löschen, ausgetauschtes Verzeichnis, gemeinsam genutztes Ziel, unzugängliches Laufwerk, Hardlinks und Wiederherstellung in ein leeres Profil und Erkennung einer beschädigten Sicherung |
-| Teams | verspätete Antwort nach Stopp, gleichzeitige Budgetreservierungen, fehlende Verbrauchswerte und Integration einzeln erfolgreicher Änderungen |
-| Updates | echte Aktualisierung und Rückkehr in CI, volle Platte, ungültige Signatur, unterbrochener Download, gesperrte Datei, Schlüsselwechsel, alte Server und Fehler vor und nach Aktivierung |
-| Abhängigkeiten | gezieltes Update und Rücknahme, unveränderte Lockdatei im normalen Build, sauberer Build ohne Cache, falscher Hash, separater Server-Build |
-| Dauerbetrieb | großer Werkzeugstrom parallel zu Eingaben und Freigaben, SSH-Abbruch, wiederholte Fensterstarts und mehrtägiger Verlauf ohne ungebremstes Speicherwachstum |
+| `core` | state machines with generated event sequences |
+| Providers | recorded protocols of the real CLIs, per version, without a network |
+| Protocol | old app against new daemon and the other way around |
+| Database | migration from every released version |
+| Git | real repos in temp folders |
+| Cleanup | folders with `.env`, unsaved changes, links and a running build: none of it may disappear |
+| Interface | Rune without a window: check the element tree, images for a few core views |
+| Recovery | disconnect after a commit, end the process after an external effect. No double start, comment or commit. An unclear outcome stays visible |
+| Permissions | account switch, two ACP sessions in the same folder, restricted advisor, rejected check commands, revoked tokens and power failure during an approval |
+| Checkpoints | index, unversioned file, manual change, shared folder, missing way to take back the conversation and cancel during the restore |
+| Storage | reactivation while deleting, replaced directory, shared target, inaccessible drive, hard links and restore into an empty profile and detection of a damaged backup |
+| Teams | late reply after a stop, simultaneous budget reservations, missing consumption values and integration of changes that succeeded on their own |
+| Updates | real update and return in CI, full disk, invalid signature, interrupted download, locked file, key rotation, old servers and errors before and after activation |
+| Dependencies | targeted update and revert, unchanged lockfile in the normal build, clean build without a cache, wrong hash, separate server build |
+| Continuous operation | large tool stream parallel to input and approvals, SSH drop, repeated window starts and a history of several days without unchecked memory growth |
 
-Oberflächentests benutzen nie die echte Maus, Tastatur oder den Desktop. Echte CLI-Läufe, die Kontingent kosten, starten nur von Hand.
+Interface tests never use the real mouse, keyboard or desktop. Real CLI runs that cost quota start only by hand.
 
-### Zielwerte
+### Target values
 
-Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Werte, ab Phase 1A folgt die Messung der Systemwerte. Pro Lauf Hardware, Betriebssystem, Skalierung, Datenmenge und Build-Profil festhalten. Kaltstart mit gestopptem und Warmstart mit laufendem Daemon getrennt messen. Start endet beim ersten bedienbaren Eingabefeld. Zeitziele beziehen sich auf das 95. Perzentil, zusätzlich das 99. ausweisen. Speicher je Prozess und für den gesamten Prozessbaum getrennt erfassen.
+Targets, only partly measured so far ([results](measurements.md)). S2 checks the UI values, the measurement of the system values follows from phase 1A. Record hardware, operating system, scaling, amount of data and build profile per run. Measure cold start with the daemon stopped and warm start with it running separately. The start ends at the first usable composer. Time targets refer to the 95th percentile; also report the 99th. Record memory separately per process and for the whole process tree.
 
-| Messwert | Ziel |
+| Measurement | Target |
 |---|---|
-| App-Start bis benutzbar | unter 500 ms |
-| Tastendruck bis sichtbar | unter 16 ms |
-| Thread-Wechsel | unter 50 ms |
-| Daemon im Leerlauf | unter 50 MB |
-| App mit 10 Threads | unter 300 MB |
-| Leerlauf | keine dauernde GPU-Last |
+| App start until usable | under 500 ms |
+| Key press until visible | under 16 ms |
+| Thread switch | under 50 ms |
+| Daemon when idle | under 50 MB |
+| App with 10 threads | under 300 MB |
+| Idle | no constant GPU load |
 
-### Arbeitsweise
+### Way of working
 
-- Kurze Branches und ein PR pro Schritt, Squash-Merge.
-- Commit- und PR-Titel auf Englisch, ohne Vergleich mit anderen Apps.
-- Ein PR ist fertig, wenn: Prüfungen grün, in der App angesehen, lokal und entfernt bedacht, alle Anbieter bedacht, Rückweg vorhanden, Texte übersetzt, Doku stimmt.
-- Update-PRs nach Abschnitt 9 enthalten Quelle, Ausgangs- und Zielstand, relevante Änderungen, Testergebnis und Rückweg.
+- Short branches and one PR per step, squash merge.
+- Commit and PR titles in English, without comparison to other apps.
+- A PR is done when: checks green, looked at in the app, local and remote considered, all providers considered, way back available, texts translated, docs correct.
+- Update PRs as in section 9 contain source, starting and target state, relevant changes, test result and way back.
 
 ---
 
-## 13. Risiken
+## 13. Risks
 
-| Risiko | Umgang |
+| Risk | Handling |
 |---|---|
-| **Neubau verliert sich** in der Breite | feste Reihenfolge, M1 muss wirklich benutzt werden, bevor es weitergeht |
-| **Rune ändert sich** oder wird eingestellt | Commit pinnen, Rune nur in `apps/desktop`, `apps/setup` und `ui/`, Daemon unabhängig |
-| **CLI-Protokolle ändern sich** | aufgezeichnete Tests je Version, unbekannte Ereignisse nie als Absturz, Warnung bei ungeprüfter Version |
-| **Anbieter ändern Regeln** für die Nutzung von Abos in anderen Programmen | Bedingungen und unterstützte Loginwege vor Integration und bei relevanten Änderungen prüfen. Offizielle CLIs unverändert starten, keine Anmeldedaten auslesen |
-| **Bauzeiten** durch Rune und viele Crates | Daemon getrennt baubar, schnelle Dev-Profile, gemeinsamer Cache |
-| **Agenten treiben Kosten** untereinander | Grenzen für Tiefe, Anzahl und Weitergaben, Pausenschalter |
-| **Team kostet mehr, als es spart** | „Allein“ bleibt Standard, Budget pro Team, Messung in Phase 5, Anteil je Rolle sichtbar |
-| **Günstige Modelle liefern Unfertiges** | feste Aufträge, Daemon prüft selbst, Hochstufen nach zwei Fehlversuchen |
-| **Build-Ordner füllen die Platte** | Größe sichtbar, Hinweis, Löschen mit einem Klick, Automatik bei erledigten Threads |
-| **Datenverlust** | geprüfte Sicherungen, Wiederherstellungstest, isolierte Checkpoints und Löschprüfung unmittelbar vor Ausführung |
-| **Abhängigkeiten veralten** | zentrale Versionen, planmäßige PRs, tägliche Prüfung auf Sicherheitshinweise, getrennte Tests für native Komponenten |
-| **Wiederholte Aktionen oder unzulässige Delegation** | Quittungen, Abgleich externer Wirkungen und Rechteprüfung beim Ausführen |
+| **The rebuild gets lost** in breadth | fixed order, M1 must really be used before going on |
+| **Rune changes** or is discontinued | pin the commit, Rune only in `apps/desktop`, `apps/setup` and `ui/`, daemon independent |
+| **CLI protocols change** | recorded tests per version, unknown events never as a crash, warning for an unchecked version |
+| **Providers change rules** for using subscriptions in other programs | check terms and supported login paths before integration and on relevant changes. Start official CLIs unchanged, read out no credentials |
+| **Build times** through Rune and many crates | daemon can be built separately, fast dev profiles, shared cache |
+| **Agents drive up costs** among themselves | limits for depth, number and hops, pause switch |
+| **Team costs more than it saves** | “Alone” stays the default, budget per team, measurement in phase 5, share per role visible |
+| **Cheap models deliver unfinished work** | fixed briefs, daemon checks itself, moving up after two failed attempts |
+| **Build folders fill the disk** | size visible, notice, deleting with one click, automatic cleanup for settled threads |
+| **Data loss** | verified backups, restore test, isolated checkpoints and deletion check immediately before carrying it out |
+| **Dependencies get outdated** | central versions, scheduled PRs, daily check for security advisories, separate tests for native components |
+| **Repeated actions or impermissible delegation** | receipts, reconciling external effects and permission check when carrying out |
 
 ---
 
-## 14. Offene Entscheidungen
+## 14. Open decisions
 
-**Entschieden am 12.12.2026**
+**Decided on 12 December 2026**
 
-- **Name:** Crucible bleibt.
-- **Repo und Lizenz:** öffentlich, MIT, `Copyright (c) 2026 Moritz Schäfer`. Hinweise aus übernommenem MIT-Code stehen in `tools/licenses.toml`.
-- **Plattformen:** App und Daemon für Windows und Linux. macOS wird später überlegt, deshalb bleibt plattformabhängiger Code in eigenen Modulen.
+- **Name:** Crucible stays.
+- **Repo and license:** public, MIT, `Copyright (c) 2026 Moritz Schäfer`. Notices from adopted MIT code are in `tools/licenses.toml`.
+- **Platforms:** App and daemon for Windows and Linux. macOS will be considered later, so platform-dependent code stays in its own modules.
 
-- **Logo:** Zeichen „Schmelze“, Schriftzug im Runen-Stil. Dateien liegen unter `design/final/`.
+- **Logo:** the “Schmelze” (melt) mark, wordmark in rune style. The files are under `design/final/`.
 
-**Entschieden am 14.12.2026**
+**Decided on 14 December 2026**
 
-- **Orchestrierung:** Orchestrator, Advisor und günstige Arbeiter als eingebauter Aufbau, siehe 6.8.
-- **Speicherplatz:** keine Begrenzung für Worktrees und Builds. Eine Einstellungsseite zeigt alle Größen und löscht. Automatisch werden Build-Ordner 3 Tage nach dem Erledigen eines Threads gelöscht. Siehe 7.12.
+- **Orchestration:** orchestrator, advisor and cheap workers as a built-in structure, see 6.8.
+- **Disk space:** no limit for worktrees and builds. A settings page shows all sizes and deletes. Build folders are deleted automatically 3 days after a thread is settled. See 7.12.
 
-**Planungsstand vom 15.12.2026**
+**State of planning on 15 December 2026**
 
-- Die Phasen 1A bis 1C trennen Fundament, ersten Turn und Auslieferung. S1 läuft unabhängig.
-- Für Abhängigkeiten ist Renovate mit zentraler Versionspflege vorgesehen. Der Probelauf in S8 entscheidet über die Abdeckung der Git-Pins und externen Werkzeuge.
-- Die Dreitagesfrist bleibt bestehen. Automatisches Löschen setzt die eindeutige Zuordnung nach 7.12 voraus.
+- Phases 1A to 1C separate foundation, first turn and delivery. S1 runs independently.
+- For dependencies, Renovate with central version maintenance is planned. The trial run in S8 decides on the coverage of the Git pins and external tools.
+- The three-day period stays. Automatic deletion requires the clear assignment as in 7.12.
 
-**Entschieden am 19.12.2026**
+**Decided on 19 December 2026**
 
-- **Gestaltung:** [0001](entscheidungen/0001-design.md) mit Schriften, Farben, Glas und Maßen, [0002](entscheidungen/0002-ansichten.md) mit allen Ansichten. Ersetzt das warme Rot für Hauptaktion und laufende Arbeit.
-- **Themes:** fünf mitgelieferte und ein Editor gehören zu 1.0.
-- **Ergänzungen zur Bedienung:** Unterthreads in der Seitenleiste, Projektseite, Freigabe am Eingabefeld, Prüfung durch andere Modelle, Einrichtung von Worktrees. Siehe [0002](entscheidungen/0002-ansichten.md). Ein „Immer erlauben“ bleibt ausgeschlossen (6.4).
+- **Design:** [0001](decisions/0001-design.md) with fonts, colors, glass and sizes, [0002](decisions/0002-views.md) with all views. Replaces the warm red for the main action and running work.
+- **Themes:** five included ones and an editor are part of 1.0.
+- **Additions to the way it is used:** subthreads in the sidebar, project page, approval at the composer, review by other models, setup of worktrees. See [0002](decisions/0002-views.md). An “Always allow” stays ruled out (6.4).
 
-**Entschieden am 20.12.2026**
+**Decided on 20 December 2026**
 
-- **Seitenleiste:** Die Projekte sind Ordner in der Liste, seit dem 21. Dezember 2026 ohne die Leiste ganz links aus [0005](entscheidungen/0005-projekt-leiste.md). Oben das Zeichen mit Zurück und Vor, darunter Suche, Auswahl der Projekte und neuer Thread, unten Einstellungen, Pull Requests, Issues und Nutzung. Posteingang und Umgebungen stehen dort, sobald es etwas gibt, sonst in der Befehlspalette. Siehe [portierung.md](portierung.md).
-- **Wo man ist:** Die Liste folgt dem, was geöffnet wird. Geht man mit der Tastatur zu einem Projekt oder von woanders zu einem Thread, rollt sie dorthin, und was die Zeile verbirgt, klappt auf. Beim Start bleibt zugeklappt, was der Nutzer zugeklappt hat.
-- **Tastatur:** Liste der Threads und Seiten der Einstellungen sind für Tab je ein einziger Halt; darin gehen die Pfeiltasten weiter, und die Menütaste oder Umschalt+F10 öffnet das Menü dessen, worauf man steht. Aus dem Text einer Datei führt Esc, dann Tab. So kostet der Weg durch das Fenster gleich viele Drucke, wie viele Projekte und Threads es auch sind. Wo die Tastatur steht, ist immer zu sehen: Eine Zeile einer Liste bekommt den Ring innen an ihrem Rand, auch die gewählte.
-- **Lesbarkeit:** Text hält 4,5:1, auch Nebentext in Feldern und Menüs und die blasseste Schrift des Kits. Verlangt das System mehr Kontrast, werden Nebentext, Linien und die blasseste Schrift stärker, die Farben des Themes bleiben. Bringt das System ein Kontrast-Theme mit eigenen Farben mit (Windows), zeichnet Crucible mit diesen.
-- **Treffbar:** Was sich drücken lässt, misst mindestens 24 × 24 Punkt. Ausgenommen ist, was in einer Codezeile steht.
-- **Kleines Fenster:** Dialoge, Popups und Menüs bleiben auch im kleinsten Fenster (780 × 480) unter der Kopfzeile, weil die Knöpfe des Fensters unter Windows und Linux über allem liegen. Was nicht hineinpasst, rollt in seinem Kasten, und die Knöpfe eines Dialogs bleiben stehen.
-- **Erledigen:** Ein erledigter Thread verschwindet aus der Liste, der nächste öffnet sich, und ein Hinweis nimmt es zurück.
-- **Anheften:** Ein Thread wird angeheftet, indem man ihn über alle anderen zieht, auch wenn nur ein Projekt zu sehen ist.
-- **Tiefe:** Was sich drücken lässt, hebt sich aus der Fläche. Die Oberfläche ist nicht mehr völlig flach. Das gilt unter Windows, Linux und macOS gleich.
-- **Nutzung:** eine Seite mit Summe, Verlauf, Arten der Tokens und Aufteilung nach Agent, Modell, Aufwand, Projekt und Thread. Jede Anfrage hält fest, mit welchem Modell und welchem Aufwand sie gestellt war. Die Seite erfindet weder Preise noch Limits. Siehe [0006](entscheidungen/0006-nutzung.md).
-- **Einstellungen:** nach Art geordnet, mit eigenen Seiten für Anbieter, Versionsverwaltung und Umgebungen. Siehe [0007](entscheidungen/0007-einstellungen.md). Die Sprache ist dort wählbar.
-- **Textgröße des Systems:** Das Fenster zeichnet in der eingestellten Größe mal der Textgröße des Systems, höchstens aber so groß, dass es noch fasst, was das kleinste Fenster fasst.
-- **Kleinstes Fenster:** 780 × 480 Punkt bei üblicher Schriftgröße, und es wächst mit ihr. Jede Ansicht passt hinein; ein Test prüft das für jede Szene und jede Schriftgröße.
+- **Sidebar:** The projects are folders in the list, since 21 December 2026 without the rail on the far left from [0005](decisions/0005-project-rail.md). At the top the mark with Back and Forward, below it search, choice of projects and new thread, at the bottom settings, pull requests, issues and usage. Inbox and environments are there as soon as there is something, otherwise in the command palette. See [porting.md](porting.md).
+- **Where you are:** The list follows what is opened. If you go to a project with the keyboard or to a thread from somewhere else, it scrolls there, and what hides the row expands. At the start, what the user collapsed stays collapsed.
+- **Keyboard:** The list of threads and the pages of the settings are each a single stop for Tab; inside them the arrow keys move on, and the menu key or Shift+F10 opens the menu of what you are on. Out of the text of a file, Esc and then Tab lead. That way the path through the window costs the same number of key presses, however many projects and threads there are. Where the keyboard is can always be seen: a row of a list gets the ring inside at its edge, also the selected one.
+- **Readability:** Text keeps 4.5:1, also secondary text in fields and menus and the palest text of the kit. If the system asks for more contrast, secondary text, lines and the palest text get stronger, and the colors of the theme stay. If the system brings a contrast theme with its own colors (Windows), Crucible draws with those.
+- **Easy to hit:** What can be pressed measures at least 24 × 24 points. What stands in a line of code is excepted.
+- **Small window:** Dialogs, popups and menus stay below the title bar even in the smallest window (780 × 480), because the buttons of the window lie above everything on Windows and Linux. What does not fit scrolls in its box, and the buttons of a dialog stay in place.
+- **Settling:** A settled thread disappears from the list, the next one opens, and a notice takes it back.
+- **Pinning:** A thread is pinned by dragging it above all others, even if only one project is visible.
+- **Depth:** What can be pressed stands out from the surface. The interface is no longer completely flat. That applies equally on Windows, Linux and macOS.
+- **Usage:** one page with total, history, kinds of tokens and a breakdown by agent, model, effort, project and thread. Every request records the model and the effort it was made with. The page invents neither prices nor limits. See [0006](decisions/0006-usage.md).
+- **Settings:** ordered by kind, with pages of their own for providers, source control and environments. See [0007](decisions/0007-settings.md). The language can be chosen there.
+- **Text size of the system:** The window draws in the size that is set times the text size of the system, but at most so large that it still holds what the smallest window holds.
+- **Smallest window:** 780 × 480 points at the usual font size, and it grows with it. Every view fits into it; a test checks that for every scene and every font size.
 
-**Entschieden am 22.12.2026**
+**Decided on 22 December 2026**
 
-- **Backend:** vollständig in Rust, daneben zum Benutzen im eigenen Alltag eine zweite Fassung in Blood. Siehe [0013](entscheidungen/0013-blood.md).
+- **Backend:** completely in Rust, with a second version in Blood beside it for use in our own daily work. See [0013](decisions/0013-blood.md).
 
-**Später**
+**Later**
 
-1. Browser gestreamt oder eingebettet (S4).
-2. Daten aus der bisherigen App übernehmen? Vorschlag: nur Projekte und Maschinen importieren, alte Threads bleiben dort lesbar.
-3. Standardvorlage für Teams, nach der Messung in Phase 5.
+1. Browser streamed or embedded (S4).
+2. Take over data from the previous app? Suggestion: import only projects and machines, old threads stay readable there.
+3. Default template for teams, after the measurement in phase 5.

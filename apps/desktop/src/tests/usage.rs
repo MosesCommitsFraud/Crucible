@@ -59,7 +59,7 @@ fn a_line_that_leads_somewhere_says_what_it_used() {
         assert!(said.len() > 3, "{said:?}");
         // The name first, as it stands there, then what it cost, its share and its tokens.
         assert!(said.iter().all(|it| it.split(", ").count() >= 4), "{said:?}");
-        assert!(said[0].starts_with("Seitenleiste lässt sich nicht verschieben, "), "{said:?}");
+        assert!(said[0].starts_with("Sidebar cannot be moved, "), "{said:?}");
         assert!(said[0].ends_with(tokens), "{said:?}");
     }
 }

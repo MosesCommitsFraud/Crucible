@@ -409,7 +409,7 @@ async fn eight_threads_work_at_once_and_stopping_one_leaves_the_others() {
 }
 
 /// Fills the data folder named in `CRUCIBLE_FILL` with a project of ten threads that have talked, so that the
-/// app can be measured with them by hand (`docs/messungen.md`). `CRUCIBLE_FILL_ROOT` names the project's folder.
+/// app can be measured with them by hand (`docs/measurements.md`). `CRUCIBLE_FILL_ROOT` names the project's folder.
 #[tokio::test]
 #[ignore = "fills a data folder for a measurement by hand"]
 async fn fill_a_data_folder_with_ten_threads() {

@@ -70,7 +70,8 @@ fn tabs(app: &App, project: &Project, listed: Listed, look: &Look) -> El {
         let color = if shown { look.theme.text } else { look.theme.muted };
         let face = row().key(key.to_owned()).h(size::ROW).px(10.0).center_y().radius(size::CONTROL_RADIUS);
         // The chosen one stands out like a button.
-        let face = if shown { crucible_kit::raised(look, face) } else { face.hover_fill(look.theme.raised) };
+        let calm = &look.theme.calm;
+        let face = if shown { face.fill(calm.held) } else { face.hover_fill(calm.rest) };
         face.cursor(Cursor::Pointer)
             .role("tab")
             .label(count.map_or_else(|| name.to_owned(), |it| format!("{name}, {it}")))

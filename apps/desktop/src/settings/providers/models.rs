@@ -1,6 +1,6 @@
 //! The models of an account: which are favourites, which are offered where a model is chosen, and for what work.
 
-use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_proto::{Account, Extra, Model, ModelClass};
 use crucible_theme::{font, icons, size};
 use rune::{El, TextStyle, Tx, col, icon, row, text};
@@ -131,9 +131,7 @@ fn head_of(app: &App, account: &Account, filters: bool, look: &Look) -> El {
             .build(&look.theme.kit)
             .key("filter-models")
             .w(224.0)
-            .h(28.0)
-            .fill(ground(look))
-            .border(1.0, t.input)
+            .sunk_line(look)
     });
     let said = text(said).key("count").font(font::SMALL).color(t.muted_foreground);
     let count = row().key("counted").gap(8.0).center_y().children(all).child(said);

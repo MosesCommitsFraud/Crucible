@@ -286,8 +286,13 @@ pub fn sort(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let choices: Vec<_> = all.collect();
     let now = choices.iter().find(|it| it.on).map_or("", |it| it.name.as_str());
     let said = format!("{}: {now}", texts.sort_pulls);
-    let face = Button::sign(&icons::ARROW_DOWN_UP, &said).kind(Kind::GhostMuted).size(Size::Sm);
-    let face = face.on(menu_state(app, SORT).is_open()).face(look);
+    // The usual order goes without saying.
+    let face = if app.pull_list.wanted.sort == Sort::default() {
+        Button::sign(&icons::ARROW_DOWN_UP, &said)
+    } else {
+        Button::new(now).glyph(&icons::ARROW_DOWN_UP).said(&said).help(texts.sort_pulls)
+    };
+    let face = face.kind(Kind::GhostMuted).size(Size::Sm).on(menu_state(app, SORT).is_open()).face(look);
     simple(app, look, layer, (SORT, texts.sort_pulls), face, choices)
 }
 

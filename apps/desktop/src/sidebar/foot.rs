@@ -6,7 +6,7 @@ use rune::{Cursor, El, Icon, Tx, col, el, icon, row, text};
 use serde::{Deserialize, Serialize};
 
 use super::notice::notice;
-use super::{Tone, asks, button, sentence};
+use super::{Tone, asks, button, ends, sentence};
 use crate::app::{App, Connection};
 use crate::daemon;
 use crate::hosts;
@@ -98,7 +98,8 @@ pub fn foot(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             tx.scroll_into_view("space");
         })
     });
-    let said = [connection(app, look), daemon::outdated(app, look), warned, hosts::changing(app, look)];
+    let ends = ends::warning(app, look);
+    let said = [connection(app, look), daemon::outdated(app, look), warned, ends, hosts::changing(app, look)];
     let mut said = said.into_iter().flatten();
     let first = said.next();
     let others: Vec<El> = said.collect();

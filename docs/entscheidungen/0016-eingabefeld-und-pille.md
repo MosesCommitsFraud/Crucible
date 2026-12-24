@@ -81,3 +81,6 @@ Stand 24.12.2026. Anlass: Aus [refurnish](https://github.com/maria-rcks/refurnis
 - Wer den Browser steuert, steht dort erst, wenn eine Seite offen ist.
 - `#123` und `besitzer/name#123` sind Links, wenn das Projekt ein Repository auf einem Server hat. Ruht der Zeiger darauf, zeigt eine kleine Karte Titel, Zustand, Verfasser, Branch und Checks oder Labels (**vom Nutzer gewünscht**, 24.12.2026). Was nicht bekannt ist, wird erst dann erfragt. Einstellige Nummern zählen nur nach einem Wort wie „PR“ oder „Issue“, weil „#1“ sonst auch ein Platz sein kann.
 - Die Kapitel stehen am linken Rand des Chats, als dünne Striche. Der in Sicht ist heller und länger (**vom Nutzer gewünscht**, 24.12.2026).
+- Nachrichten des Nutzers direkt hintereinander gehören zusammen: 2 px dazwischen und kleine Ecken auf der rechten Seite. Uhrzeit und Knöpfe stehen dann neben der Blase (**vom Nutzer gewünscht**, 24.12.2026).
+- Dateien, Ordner, Skills, Schlüssel, Computer, Modelle und Threads sind im Feld und in gesendeten Nachrichten dieselbe graue Pille. Welche Art es ist, sagt nur das Zeichen. Farbige Namen gibt es dort nicht. Beim Agenten bleiben sie Links mit den Farben ihrer Dateiart.
+- Ein Zitat ist in der Nachricht ein kleinerer, grauer Text mit einer Linie links, ohne Kasten.

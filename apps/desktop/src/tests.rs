@@ -23,6 +23,7 @@ mod context;
 mod defaults;
 mod details;
 mod eager;
+mod ending;
 mod enlarged;
 mod environments;
 mod field;
@@ -78,6 +79,7 @@ mod speed;
 mod start;
 mod starting;
 mod stash;
+mod steps;
 mod subagents;
 mod tabs_of_things;
 mod taking_back;
@@ -5028,11 +5030,9 @@ fn an_action_gets_a_sign_keys_and_switches() {
     window.settle();
     assert_eq!(rest(&window).keys, "mod+j");
 
-    // The agent can only wait for what runs in a new worktree.
+    // The agent can only wait for what runs in a new worktree, so that is not asked before.
     assert!(!rest(&window).on_worktree);
-    window.click("/first");
-    window.settle();
-    assert!(!rest(&window).first);
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/first")));
     window.click("/on-worktree");
     window.settle();
     window.click("/first");
@@ -6327,7 +6327,7 @@ fn settings_are_found_by_other_words_and_light_up() {
     window.settle();
     window.click("/search/text/settings-search");
     let first = |window: &Window| {
-        let hit = window.rt.elements().into_iter().find(|it| it.path.ends_with("/hits/hit-0"));
+        let hit = window.rt.elements().into_iter().find(|it| it.path.ends_with("/hit-0"));
         hit.and_then(|it| it.label.map(|it| it.to_string())).unwrap_or_default()
     };
     // What has it in its name comes before what is only on the page of that name.
@@ -6355,6 +6355,43 @@ fn settings_are_found_by_other_words_and_light_up() {
     assert!(!lit(&window));
     let switch = |it: &ElementInfo| it.focused && it.path.contains(&format!("{line}/"));
     assert!(window.rt.elements().iter().any(switch));
+}
+
+#[test]
+fn what_the_search_of_the_settings_finds_is_set_right_there() {
+    // Beside the list of the pages, and in its place where there is no room for both.
+    for wide in [1500.0, 900.0] {
+        let mut window = Window::sized((wide, 700.0), |app| {
+            *app = scene("settings");
+            app.page_list = true;
+        });
+        window.settle();
+        window.click("/search/text/settings-search");
+        window.press(Key::Text(texts().asks_archive.to_lowercase()));
+        window.settle();
+        let heading = |it: &ElementInfo| it.path.ends_with("/on-General/head/page");
+        let label = format!("{}, 1", Page::General.name(texts()));
+        let named = |it: &ElementInfo| heading(it) && it.label.as_deref() == Some(&*label);
+        assert!(window.rt.elements().iter().any(named), "{wide}");
+        let before = window.rt.state.settings.sure.archive;
+        let switch = |it: &ElementInfo| {
+            it.path.contains("/hit-0/") && it.path.contains("/choice") && it.role == "switch"
+        };
+        window.press_on("the switch", switch);
+        window.settle();
+        assert_ne!(window.rt.state.settings.sure.archive, before, "{wide}");
+        // One is still in the search, and goes on writing with the key for it.
+        window.press(Key::Text("/".into()));
+        window.press(Key::Text("s".into()));
+        window.settle();
+        assert_eq!(window.rt.state.page_search.text, format!("{}s", texts().asks_archive.to_lowercase()));
+        window.press(Key::Backspace);
+        window.settle();
+        window.press_on("the page", heading);
+        window.settle();
+        let app = &window.rt.state;
+        assert!(app.page == Some(Page::General) && !app.page_list && app.page_search.text.is_empty());
+    }
 }
 
 #[test]

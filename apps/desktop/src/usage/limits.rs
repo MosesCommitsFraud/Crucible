@@ -3,7 +3,10 @@
 use crucible_kit::{Look, Texts};
 use crucible_proto::{Limit, ResetCredits, Time};
 use crucible_theme::{font, icons, size};
-use rune::{Color, El, Shape, TextStyle, canvas_with, col, el, icon, row, text};
+use rune::{
+    Color, Curve, Easing, Edge, El, PointerPress, Shape, TextStyle, Transition, Tx, canvas_with, col, el,
+    icon, row, text,
+};
 use rune_kit::{HoverCard, Placement};
 
 use super::credits;
@@ -14,6 +17,9 @@ use super::{DAY, HOUR, MINUTE, NAME, pressable};
 use crate::app::App;
 use crate::emblem;
 
+pub mod also;
+mod card;
+
 const LEFT: TextStyle = font::even(TextStyle::new(24.0, 500.0).lh(30.0));
 const LINE: TextStyle = font::even(font::LINE);
 const TINY: TextStyle = font::even(font::TINY);
@@ -21,6 +27,9 @@ const TINY: TextStyle = font::even(font::TINY);
 const AGAIN: f32 = 96.0;
 /// How far the line of an even use goes beyond the bar.
 const BEYOND: f32 = 4.0;
+/// The bars grow once as they come, each line a little after the one above it.
+const GROWS: Curve = Curve::tween(0.6, Easing::cubic(0.2, 0.7, 0.2, 1.0));
+const LATER: f32 = 0.07;
 
 /// How long a window lasts, as the agent said or its name says.
 fn length(limit: &Limit) -> Option<Time> {
@@ -224,7 +233,7 @@ pub fn section(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let reported = app.reported();
     let shown = |it: &&Reported| !app.spending.shown.hidden.contains(it.provider);
     let mut lines: Vec<El> = Vec::new();
-    for provider in providers(app) {
+    for (at, provider) in providers(app).into_iter().enumerate() {
         let accounts: Vec<_> = reported.iter().filter(shown).filter(|it| it.provider == provider).collect();
         let pools = pools(&accounts, texts);
         let Some(first) = tightest(&pools, now) else { continue };
@@ -233,15 +242,27 @@ pub fn section(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             Some(credits::line(app, it, several, now, look)?.key(format!("credits-{at}")).pb(8.0))
         });
         let open = app.spending.windows.as_deref() == Some(provider);
-        let others = open.then(|| others(&pools, first, provider, (now, app.settings.shows_used), look));
+        let shown = |pool: &Pool| open || also::is_shown(app, provider, pool);
+        let others: Vec<_> = pools.iter().enumerate().filter(|it| it.0 != first && shown(it.1)).collect();
+        let taken = app.settings.shows_used;
+        let others = (open || !others.is_empty()).then(|| {
+            let refill = open.then(|| pools[first].refill(now, texts)).flatten();
+            self::others(&others, refill, provider, (now, taken, at), look)
+        });
+        let several_windows = pools.len() > 1;
         lines.push(
             col()
                 .key(format!("limits-{provider}"))
                 .w_full()
-                .child(meter(app, &pools[first], provider, open, now, look, layer))
+                .child(also::offered(
+                    meter(app, &pools[first], provider, open, (now, at), look, layer),
+                    provider,
+                    several_windows,
+                ))
                 .children(others)
                 .children(credits.collect::<Vec<_>>()),
         );
+        also::menu(app, provider, &pools, first, look, layer);
     }
     credits::dialog(app, look, layer);
     lines.extend(super::quotas::lines(app, look));
@@ -257,7 +278,7 @@ fn meter(
     pool: &Pool,
     provider: &str,
     open: bool,
-    now: Time,
+    (now, line): (Time, usize),
     look: &Look,
     layer: &mut Vec<El>,
 ) -> El {
@@ -305,7 +326,7 @@ fn meter(
     let bars = pool.members.iter().enumerate().map(|(at, (account, limit))| {
         let name = many.then_some(account.name);
         let color = account.color.unwrap_or(provider_color(provider, look));
-        let bar = bar(limit, (name, credits::left(account)), color, (now, taken), 30.0, look);
+        let bar = bar(limit, (name, credits::left(account)), color, (now, taken, line), 30.0, look);
         let key = format!("{provider}-{at}");
         let open = app.spending.limit.as_deref() == Some(&key);
         let hovered = key.clone();
@@ -320,9 +341,9 @@ fn meter(
             .trigger(bar)
             .placement(Placement::Top)
             .gutter(8.0)
-            .width(322.0)
+            .width(card::WIDE)
             .open(open);
-        let card = if open { card.child(details(account, limit, (now, taken), look)) } else { card };
+        let card = if open { card.child(card::details(account, limit, (now, taken), look)) } else { card };
         col().key(format!("bar-{at}")).w(0.0).grow(1.0).child(card.build(&look.theme.kit, layer))
     });
     let bars = row().key("bars").w(0.0).grow(1.0).gap(3.0).children(bars.collect::<Vec<_>>());
@@ -341,10 +362,16 @@ fn meter(
     row.child(col().key("who").w(NAME).items_start().child(about)).child(bars).child(end)
 }
 
-/// The windows of an agent that do not run out first, and when some of the first comes back.
-fn others(pools: &[Pool], first: usize, provider: &str, (now, taken): (Time, bool), look: &Look) -> El {
+/// Windows of an agent that do not run out first, and when some of the first comes back.
+fn others(
+    pools: &[(usize, &Pool)],
+    refill: Option<String>,
+    provider: &str,
+    (now, taken, line): (Time, bool, usize),
+    look: &Look,
+) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let lines = pools.iter().enumerate().filter(|it| it.0 != first).map(|(at, pool)| {
+    let lines = pools.iter().map(|&(at, pool)| {
         let whole = pool.left(now);
         let said = if taken { texts.limit_used } else { texts.limit_left };
         let said = said.replacen("{}", &whole_percent(shown(whole, taken), texts), 1);
@@ -353,7 +380,7 @@ fn others(pools: &[Pool], first: usize, provider: &str, (now, taken): (Time, boo
         let bars = pool.members.iter().enumerate().map(|(at, (account, limit))| {
             let color = account.color.unwrap_or(provider_color(provider, look));
             let name = (pool.members.len() > 1).then_some(account.name);
-            bar(limit, (name, None), color, (now, taken), 10.0, look)
+            bar(limit, (name, None), color, (now, taken, line), 10.0, look)
                 .key(format!("bar-{at}"))
                 .w(0.0)
                 .grow(1.0)
@@ -381,19 +408,19 @@ fn others(pools: &[Pool], first: usize, provider: &str, (now, taken): (Time, boo
             .center_y()
             .child(text(words).font(LINE).color(t.muted_foreground))
     };
-    let refill = pools[first].refill(now, texts).map(|it| quiet("refill", it));
+    let refill = refill.map(|it| quiet("refill", it));
     let none =
         (lines.is_empty() && refill.is_none()).then(|| quiet("none", texts.no_other_windows.to_owned()));
     col().key("others").w_full().pt(2.0).pb(12.0).children(lines).children(refill).children(none)
 }
 
 /// A bar as full as what is left, or what is `used`, with a line where it would be if it were used evenly. A high one
-/// names its account, if there are several.
+/// names its account, if there are several. `line` says in which one of the page it is.
 fn bar(
     limit: &Limit,
     (name, credits): (Option<&str>, Option<ResetCredits>),
     color: Color,
-    (now, used): (Time, bool),
+    (now, used, line): (Time, bool, usize),
     high: f32,
     look: &Look,
 ) -> El {
@@ -405,9 +432,11 @@ fn bar(
     let even = time_left.map(|it| if used { 1.0 - it } else { it });
     let (ground, tick) = (t.foreground.alpha(0.07), t.foreground.alpha(0.55));
     let fill = tone(left, look).map_or(color.alpha(color.a * 0.35), |it| it.1.alpha(0.45));
-    let drawn = canvas_with(move |[wide, high], _| {
-        let shape = Shape::new().rect([0.0, 0.0, wide, high], ground);
-        if part > 0.0 { shape.rect([0.0, 0.0, part * wide, high], fill) } else { shape }
+    // It comes from the start, which looks as if it grew.
+    let comes = Transition::asymmetric(Transition::move_edge(Edge::Leading), Transition::none());
+    let full = (part > 0.0).then(|| {
+        let full = el().key("full").w(0.0).grow(part).h_full().fill(fill);
+        full.transition(comes).transition_motion(GROWS, GROWS).enter_delay(line as f32 * LATER)
     });
     let mark = even.map(|it| {
         let line = canvas_with(move |[wide, high], _| {
@@ -446,55 +475,12 @@ fn bar(
             .child(small(percent))
     });
     let round = if tall { 8.0 } else { high / 2.0 };
-    let parts = row().key("parts").absolute(0.0, 0.0).w_full().h_full().clip_rounded(round);
+    let parts = row().key("parts").absolute(0.0, 0.0).w_full().h_full().clip_rounded(round).fill(ground);
+    let parts = parts.children(full).child(el().key("rest").w(0.0).grow(1.0 - part));
     let it = el().h(high).role("img").label(label).radius(round);
     // The small ones say nothing under the pointer, so the keyboard passes them.
     let it = if tall { it.focusable(true).focus_ring(2.0, 2.0, look.focus) } else { it };
-    it.child(parts.child(drawn.w_full().h_full()).a11y_hidden()).children(mark).children(words)
-}
-
-/// What a bar says while the pointer rests on it.
-fn details(account: &Reported, limit: &Limit, (now, used): (Time, bool), look: &Look) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
-    let line = |key: &str, name: &str, said: String| {
-        let name = text(name.to_owned()).font(font::SMALL).color(t.muted_foreground).w(72.0);
-        let said = text(said).font(font::even(font::SMALL)).color(t.foreground).wrap().w(0.0).grow(1.0);
-        row().key(key.to_owned()).w_full().gap(12.0).items_start().child(name).child(said)
-    };
-    let edge = || t.border.alpha(t.border.a * 0.6);
-    let part = |key: &str, lines: Vec<El>| {
-        let it = col().key(key.to_owned()).w_full().gap(4.0).pt(11.0);
-        it.border_sides([1.0, 0.0, 0.0, 0.0], edge()).children(lines)
-    };
-    let name = row()
-        .key("name")
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(row().size(20.0, 20.0).center().child(emblem::agent(account.provider, look, size::ICON)))
-        .child(text(account.name.to_owned()).font(font::UI_MEDIUM).color(t.foreground).truncate().shrink());
-    let place = line("place", texts.signed_in, account.home.unwrap_or(texts.this_machine).to_owned());
-    let mut lines = vec![line(
-        "left",
-        if used { texts.limits_used_title } else { texts.limits_left_title },
-        whole_percent(shown(left(limit, now), used), texts),
-    )];
-    lines.extend(limit.resets.map(|it| {
-        let when = if it > now {
-            let when = crucible_kit::clock(texts, it, now);
-            format!("{when} · {}", texts.in_time.replacen("{}", &span(it - now, texts), 1))
-        } else {
-            texts.limit_old.to_owned()
-        };
-        line("again", texts.limit_resets, when)
-    }));
-    lines.extend(elapsed(limit, now).map(|it| {
-        let even = whole_percent(shown((1.0 - it) * 100.0, used), texts);
-        let said = if used { texts.used_by_now } else { texts.left_by_now };
-        line("even", texts.even_pace, said.replacen("{}", &even, 1))
-    }));
-    let parts = col().w_full().padding(16.0).gap(10.0).child(name);
-    parts.child(part("who", vec![place])).child(part("window", lines))
+    it.child(parts.a11y_hidden()).children(mark).children(words)
 }
 
 #[cfg(test)]

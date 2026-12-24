@@ -258,7 +258,7 @@ fn line(app: &App, open: &Open, at: usize, id: ThreadId, look: &Look) -> Option<
         .a11y_selected(lit)
         .child(sign)
         .child(col().key("words").grow(1.0).min_w(0.0).child(first).child(second));
-    let line = if lit { line.fill(t.accent) } else { line };
+    let line = if lit { line.fill(look.theme.calm.rest) } else { line };
     Some(line.keeps_focus().on_press(move |app: &mut App, tx: &mut Tx| {
         if let Some(open) = &mut app.recents.open {
             open.at = at;

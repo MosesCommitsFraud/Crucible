@@ -365,14 +365,7 @@ fn field<S: 'static>(field: &TextEdit, quotes: bool, look: &Look, access: Access
         })
         .build(&theme.kit)
         .key(FIELD);
-    let ring = theme.t.ring;
-    let input = well(look)
-        .key("well")
-        .w_full()
-        .min_h(66.0)
-        .items_start()
-        .focus_within_ring(3.0, 0.0, ring.alpha(ring.a * 0.24))
-        .child(input.w(0.0).grow(1.0));
+    let input = well(look).key("well").w_full().min_h(66.0).items_start().child(input.w(0.0).grow(1.0));
     let ready = !field.text.trim().is_empty();
     let control = if cfg!(target_os = "macos") { "⌘" } else { texts.key_ctrl };
     let actions = row()

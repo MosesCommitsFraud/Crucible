@@ -29,6 +29,25 @@ fn a_steering_message_says_whether_the_agent_has_read_it() {
 }
 
 #[test]
+fn messages_right_after_each_other_belong_together() {
+    let mut window = Window::new(|app| *app = scene("harbor-in-a-row"));
+    window.settle();
+    let mut bubbles: Vec<_> =
+        window.rt.elements().iter().filter(|it| it.path.ends_with("/bubble")).map(|it| it.rect).collect();
+    bubbles.sort_by(|a, b| a[1].total_cmp(&b[1]));
+    let [.., first, second, third, _waits] = bubbles.as_slice() else { panic!("three were sent") };
+    let apart = [second[1] - first[1] - first[3], third[1] - second[1] - second[3]];
+    assert!(apart.iter().all(|it| (it - 2.0).abs() < 0.6), "{apart:?}");
+    // What they name is a pill with a sign, and the file leads to its place.
+    for name in ["check-contrast", "theme.css", "editor", "Opus 5.6", "Hetzner"] {
+        assert!(window.shows(name), "{name}");
+    }
+    window.press_on("theme.css", |it| it.path.ends_with("/named-1"));
+    window.settle();
+    assert!(window.rt.state.panel.shown.is_files());
+}
+
+#[test]
 fn a_table_is_copied_as_it_is_needed() {
     let clipboard = rune::clipboard::memory();
     let mut window = Window::new(|app| *app = scene("harbor"));

@@ -40,6 +40,9 @@ pub struct Agent<'a> {
     pub state: ToolState,
     /// The last thing it did.
     pub step: Option<&'a str>,
+    /// What it was asked to work with, if that was said.
+    pub model: Option<&'a str>,
+    pub effort: Option<&'a str>,
     /// How long it has worked, or did.
     pub took: Option<Time>,
 }
@@ -226,6 +229,8 @@ impl Chat {
                 task: if tool.title.is_empty() { &tool.name } else { &tool.title },
                 state: tool.state,
                 step: step(tool),
+                model: tool.input["model"].as_str().filter(|it| !it.is_empty()),
+                effort: ["effort", "reasoning_effort"].iter().find_map(|it| tool.input[*it].as_str()),
                 took: item.started.map(|it| item.ended.unwrap_or(now).saturating_sub(it)),
             })
             .collect()

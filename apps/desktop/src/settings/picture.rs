@@ -1,7 +1,7 @@
 //! The dialog in which a project gets another picture: an icon, an emoji or letters. The measures are those of
 //! DevBench, see THIRD_PARTY_NOTICES.md.
 
-use crucible_kit::{Button, Kind, Look};
+use crucible_kit::{Button, Kind, Look, Sunk};
 use crucible_proto::{Command, ProjectIcon, ProjectId};
 use crucible_theme::{HUES, font, hue_of, icon_named, icons_with, size};
 use rune::{Color, Cursor, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, text};
@@ -235,19 +235,20 @@ fn squares(cells: Vec<El>) -> El {
 }
 
 fn square(key: String, name: &str, on: bool, look: &Look) -> El {
-    let t = &look.theme.t;
+    let (t, calm) = (&look.theme.t, &look.theme.calm);
     choice(key, name, on, look)
         .size(CELL, CELL)
         .radius(size::SMALL_RADIUS)
-        .fill(if on { t.accent } else { Color::TRANSPARENT })
+        .fill(if on { calm.held } else { Color::TRANSPARENT })
         .border(1.0, if on { t.border } else { Color::TRANSPARENT })
-        .hover(t.accent)
+        .hover_fill(if on { calm.held } else { calm.rest })
 }
 
 fn found(it: &Picturing, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let search = input(&it.search, texts.search_icons, texts.search_all_icons, |it| &mut it.search)
         .build(&look.theme.kit)
+        .sunk_line(look)
         .key("picture-search");
     let sought = it.search.text.trim().to_lowercase().split_whitespace().collect::<Vec<_>>().join("-");
     let names: Vec<_> =
@@ -276,6 +277,7 @@ fn lettering(it: &Picturing, look: &Look) -> El {
     let field = input(&it.letters, texts.letters, "", |it| &mut it.letters)
         .on_submit(|app: &mut App, _| app.save_icon())
         .build(&look.theme.kit)
+        .sunk_line(look)
         .key("picture-letters");
     let fits = it.signs();
     let ink = if fits.is_some() { t.muted_foreground } else { t.destructive_foreground };
@@ -302,6 +304,7 @@ fn emoji(it: &Picturing, look: &Look) -> El {
     });
     let other = input(&it.other, texts.other_emoji, texts.paste_emoji, |it| &mut it.other)
         .build(&look.theme.kit)
+        .sunk_line(look)
         .key("picture-other");
     let other = col().key("other").w_full().gap(8.0).child(small(texts.any_emoji, look)).child(other);
     col().key("emoji").w_full().gap(16.0).child(squares(cells.collect())).child(other)

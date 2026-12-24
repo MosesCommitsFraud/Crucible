@@ -189,12 +189,11 @@ fn open_in<S: 'static>(
         .center_y()
         .radius(8.0)
         .fill(crucible_kit::ground(look))
-        .border(1.0, t.input)
-        .shadow(1.0, 2.0, rune::Color::BLACK.alpha(0.05))
+        .border(1.0, look.theme.calm.edge)
         .role("group")
         .label(texts.open_in_editor)
         .child(first)
-        .child(rune::el().key("between").size(1.0, 22.0).fill(t.input))
+        .child(rune::el().key("between").size(1.0, 22.0).fill(t.border))
         .child(menu.build(&look.theme.kit, layer))
 }
 

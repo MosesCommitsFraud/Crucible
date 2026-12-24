@@ -1,6 +1,6 @@
 //! The servers that say what is left of quotas, and the window in which one is added.
 
-use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_proto::{Call, Failure, QuotaSource, SecretReference};
 use crucible_theme::{font, icons};
 use rune::{El, TextEdit, Tx, col, row, text};
@@ -117,8 +117,7 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
             .on_edit(move |app: &mut App| of(app.agents.quotas.adding.get_or_insert_default()))
             .on_submit(|app: &mut App, _: &mut Tx| app.add_quota());
         let input = if secret { input.secure() } else { input };
-        let input = input.build(&look.theme.kit).key(key).w_full().h(32.0).fill(ground(look));
-        input.border(1.0, t.input)
+        input.build(&look.theme.kit).key(key).w_full().sunk_line(look)
     };
     let named = |name: &str, field: El| {
         let name = text(name.to_owned()).font(font::UI_MEDIUM).color(t.foreground);

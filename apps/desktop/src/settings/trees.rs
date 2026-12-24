@@ -1,7 +1,7 @@
 //! The page about the threads' own worktrees: where they are made and from what, what their branches are called, and
 //! when they and other things nobody needs go. What takes how much space is at its end.
 
-use crucible_kit::{Button, Kind, Look, Size, ground, well};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, well};
 use crucible_proto::{Clearing, Keep, OwnClearing, Submodules, Trees};
 use crucible_theme::{font, icons};
 use rune::{El, Tx, row, text};
@@ -64,9 +64,7 @@ fn place(app: &App, look: &Look) -> El {
         .build(&look.theme.kit)
         .key("folder")
         .w(215.0)
-        .h(32.0)
-        .fill(ground(look))
-        .border(1.0, look.theme.t.input);
+        .sunk_line(look);
     // What was typed counts as soon as one is somewhere else.
     let field =
         row().key("field").child(field).on_focus_within_change(|app: &mut App, within, _: &mut Tx| {
@@ -287,7 +285,6 @@ fn days(app: &App, look: &Look, key: &str, after: After, (name, detail): (&str, 
             .key("amounts")
             .h(HEIGHT)
             .px(5.0)
-            .focus_within_ring(2.0, 0.0, look.focus)
             .focus_within_ring_except("less")
             .focus_within_ring_except("more")
             .child(step("less", &icons::MINUS, texts.days_less, now.saturating_sub(1).max(after.least())))

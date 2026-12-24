@@ -4,12 +4,17 @@ use crucible_chat::Agent;
 use crucible_kit::{Button, Kind, Look, Size, duration, working};
 use crucible_proto::{Team, Thread, ThreadId, ToolState, TurnState};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, Tx, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, Tx, col, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, Placement, Switch};
 
-use super::lines::{NOTE, bare, faint, heading, line, name, pressed, section, sign, split, wide};
+use super::lines::{NOTE, Part, bare, faint, folds, line, name, pressed, section, sign, split, wide};
 use crate::app::App;
+use crate::picker::effort_name;
 use crate::tabs::Tab;
+use crate::usage::model_name;
+
+/// How high a line is that says something more below its name.
+const TWO: f32 = 44.0;
 
 /// The threads and the subagents around the open one. Those that are done are folded away.
 pub fn threads(app: &App, look: &Look) -> Option<El> {
@@ -22,7 +27,14 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
         let known = app.state.threads.get(&id);
         let title = known.map_or(texts.new_thread, |it| crate::aside::title(app, it, look));
         let mark = if works(id) { running(look) } else { sign(glyph, look) };
-        let line = bare(mark).child(name(title, look).shrink());
+        let account = known.and_then(|it| app.account_of(it));
+        // What works for the open one says with what.
+        let with = known.filter(|_| of == Some(open)).map(|it| {
+            let model = model_name(account, it.model.as_deref(), texts);
+            let effort = it.effort.as_deref().map(|it| effort_name(Some(it), texts));
+            [Some(model), effort].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+        });
+        let line = two(mark, name(title, look).shrink(), None, with, look);
         pressed(line, texts.open_task.replacen("{}", title, 1), look).key(key).on_press(
             move |app: &mut App, tx: &mut Tx| {
                 if of.is_some() { app.open_aside(id, tx.mods()) } else { app.open(id) }
@@ -91,7 +103,9 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
         let toggle = |app: &mut App| app.toggle_tab(Tab::Subagents);
         button.help(label).build(look, toggle).key("subagents").expanded(shown)
     });
-    section("lineage", std::iter::once(heading(&said, all, look)).chain(lines).collect())
+    let heading = folds(app, Part::Lineage, &said, lines.len(), all, look);
+    let lines = if app.part_folded(Part::Lineage) { Vec::new() } else { lines };
+    section("lineage", std::iter::once(heading).chain(lines).collect())
 }
 
 /// At the end of the line of a thread that works for the open one, while the pointer is on it.
@@ -149,14 +163,25 @@ fn agent(agent: &Agent<'_>, look: &Look) -> El {
     let small = |it: String| text(it).font(font::TINY).color(theme.t.muted_foreground);
     let time = agent.took.map(|it| small(duration(texts, it)).key("time"));
     let item = agent.item;
-    pressed(bare(mark), format!("{}: {state}", agent.task), look)
+    let effort = agent.effort.map(|it| effort_name(Some(it), texts));
+    let with = [agent.model.map(str::to_owned), effort, agent.step.map(str::to_owned)];
+    let with = with.into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    let line = two(mark, name(agent.task, look).shrink(), time, (!with.is_empty()).then_some(with), look);
+    pressed(line, format!("{}: {state}", agent.task), look)
         .key(agent.call.to_owned())
         .on_press(move |app: &mut App| app.open_helper(item))
         .help(agent.task.to_owned())
-        .child(name(agent.task, look).shrink())
-        .child(spacer())
-        .children(agent.step.map(|it| small(it.to_owned()).key("step").truncate().shrink()))
-        .children(time)
+}
+
+/// A name with something at the end of its line, and below it what more there is to say.
+fn two(mark: El, name: El, end: Option<El>, below: Option<String>, look: &Look) -> El {
+    let Some(below) = below else {
+        return bare(mark).child(name).children(end.map(|it| row().grow(1.0).justify_end().child(it)));
+    };
+    let first = row().w_full().gap(8.0).center_y().child(name).child(spacer()).children(end);
+    let ink = look.theme.t.muted_foreground;
+    let below = text(below).key("below").font(font::TINY).color(ink).truncate();
+    bare(mark).h(TWO).child(col().key("lines").w(0.0).grow(1.0).min_w(0.0).gap(1.0).child(first).child(below))
 }
 
 /// Whether the thread may ask an advisor, and the team it leads. Known once the daemon said it.

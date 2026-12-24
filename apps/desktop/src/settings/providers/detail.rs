@@ -1,6 +1,6 @@
 //! Everything about one account: how it is doing, how its program is started, its models and what it brings along.
 
-use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_proto::{Account, AccountSetup};
 use crucible_theme::{font, icons, size};
 use rune::{El, LiveRegion, TextStyle, Tx, col, row, text};
@@ -147,8 +147,7 @@ pub fn field(app: &App, account: &Account, look: &Look, part: Part, name: &str, 
     let secret = matches!(part, Part::Value(at) if fields.variables.get(at).is_some_and(|it| it.secret));
     let edit = if secret { edit.secure() } else { edit };
     let wrong = matches!(part, Part::Window) && fields.rejected;
-    let edit = edit.invalid(wrong).build(&kit).key(part.key()).w_full().h(28.0).fill(ground(look));
-    let edit = if wrong { edit } else { edit.border(1.0, look.theme.t.input) };
+    let edit = edit.invalid(wrong).build(&kit).key(part.key()).w_full().sunk_line(look);
     // What was typed counts as soon as one is somewhere else.
     row().key("field").child(edit).on_focus_within_change(|app: &mut App, within, _: &mut Tx| {
         if !within {

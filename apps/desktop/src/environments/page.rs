@@ -1,6 +1,6 @@
 //! The page with every computer that threads can work on, as a map or as a list, and its dialogs.
 
-use crucible_kit::{Button, Kind, Look, Segments, Size};
+use crucible_kit::{Button, Kind, Look, Segments, Size, Sunk};
 use crucible_theme::{font, icons};
 use rune::{El, TextEdit, row, text};
 use rune_kit::TextInput;
@@ -110,6 +110,7 @@ fn rename(name: &TextEdit, look: &Look, layer: &mut Vec<El>) {
         })
         .on_submit(|app: &mut App, _| app.environment_renamed())
         .build(&look.theme.kit)
+        .sunk_line(look)
         .key(NAME);
     let back = |app: &mut App| app.environments.renaming = None;
     let cancel = Button::new(texts.cancel).kind(Kind::Outline).build(look, back).key("cancel");

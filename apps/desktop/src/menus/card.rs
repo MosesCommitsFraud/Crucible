@@ -218,8 +218,7 @@ fn line(app: &App, look: &Look, sign: Sign, offer: Offer, at: usize, (pointed, w
         .child(words)
         .children(badge.map(|it| it.0))
         .on_press(move |app: &mut App, tx: &mut Tx| app.take_offer(&offer, tx));
-    let fill = if look.theme.dark { t.foreground.alpha(0.08) } else { t.accent };
-    if pointed { line.fill(fill) } else { line }
+    if pointed { line.fill(look.theme.calm.rest) } else { line }
 }
 
 /// Whose skill it is, and how wide that is. `whole` says so without the list around it.

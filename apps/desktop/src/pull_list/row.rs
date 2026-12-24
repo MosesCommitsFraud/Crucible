@@ -9,6 +9,7 @@ use rune::{Color, Cursor, El, GrowthSpec, Icon, Span, TextStyle, Tx, col, el, ic
 
 use super::filters::face;
 use super::hints;
+use super::need::{self, Need};
 use super::order::{self, ELSEWHERE, Entry, Kind, outcome, prefix};
 use super::quick::{Of, Place};
 use crate::app::App;
@@ -22,6 +23,17 @@ pub const HIGH: f32 = 36.0;
 pub const NUMBER: f32 = 576.0;
 const CHANGES: f32 = 672.0;
 pub const FACES: f32 = 448.0;
+/// Around a line, between its parts, and between a sign and its words.
+const SIDE: f32 = 12.0;
+const GAP: f32 = 12.0;
+const APART: f32 = 6.0;
+/// How wide its parts are: the changed lines, the face, how long ago it was, and at most the place.
+const LINES: f32 = 96.0;
+const FACE: f32 = 16.0;
+const AGE: f32 = 28.0;
+pub const PLACE: f32 = 192.0;
+/// About how much room there has to be for what can be done at once.
+const DEEDS: f32 = 190.0;
 
 pub fn shade(look: &Look, dark: (u32, f32), light: (u32, f32)) -> Color {
     let (color, alpha) = if look.theme.dark { dark } else { light };
@@ -61,17 +73,18 @@ pub fn review_sign(look: &Look, review: Reviewed) -> (&'static Icon, Color) {
     }
 }
 
-/// What an open pull request waits on. The first that holds is what somebody has to do next.
-fn waits_on(pull: &Pull, of: Of, under: Kind, look: &Look) -> Option<El> {
+/// What an open pull request waits on. The first that holds is what somebody has to do next. If that is the user,
+/// `reason` says it better.
+fn waits_on(pull: &Pull, of: Of, under: Kind, reason: Option<&str>, look: &Look) -> Option<El> {
     let draft = pull.state == PullState::Draft;
     if !draft && pull.state != PullState::Open {
         return None;
     }
     let (t, texts, state) = (&look.theme.t, look.texts, outcome(pull.checks));
-    let shown = |glyph, color, words: &str| sign((glyph, color, words), 14.0, "sign");
+    let shown = |glyph, color, words: &str| sign((glyph, color, reason.unwrap_or(words)), 14.0, "sign");
     let checks = |state: CheckState, words: &str| {
         let (glyph, color, all) = check_sign(look, state);
-        hints::listing(shown(glyph, color, words), of, &format!("{words}, {all}"), look)
+        hints::listing(shown(glyph, color, words), of, &format!("{}, {all}", reason.unwrap_or(words)), look)
     };
     let review = |review: Reviewed, words: &str| {
         let (glyph, color) = review_sign(look, review);
@@ -87,10 +100,11 @@ fn waits_on(pull: &Pull, of: Of, under: Kind, look: &Look) -> Option<El> {
             shown(&icons::ALERT_TRIANGLE, t.destructive, &words)
         }
         (_, Some(Reviewed::Refused)) => review(Reviewed::Refused, texts.review_refused),
+        _ if pull.conflicts && pull.mine => return None,
         _ if pull.asked && review_waits => shown(&icons::EYE, t.muted_foreground, texts.your_review),
         (Some(CheckState::Pending), _) => checks(CheckState::Pending, texts.waits_running),
         (_, Some(Reviewed::Needed)) if review_waits => review(Reviewed::Needed, texts.review_needed),
-        (Some(CheckState::Passed), Some(Reviewed::Approved)) if pull.mine && !draft => {
+        (Some(CheckState::Passed), None | Some(Reviewed::Approved)) if pull.mine && !draft => {
             checks(CheckState::Passed, texts.ready_to_merge)
         }
         (_, Some(Reviewed::Approved)) if pull.mine && !draft => {
@@ -127,7 +141,7 @@ pub fn column(key: &'static str, wide: f32, inside: Option<El>) -> El {
 pub fn age(at: Time, app: &App, look: &Look) -> El {
     let words = overview::short(at, app.now).unwrap_or_else(|| look.texts.just_now.to_owned());
     let words = text(words).key("updated").font(font::even(font::SMALL));
-    column("age", 28.0, Some(words.color(look.theme.t.muted_foreground)))
+    column("age", AGE, Some(words.color(look.theme.t.muted_foreground)))
         .help(overview::ago(at, app.now, look.texts))
 }
 
@@ -139,8 +153,8 @@ pub fn shell(of: LinkKey, said: String, shown: bool, look: &Look) -> El {
         .on_hover_change(move |app: &mut App, inside, _: &mut Tx| app.point_ahead(of, inside))
         .w_full()
         .h(HIGH)
-        .px(12.0)
-        .gap(12.0)
+        .px(SIDE)
+        .gap(GAP)
         .center_y()
         .radius(6.0)
         .cursor(Cursor::Pointer)
@@ -213,14 +227,6 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, look: &Look) -> El {
     let of = (project, number);
     let private =
         pull.private.then(|| sign((&icons::LOCK, t.muted_foreground, texts.private), 12.0, "private"));
-    let title = row()
-        .key("first")
-        .w(0.0)
-        .grow(1.0)
-        .gap(8.0)
-        .center_y()
-        .children(titled(&pull.title, format!("#{number}"), room, look))
-        .children(private);
     let elsewhere = !shows.words.is_empty() && order::score(pull, shows.words) <= ELSEWHERE;
     let elsewhere = elsewhere
         .then(|| sign((&icons::SEARCH, t.muted_foreground, texts.in_description), 12.0, "elsewhere"));
@@ -240,36 +246,88 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, look: &Look) -> El {
             let counts = counts.child(count("+", pull.added, added)).child(count("−", pull.removed, removed));
             hints::counted(counts, Place::Line, of, pull)
         });
-        column("changes", 96.0, counts)
+        column("changes", LINES, counts)
     });
-    let waits = waits_on(pull, of, shows.under, look);
-    let waits = (waits.is_some() || room >= NUMBER)
-        .then(|| row().key("waits").min_w(14.0).justify_center().center_y().children(waits));
     // Below the heading for the user's own everybody knows whose they are.
     let author = if pull.author.is_empty() { "ghost" } else { &pull.author };
     let author = (room >= FACES && shows.under != Kind::Authored).then(|| {
-        let face = (!pull.mine).then(|| face(look, author, 16.0));
-        let place = row().key("author").size(16.0, 16.0).children(face);
+        let face = (!pull.mine).then(|| face(look, author, FACE));
+        let place = row().key("author").size(FACE, FACE).children(face);
         if pull.mine { place } else { place.label(author.to_owned()).help(author.to_owned()) }
     });
+    let need = Need::of(pull);
+    let button = need.and_then(|it| need::button(app, it, of, look));
+    // What stands at the end makes room for the button that lies over it.
+    let covers = need.filter(|_| button.is_some()).map(|it| need::Cover::new(app, it, of, texts));
+    let (mut tail, mut long) = (Vec::new(), 0.0);
+    let ends = [
+        Some((age(pull.updated, app, look), AGE)),
+        author.map(|it| (it, FACE)),
+        changes.map(|it| (it, LINES)),
+    ];
+    for (cell, wide) in ends.into_iter().flatten() {
+        let before = if tail.is_empty() { 0.0 } else { long + GAP };
+        tail.push(covers.iter().fold(cell, |cell, it| it.over(cell, before)));
+        long = before + wide;
+    }
+    tail.reverse();
+    let long = need.map_or(long, |_| long.max(Need::room(texts)));
+    let tail = row().key("tail").min_w(long).gap(GAP).center_y().justify_end().children(tail);
+
+    let reason = need.map(|it| it.reason(pull, texts));
+    let waits = waits_on(pull, of, shows.under, reason.as_deref(), look);
+    // Why it needs the user stands there in words as long as the title is whole.
+    let words = reason.as_deref().filter(|it| {
+        let wide = |it: &str, font| rune::text::measure(it, &[], font, None).0.ceil();
+        let small = |it: &str| wide(it, font::SMALL);
+        let number = if room >= NUMBER { 8.0 + small(&format!("#{number}")) } else { 0.0 };
+        let marks = [private.is_some(), elsewhere.is_some()].map(|it| if it { 12.0 + GAP } else { 0.0 });
+        let place = repository.as_ref().map_or(0.0, |_| small(order::place(&pull.url).1).min(PLACE) + GAP);
+        let deeds = if app.pull_list.quick.held { DEEDS } else { 0.0 };
+        let others = [number, marks[0], marks[1], place, deeds, long, 14.0 + APART];
+        let around = 2.0 * SIDE + size::ICON + 3.0 * GAP;
+        wide(&pull.title, font::UI) + small(it) + others.iter().sum::<f32>() + around <= room
+    });
+    let words = words.map(|it| {
+        let words = text(it.to_owned()).key("reason").font(font::SMALL).color(t.foreground);
+        words.a11y_hidden()
+    });
+    let waits = (waits.is_some() || words.is_some() || room >= NUMBER).then(|| {
+        let cell = row().key("waits").min_w(14.0).gap(APART).justify_center().center_y();
+        cell.children(waits).children(words)
+    });
+    let title = row()
+        .key("first")
+        .w(0.0)
+        .grow(1.0)
+        .gap(8.0)
+        .center_y()
+        .children(titled(&pull.title, format!("#{number}"), room, look))
+        .children(private);
     let about = row()
         .key("about")
-        .gap(12.0)
+        .min_w(covers.as_ref().map_or(0.0, need::Cover::wide))
+        .gap(GAP)
         .center_y()
+        .justify_end()
         .children(elsewhere)
         .children(repository)
         .children(waits)
-        .children(changes)
-        .children(author)
-        .child(age(pull.updated, app, look));
+        .child(tail);
     // Beside a chat, what is open has a tab of its own.
     let shown = app.board.is_some() && app.pulls.viewing == Some(of);
     let said = format!("{} #{number}: {}", texts.pull_request, pull.title);
+    let said = match &reason {
+        Some(reason) => format!("{said}, {reason}"),
+        None => said,
+    };
     shell(LinkKey { project, issue: false, number }, said, shown, look)
+        .hover_group()
         .child(state(pull, look))
         .child(title)
         .child(about)
-        .children(hints::deeds(app, of, pull.state, look))
+        .children(hints::deeds(app, of, pull, look))
+        .children(button)
         .on_press(move |app: &mut App| app.visit_pull(project, number))
 }
 
@@ -277,5 +335,5 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, look: &Look) -> El {
 pub fn repository(place: &str, machine: Option<String>, look: &Look) -> El {
     let said = std::iter::once(place.to_owned()).chain(machine).collect::<Vec<_>>().join(" · ");
     let words = text(place.to_owned()).key("repository").font(font::SMALL);
-    words.color(look.theme.t.muted_foreground).max_w(192.0).truncate().shrink().help(said)
+    words.color(look.theme.t.muted_foreground).max_w(PLACE).truncate().shrink().help(said)
 }

@@ -308,7 +308,7 @@ fn line(app: &App, look: &Look, it: &Stashed, at: usize) -> El {
         .child(when.color(t.muted_foreground))
         .child(delete)
         .on_press(move |app: &mut App, tx: &mut Tx| app.unstash(at, tx));
-    if pointed { line.fill(t.accent) } else { line }
+    if pointed { line.fill(look.theme.calm.rest) } else { line }
 }
 
 /// The draft in one line, or how many files it is made of.

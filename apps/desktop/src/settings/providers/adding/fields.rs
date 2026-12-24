@@ -1,6 +1,6 @@
 //! Who a new account is, and how it starts.
 
-use crucible_kit::{Look, ground};
+use crucible_kit::{Look, Sunk};
 use crucible_theme::{font, size};
 use rune::{Cursor, El, TextStyle, Tx, col, row, text};
 use rune_kit::TextInput;
@@ -23,7 +23,7 @@ pub fn input(draft: &Draft, look: &Look, field: Field, label: &str, hint: &str) 
         .on_edit(move |app: &mut App| app.draft_field(field))
         .on_change(move |app: &mut App, _: &mut Tx| app.draft_typed(field))
         .on_submit(App::next_step_of_adding);
-    edit.build(&kit).key(field.key()).w_full().h(28.0).fill(ground(look)).border(1.0, look.theme.t.input)
+    edit.build(&kit).key(field.key()).w_full().sunk_line(look)
 }
 
 /// One with its name, what it is for and what stands in it while it is empty.

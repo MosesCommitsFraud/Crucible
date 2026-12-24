@@ -184,6 +184,13 @@ pub const SCENES: &[Scene] = &[
             vec![crate::attach::plain("pasted-text.txt".as_ref())];
         app.became_file = Some((app.open, "pasted-text.txt".into()));
     }),
+    ("harbor-ending", super::usage::ending),
+    ("harbor-expects", |app| {
+        background(app, 3);
+        // The list says it of a thread that is not open.
+        app.open =
+            app.state.threads.values().find(|it| it.title == "Fix the flaky checkout test").map(|it| it.id);
+    }),
     ("harbor-goal", goal),
     ("harbor-page", |app| drop(page(app))),
     ("harbor-page-full", |app| {
@@ -586,6 +593,7 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     ("harbor-steered", steered),
+    ("harbor-in-a-row", in_a_row),
     ("harbor-long", long),
     ("harbor-senders", senders),
     ("harbor-held", |app| {
@@ -1565,6 +1573,23 @@ fn steered(app: &mut App) {
     ];
     for (at, (kind, started, ended)) in said.into_iter().enumerate() {
         let more = Item { id: ItemId::new(), kind, started, ended, ..last };
+        app.hear(Update::Event { seq: 90 + at as u64, event: Event::Item(more) }.into());
+    }
+}
+
+/// Three messages of the user right after each other, which name what there is in a project.
+fn in_a_row(app: &mut App) {
+    show(app, "Dark mode for the notes editor");
+    skills(app);
+    let last = app.chat.items().last().expect("it was asked").clone();
+    let said = [
+        "Use $check-contrast on @src/editor/theme.css and @src/editor/ once more, then look at #42.",
+        "The charts can wait.",
+        "Have [Opus 5.6](model:claude/claude-opus-5-6) review it on [Hetzner](machine:hetzner) when you are done.",
+    ];
+    for (at, text) in said.into_iter().enumerate() {
+        let kind = ItemKind::User { text: text.into(), attachments: Vec::new() };
+        let more = Item { id: ItemId::new(), kind, started: Some(NOW), ended: Some(NOW), ..last };
         app.hear(Update::Event { seq: 90 + at as u64, event: Event::Item(more) }.into());
     }
 }

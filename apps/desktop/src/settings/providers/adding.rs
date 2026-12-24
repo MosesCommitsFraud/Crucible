@@ -3,10 +3,10 @@
 mod fields;
 mod registry;
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::{Button, Kind, Look, Size, choice, chosen_sign};
 use crucible_proto::Account;
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, FocusGroupAxis, Tx, col, icon, row, text};
+use rune::{Cursor, El, FocusGroupAxis, Tx, col, row, text};
 
 use super::super::lines::hint;
 use super::update;
@@ -196,23 +196,10 @@ fn options<'a>(all: impl Iterator<Item = &'a Account>, draft: &Draft, label: &st
 }
 fn option(account: &Account, on: bool, look: &Look) -> El {
     let t = &look.theme.t;
-    let dark = look.theme.dark;
     let provider = account.provider.clone();
     let name = text(account.name.clone()).font(font::UI_MEDIUM).color(t.foreground).truncate();
-    let check = on.then(|| {
-        let check = icon(&icons::CHECK, 14.0).color(t.primary_foreground);
-        row().key("check").size(20.0, 20.0).center().radius(10.0).fill(t.primary).child(check).a11y_hidden()
-    });
-    let (fill, hover, edge) = match (on, dark) {
-        (true, _) => {
-            let fill = t.primary.alpha(if dark { 0.15 } else { 0.08 });
-            (fill, fill, (2.0, t.primary))
-        }
-        (_, true) => (Color::WHITE.alpha(0.03), Color::WHITE.alpha(0.05), (1.0, Color::WHITE.alpha(0.05))),
-        (_, false) => (t.card, t.muted, (1.0, Color::BLACK.alpha(0.05))),
-    };
     let sign = row().size(20.0, 20.0).center().child(emblem::agent(&account.provider, look, size::ICON));
-    row()
+    let card = row()
         .key(format!("agent-{}", account.provider))
         .w(0.0)
         .grow(1.0)
@@ -220,18 +207,13 @@ fn option(account: &Account, on: bool, look: &Look) -> El {
         .px(12.0)
         .gap(12.0)
         .center_y()
-        .radius(size::CONTROL_RADIUS)
-        .fill(fill)
-        .hover(hover)
-        .border(edge.0, edge.1)
         .cursor(Cursor::Pointer)
-        .role("radio")
         .label(account.name.clone())
-        .checked(on)
         .focusable(true)
         .focus_ring(2.0, -2.0, look.focus)
         .child(sign)
         .child(row().grow(1.0).w(0.0).child(name))
-        .children(check)
-        .on_press(move |app: &mut App| app.draft_what(What::Known(provider.clone())))
+        .children(on.then(|| chosen_sign(look)))
+        .on_press(move |app: &mut App| app.draft_what(What::Known(provider.clone())));
+    choice(look, card, on)
 }

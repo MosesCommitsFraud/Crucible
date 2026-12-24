@@ -21,6 +21,7 @@ use crate::way::Board;
 mod beside;
 mod filters;
 pub mod keeper;
+mod own;
 mod page;
 pub mod row;
 
@@ -262,6 +263,10 @@ impl App {
         self.issues.viewing = None;
         if self.board != Some(Board::Issues) {
             self.show_board(Board::Issues);
+        }
+        // They know who the user is there.
+        if self.forges.known.is_none() {
+            self.ask_forges();
         }
     }
 

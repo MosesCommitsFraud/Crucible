@@ -294,6 +294,8 @@ pub struct Sidebar {
     pub pressed: Option<ThreadId>,
     pub marks: Marks,
     pub notice: Option<Notice>,
+    /// The limits that are not told to run out for now.
+    pub quiet_limits: Vec<crate::sidebar::ends::Quiet>,
     /// All that is said at the foot is there, and not only the first of it.
     pub tells_all: bool,
     /// Since when it says that threads were put away.
@@ -541,6 +543,8 @@ pub struct App {
     pub page_searching: bool,
     /// Whether the list of the pages is there and not the page, where there is no room for both.
     pub page_list: bool,
+    /// The user went from the list to a page or back since the settings were opened.
+    pub page_stepped: bool,
     /// Whether there was room for both when the window was last drawn.
     pub split: Cell<bool>,
     /// Whether to ask before the settings go back to what they were at first.
@@ -920,6 +924,7 @@ impl App {
             jumped: None,
             page_searching: false,
             page_list: false,
+            page_stepped: false,
             split: Cell::new(false),
             restoring_settings: false,
             arranging: crate::settings::Arranging::default(),
@@ -1119,6 +1124,7 @@ impl App {
         self.visits = kept.visits;
         self.list.searched = kept.searched;
         self.strains.hidden = kept.strains;
+        self.list.quiet_limits = kept.quiet_limits;
         self.everything.kept = kept.updating;
         self.racks = kept.terminals;
         self.panels = kept.panels;
@@ -1131,6 +1137,7 @@ impl App {
         self.settings = kept.settings;
         self.list.layout = kept.rows;
         self.details.order = kept.details;
+        self.details.turned = kept.turned;
         self.details.programs = kept.programs;
         if let Some(below) = self.settings.below.take() {
             self.settings.two_lines = below != Below::Nothing;
@@ -1198,6 +1205,7 @@ impl App {
             wide: self.list.edge.wide,
             visits: self.visits.clone(),
             strains: self.strains.hidden.clone(),
+            quiet_limits: self.list.quiet_limits.clone(),
             searched: self.list.searched.clone(),
             updating: self.everything.kept.clone(),
             bare: self.bare.iter().filter(|it| self.state.threads.contains_key(it)).copied().collect(),
@@ -1217,6 +1225,7 @@ impl App {
             settings: self.settings,
             rows: self.list.layout.clone(),
             details: self.details.order.clone(),
+            turned: self.details.turned.clone(),
             programs: self.details.programs.clone(),
             usage: self.spending.shown.clone(),
             pulls: self.pull_list.wanted.clone(),

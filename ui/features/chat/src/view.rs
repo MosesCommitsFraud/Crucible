@@ -13,6 +13,9 @@ const END: f32 = 24.0;
 /// From here on up, there is a button back to the end.
 const FAR: f32 = 120.0;
 
+/// Between two messages of the user that follow each other.
+const JOINED: f32 = 2.0;
+
 /// The space at the sides of the conversation and of what belongs to it.
 pub const GUTTER: f32 = 48.0;
 
@@ -89,7 +92,11 @@ pub fn transcript<S: 'static>(
                         };
                         let rows =
                             Rows { chat, look: &look, wide, now, numbers: (access.numbers)(state), access };
+                        let previous = index.checked_sub(1).and_then(|it| chat.rows.get(it));
+                        let own = rows.is_own(Some(shown));
+                        let joined = [previous, next].map(|it| own && rows.is_own(it));
                         let mut content = match shown {
+                            Row::User(id) => rows.user(state, *id, joined),
                             Row::Page(id) => rows.page(state, *id, lane.min(room - 2.0 * GUTTER)),
                             _ => rows.row(state, shown, closes),
                         };
@@ -106,6 +113,7 @@ pub fn transcript<S: 'static>(
                         let (above, below) = match shown {
                             // Nothing is there.
                             Row::Since(_) | Row::Working(_) if !access.says_status => (0.0, 0.0),
+                            Row::User(_) if joined[1] => (0.0, JOINED),
                             _ => space(shown, next, closes),
                         };
                         row()
@@ -160,7 +168,7 @@ impl<S: 'static> Rows<'_, S> {
     /// `closes` says that nothing of the same turn comes after it.
     fn row(&self, state: &S, shown: &Row, closes: bool) -> El {
         match shown {
-            Row::User(id) => self.user(state, *id),
+            Row::User(id) => self.user(state, *id, [false, false]),
             Row::Answer(id) => self.answer(state, *id, closes),
             Row::Steps(ids) if self.is_going_on(ids) => self.activity(state, shown.key(), ids),
             Row::Steps(ids) => self.steps(state, shown.key(), ids),

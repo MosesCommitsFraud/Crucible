@@ -1,6 +1,6 @@
 //! The repositories of a project in its settings. The measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
 
-use crucible_kit::{Button, Kind, Look, Size, Tone, badge};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, Tone, badge};
 use crucible_proto::{FolderState, Project, ProjectFolder, TrackedFolder};
 use crucible_theme::{font, icons, size};
 use rune::{El, TextStyle, Tx, col, icon, row, text};
@@ -120,6 +120,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .on_change(|app: &mut App, _: &mut Tx| app.look_for_tracked())
         .on_submit(|app: &mut App, _| app.take_tracked())
         .build(&look.theme.kit)
+        .sunk_line(look)
         .key(PATH);
     let label = text(texts.folder_path).font(font::UI_MEDIUM).color(t.foreground);
     let entry = |name: &str, press: Press| {

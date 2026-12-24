@@ -12,7 +12,7 @@ mod setup;
 mod update;
 mod variables;
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::{Button, Kind, Look, Size, spinner};
 use crucible_proto::{Account, ProjectId, Upkeep};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
@@ -100,8 +100,12 @@ fn checked(app: &App, look: &Look) -> El {
         }
     };
     let said = said.into_iter().enumerate().map(|(at, it)| it.key(format!("word-{at}")));
-    let sign = icon(&icons::REFRESH_CW, 14.0).key("sign").color(t.muted_foreground).a11y_hidden();
-    let sign = if busy { sign.looping(rune::LoopSpec::rotation(1.0)) } else { sign };
+    let sign = if busy {
+        spinner(look, 14.0, t.muted_foreground)
+    } else {
+        icon(&icons::REFRESH_CW, 14.0).color(t.muted_foreground)
+    };
+    let sign = sign.key("sign").a11y_hidden();
     let button = row()
         .key("check")
         .h(24.0)

@@ -19,7 +19,11 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 - Das Fenster fragt dafür alle fünf Minuten nach, und sobald eine Anfrage endet.
 - Alles steht auf einer Seite, höchstens 760 px breit: zuerst die Limits, darunter die Kosten. Oben wählt man Rechner, Anbieter und Zeitraum (24 Stunden, 7, 30 oder 90 Tage).
 - Bei den Limits hat jeder Anbieter eine Zeile mit dem Zeitfenster, das zuerst ausgeht: groß, wie viel übrig ist, daneben ein Balken je Konto und wann es neu beginnt. Ein Strich im Balken zeigt, wo er bei gleichmäßigem Verbrauch stünde. Ein Druck auf den Namen öffnet die übrigen Zeitfenster. Ab 20 % und ab 10 % ändert sich die Farbe. Fenster für einzelne Modelle zählen dabei nicht, weil sie die anderen Modelle nicht aufhalten.
+- Ein Rechtsklick auf diese Zeile lässt weitere Zeitfenster dauerhaft darunter stehen („Auch zeigen“) (**vom Nutzer gewünscht**, 24.12.2026). Die Wahl gilt für den Anbieter und bleibt erhalten.
+- Die Karte an einem Balken zeigt alle Zeitfenster des Kontos mit Rest und Neubeginn, dazu das Abo und den gleichmäßigen Verbrauch (**vom Nutzer gewünscht**, 24.12.2026).
+- Die Balken wachsen einmal, wenn die Seite aufgeht, jede Zeile etwas nach der darüber. Kosten und Tokens blenden im Verlauf ineinander über (**vom Nutzer gewünscht**, 24.12.2026).
 - Darunter stehen Kosten, Tokens und was der Cache gespart hat in einer Zeile. Ein Druck auf Kosten oder Tokens bestimmt, was der Verlauf und die Anteile zeigen.
+- Unter dem Zeiger sagt der Verlauf zu einem Tag oder einer Stunde Kosten und Tokens zugleich: zusammen, je Anbieter, nach Art der Tokens und je Modell (**vom Nutzer gewünscht**, 24.12.2026).
 - Der Verlauf hat eine Kurve je Anbieter. Darunter hat jeder Anbieter eine Zeile mit Anteil, Kosten und Tokens. Sie öffnet, woraus sich das zusammensetzt: Eingabe, Cache, Ausgabe und was höhere Geschwindigkeit gekostet hat. „Alle Anbieter“ zeigt dasselbe für alle zusammen.
 - „Aufschlüsselung“ teilt nach Modell, Zeit, Aufwand, Projekt oder Thread, das Größte zuerst. Ein Modell öffnet ein eigenes Fenster, ein Projekt oder Thread führt zu sich.
 

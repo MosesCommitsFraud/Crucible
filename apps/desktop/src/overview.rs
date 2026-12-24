@@ -132,7 +132,7 @@ impl Only {
 }
 
 /// Where a thread is listed.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shelf {
     Active,
     Snoozed,

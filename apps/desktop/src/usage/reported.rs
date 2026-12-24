@@ -17,6 +17,8 @@ pub struct Reported<'a> {
     pub account: &'a str,
     pub name: &'a str,
     pub provider: &'a str,
+    /// What its subscription is called.
+    pub plan: Option<&'a str>,
     /// What the user gave the account to tell it from others.
     pub color: Option<Color>,
     pub limits: Vec<Limit>,
@@ -49,6 +51,11 @@ impl App {
         reported
     }
 
+    /// What the accounts of the computer the window works with say.
+    pub fn reported_here(&self) -> Vec<Reported<'_>> {
+        self.places().next().map(|it| self.reported_by(&it)).unwrap_or_default()
+    }
+
     fn reported_by<'a>(&'a self, place: &Computer<'a>) -> Vec<Reported<'a>> {
         let Computer { address: home, accounts, counted, .. } = *place;
         let mut last: Vec<(&str, Time, &[Limit])> = Vec::new();
@@ -77,7 +84,8 @@ impl App {
             let limits = limits.iter().chain(more).cloned().collect();
             let (provider, color) = (found.map_or("", |it| it.provider.as_str()), found.and_then(color));
             let resets = found.and_then(|it| it.resets);
-            Reported { home, account, name, provider, color, limits, resets }
+            let plan = found.and_then(|it| it.plan.as_deref());
+            Reported { home, account, name, provider, plan, color, limits, resets }
         };
         last.into_iter().map(of).collect()
     }

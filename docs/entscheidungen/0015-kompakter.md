@@ -23,6 +23,9 @@ Stand 24.12.2026. Anlass: [refurnish](https://github.com/maria-rcks/refurnish) �
 - Reicht der Platz einer Zeile nicht für den Titel und das Wort des Zustands, steht nur sein Zeichen da. Gemessen wird, wie breit beide wirklich sind, und der Titel behält mindestens 96 px. Das Wort steht dann unter dem Zeiger, und ein Screenreader liest es immer vor.
 - Suche und „Neuer Thread“ stehen in der Titelzeile der Liste. Die Suche ist ein Zeichen, das sich zum Feld öffnet. Ohne die Projektleiste steht daneben das Plus für ein weiteres Projekt. Darunter steht mit der Leiste wie bisher der Name des Projekts mit seinem Menü.
 - Hinweise stehen am Fuß der Liste in einer einzigen Zeile. Gibt es mehrere, zeigt ein Knopf mit ihrer Zahl die anderen.
+- Hat ein Limit höchstens noch 20 %, steht das am Fuß der Liste, mit dem Rest und der Zeit, bis es neu beginnt. Das Kreuz blendet es bis dahin aus, ein Druck öffnet die Nutzung (**vom Nutzer gewünscht**, 24.12.2026).
+- Während man einen Thread zieht, stehen unter der Liste zwei Flächen zum Zurückstellen und Erledigen. Beim Zurückstellen fragt das Menü, bis wann. Auf dem Ordner seines Projekts kommt ein weggelegter Thread zurück (**vom Nutzer gewünscht**, 24.12.2026).
+- Ruht ein Thread, während Agenten noch für ihn arbeiten, steht dort eine Sanduhr und „Wartet“. Befehle im Hintergrund zählen nicht, weil ein Dev-Server immer läuft.
 
 Das ersetzt den Abschnitt „Liste der Threads“ aus [0009](0009-vorbilder.md) für die Liste eines Projekts und „Die Liste bleibt einzeilig“ aus [0005](0005-projekt-leiste.md). Der Satz aus [0014](0014-aussehen-fuer-0-1.md), dass bei einem gewählten Projekt alle seine Threads ohne Überschrift dastehen, gilt noch für die Überschrift des Projekts.
 
@@ -42,5 +45,9 @@ Das ersetzt den Abschnitt „Liste der Threads“ aus [0009](0009-vorbilder.md) 
 - Was man an der Karte selbst einstellt, bleibt: Breite, Umfang, Hintergrund, Linien, Programme, Inhalt und Reihenfolge. Das hier ist nur, wie sie ohne eigene Wahl aussieht. Stehen die Programme als Symbole nebeneinander, haben sie wieder eine eigene Zeile.
 - Ist neben dem nächsten Schritt eines Pull Requests kein Platz für „1 fehlgeschlagen“, steht dort nur die Zahl.
 - In einem niedrigen Fenster lässt die Karte wie bisher weg, was am wenigsten zählt. Weil sie kompakter ist, kommt das später.
+- Sind es mehr als zwei Limits, steht nur das knappste da und klappt die anderen auf. Server, laufende Befehle und die Abstammung lassen sich ebenso einklappen, und die Karte merkt sich das.
+- Der Balken des Kontexts ist nach dem geteilt, was darin liegt. Die Zahlen stehen unter dem Zeiger.
+- Ein Subagent hat zwei Zeilen: sein Name, darunter Modell, Aufwand und was er gerade tut.
+- Ob die Karte bei einem Thread von Anfang an offen ist, lässt sich einstellen.
 
 Das ersetzt die Reihenfolge aus dem Abschnitt „Infos zum Thread“ in [0009](0009-vorbilder.md).

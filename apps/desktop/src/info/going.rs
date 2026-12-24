@@ -7,7 +7,7 @@ use crucible_proto::{Background, Time};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, text};
 
-use super::lines::{bare, divider, faint, heading, section, sign};
+use super::lines::{Part, bare, divider, faint, folds, section, sign};
 use crate::app::App;
 use crate::forwards::Then;
 
@@ -31,17 +31,20 @@ pub fn part(app: &App, look: &Look) -> Option<El> {
     let going = going(app, look);
     let (servers, others): (Vec<_>, Vec<_>) = going.into_iter().partition(|it| !it.ports.is_empty());
     let mut servers: Vec<El> = servers.into_iter().flat_map(|it| served(app, it, look)).collect();
-    if servers.len() > COUNTED {
+    let serving = servers.len();
+    if serving > COUNTED {
         let more = col().key("more").w_full().children(servers.split_off(COUNTED));
         servers.push(super::fit::list(app, "servers", more));
     }
     let others: Vec<El> = others.into_iter().map(|it| other(it, look)).collect();
-    let part = |key, name, lines: Vec<El>| {
-        let heading = (!lines.is_empty()).then(|| heading(name, None, look));
+    let part = |key, kind, name, count, lines: Vec<El>| {
+        let heading = (count > 0).then(|| folds(app, kind, name, count, None, look));
+        let lines = if app.part_folded(kind) { Vec::new() } else { lines };
         section(key, heading.into_iter().chain(lines).collect())
     };
-    let servers = part("servers", texts.servers, servers);
-    let others = part("background", texts.in_background, others);
+    let servers = part("servers", Part::Servers, texts.servers, serving, servers);
+    let running = others.len();
+    let others = part("background", Part::Background, texts.in_background, running, others);
     let line = (servers.is_some() && others.is_some()).then(|| divider(look).key("line"));
     let parts: Vec<El> = servers.into_iter().chain(line).chain(others).collect();
     (!parts.is_empty()).then(|| col().w_full().children(parts))

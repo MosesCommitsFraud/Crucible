@@ -88,7 +88,6 @@ texts! {
     action_command: "Befehl", "Command";
     new_action: "Aktion hinzufügen", "Add Action";
     edit_action: "Aktion bearbeiten", "Edit Action";
-    action_detail: "Aktionen sind projektbezogene Befehle, die du über die Details des Threads oder mit einem Tastenkürzel ausführst.", "Actions are project-scoped commands you can run from the thread details or keybindings.";
     save_action: "Aktion speichern", "Save action";
     delete_action: "Aktion löschen", "Delete action";
     delete_action_named: "Aktion „{}“ löschen?", "Delete action \"{}\"?";
@@ -246,6 +245,7 @@ texts! {
     open_pulls: "Pull Requests öffnen", "Open pull requests";
     open_issues: "Issues öffnen", "Open issues";
     open_settled: "Erledigte Threads öffnen", "Open settled threads";
+    show_snoozed: "Zurückgestellte Threads zeigen", "Show snoozed threads";
     open_runs: "Workflows öffnen", "Open workflows";
     open_usage: "Nutzung öffnen", "Open usage";
     open_settings: "Einstellungen öffnen", "Open settings";
@@ -368,6 +368,8 @@ texts! {
     status_permission: "Genehmigung", "Approval";
     status_question: "Eingabe", "Input";
     status_failed: "Fehlgeschlagen", "Failed";
+    status_expects: "Wartet", "Waiting";
+    expects_agents: "Wartet auf Agenten, die noch arbeiten", "Waiting for agents that still work";
     status_done: "Fertig", "Done";
     now: "jetzt", "now";
     more: "Weitere Aktionen", "More actions";
@@ -379,6 +381,8 @@ texts! {
     pin_thread: "Thread anheften", "Pin thread";
     unpin_thread: "Thread loslösen", "Unpin thread";
     pin_here: "Hier anheften", "Pin here";
+    snooze_here: "Zum Zurückstellen hier ablegen", "Drop here to snooze";
+    settle_here: "Zum Erledigen hier ablegen", "Drop here to settle";
     rename: "Umbenennen", "Rename";
     rename_thread: "Thread umbenennen", "Rename thread";
     unsettle: "Erledigt aufheben", "Un-settle thread";
@@ -403,7 +407,7 @@ texts! {
     indefinitely: "Unbegrenzt", "Indefinitely";
     custom: "Benutzerdefiniert…", "Custom…";
     custom_snooze: "Benutzerdefiniert zurückstellen", "Custom snooze";
-    edit_snooze_options: "Optionen zum Zurückstellen bearbeiten", "Edit snooze options";
+    edit_snooze_options: "Optionen bearbeiten", "Edit snooze options";
     custom_snooze_detail: "Wähle, wann zurückgestellte Threads in deinen Posteingang zurückkehren.", "Choose when snoozed threads return to your inbox.";
     snooze_kind: "Art der Planung", "Schedule type";
     date_and_time: "Datum und Uhrzeit", "Date and time";
@@ -626,6 +630,23 @@ texts! {
     ready_to_merge: "Bereit zum Mergen", "Ready to merge";
     waits_failing: "Checks fehlgeschlagen", "Checks failing";
     waits_running: "Checks laufen", "Checks running";
+    trouble_failing: "Checks schlagen fehl", "Checks are failing";
+    trouble_conflicts: "Konflikte mit {}", "It has conflicts with {}";
+    trouble_refused_conflicts: "Änderungen verlangt und Konflikte mit {}", "Changes requested, and it has conflicts with {}";
+    trouble_refused_failing: "Änderungen verlangt, und Checks schlagen fehl", "Changes requested, and its checks are failing";
+    trouble_conflicts_failing: "Konflikte mit {}, und Checks schlagen fehl", "It has conflicts with {}, and its checks are failing";
+    trouble_all: "Änderungen verlangt, Konflikte mit {} und fehlgeschlagene Checks", "Changes requested, conflicts with {}, and failing checks";
+    ready_to_merge_into: "Bereit zum Mergen in {}", "Ready to merge into {}";
+    waits_on_your_review: "Wartet auf dein Review", "Waiting on your review";
+    review_it: "Prüfen", "Review";
+    stands_failing_review: "Checks schlagen fehl. Dein Review ist angefragt.", "Checks are failing. Your review is requested.";
+    stands_merged: "Gemergt in {}", "Merged into {}";
+    stands_closed: "Ohne Merge geschlossen", "Closed without merging";
+    stands_draft: "Ein Entwurf, noch nicht bereit für ein Review", "A draft, not ready for review yet";
+    stands_running: "Checks laufen", "Checks are running";
+    stands_approved: "Freigegeben, bereit zum Mergen in {}", "Approved, ready to merge into {}";
+    stands_waiting: "Wartet auf ein Review", "Waiting on a review";
+    stands_open: "Offen, Ziel ist {}", "Open against {}";
     checks: "Checks", "Checks";
     remarks: "Kommentare", "Comments";
     discussions: "Diskussionen an Zeilen", "Discussions on lines";
@@ -1880,6 +1901,7 @@ texts! {
     search_issues: "Issues suchen", "Search issues";
     refresh_issues: "Issues neu laden", "Refresh issues";
     loading_issues: "Issues werden geladen…", "Loading issues…";
+    assigned_to_you: "Dir zugewiesen", "Assigned to you";
     stale_issues: "{} Du siehst die Issues, die geladen wurden.", "{} Showing the issues that loaded.";
     load_more: "Mehr laden", "Load more";
     own_sessions: "Sitzungen", "Sessions";
@@ -2518,6 +2540,8 @@ texts! {
     show_in_details: "In Thread-Details anzeigen", "Show in thread details";
     details_detail: "Wähle, was die Thread-Details-Karte zeigt. Auf der Karte öffnet ein Rechtsklick diese Liste, und du kannst ein Element ziehen, um es zu verschieben.", "Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.";
     shape_why: "Lege fest, was neben dem Chat steht und wie es aussieht.", "Decide what stands beside the chat and how it looks.";
+    opens_details: "Von Anfang an zeigen", "Show from the start";
+    opens_details_detail: "Sonst öffnest du sie in jedem Thread selbst.", "Otherwise you open them in each thread yourself.";
     shape_width: "Breite", "Width";
     shape_narrow: "Schmal", "Narrow";
     shape_medium: "Mittel", "Medium";
@@ -2940,6 +2964,7 @@ texts! {
     at_pace: "Im Tempo", "On pace";
     under_pace: "Unter dem Tempo", "Under pace";
     window_left: "{} % des Zeitfensters übrig", "{}% of the window left";
+    quiet_until_reset: "Bis zum Zurücksetzen ausblenden", "Hide until it resets";
     limit_again_at: "Setzt sich in {in} zurück · {at}", "Resets in {in} · {at}";
     browser_in_profile: "Browser in einem Profil öffnen", "Open browser in a profile";
     no_environments: "Keine Umgebungen", "No environments";
@@ -3255,6 +3280,7 @@ texts! {
     naming_words_hint: "alex/ gefolgt von der Nummer des Issues und einer kurzen Beschreibung.", "Use alex/ followed by the issue ID and a short description.";
     options_most: "Bis zu {} Optionen", "Up to {} options";
     limits_left: "übrig", "left";
+    also_show: "Auch zeigen", "Also show";
     limits_used: "verbraucht", "used";
     limits_used_title: "Verbraucht", "Used";
     limit_used: "{} verbraucht", "{} used";

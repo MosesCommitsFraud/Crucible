@@ -138,7 +138,6 @@ fn head<S: 'static>(browser: &Browser, look: &Look, access: Access<S>, project: 
             })
             .key("names")
     });
-    let ring = theme.t.ring;
     let field = row()
         .key("find-file")
         .w(0.0)
@@ -148,7 +147,7 @@ fn head<S: 'static>(browser: &Browser, look: &Look, access: Access<S>, project: 
         .gap(4.0)
         .center_y()
         .radius(8.0)
-        .focus_within_ring(2.0, -2.0, ring)
+        .focus_within_ring(1.0, -1.0, theme.calm.ring)
         .child(field.w(0.0).grow(1.0))
         .children(inside.then(|| contents::options(browser, look, access)))
         .children(names);

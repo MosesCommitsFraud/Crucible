@@ -79,7 +79,7 @@ fn name(part: &str, texts: &Texts) -> Option<&'static str> {
         "opens_changes" => texts.eager_changes,
         "folds_working" => texts.working_section,
         "joins_projects" => texts.project_grouping,
-        "details" | "face" => texts.info,
+        "details" | "face" | "opens_details" => texts.info,
         "editor" => texts.open_in,
         _ => return None,
     })

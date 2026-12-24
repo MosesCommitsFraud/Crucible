@@ -363,7 +363,7 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
         marks.map(|it| Span::new(it.0, it.1).weight(600.0).color(t.foreground)).collect::<Vec<_>>()
     };
     let title = rich(item.title.clone(), strong.unwrap_or_else(|| marks(0)));
-    let leads = item.of.and_then(|it| app.state.threads.get(&it)).map(|it| state(app, it, look));
+    let stands = item.of.and_then(|it| app.state.threads.get(&it)).map(|it| stands(app, it, look));
     let ink = if quiet { t.muted_foreground } else { t.foreground };
     let title = title.key("title").font(font::UI).color(ink).truncate().shrink();
     let about = item.about.as_ref().map(|it| {
@@ -371,9 +371,7 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
         let said = rich(it.clone(), marks(1)).key("about").font(font::SMALL).color(ink).truncate().shrink();
         said.max_w((wide - AROUND) * if quiet { 0.7 } else { 0.45 })
     });
-    let first =
-        row().key("first").w_full().min_w(0.0).gap(6.0).center_y().children(leads.into_iter().flatten());
-    let first = first.child(title).children(about);
+    let first = row().key("first").w_full().min_w(0.0).gap(6.0).center_y().child(title).children(about);
     let second = item.below.as_ref().map(|it| below(app, it, faint, look));
     let high = second.is_some();
     let words = col().key("words").grow(1.0).min_w(0.0).child(first).children(second);
@@ -400,6 +398,7 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
         .a11y_selected(pointed)
         .child(lead)
         .child(words)
+        .children(stands)
         .children(end)
         .children(keys.map(|it| keycaps(look, &it).key("keys")))
         .children(opens)
@@ -410,7 +409,7 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
             }
         });
     let line = if high { line.min_h(48.0).center_y() } else { line.center_y() };
-    let line = if pointed { line.fill(t.accent) } else { line };
+    let line = if pointed { line.fill(look.theme.calm.rest) } else { line };
     let line = if let End::Tick(on) = item.end { line.checked(on) } else { line };
     if item.off {
         return line.opacity(0.64).disabled(true);
@@ -424,8 +423,8 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
     })
 }
 
-/// The pull request of a thread, and what happens in it.
-fn state(app: &App, thread: &Thread, look: &Look) -> impl Iterator<Item = El> {
+/// What happens in a thread, and its pull request.
+fn stands(app: &App, thread: &Thread, look: &Look) -> El {
     let pull = app.list.pulls.get(&thread.id).map(|it| {
         let (glyph, color, _, label) = pull::signs(it, look);
         icon(glyph, SIGN).key("pull").color(color).role("img").label(label)
@@ -435,7 +434,7 @@ fn state(app: &App, thread: &Thread, look: &Look) -> impl Iterator<Item = El> {
         let word = (app.wide.get() >= WORDS).then(|| text(said).font(STATE).color(color));
         row().key("state").gap(4.0).center_y().role("img").label(said).child(dot).children(word)
     });
-    pull.into_iter().chain(word)
+    row().key("stands").gap(8.0).center_y().children(word).children(pull)
 }
 
 fn end(app: &App, end: &End, pointed: bool, faint: Color, look: &Look) -> Option<El> {

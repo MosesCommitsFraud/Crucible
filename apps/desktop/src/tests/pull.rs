@@ -193,7 +193,7 @@ fn a_comment_is_written_and_may_close_the_pull_request() {
     let app = &window.rt.state;
     assert!(app.pulls.comment.text.is_empty() && !app.pulls.composing);
     assert_eq!(app.viewed_pull().unwrap().state, PullState::Closed);
-    assert!(window.shows(texts.pulls_closed) && count(&window, "/pull-places-trigger") == 0);
+    assert!(window.shows(texts.stands_closed) && count(&window, "/pull-places-trigger") == 0);
 }
 
 #[test]
@@ -577,7 +577,7 @@ fn what_belongs_to_a_pull_request_stands_at_its_right_once_there_is_room() {
     window.click("/strip/size");
     window.settle();
     assert_eq!((count(&window, "/sides/rail"), count(&window, "/about/reviewers")), (1, 0));
-    assert!(window.shows(texts.ready_to_merge) && window.shows(texts.up_to_date));
+    assert!(window.shows(texts.waits_on_your_review) && window.shows(texts.up_to_date));
     assert!(window.shows(texts.kind_tests) && window.shows("area:payments"));
     // It stays where it is while the talk beside it scrolls.
     let top = |window: &Window| window.rect("the rail", |it| it.path.ends_with("/rail/reviewers"))[1];
@@ -598,7 +598,7 @@ fn what_belongs_to_a_pull_request_stands_at_its_right_once_there_is_room() {
 fn what_failed_is_named_at_the_right_and_the_branch_is_brought_up_to_date() {
     let texts = texts();
     let mut window = shown("harbor-pull-busy-failing");
-    assert!(!window.shows(texts.ready_to_merge));
+    assert!(window.shows(texts.trouble_failing));
     let failed = |window: &Window| {
         window
             .rt

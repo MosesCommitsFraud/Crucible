@@ -1,8 +1,8 @@
 //! What stands at the right of the first tab once there is room: how the pull request stands, who reviews it, and
 //! what it changes.
 
-use crucible_kit::{Button, Kind, Look, Size, Tone, badge};
-use crucible_proto::{Check, MergeState, Pull, PullDetail, PullFacet, PullState, Reviewed};
+use crucible_kit::{Button, Kind, Look, Size};
+use crucible_proto::{Check, MergeState, Pull, PullDetail, PullFacet, PullState};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Tx, el, icon, row, text};
 
@@ -26,7 +26,7 @@ const LEAST: f32 = 4.0;
 
 pub fn parts(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let texts = look.texts;
-    let mut parts = vec![status(pull, detail, look), reviewers(app, pull, detail, look, layer)];
+    let mut parts = vec![status(pull, look), reviewers(app, pull, detail, look, layer)];
     parts.extend(changes(app, pull, detail, look, layer));
     parts.extend(files(app, pull, detail, look));
 
@@ -51,21 +51,7 @@ pub fn parts(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, layer: &m
     parts
 }
 
-/// Whether nothing stands between it and its merge.
-fn is_ready(pull: &Pull, detail: &PullDetail) -> bool {
-    let conflicts =
-        pull.conflicts || detail.merge.as_deref().is_some_and(|it| it.state == MergeState::Conflicts);
-    if pull.state != PullState::Open || conflicts {
-        return false;
-    }
-    if detail.checks.is_empty() {
-        return pull.review == Some(Reviewed::Approved);
-    }
-    let passed = detail.checks.iter().all(|it| Stand::of(it).is_done());
-    passed && pull.review.is_none_or(|it| it == Reviewed::Approved)
-}
-
-fn status(pull: &Pull, detail: &PullDetail, look: &Look) -> El {
+fn status(pull: &Pull, look: &Look) -> El {
     let (glyph, color, ..) = signs(pull, look);
     let said = match pull.state {
         PullState::Open => look.texts.pulls_open,
@@ -73,11 +59,8 @@ fn status(pull: &Pull, detail: &PullDetail, look: &Look) -> El {
         PullState::Merged => look.texts.pulls_merged,
         PullState::Closed => look.texts.pulls_closed,
     };
-    let ready = is_ready(pull, detail)
-        .then(|| badge(look, Tone::Secondary, look.texts.ready_to_merge, false).key("ready"));
     let sign = icon(glyph, size::ICON).color(color).a11y_hidden();
-    let said = row().min_w(0.0).gap(10.0).center_y().child(words(said, look)).children(ready);
-    part("status", look.texts.status, None, look, vec![fact("state", sign, said)])
+    part("status", look.texts.status, None, look, vec![fact("state", sign, words(said, look))])
 }
 
 fn reviewers(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, layer: &mut Vec<El>) -> El {

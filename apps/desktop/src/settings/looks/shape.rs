@@ -1,6 +1,6 @@
 //! The dialog where the user makes the card with the details of a thread their own.
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_theme::{font, icons, size};
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, icon, row, spacer, text};
 use rune_kit::{Checkbox, TextInput};
@@ -95,6 +95,15 @@ fn face(app: &App, look: &Look) -> El {
     let width = Face::WIDTHS.iter().position(|it| *it == face.width);
     let extent = Face::EXTENTS.iter().position(|it| *it == face.extent);
     let rows = vec![
+        setting(
+            look,
+            "opens",
+            texts.opens_details,
+            Some(texts.opens_details_detail),
+            &on,
+            (Some(usize::from(app.settings.opens_details)), Some(1)),
+            |app, at, _| app.open_details_first(at == 1),
+        ),
         setting(
             look,
             "width",
@@ -245,7 +254,13 @@ fn own(app: &App, look: &Look) -> El {
     }
     let field =
         |typed: &TextEdit, label: &'static str, hint: &'static str, edit: fn(&mut App) -> &mut TextEdit| {
-            TextInput::new(typed).label(label).placeholder(hint).width(None).on_edit(edit).build(kit)
+            TextInput::new(typed)
+                .label(label)
+                .placeholder(hint)
+                .width(None)
+                .on_edit(edit)
+                .build(kit)
+                .sunk_line(look)
         };
     let ready = !app.shaping.name.text.trim().is_empty() && !app.shaping.command.text.trim().is_empty();
     let name = field(&app.shaping.name, texts.name, texts.name, |app| &mut app.shaping.name);
@@ -282,10 +297,20 @@ fn own(app: &App, look: &Look) -> El {
 }
 
 impl App {
+    /// What was chosen for single threads was against how it is now, so it goes.
+    fn open_details_first(&mut self, on: bool) {
+        if self.settings.opens_details != on {
+            self.settings.opens_details = on;
+            self.bare.clear();
+            self.details.away = false;
+        }
+    }
+
     pub fn has_usual_details(&self) -> bool {
         self.settings.details.is_usual()
             && self.details.order.is_usual()
             && self.settings.face == Face::default()
+            && self.settings.opens_details
     }
 
     /// The programs of the user stay, as nothing could bring them back.
@@ -293,5 +318,6 @@ impl App {
         self.stop_choosing_details();
         self.details.order = Order::default();
         (self.settings.details, self.settings.face) = (Items::default(), Face::default());
+        self.open_details_first(true);
     }
 }

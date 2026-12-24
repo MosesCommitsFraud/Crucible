@@ -50,6 +50,30 @@ fn escape_goes_from_a_page_to_the_list_and_from_there_to_the_chat() {
 }
 
 #[test]
+fn the_list_and_a_page_make_way_for_each_other() {
+    let mut window = Window::sized(NARROW, |app| *app = scene("conversation"));
+    window.settle();
+    window.rt.update(|app, _| app.toggle_settings());
+    window.settle();
+    let leaves = |window: &Window, end: &str| {
+        window.rt.elements().iter().any(|it| it.exiting && it.path.ends_with(end))
+    };
+    let frames = |window: &mut Window, seconds: f32| {
+        (0..(seconds * 60.0) as usize).for_each(|_| window.frame());
+    };
+    window.click("/pages/group-General/Chat");
+    frames(&mut window, 0.05);
+    assert!(leaves(&window, "/settings/list") && has(&window, "/settings/body"));
+    frames(&mut window, 0.25);
+    assert!(!leaves(&window, "/settings/list"));
+    window.press(Key::Escape);
+    frames(&mut window, 0.05);
+    assert!(leaves(&window, "/settings/body") && has(&window, "/settings/list"));
+    frames(&mut window, 0.25);
+    assert!(!leaves(&window, "/settings/body"));
+}
+
+#[test]
 fn a_wide_window_shows_the_list_beside_the_page() {
     let mut window = Window::new(|app| *app = scene("conversation"));
     window.settle();

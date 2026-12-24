@@ -18,7 +18,8 @@ pub mod pull;
 mod repositories;
 mod tasks;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 
 use crucible_chat::GUTTER;
 use crucible_kit::{Look, Texts};
@@ -61,11 +62,15 @@ pub struct Details {
     pub git: MenuState,
     /// Where a new thread works is being chosen here.
     pub folders: bool,
+    /// The parts that are folded away or open, other than at first.
+    pub turned: BTreeSet<lines::Part>,
     /// The whole list of what is to do is shown, and the agents that are done.
     all_tasks: bool,
     previous: bool,
     /// The pull request of the thread, with its checks.
     pub own: pull::Own,
+    /// What fills the memory of the open thread.
+    filled: RefCell<Option<meters::Filled>>,
     /// How much of it there is height for.
     fit: fit::Fit,
     /// How much height there is for the card.
@@ -96,8 +101,8 @@ pub fn is_there(app: &App) -> bool {
 /// Whether the user wants it beside the open thread.
 pub fn shown(app: &App) -> bool {
     match &app.open {
-        Some(thread) => !app.bare.contains(thread),
-        None => !app.details.away,
+        Some(thread) => app.settings.opens_details != app.bare.contains(thread),
+        None => app.settings.opens_details != app.details.away,
     }
 }
 

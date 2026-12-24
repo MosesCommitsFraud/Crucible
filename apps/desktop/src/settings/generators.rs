@@ -1,6 +1,6 @@
 //! Services that only write short texts: which there are, the dialog that sets one up, and the models of one.
 
-use crucible_kit::{Button, Kind, Look, Size, working};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, choice, working};
 use crucible_proto::{Generator, KNOWN_GENERATORS};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, LiveRegion, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
@@ -224,17 +224,21 @@ fn connect(app: &App, form: &Form, look: &Look, layer: &mut Vec<El>) -> El {
     });
     let url = form.wants_url().then(|| {
         let field = field(&form.url, texts.generator_url, "http://localhost:11434/v1", |it| &mut it.url);
-        titled("url", texts.generator_url, field.build(&theme.kit).key(URL), look)
+        titled("url", texts.generator_url, field.build(&theme.kit).sunk_line(look).key(URL), look)
     });
     let kept = form.before.as_ref().is_some_and(|it| it.has_key && it.key_from.is_none());
     let hint = if kept { "••••••••" } else { "" };
     let typed = form.store.is_none();
     let key = if typed {
-        field(&form.key, texts.generator_key, hint, |it| &mut it.key).secure().build(&theme.kit).key(KEY)
+        field(&form.key, texts.generator_key, hint, |it| &mut it.key)
+            .secure()
+            .build(&theme.kit)
+            .sunk_line(look)
+            .key(KEY)
     } else {
         let label = texts.secret_reference_of.replacen("{}", texts.generator_key, 1);
         let place = field(&form.place, &label, "op://vault/item/field", |it| &mut it.place);
-        place.build(&theme.kit).key(PLACE)
+        place.build(&theme.kit).sunk_line(look).key(PLACE)
     };
     let source = source::offered(app, form.store.as_deref()).then(|| {
         let (chosen, choose) = (form.store.as_deref(), App::choose_key_source);
@@ -249,7 +253,12 @@ fn connect(app: &App, form: &Form, look: &Look, layer: &mut Vec<El>) -> El {
     let known = KNOWN_GENERATORS.get(form.known).map(|it| it.1);
     let hint = form.before.as_ref().map(Generator::called).or(known).unwrap_or(texts.generator_name_hint);
     let name = field(&form.name, texts.generator_name, hint, |it| &mut it.name);
-    let name = titled("name", texts.generator_name, name.build(&theme.kit).key("generator-name"), look);
+    let name = titled(
+        "name",
+        texts.generator_name,
+        name.build(&theme.kit).sunk_line(look).key("generator-name"),
+        look,
+    );
     let problem = form.problem().map(|it| wrong(reason::said(it, texts), font::UI, look));
     let all = col().w_full().gap(16.0).children(services).children(url).child(key).child(name);
     all.children(problem)
@@ -272,10 +281,7 @@ fn service(at: usize, name: &str, brand: Option<&str>, chosen: bool, look: &Look
         .py(12.0)
         .gap(8.0)
         .items_center()
-        .radius(size::CONTROL_RADIUS)
         .cursor(Cursor::Pointer)
-        .role("radio")
-        .checked(chosen)
         .label(name.to_owned())
         .focusable(true)
         .focus_ring(2.0, -2.0, look.focus)
@@ -284,18 +290,7 @@ fn service(at: usize, name: &str, brand: Option<&str>, chosen: bool, look: &Look
         .child(
             text(name.to_owned()).font(style).color(ink).group_color(t.foreground).truncate().a11y_hidden(),
         );
-    if chosen {
-        face.fill(t.primary.alpha(0.05)).border(2.0, t.primary)
-    } else {
-        let hover = t.accent.alpha(t.accent.a * 0.5);
-        face.hover_group()
-            .padding(1.0)
-            .px(8.0)
-            .py(12.0)
-            .fill(t.background)
-            .border(1.0, t.border)
-            .hover_fill(hover)
-    }
+    choice(look, face.hover_group(), chosen)
 }
 
 /// What short texts are written for, each with the model that does it.
@@ -362,6 +357,7 @@ fn models_dialog(listed: &Listed, of: &Generator, look: &Look, layer: &mut Vec<E
                 None => &mut app.folder,
             })
             .build(&theme.kit)
+            .sunk_line(look)
             .key("search")
     });
     let words = listed.search.text.trim().to_lowercase();

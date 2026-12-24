@@ -74,6 +74,13 @@ fn follow(from: &El, keys: &[&str]) -> Option<Vec<usize>> {
     })
 }
 
+/// Takes the line that `keys` lead to out of a page.
+pub fn take(page: &mut El, line: &str) -> Option<El> {
+    let way = way(page, &line.split('/').collect::<Vec<_>>())?;
+    let line = way.into_iter().fold(page, |it, at| &mut it.children[at]);
+    Some(std::mem::replace(line, el()))
+}
+
 /// Without motion there is only the ring of what has the keyboard.
 pub fn light_up(app: &App, look: &Look, page: &mut El, calm: bool) {
     let Some(jump) = &app.jumped else { return };

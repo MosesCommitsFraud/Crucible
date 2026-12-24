@@ -539,6 +539,8 @@ pub struct App {
     pub page_searching: bool,
     /// Whether the list of the pages is there and not the page, where there is no room for both.
     pub page_list: bool,
+    /// The user went from the list to a page or back since the settings were opened.
+    pub page_stepped: bool,
     /// Whether there was room for both when the window was last drawn.
     pub split: Cell<bool>,
     /// Whether to ask before the settings go back to what they were at first.
@@ -912,6 +914,7 @@ impl App {
             jumped: None,
             page_searching: false,
             page_list: false,
+            page_stepped: false,
             split: Cell::new(false),
             restoring_settings: false,
             arranging: crate::settings::Arranging::default(),

@@ -2,7 +2,7 @@
 //! their steps and the log of a failed one.
 
 use crucible_kit::{Look, button, icon_button, working};
-use crucible_proto::{Failure, Job, ProjectId, Run, RunAct, RunDetail, RunState};
+use crucible_proto::{Failure, Job, ProjectId, Run, RunAct, RunDetail, RunState, Time};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, spacer, text};
 
@@ -25,6 +25,22 @@ pub struct Runs {
     pub log: Option<(String, Option<Result<String, Failure>>)>,
     /// What was last done with a run, and how it went.
     pub acted: Option<Acted>,
+    /// What a notification said of a run, and when. It is unfolded as soon as the runs are known.
+    wanted: Option<(String, Option<Time>)>,
+    /// None of them is the one that was wanted.
+    lost: bool,
+}
+
+/// The run a notification such as `CI workflow run failed for main branch` tells of: the last one that began before.
+fn told_of<'a>(runs: &'a [Run], said: &str, at: Option<Time>) -> Option<&'a Run> {
+    let failed = said.contains(" workflow run failed for ");
+    let is_meant = |it: &&Run| {
+        said.starts_with(&format!("{} workflow run ", it.workflow))
+            && said.ends_with(&format!(" for {} branch", it.branch))
+            && (!failed || it.state == RunState::Failed)
+            && at.zip(it.at).is_none_or(|(told, began)| began <= told)
+    };
+    runs.iter().filter(is_meant).max_by_key(|it| it.at)
 }
 
 pub struct Acted {
@@ -54,6 +70,30 @@ impl App {
     pub fn runs_known(&mut self, project: ProjectId, found: Result<Vec<Run>, Failure>) {
         if self.runs.of == Some(project) {
             (self.runs.asking, self.runs.known) = (false, Some(found));
+            self.unfold_wanted_run();
+        }
+    }
+
+    /// Unfolds the run a notification tells of.
+    pub fn find_run(&mut self, said: String, at: Option<Time>) {
+        self.runs.wanted = Some((said, at));
+        (self.runs.open, self.runs.lost) = (None, false);
+        self.unfold_wanted_run();
+    }
+
+    fn unfold_wanted_run(&mut self) {
+        let Some(Ok(runs)) = &self.runs.known else { return };
+        let Some((said, at)) = &self.runs.wanted else { return };
+        match told_of(runs, said, *at).map(|it| it.id) {
+            Some(run) => {
+                (self.runs.wanted, self.runs.lost) = (None, false);
+                if self.runs.open != Some(run) {
+                    self.unfold_run(run);
+                }
+            }
+            // The answer that is on its way may have it.
+            None if self.runs.asking => {}
+            None => (self.runs.wanted, self.runs.lost) = (None, true),
         }
     }
 
@@ -142,7 +182,8 @@ pub fn list(app: &App, look: &Look) -> El {
         Some(Ok(all)) if all.is_empty() => vec![hint(texts.no_runs, look)],
         Some(Ok(all)) => all.iter().map(|it| entry(app, it, look)).collect(),
     };
-    col().key("runs").w_full().gap(1.0).child(controls).children(rows)
+    let lost = runs.lost.then(|| hint(texts.run_not_listed, look).key("lost"));
+    col().key("runs").w_full().gap(1.0).child(controls).children(lost).children(rows)
 }
 
 /// The mark of a state, its colour and what it is called.
@@ -307,4 +348,36 @@ fn job_view(app: &App, run: &Run, at: usize, job: &Job, look: &Look) -> El {
         log_view(log.as_ref(), asked, look)
     });
     col().key(format!("job-{at}")).w_full().gap(4.0).child(head).children(steps).children(log)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_notification_leads_to_the_run_it_tells_of() {
+        let run = |id, branch: &str, state, at| Run {
+            id,
+            workflow: "CI".into(),
+            title: String::new(),
+            branch: branch.into(),
+            event: "push".into(),
+            state,
+            at: Some(at),
+            url: String::new(),
+        };
+        let runs = [
+            run(5, "main", RunState::Failed, 90),
+            run(4, "main", RunState::Passed, 40),
+            run(3, "main", RunState::Failed, 30),
+            run(2, "look", RunState::Failed, 20),
+            run(1, "main", RunState::Failed, 10),
+        ];
+        let found = |said: &str, at| told_of(&runs, said, Some(at)).map(|it| it.id);
+        assert_eq!(found("CI workflow run failed for main branch", 50), Some(3));
+        assert_eq!(found("CI workflow run succeeded for main branch", 50), Some(4));
+        assert_eq!(found("CI workflow run failed for look branch", 50), Some(2));
+        assert_eq!(found("Release workflow run failed for main branch", 50), None);
+        assert_eq!(found("CI workflow run failed for main branch", 5), None);
+    }
 }

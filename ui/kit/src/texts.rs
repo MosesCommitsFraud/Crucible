@@ -1839,6 +1839,15 @@ texts! {
     inbox_empty: "Nichts Neues", "Nothing new";
     inbox_read: "Als gelesen markieren", "Mark as read";
     inbox_done: "Erledigt", "Done";
+    inbox_clear: "Alle erledigen", "Clear all";
+    inbox_of_kind: "Art", "Kind";
+    inbox_of_repository: "Repository", "Repository";
+    inbox_mark: "Markieren", "Select";
+    inbox_mark_all: "Alle markieren", "Select all";
+    inbox_unmark: "Markierung aufheben", "Clear selection";
+    inbox_other: "Weiteres", "Other";
+    inbox_elsewhere: "Dieses Repository ist hier kein Projekt. Mehr dazu steht nur im Web.", "This repository is not a project here. There is more only on the web.";
+    run_not_listed: "Dieser Lauf ist zu alt für die Liste.", "This run is too old for the list.";
     inbox_unsubscribe: "Nicht mehr folgen", "Unsubscribe";
     inbox_review_requested: "Review angefragt", "Review requested";
     inbox_mention: "Erwähnt", "Mentioned";
@@ -4484,6 +4493,8 @@ texts! {
     merge_behind_by: ("Diesem Branch fehlt {n} Commit von {{base}}.", "Diesem Branch fehlen {n} Commits von {{base}}."), ("This branch is out-of-date with {{base}} by {n} commit.", "This branch is out-of-date with {{base}} by {n} commits.");
     flow_agents: ("1 Agent", "{n} Agenten"), ("1 agent", "{n} agents");
     subagents_count: ("1 Subagent", "{n} Subagenten"), ("1 subagent", "{n} subagents");
+    inbox_marked: ("1 markiert", "{n} markiert"), ("1 selected", "{n} selected");
+    inbox_cleared: ("1 Benachrichtigung", "{n} Benachrichtigungen"), ("1 notification", "{n} notifications");
     settled_talks: ("Erledigtes Gespräch", "{n} erledigte Gespräche"), ("Resolved conversation", "{n} resolved conversations");
     discussion_size: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
     linked_from: ("Mit 1 Thread verknüpft", "Mit {n} Threads verknüpft"), ("Linked from 1 thread", "Linked from {n} threads");

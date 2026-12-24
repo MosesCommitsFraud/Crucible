@@ -233,7 +233,7 @@ pub enum News {
     ActedOnRun(ProjectId, u64, Result<(), Failure>),
     /// For whether all and only those taken part in were asked for.
     Inbox(bool, bool, Result<Vec<Notice>, Failure>),
-    NoticeChanged(Result<(), Failure>),
+    NoticesChanged(Vec<String>, Result<(), Failure>),
     /// For whether closed ones were asked for, and what was searched.
     Issues(ProjectId, IssuesAsked, Result<IssuesFound, Failure>),
     IssueDetail(ProjectId, u64, Result<IssueDetail, Failure>),
@@ -478,7 +478,7 @@ enum Wish {
     ActOnRun(ProjectId, u64, RunAct),
     Issues(ProjectId, IssuesAsked),
     Inbox(bool, bool),
-    ActOnNotice(String, NoticeAct),
+    ActOnNotices(Vec<String>, NoticeAct),
     WriteTitle(ThreadId),
     IssueDetail(ProjectId, u64),
     CreateIssue(ProjectId, IssueTemplate),
@@ -565,6 +565,8 @@ pub enum Given {
 }
 /// What the daemon takes with one message is 16 MiB, and a third of that is lost to the encoding.
 const LARGEST: usize = 11 * 1024 * 1024;
+/// How many notifications the forge is told of at the same time.
+const NOTICES_AT_ONCE: usize = 5;
 
 pub type Report = Arc<dyn Fn(News) + Send + Sync>;
 
@@ -1361,9 +1363,9 @@ impl Link {
         self.wish(Wish::Inbox(all, participating));
     }
 
-    /// Answered with [`News::NoticeChanged`].
-    pub fn act_on_notice(&self, id: String, act: NoticeAct) {
-        self.wish(Wish::ActOnNotice(id, act));
+    /// Answered with [`News::NoticesChanged`].
+    pub fn act_on_notices(&self, ids: Vec<String>, act: NoticeAct) {
+        self.wish(Wish::ActOnNotices(ids, act));
     }
 
     /// Answered with [`News::Issues`].
@@ -2136,14 +2138,27 @@ async fn serve(
                         report(News::Inbox(all, participating, found));
                     });
                 }
-                Some(Wish::ActOnNotice(id, act)) => {
+                Some(Wish::ActOnNotices(ids, act)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let done = match client.call(Call::ActOnNotice { notice: id, act }).await {
-                            Ok(_) => Ok(()),
-                            Err(error) => Err(error.into()),
-                        };
-                        report(News::NoticeChanged(done));
+                        let mut done = Ok(());
+                        // The daemon starts a program for each of them.
+                        for few in ids.chunks(NOTICES_AT_ONCE) {
+                            let calls = few.iter().map(|id| {
+                                let (client, notice) = (client.clone(), id.clone());
+                                tokio::spawn(
+                                    async move { client.call(Call::ActOnNotice { notice, act }).await },
+                                )
+                            });
+                            for call in calls.collect::<Vec<_>>() {
+                                match call.await {
+                                    Ok(Ok(_)) => {}
+                                    Ok(Err(error)) => done = Err(error.into()),
+                                    Err(_) => done = Err(Reason::Unknown.into()),
+                                }
+                            }
+                        }
+                        report(News::NoticesChanged(ids, done));
                     });
                 }
                 Some(Wish::Issues(project, asked)) => {

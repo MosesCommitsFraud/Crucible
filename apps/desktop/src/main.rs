@@ -282,8 +282,8 @@ fn hear_clicks(window: AppHandle<App>) {
             Some(token) => window.activate(token),
             None => window.open(),
         }
-        window.update(move |app, tx| match (&notice, thread, guide) {
-            (Some(id), ..) => app.open_told_notice(id, tx),
+        window.update(move |app, _| match (&notice, thread, guide) {
+            (Some(id), ..) => app.open_told_notice(id),
             (_, Some(thread), _) => app.open_told(thread),
             (.., Some((project, number))) => app.open_guide(project, number),
             _ => {}

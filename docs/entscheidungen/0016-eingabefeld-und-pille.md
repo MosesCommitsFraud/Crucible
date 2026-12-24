@@ -12,11 +12,11 @@ Stand 24.12.2026. Anlass: Aus [refurnish](https://github.com/maria-rcks/refurnis
 **Abgeleitet:**
 
 - Solange eine Zeile reicht, stehen Anhängen, Text und Senden nebeneinander, 48 px hoch. Mit mehr Text, Anhängen oder Schlüsseln hat der Text die volle Breite, und darunter stehen Anhängen, die Chips und Senden.
-- Anhänge sind Chips in einer Zeile, die sich seitlich scrollen lässt. Ein kleines Bild davor zeigt, was es ist.
-- Senden und Stoppen sind abgerundete Quadrate. Senden behält die Akzentfarbe des Themes, einen Schatten gibt es nicht. Mikrofon und Zusammenfassen stehen mit Senden auf einer gemeinsamen Fläche (vom Nutzer gewünscht, 24.12.2026).
-- Darunter gehört eine ruhige Zeile fest zum Feld, auch in Threads, die schon laufen: links Rechner, Ordner und Branch, rechts Modell, Aufwand und Rechte. Damit steht der Branch auch hier und nicht nur in den Infos, und die Einstellung „Kontext im Eingabefeld“ entfällt.
+- Anhänge sind Chips in einer Zeile, die sich seitlich scrollen lässt. Ein kleines Bild davor zeigt, was es ist. Das Kreuz erscheint erst unter dem Zeiger oder mit der Tastatur über dem Ende des Chips, der dabei so breit bleibt, wie er ist (vom Nutzer gewünscht, 24.12.2026).
+- Senden und Stoppen sind abgerundete Quadrate. Nach einem Druck auf Stoppen ist der Knopf blass und ohne Wirkung, bis die Runde zu Ende ist (vom Nutzer gewünscht, 24.12.2026). Senden behält die Akzentfarbe des Themes, einen Schatten gibt es nicht. Mikrofon und Zusammenfassen stehen mit Senden auf einer gemeinsamen Fläche (vom Nutzer gewünscht, 24.12.2026).
+- Darunter gehört eine ruhige Zeile fest zum Feld, auch in Threads, die schon laufen: links Rechner, Ordner und Branch, rechts Modell, Aufwand und Rechte. Damit steht der Branch auch hier und nicht nur in den Infos, und die Einstellung „Kontext im Eingabefeld“ entfällt. Vom Ordner steht dort nur das Zeichen, sein Name im Hinweis, und direkt daneben der Branch ohne eigenes Zeichen. Bei einem neuen Thread sagt „von main“, dass ein Worktree entsteht (vom Nutzer gewünscht, 24.12.2026).
 - Den Aufwand zeigt überall ein Tacho, dessen Nadel mit der Stufe steigt (vom Nutzer gewünscht, 24.12.2026). Balken gibt es dafür nicht mehr, auch nicht in der Nutzung, und die Einstellung „Aufwandsanzeige“ entfällt.
-- Wird es eng, verschwinden erst die Worte von Aufwand und Rechten, dann die des Rechners und des Ordners. Verteilt Crucible selbst auf Rechner, bleibt das am längsten stehen.
+- Wird es eng, verschwinden erst die Worte von Aufwand und Rechten, dann die des Rechners. Verteilt Crucible selbst auf Rechner, bleibt das am längsten stehen.
 - Modell und Aufwand haben je ein eigenes Menü. Das Fenster der Modelle schließt sich mit der Wahl. Hinter jedem Modell steht, was von seinem Limit übrig ist, und unten, wann es für das gewählte neu beginnt. Das Menü daneben hat Aufwand, Tempo, Denken und Kontext in einer Liste und bleibt offen, bis man fertig ist. → und ← wechseln zwischen beiden.
 - Die Rechte haben überall einen eigenen Knopf und stehen nicht mehr unten im Fenster der Modelle.
 
@@ -27,7 +27,13 @@ Stand 24.12.2026. Anlass: Aus [refurnish](https://github.com/maria-rcks/refurnis
 **Abgeleitet:**
 
 - Zu sehen ist immer nur eines, in dieser Reihenfolge: Freigabe, Frage oder Geheimnis des Threads, dieselben von Subagenten, ein erreichtes Limit, eine zurückgehaltene Nachricht, Warnungen, dass der Agent arbeitet und wie lange, was im Hintergrund läuft, Hinweise. Ein Druck auf den Pfeil zeigt den Rest.
-- Anfragen öffnen sich von selbst, und der Chat macht ihnen Platz. Sie lassen sich zuklappen. Tasten und Antworten bleiben, wie sie waren: Der eigene Text zu einer Frage kommt weiter ins Eingabefeld.
+- Offen zeigt sie den laufenden Befehl, die bisher geänderten Dateien und bis zu vier Subagenten (vom Nutzer gewünscht, 24.12.2026).
+- Nach einer Runde, die man miterlebt hat, sagt sie zwölf Sekunden lang, wie viele Dateien geändert wurden. Ein Druck öffnet die Änderungen (vom Nutzer gewünscht, 24.12.2026).
+- Der Weg ans Ende des Chats ist ein runder Pfeil an ihrem rechten Rand. Hat sie sonst nichts zu sagen, sagt sie das selbst, mit der Zahl der wartenden Nachrichten, und der Chat rückt dafür nicht. Auch die abgelegten Entwürfe stehen in ihr, als Lesezeichen mit einer Zahl (vom Nutzer gewünscht, 24.12.2026).
+- Sie wächst und schrumpft in einer Viertelsekunde, ihr Inhalt blendet ein, und der Chat bleibt dabei ruhig (vom Nutzer gewünscht, 24.12.2026).
+- Ein zu langer Prompt steht dort, bis er kürzer ist, und dass ein langer Text zur Datei wurde, solange sie anhängt (vom Nutzer gewünscht, 24.12.2026).
+- Anfragen öffnen sich von selbst, und der Chat macht ihnen Platz. Sie lassen sich zuklappen, ihr Kopf steht in der Mitte. Bis zu drei kurze Antworten ohne Erklärung stehen nebeneinander (vom Nutzer gewünscht, 24.12.2026). Tasten und Antworten bleiben, wie sie waren: Der eigene Text zu einer Frage kommt weiter ins Eingabefeld.
+- Fragen, Freigaben und Geheimnisse von Subagenten beantwortet man im Thread darüber, mit Namen und einem Schritt von einer zur nächsten. Das Feld gehört ihrer Frage nur, solange sie offen ist. Zugeklappt gehört es wieder dem Thread, und während man schreibt, kommt sie zugeklappt. Eine begonnene Antwort behält ihre Frage (vom Nutzer gewünscht, 24.12.2026).
 - „Genehmigen“ ist als Hauptaktion in der Akzentfarbe, anders als bei refurnish.
 - Der Plan, eingereihte und verlorene Nachrichten bleiben im Gespräch, weil man sie dort liest.
 - „Arbeitet seit“ steht nur noch in der Pille. Der Chat daneben hat keine und behält seine Zeile.
@@ -44,6 +50,7 @@ Stand 24.12.2026. Anlass: Aus [refurnish](https://github.com/maria-rcks/refurnis
 - Sie ist eine eigene Pille direkt über dem Feld. Während jemand spricht, zeigt sie nur, wie laut es ist, als Linie, die an beiden Rändern ausläuft. Es gibt keinen Text, keinen Punkt, keine Uhr und kein Kreuz. Der Knopf im Feld beendet die Aufnahme, Esc verwirft sie, und das sagt sein Hinweis.
 - Während aus der Aufnahme Text wird, bleibt die Linie blasser stehen, wie sie zuletzt war. Worte gibt es nur, wo man sie braucht: beim ersten Laden des Modells, wenn nichts zu hören war und bei Fehlern.
 - Gehört die Aufnahme zu einem anderen Thread, nennt der Hinweis seinen Namen, und ein Druck auf die Pille führt dorthin.
+- Auf Seiten ohne Eingabefeld, etwa in den Einstellungen, steht dieselbe Linie unten in der Mitte, mit einem Knopf, der die Aufnahme beendet (vom Nutzer gewünscht, 24.12.2026).
 
 ## Chat und Meldungen
 

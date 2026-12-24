@@ -16,6 +16,8 @@ const LASTS: u64 = 1_500;
 pub const HIGH: f32 = 32.0;
 const GAP: f32 = 8.0;
 const ROOM: f32 = HIGH + GAP;
+/// Between two of them.
+const APART: f32 = 6.0;
 /// How wide it is while open: for what wants an answer, and for a few lines.
 const WIDE: f32 = 460.0;
 const NARROW: f32 = 352.0;
@@ -55,10 +57,9 @@ impl App {
 fn shown<'a>(app: &'a App, look: &Look) -> Shown<'a> {
     let request = app.to_answer();
     if request.is_some() {
-        // That somebody dictates and what went wrong are not hidden by what is asked.
+        // What went wrong is not hidden by what is asked.
         let wrong = [crate::trouble::note(app, look), crate::agents::note::note(app, look)];
-        let wrong = wrong.into_iter().flatten().map(|it| it.line(look));
-        let rest = voice::note(app, look).map(|it| it.face(look)).into_iter().chain(wrong).collect();
+        let rest = wrong.into_iter().flatten().map(|it| it.line(look)).collect();
         return Shown { request, face: None, rest };
     }
     let mut notes = notes(app, look);
@@ -83,8 +84,10 @@ fn shown<'a>(app: &'a App, look: &Look) -> Shown<'a> {
 /// needs while closed, and all of it for what is asked, as that opens by itself.
 pub fn pill(app: &App, look: &Look, field: &str, (wide, high): (f32, f32), layer: &mut Vec<El>) -> f32 {
     let shown = shown(app, look);
-    let stash = stash::badge(app, look);
-    if shown.request.is_none() && shown.face.is_none() && stash.is_none() {
+    let mut stash = stash::badge(app, look).map(|it| surface(look).key("stash-pill").child(it));
+    let voice =
+        voice::pill(app, look).map(|it| surface(look).key("voice-pill").max_w(wide - 2.0 * GAP).child(it));
+    if shown.request.is_none() && shown.face.is_none() && stash.is_none() && voice.is_none() {
         return 0.0;
     }
     // Both come out from behind the field, right where it is.
@@ -146,17 +149,24 @@ pub fn pill(app: &App, look: &Look, field: &str, (wide, high): (f32, f32), layer
             })
         })
     };
-    let stash = stash.map(|it| surface(look).key("stash-pill").child(it));
-    let place = row().key("pill-place").max_w(wide).min_h(0.0).gap(6.0).items_end();
+    // What is dictated has the place next to the field, and all else moves up for it.
+    let beside = voice.is_some() && pill.is_none();
+    let line = |key: &str| row().key(key).max_w(wide).min_h(0.0).gap(APART).items_end();
+    let below = voice.map(|it| line("voice-line").child(it).children(stash.take_if(|_| beside)));
+    let speaks = below.is_some();
+    let above_it =
+        (pill.is_some() || stash.is_some()).then(|| line("pill-line").children(pill).children(stash));
+    let place = col().key("pill-place").max_w(wide).min_h(0.0).gap(APART).items_center();
     let place = place.on_layout_tx(|app: &mut App, [_, _, _, high], tx| {
         if app.asked_high.replace(high) == high {
             tx.live_only();
         }
     });
-    let place = place.children(pill).children(stash);
+    let place = place.children(above_it).children(below);
     layer.push(place.anchored_fit(field, Side::Top, Align::Center, GAP).anchored_flip(false));
     layer.extend(above);
-    if asks || !app.pill_open { ROOM.max(app.asked_high.get() + GAP) } else { ROOM }
+    let least = if speaks { ROOM + APART + HIGH } else { ROOM };
+    if asks || !app.pill_open { ROOM.max(app.asked_high.get() + GAP) } else { least }
 }
 
 fn surface(look: &Look) -> El {

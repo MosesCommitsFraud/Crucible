@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 mod draw;
 mod works;
 
-pub use draw::{BARS, button, note, why, wide};
+pub use draw::{BARS, button, pill, why, wide};
 pub use works::Real;
 
 use crate::app::App;
@@ -271,6 +271,15 @@ impl App {
                 self.state.threads.get(&id).map(|it| texts.voice_for.replacen("{}", &it.title, 1))
             }
             Spot::Unsent(_) => Some(texts.voice_for_new.to_owned()),
+        }
+    }
+
+    /// Opens the thread that is dictated into.
+    pub fn go_where_dictated(&mut self) {
+        match self.voice.spot {
+            Some(Spot::Thread(id)) => self.open(id),
+            Some(Spot::Unsent(id)) => self.open_unsent(id),
+            None => {}
         }
     }
 

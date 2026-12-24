@@ -32,6 +32,17 @@ Stand 24.12.2026. Anlass: Aus [refurnish](https://github.com/maria-rcks/refurnis
 - Ist ein Menü des Feldes offen, etwa das von `/`, ist die Pille so lange weg.
 - Aufgeklappt schließt ein Druck irgendwo anders die Pille wieder. Der Druck tut trotzdem, wofür er da ist.
 
+## Diktieren
+
+**Entschieden:** Die Aufnahme hat einen eigenen Platz und steht nie in der Karte einer Frage oder unter dem, was sonst in der Pille ist. Alles andere rückt für sie nach oben. Sie sieht aus wie bei refurnish.
+
+**Abgeleitet:**
+
+- Nirgends blinkt ein Punkt, auch nicht am Knopf für Aufnahmen im Browser, der dann nur rot ist.
+- Sie ist eine eigene Pille direkt über dem Feld. Während jemand spricht, zeigt sie nur, wie laut es ist, als Linie, die an beiden Rändern ausläuft. Es gibt keinen Text, keinen Punkt, keine Uhr und kein Kreuz. Der Knopf im Feld beendet die Aufnahme, Esc verwirft sie, und das sagt sein Hinweis.
+- Während aus der Aufnahme Text wird, bleibt die Linie blasser stehen, wie sie zuletzt war. Worte gibt es nur, wo man sie braucht: beim ersten Laden des Modells, wenn nichts zu hören war und bei Fehlern.
+- Gehört die Aufnahme zu einem anderen Thread, nennt der Hinweis seinen Namen, und ein Druck auf die Pille führt dorthin.
+
 ## Chat und Meldungen
 
 **Entschieden:** Der Chat ist ruhiger und kompakter, wie bei refurnish.

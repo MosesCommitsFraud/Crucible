@@ -3485,7 +3485,6 @@ texts! {
     voice_there: "Versteht 14 Sprachen. Belegt {}.", "Understands 14 languages. Takes up {}.";
     voice_start: "Diktieren", "Start voice input";
     voice_stop: "Diktat beenden", "Stop voice input";
-    voice_discard: "Aufnahme verwerfen", "Discard recording";
     voice_escape: "Aufnahme verwerfen (Esc)", "Discard recording (Esc)";
     voice_loading: "Sprachmodell wird geladen", "Downloading voice model";
     voice_part: "{part} % von {size}", "{part}% of {size}";

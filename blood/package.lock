@@ -4,9 +4,9 @@ Lock {
       name: "bsqlite"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      ref: "refs/tags/v0.0.22"
-      commit: "0d07ddcf89721ce27cff19f8a346029fc0f28937"
-      hash: "blake3:d9664b3cf23238c2b819a8b9f39324137f4204a72578e28e9c3a67285454ae14"
+      ref: "refs/tags/v0.0.20"
+      commit: "aca318dd3399d2e5fd63f1c4ac201eb34419c615"
+      hash: "blake3:06b4484e5ba1b7164be86a3b7055b05debfe04dfa5ebaac1f0fb031eb5d1c108"
       path: "pkg/bsqlite"
       caps: [.Clock, .Fs, .Stdio]
     }

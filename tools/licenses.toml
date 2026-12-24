@@ -69,13 +69,13 @@ The view of what fills an agent's context, in `apps/desktop/src/context.rs` and 
 
 [[work]]
 name = "Blood"
-version = "0.0.22"
+version = "0.0.21"
 license = "MIT"
 source = "https://github.com/anomalyco/blood"
 credit = true
 texts = [{ file = "tools/licenses/MIT.txt", copyright = ["Copyright (c) 2026 Anomaly"] }]
 about = '''
-The backend in `blood` is written in [Blood](https://github.com/anomalyco/blood) 0.0.22, and a program built from it contains parts of its library. Its database is `bsqlite` from the same repository.
+The backend in `blood` is written in [Blood](https://github.com/anomalyco/blood) 0.0.21, and a program built from it contains parts of its library. Its database is `bsqlite` from the same repository.
 '''
 
 [[work]]

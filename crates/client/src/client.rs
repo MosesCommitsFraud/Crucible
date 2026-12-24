@@ -47,6 +47,13 @@ pub enum Update {
     Terminals {
         terminals: Vec<Terminal>,
     },
+    /// The connection was lost before this was answered, or there was none. Comes before what says that it is lost, or
+    /// is there again. Commands are never among these, as they are sent again.
+    Unanswered {
+        call: Box<Call>,
+        /// Without a connection it never went out, so nothing came of it.
+        sent: bool,
+    },
     Disconnected {
         reason: String,
     },
@@ -330,8 +337,15 @@ impl Task {
                 Ok(()) => return,
                 Err(error) => error.to_string(),
             };
-            self.waiting
-                .retain(|_, ask| matches!(ask, Sent::Ask(ask) if matches!(ask.call, Call::Run { .. })));
+            for (id, sent) in std::mem::take(&mut self.waiting) {
+                match sent {
+                    Sent::Ask(ask) if matches!(ask.call, Call::Run { .. }) => {
+                        self.waiting.insert(id, Sent::Ask(ask));
+                    }
+                    Sent::Ask(ask) => self.give_up(*ask, true),
+                    Sent::Subscription | Sent::Own | Sent::Screen(_) => {}
+                }
+            }
             if self.updates.send(Update::Disconnected { reason }).is_err() {
                 return;
             }
@@ -346,8 +360,7 @@ impl Task {
                             self.next += 1;
                             self.waiting.insert(self.next, Sent::Ask(ask));
                         }
-                        // Dropping the ask reports the lost connection.
-                        Some(Order::Ask(_)) => {}
+                        Some(Order::Ask(ask)) => self.give_up(*ask, false),
                         Some(Order::Retry) => {
                             pause = FIRST_PAUSE;
                             break;
@@ -360,6 +373,11 @@ impl Task {
                 }
             }
         }
+    }
+
+    /// Dropping the ask tells whoever waits for the answer that the connection is lost.
+    fn give_up(&self, ask: Ask, sent: bool) {
+        let _ = self.updates.send(Update::Unanswered { call: Box::new(ask.call), sent });
     }
 
     /// Serves one connection. Returns `Ok` once nobody needs the client any more.

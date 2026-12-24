@@ -2,13 +2,13 @@
 
 use std::ops::Range;
 
-use crucible_kit::{Look, split_path};
+use crucible_kit::{Look, chip, split_path};
 use crucible_proto::{
     FileQuote, KeptKey, NamedThread, Quote, Skill, file_quotes_in, kept_keys_in, machines_in, models_in,
     quotes_in, threads_in,
 };
-use crucible_theme::{file_icon, icons};
-use rune::{Color, Icon, PillStyle, Pixels, TextEdit};
+use crucible_theme::{file_icon, icons, sign_picture};
+use rune::{Icon, PillStyle, Pixels, TextEdit};
 
 use super::lines::{Kind, lines};
 use crate::app::App;
@@ -188,44 +188,46 @@ fn write(edit: &mut TextEdit, text: &str, named: Vec<Range<usize>>) {
 }
 
 /// An account and the logo of its agent.
-type Logo = (String, (&'static Icon, Option<Color>));
+type Logo = (String, &'static Icon);
 
 /// The logos for the models that are named in it.
 pub fn logos(app: &App, edit: &TextEdit) -> Vec<Logo> {
     let named = edit.pills().flat_map(|(_, id)| models_in(id)).map(|it| it.1.account);
-    named.filter_map(|id| Some((app.logo_of(&id)?, id))).map(|(logo, id)| (id, logo)).collect()
+    named.filter_map(|id| Some((app.logo_of(&id)?.0, id))).map(|(logo, id)| (id, logo)).collect()
 }
 
-pub fn look(written: &str, logos: &[Logo], look: &Look) -> PillStyle {
-    let t = &look.theme.t;
-    let bare = PillStyle::new().bg(Color::TRANSPARENT).pad_x(0.0).margin_x(0.0);
+/// All look the same: only the sign tells one kind from another.
+pub fn look(look: &Look) -> PillStyle {
+    let ink = look.theme.t.foreground;
+    PillStyle::new().bg(ink.alpha(chip::FILL)).fg(ink).radius(chip::RADIUS).pad_x(5.0).margin_x(1.0)
+}
+
+/// The sign before the name, which is quieter than the name.
+pub fn picture(written: &str, logos: &[Logo], look: &Look) -> Option<Pixels> {
+    sign_picture(sign(written, logos), look.theme.t.muted_foreground)
+}
+
+fn sign(written: &str, logos: &[Logo]) -> &'static Icon {
     if thread(written).is_some() {
-        return bare.fg(t.mention).icon(&icons::MESSAGES_SQUARE);
+        return &icons::MESSAGES_SQUARE;
     }
     if !machines_in(written).is_empty() {
-        return bare.fg(t.mention).icon(&icons::SERVER);
+        return &icons::SERVER;
     }
     if let Some((_, model)) = models_in(written).pop() {
-        let logo = logos.iter().find(|it| it.0 == model.account).map(|it| it.1);
-        let (glyph, ink) = logo.unwrap_or((&icons::AGENT, None));
-        return bare.fg(ink.unwrap_or(t.foreground)).icon(glyph);
+        return logos.iter().find(|it| it.0 == model.account).map_or(&icons::AGENT, |it| it.1);
     }
     if written.starts_with('[') {
-        return bare.fg(t.muted_foreground).icon(&icons::QUOTE);
+        return &icons::QUOTE;
     }
     if key(written).is_some() {
-        return bare.fg(t.success).icon(&icons::LOCK);
+        return &icons::LOCK;
     }
     match path(written) {
-        Some(path) if path.ends_with('/') => bare.fg(t.mention).icon(&icons::FOLDER),
-        Some(_) => bare.fg(t.mention),
-        None => bare.fg(t.skill).icon(&icons::BOX),
+        Some(path) if path.ends_with('/') => &icons::FOLDER,
+        Some(path) => &file_icon(path).icon,
+        None => &icons::BOX,
     }
-}
-
-/// The sign of a file, which has a colour of its own.
-pub fn picture(written: &str, dark: bool) -> Option<Pixels> {
-    path(written).filter(|it| !it.ends_with('/')).and_then(|it| file_icon(it).picture(dark))
 }
 
 #[cfg(test)]

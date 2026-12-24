@@ -39,7 +39,7 @@ pub use segments::Segments;
 pub use sources::image_sources;
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
-pub use time::{clock, duration, on_the_clock};
+pub use time::{clock, duration, on_the_clock, so_far};
 pub use zoom::{zoom_button, zoom_scale, zoom_strip};
 
 /// What every part of the interface is drawn with.

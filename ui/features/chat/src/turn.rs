@@ -1,6 +1,6 @@
 //! What is said about a whole turn: how long it took and how it ended.
 
-use crucible_kit::{Look, button, clock, duration, shimmer};
+use crucible_kit::{Look, button, clock, duration, shimmer, so_far};
 use crucible_proto::{COMPACTS_IDLE, Item, ItemKind, Time, Turn, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, col, el, icon, row, spacer, text};
@@ -62,9 +62,8 @@ impl<S: 'static> Rows<'_, S> {
     /// How long the turn under way has lasted.
     pub(crate) fn since(&self, id: TurnId) -> El {
         let started = self.turn(id).map_or(self.now, |it| it.started);
-        // Whole seconds, so that it does not jitter.
-        let took = (self.now.saturating_sub(started) / 1000).max(1) * 1000;
-        let said = self.look.texts.working_for.replace("{}", &duration(self.look.texts, took));
+        let took = so_far(self.look.texts, self.now.saturating_sub(started));
+        let said = self.look.texts.working_for.replace("{}", &took);
         let words = text(said).key("words").font(font::even(font::SMALL)).color(self.look.theme.muted);
         row().w_full().h(size::TARGET).px(4.0).center_y().child(words)
     }

@@ -464,8 +464,8 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "search_threads" => {
             let among: Option<Vec<str>> = .None
             if asked.opt_field("among")? is .Some(list) {
-                let all: Vec<str> = []
-                while list.next_elem()? is .Some(it) {
+                let (all, left): (Vec<str>, std.json.Cursor) = ([], list)
+                while left.next_elem()? is .Some(it) {
                     let id = it.as_str()?
                     all.push(crucibled.model.id(id) catch { std.Malformed { .. } => fail NO_ID.clone() })
                 }

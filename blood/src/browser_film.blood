@@ -170,7 +170,7 @@ priv fn Flow.written(mut f: Flow, b: Browsers, id: str, tab: Option<Way>, studio
 
 /// Begins to record a tab.
 fn Flow.film(mut f: Flow, b: Browsers, place: Place, tab: Way, by_user: bool) needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
-    b.filming.with_try { mut _ =>
+    b.filming.with { mut _ =>
         let (taken, videos) = b.kept.with { mut it =>
             let alive = it.alive.clone()
             it.films.retain { film => alive.contains(film.conn) }

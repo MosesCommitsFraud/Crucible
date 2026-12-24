@@ -7,7 +7,7 @@ struct Way { id: str, reach: Reach }
 /// The way to `tab`. Crucible stays attached to it between two steps, so that a dialog waits for its answer, also where
 /// nobody watches.
 fn Flow.reach(mut f: Flow, b: Browsers, conn: u64, tab: str, all: Vec<Tab>) -> Way needs { crucibled.win.Sys, std.sys.Clock } fails { crucibled.Refusal } {
-    b.staying.with_try { mut _ =>
+    b.staying.with { mut _ =>
         let gone = b.kept.with { mut it => it.drop_stays(conn, all) }
         for (_, reach) in gone { b.order(.Forget { conn: reach.conn, session: reach.session.clone(), to: 0 }) }
         let known = b.kept.with { mut it => it.stay(tab) }

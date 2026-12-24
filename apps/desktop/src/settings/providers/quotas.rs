@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::confirm::Confirm;
 use crate::reason;
 use crate::secrets::Source;
-use crate::settings::lines::{card, headed, held, line};
+use crate::settings::lines::{card, headed, heading, held, line, rule};
 use crate::settings::secrets::source;
 use crate::sheet::Sheet;
 use crate::usage::quota_name;
@@ -37,8 +37,8 @@ pub struct Asked {
 }
 
 pub fn group(app: &App, look: &Look) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
-    let title = text(texts.usage_providers).key("title").font(font::SECTION).color(t.foreground);
+    let texts = look.texts;
+    let title = heading(look, texts.usage_providers);
     let add = Button::new(texts.add_quota)
         .kind(Kind::Outline)
         .size(Size::Xs)
@@ -54,9 +54,10 @@ pub fn group(app: &App, look: &Look) -> El {
         .w_full()
         .min_h(28.0)
         .px(16.0)
+        .gap(8.0)
         .center_y()
-        .justify_between()
         .child(title)
+        .child(rule(look))
         .child(held(look, add));
     let rows = app.spending.here.quotas.iter().map(|it| {
         let name = quota_name(it);

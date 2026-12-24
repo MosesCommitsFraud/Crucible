@@ -1,4 +1,4 @@
-//! What the user can set about the window, and the window over it where that is done.
+//! What the user can set about the window, and the pane beside the threads where that is done.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -33,6 +33,7 @@ mod laters;
 mod lines;
 mod looks;
 mod pages;
+mod pane;
 mod picture;
 mod projects;
 pub mod providers;
@@ -44,13 +45,13 @@ mod seconds;
 pub mod secrets;
 mod sidebar;
 mod starts;
+mod summary;
 mod threads;
 mod tools;
 pub mod tracked;
 mod trees;
 mod veil;
 mod voice;
-mod window;
 mod writing;
 
 pub use archive::Archive;
@@ -58,11 +59,12 @@ pub use browser::{Clearing, ProfilesWritten};
 pub use chores::{Tuning, dialog as chores_dialog};
 pub use forges::Forges;
 pub use laters::Laters;
-pub use lines::{List, Pick, card, group, headed, led, line, panel, pick, setting};
+pub use lines::{List, Pick, card, group, headed, heading, led, line, panel, pick, rule, setting};
 pub use looks::rows::{Arranging, dialog as rows_dialog};
 pub use looks::shape::{Shaping, dialog as shape_dialog};
 pub use looks::{Folds, small_balls, tiny_balls};
 pub use pages::Page;
+pub use pane::{pane, takes_all};
 pub use picture::{Picturing, dialog as picture_dialog};
 pub use providers::sessions::{Asked as AskedSessions, Sessions, dialog as session_dialog};
 pub use providers::{AskedQuotas, dialogs as provider_dialogs};
@@ -72,7 +74,6 @@ pub use search::leads;
 pub use search::{Place, places};
 pub use secrets::source as secret_source;
 pub use tools::dialogs as tool_dialogs;
-pub use window::window;
 pub use writing::{branches, commits};
 
 /// Every size on offer, in percent.
@@ -110,8 +111,6 @@ pub struct Settings {
     pub math: bool,
     /// How long the sides of the window take to open and close, in milliseconds.
     pub slides: u16,
-    /// The effort beside the name of the model is shown as bars, not as a word.
-    pub effort_bars: bool,
     /// Code shows signs such as `!=` as one.
     pub ligatures: bool,
     /// What the interface is written in, else the font that comes with Crucible.
@@ -256,7 +255,6 @@ impl Default for Settings {
             page_width: PageWidth::default(),
             math: false,
             slides: 0,
-            effort_bars: false,
             ligatures: false,
             font: Typeface::default(),
             code_font: Typeface::default(),

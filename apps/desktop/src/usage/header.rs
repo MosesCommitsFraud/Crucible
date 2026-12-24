@@ -1,36 +1,34 @@
-//! The row above the page: whose use is shown, of which time, and what is counted.
+//! The row above the page: whose use is shown, and of which time.
 
-use crucible_kit::{Button, Kind, Look, Segments, Size, spinner};
+use crucible_kit::{Button, Kind, Look, Size, spinner};
 use crucible_theme::{font, icons, size};
 use rune::{Color, El, icon, row, spacer, text};
 use rune_kit::{Menu, MenuCheckPlacement, MenuItem, MenuState, Placement};
 
 use super::figures::Slots;
 use super::overview::{provider_name, providers};
-use super::{Computer, Period, Topic};
+use super::{Computer, Period};
 use crate::app::App;
 use crate::emblem;
 use crate::others::Reach;
 use crate::shortcuts::Shortcut;
 
-/// From these widths on the choices stand side by side, and the days are named.
+/// From this width on the days are named.
 const ROOMY: f32 = 896.0;
-const WIDEST: f32 = 1280.0;
 
 /// `room` is how wide the row is.
 pub fn header(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let shown = &app.spending.shown;
-    let limits = shown.topic == Topic::Limits;
     let slash =
         |key: &str| text("/").key(key.to_owned()).font(font::UI).color(t.muted_foreground).a11y_hidden();
     let name = text(texts.usage).key("name").font(font::UI_MEDIUM).color(t.muted_foreground);
-    let days = (room >= WIDEST && !limits).then(|| {
+    let days = (room >= ROOMY).then(|| {
         let words = Slots::of(shown.period, app.counted_at()).whole(texts);
         text(words).key("days").font(font::SMALL).color(t.muted_foreground).truncate()
     });
     let refreshing = app.spending.refreshing;
-    let said = if limits { texts.refresh_limits } else { texts.refresh };
+    let said = texts.refresh;
     let again = Button::sign(&icons::REFRESH, said).sign_size(14.0).enabled(!refreshing);
     let again = if refreshing {
         // It turns until everything is there.
@@ -38,42 +36,7 @@ pub fn header(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
     } else {
         again.build(look, App::refresh_usage)
     };
-    // Its place stays free for the limits, which have no period. Otherwise it would come sliding from behind the topics.
-    let place = (!limits || room >= side_by_side(app, look, true)).then(|| {
-        let periods = periods(app, look);
-        if limits { periods.opacity(0.0).inert().a11y_hidden() } else { periods }
-    });
-    let choices = if room >= ROOMY.max(side_by_side(app, look, !limits)) {
-        row().key("choices").gap(8.0).center_y().children(place).child(topics(app, look))
-    } else {
-        let period = (!limits).then(|| {
-            let names = Period::ALL.map(|it| it.name(texts));
-            let at = Period::ALL.iter().position(|it| *it == shown.period);
-            pick(
-                app,
-                look,
-                "period",
-                texts.usage_period,
-                &names,
-                at,
-                |app, at| app.show_period(Period::ALL[at]),
-                layer,
-            )
-        });
-        let names = Topic::ALL.map(|it| it.name(texts));
-        let at = Topic::ALL.iter().position(|it| *it == shown.topic);
-        let topic = pick(
-            app,
-            look,
-            "topic",
-            texts.usage_topic,
-            &names,
-            at,
-            |app, at| app.show_usage(Topic::ALL[at]),
-            layer,
-        );
-        row().key("choices").gap(4.0).center_y().children(period).child(topic)
-    };
+    let period = periods(app, look, layer);
     row()
         .key("usage")
         .w(0.0)
@@ -82,56 +45,31 @@ pub fn header(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
         .center_y()
         .child(name)
         .child(slash("first"))
-        .child(computers(app, look, layer))
+        .child(computers(app, look, layer).min_w(0.0).shrink())
         .child(slash("second"))
-        .child(agents(app, look, layer))
+        .child(agents(app, look, layer).min_w(0.0).shrink())
         .children(days)
         .child(spacer())
-        .child(row().key("end").gap(8.0).center_y().child(choices).child(again.key("again")))
+        .child(row().key("end").gap(4.0).center_y().child(period).child(again.key("again")))
 }
 
-/// How much room everything needs in the language of the window, with the choices side by side, also those of the
-/// period if they are among them.
-fn side_by_side(app: &App, look: &Look, period: bool) -> f32 {
+/// The period, with the keys that lead to each.
+fn periods(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
-    let mut words = vec![texts.usage.to_owned(), named_computers(app, look), named_agents(app, look)];
-    words.extend(Topic::ALL.map(|it| it.name(texts).to_owned()));
-    let mut around = 284.0;
-    if period {
-        words.extend(Period::ALL.map(|it| it.name(texts).to_owned()));
-        around += 106.0;
-    }
-    let wide = |it: &String| rune::text::measure(it, &[], font::UI_MEDIUM, None).0;
-    around + words.iter().map(wide).sum::<f32>()
-}
-
-fn periods(app: &App, look: &Look) -> El {
-    let texts = look.texts;
-    let names = Period::ALL.map(|it| it.name(texts));
     let shown = app.spending.shown.period;
     let keys = [Shortcut::UsageDay, Shortcut::UsageWeek, Shortcut::UsageMonth, Shortcut::UsageQuarter];
-    Segments::new("period", texts.usage_period, &names, Period::ALL.iter().position(|it| *it == shown))
-        .help(with_keys(app, look, &names, &keys))
-        .build(look, |app: &mut App, at, _| app.show_period(Period::ALL[at]))
-}
-
-fn topics(app: &App, look: &Look) -> El {
-    let texts = look.texts;
-    let names = Topic::ALL.map(|it| it.name(texts));
-    let shown = app.spending.shown.topic;
-    let keys = [Shortcut::UsageCost, Shortcut::UsageTokens, Shortcut::UsageLimits];
-    Segments::new("topic", texts.usage_topic, &names, Topic::ALL.iter().position(|it| *it == shown))
-        .help(with_keys(app, look, &names, &keys))
-        .build(look, |app: &mut App, at, _| app.show_usage(Topic::ALL[at]))
-}
-
-/// Each choice says which keys lead to it.
-fn with_keys(app: &App, look: &Look, names: &[&str], keys: &[Shortcut]) -> Vec<String> {
-    let said = |(name, of): (&&str, &Shortcut)| {
-        let keys = app.shortcuts.said(*of, look.texts).map(|it| format!(" ({it})")).unwrap_or_default();
-        format!("{name}{keys}")
-    };
-    names.iter().zip(keys).map(said).collect()
+    let face = Button::new(shown.name(texts)).kind(Kind::Ghost).size(Size::Compact);
+    let face = face.after(&icons::CHEVRON_DOWN).face(look).key("period");
+    let menu = menu(app, "period", texts.usage_period, face).placement(Placement::BottomEnd);
+    let menu = Period::ALL.into_iter().zip(keys).enumerate().fold(menu, |menu, (at, (it, keys))| {
+        let item = MenuItem::new(it.name(texts)).key(at.to_string()).radio(it == shown);
+        let item = match app.shortcuts.said(keys, texts) {
+            Some(keys) => item.shortcut(keys),
+            None => item,
+        };
+        menu.item(item.on_select(move |app: &mut App| app.show_period(it)))
+    });
+    menu.build(&look.theme.kit, layer)
 }
 
 /// A menu and whether it is open.
@@ -144,30 +82,6 @@ fn menu(app: &App, key: &'static str, label: &str, trigger: El) -> Menu {
         .open_state(&state, move |app: &mut App| -> &mut MenuState {
             app.spending.menus.entry(key).or_default()
         })
-}
-
-/// One of several where there is no room to show them all.
-#[expect(clippy::too_many_arguments, reason = "each of them is something else")]
-fn pick(
-    app: &App,
-    look: &Look,
-    key: &'static str,
-    label: &str,
-    names: &[&str],
-    chosen: Option<usize>,
-    choose: fn(&mut App, usize),
-    layer: &mut Vec<El>,
-) -> El {
-    let name = chosen.and_then(|it| names.get(it)).copied().unwrap_or_default();
-    let face = Button::new(name).kind(Kind::Ghost).size(Size::Compact).after(&icons::CHEVRON_DOWN);
-    let menu = names.iter().enumerate().fold(
-        menu(app, key, label, face.face(look).key(key)).placement(Placement::BottomEnd),
-        |menu, (at, name)| {
-            let item = MenuItem::new(*name).key(at.to_string()).radio(chosen == Some(at));
-            menu.item(item.on_select(move |app: &mut App| choose(app, at)))
-        },
-    );
-    menu.build(&look.theme.kit, layer)
 }
 
 /// What opens a menu: the words with an arrow behind them.
@@ -234,8 +148,7 @@ fn computers(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let all: Vec<_> = app.places().collect();
     let shown: Vec<_> = app.shown_places().collect();
-    let counts = app.spending.shown.topic != Topic::Limits;
-    let trouble = counts && shown.iter().any(|it| state(it, look).1);
+    let trouble = shown.iter().any(|it| state(it, look).1);
     let whole = shown.len() == all.len();
     let face =
         opener(look, "computers", &named_computers(app, look), trouble.then_some(t.warning_foreground));
@@ -252,8 +165,8 @@ fn computers(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         let item = MenuItem::new(it.name(texts))
             .key(format!("computer-{at}"))
             .checked(!app.spending.away.contains(&home))
-            .close_on_select(false);
-        let item = if counts { item.shortcut(state(it, look).0) } else { item };
+            .close_on_select(false)
+            .shortcut(state(it, look).0);
         menu = menu.item(item.on_select(move |app: &mut App| {
             if !app.spending.away.remove(&home) {
                 app.spending.away.insert(home.clone());

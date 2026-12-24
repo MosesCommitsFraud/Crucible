@@ -21,15 +21,15 @@ use rune_kit::{ControlSize, Switch};
 pub use adding::dialogs;
 pub use quotas::Asked as AskedQuotas;
 
-use super::lines::{held, line_with, put_back};
+use super::lines::{heading, held, line_with, put_back, rule};
 use super::seconds::Seconds;
 use super::{group, scope, setting};
 use crate::agents::{chosen, listed, same_login};
 use crate::app::App;
 use crate::{emblem, overview};
 
-/// Below this much room the list stands above the details and not beside them.
-const BESIDE: f32 = 768.0;
+/// Below this much room the list stands alone and each account has a page of its own.
+const BESIDE: f32 = 720.0;
 /// How wide the list is beside the details.
 const LIST: f32 = 272.0;
 /// How high both are then, as far as the window has room.
@@ -44,16 +44,23 @@ pub fn page(app: &App, look: &Look, room: f32, high: f32, layer: &mut Vec<El>) -
     let free = look;
     let look = &Look { fixed: app.scope().map(|_| look.texts.set_for_all), ..look.clone() };
     let upkeep = app.agents.care.upkeep.map(|it| upkeep(app, it, look, layer));
+    if room < BESIDE
+        && app.agents.step
+        && let Some(account) = chosen(app)
+    {
+        let details = detail::all(app, account, look, layer);
+        return vec![col().key("detail").w_full().pb(32.0).gap(24.0).children(details)];
+    }
     let card = card(app, look, room, high, layer);
-    let providers = col().key("providers").w_full().pb(32.0).gap(10.0).child(head(app, look)).child(card);
+    let providers = col().key("providers").w_full().pb(32.0).gap(4.0).child(head(app, look)).child(card);
     let generators = super::generators::group(app, look, layer);
     let first = [scope::sentence(app, free, layer), providers];
     first.into_iter().chain(generators).chain(upkeep).chain([quotas::group(app, look)]).collect()
 }
 
 fn head(app: &App, look: &Look) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
-    let title = text(texts.providers).key("title").font(font::SECTION).color(t.foreground);
+    let texts = look.texts;
+    let title = heading(look, texts.providers);
     let add = Button::sign(&icons::PLUS, texts.add_provider)
         .kind(Kind::GhostMuted)
         .size(Size::Xs)
@@ -66,9 +73,10 @@ fn head(app: &App, look: &Look) -> El {
         .min_h(28.0)
         .pl(16.0)
         .pr(8.0)
+        .gap(8.0)
         .center_y()
-        .justify_between()
         .child(named)
+        .child(rule(look))
         .child(checked(app, look))
 }
 
@@ -125,8 +133,12 @@ fn card(app: &App, look: &Look, room: f32, high: f32, layer: &mut Vec<El>) -> El
     let chosen = chosen(app);
     let line = || el().w_full().h(1.0).fill(t.border.alpha(t.border.a * 0.5)).a11y_hidden();
     let entries = listed(app).into_iter().flat_map(|it| {
-        let on = chosen.is_some_and(|chosen| chosen.id == it.id);
-        [entry(app, it, on, look, layer), line().key(format!("line-{}", it.id))]
+        let on = beside && chosen.is_some_and(|chosen| chosen.id == it.id);
+        let entry = entry(app, it, on, look, layer);
+        // It leads to a page of its own then.
+        let leads = (!beside)
+            .then(|| icon(&icons::CHEVRON_RIGHT, 14.0).key("leads").color(t.muted_foreground).a11y_hidden());
+        [entry.children(leads), line().key(format!("line-{}", it.id))]
     });
     let entries: Vec<_> = entries.collect();
     let faint = t.muted_foreground;
@@ -149,6 +161,9 @@ fn card(app: &App, look: &Look, room: f32, high: f32, layer: &mut Vec<El>) -> El
         .on_press(App::choose_provider);
     let add = if look.fixed.is_some() { held(look, add) } else { add };
     let list = col().key("all").w_full().role("list").label(texts.providers).children(entries).child(add);
+    if !beside {
+        return col().key("both").w_full().child(col().key("list").w_full().child(list));
+    }
     let details = match chosen {
         Some(it) => detail::all(app, it, look, layer),
         None => {
@@ -160,31 +175,18 @@ fn card(app: &App, look: &Look, room: f32, high: f32, layer: &mut Vec<El>) -> El
     let about = chosen.map_or_else(String::new, |it| it.id.clone());
     let details = col().key(about).w_full().py(16.0).gap(24.0).children(details);
     let edge = t.border.alpha(t.border.a * 0.6);
-    let ground = t.muted.alpha(t.muted.a * 0.1);
-    let card = if beside {
-        let scrolled =
-            |it: El| col().h_full().min_h(0.0).scroll(ScrollSpec::default()).scroll_edge_fade(24.0).child(it);
-        let list = scrolled(list).key("list").w(LIST).fill(ground).border_sides([0.0, 1.0, 0.0, 0.0], edge);
-        // With the keyboard one may come to what is below the window: only the list it is in scrolls by itself.
-        let about = scrolled(details).key("detail").w(0.0).grow(1.0).on_focus_within_change(
-            |_: &mut App, within, tx: &mut Tx| {
-                if within && tx.focus_visible() {
-                    tx.scroll_into_view("both");
-                }
-            },
-        );
-        row().key("both").h((high - AROUND).clamp(HIGH.0, HIGH.1)).child(list).child(about)
-    } else {
-        let list = col().key("list").w_full().child(list);
-        let list = list.fill(ground).border_sides([0.0, 0.0, 1.0, 0.0], edge);
-        col().key("both").child(list).child(col().key("detail").w_full().child(details))
-    };
-    card.w_full()
-        .padding(1.0)
-        .radius(size::CARD_RADIUS)
-        .clip_rounded(size::CARD_RADIUS)
-        .fill(t.card.alpha(t.card.a * 0.4))
-        .border(1.0, edge)
+    let scrolled =
+        |it: El| col().h_full().min_h(0.0).scroll(ScrollSpec::default()).scroll_edge_fade(24.0).child(it);
+    let list = scrolled(list).key("list").w(LIST).border_sides([0.0, 1.0, 0.0, 0.0], edge);
+    // With the keyboard one may come to what is below the window: only the list it is in scrolls by itself.
+    let about = scrolled(details).key("detail").w(0.0).grow(1.0).on_focus_within_change(
+        |_: &mut App, within, tx: &mut Tx| {
+            if within && tx.focus_visible() {
+                tx.scroll_into_view("both");
+            }
+        },
+    );
+    row().key("both").w_full().h((high - AROUND).clamp(HIGH.0, HIGH.1)).child(list).child(about)
 }
 
 /// How an account is doing.
@@ -325,9 +327,9 @@ fn entry(app: &App, account: &Account, chosen: bool, look: &Look, layer: &mut Ve
     let line = row()
         .key(account.id.clone())
         .w_full()
-        .min_h(72.0)
+        .min_h(56.0)
         .px(16.0)
-        .py(12.0)
+        .py(10.0)
         .gap(12.0)
         .center_y()
         .cursor(Cursor::Pointer)

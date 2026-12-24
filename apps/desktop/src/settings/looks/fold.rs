@@ -7,6 +7,7 @@ use crucible_theme::{font, icons};
 use rune::{Cursor, El, col, el, icon, row, text};
 
 use crate::app::App;
+use crate::settings::lines::{heading, rule};
 
 /// Which of them are open.
 #[derive(Clone, Copy, Default)]
@@ -76,18 +77,18 @@ pub fn section(
 ) -> El {
     let open = *place(&mut { app.folds });
     let t = &look.theme.t;
-    let name = text(title.to_owned()).key("title").font(font::SECTION).color(t.foreground);
+    let name = heading(look, title);
     let about = text(summary.to_owned()).key("summary").font(font::SMALL).color(t.muted_foreground);
-    let head = row().key("fold").min_h(28.0).max_w_full().mx(16.0).gap(8.0).center_y().radius(6.0);
-    let head = head.child(name).child(arrow(look, 16.0, open)).child(about.truncate().shrink());
+    let head = row().key("fold").min_h(28.0).min_w(0.0).shrink().ml(16.0).gap(8.0).center_y().radius(6.0);
+    let head = head.child(name).child(arrow(look, 14.0, open)).child(about.truncate().shrink());
     let head = opens(head, look, title, open, place);
     let groups = if open { groups() } else { Vec::new() };
     col()
         .key(key.to_owned())
         .w_full()
         .pb(if open { 0.0 } else { 32.0 })
-        .gap(10.0)
-        .child(row().w_full().child(head))
+        .gap(4.0)
+        .child(row().w_full().pr(16.0).gap(8.0).center_y().child(head).child(rule(look)))
         .children(groups)
 }
 

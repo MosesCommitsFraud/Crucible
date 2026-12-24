@@ -2,10 +2,10 @@
 
 use crucible_kit::{Button, Kind, Look, Size, Texts};
 use crucible_theme::font;
-use rune::{El, Tx, icon, row, spacer, text};
+use rune::{El, Tx, icon, row, text};
 
 use crate::app::{App, Connection};
-use crate::settings::{card, headed, line};
+use crate::settings::{card, headed, heading, line, rule};
 use crate::{daemon, environments, machine, reason};
 
 /// What is written on another computer to reach this one.
@@ -37,7 +37,7 @@ fn version(app: &App, texts: &Texts) -> String {
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let (t, texts) = (&look.theme.t, look.texts);
-    let sign = icon(app.picture_of(&None), 16.0).key("sign").color(t.foreground).a11y_hidden();
+    let sign = icon(app.picture_of(&None), 14.0).key("sign").color(t.muted_foreground).a11y_hidden();
     let head = row()
         .key("head")
         .w_full()
@@ -46,10 +46,8 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         .gap(8.0)
         .center_y()
         .child(sign)
-        .child(
-            text(app.name_of(&None)).key("title").font(font::SECTION).color(t.foreground).truncate().shrink(),
-        )
-        .child(spacer())
+        .child(heading(look, app.name_of(&None)))
+        .child(rule(look))
         .child(environments::more(app, &None, look, layer));
     let newer = daemon::replaces(app, look);
     let newer = newer.unwrap_or_else(|| {

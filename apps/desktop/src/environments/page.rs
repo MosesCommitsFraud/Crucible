@@ -2,18 +2,18 @@
 
 use crucible_kit::{Button, Kind, Look, Segments, Size};
 use crucible_theme::{font, icons};
-use rune::{El, TextEdit, row, spacer, text};
+use rune::{El, TextEdit, row, text};
 use rune_kit::TextInput;
 
 use super::{NAME, join, map, renew, row as line, shares};
 use crate::app::App;
 use crate::confirm::Confirm;
-use crate::settings::{card, headed};
+use crate::settings::{card, headed, heading, rule};
 use crate::sheet::Sheet;
 
 /// `room` is how wide the page is.
 pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
-    let (t, texts) = (&look.theme.t, look.texts);
+    let texts = look.texts;
     let listed = app.environments.kept.listed;
     let views = Segments::new(
         "shown-as",
@@ -41,9 +41,9 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
         .px(16.0)
         .gap(4.0)
         .center_y()
-        .child(text(texts.environments).key("title").font(font::SECTION).color(t.foreground))
+        .child(heading(look, texts.environments))
         .child(views)
-        .child(spacer())
+        .child(rule(look))
         .children(renew)
         .child(add);
     let body = if listed {

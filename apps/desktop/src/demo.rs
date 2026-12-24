@@ -42,7 +42,7 @@ use crate::sorting::Row;
 use crate::tabs::Tab;
 use crate::terminals::{Group, Rack};
 use crate::themes;
-use crate::usage::{Cause, Topic};
+use crate::usage::{Cause, Measure};
 use crate::worktree::{Tree, Unsaved};
 
 mod branches;
@@ -1725,27 +1725,27 @@ const OWN: &[Scene] = &[
     ("usage", |app| {
         overview(app);
         spent(app);
-        show_usage(app, Topic::Cost);
+        show_usage(app, Measure::Cost);
     }),
     ("limits-used", |app| {
         overview(app);
         spent(app);
         codex_limits(app);
         app.settings.shows_used = true;
-        show_usage(app, Topic::Limits);
+        show_usage(app, Measure::Cost);
     }),
     ("limits", |app| {
         overview(app);
         spent(app);
         codex_limits(app);
-        show_usage(app, Topic::Limits);
+        show_usage(app, Measure::Cost);
     }),
     ("limits-colors", |app| {
         overview(app);
         spent(app);
         codex_limits(app);
         harbor::colored(app);
-        show_usage(app, Topic::Limits);
+        show_usage(app, Measure::Cost);
     }),
     ("used-up", |app| {
         conversation(app, TurnState::Finished);
@@ -1783,37 +1783,37 @@ const OWN: &[Scene] = &[
         overview(app);
         spent(app);
         elsewhere(app, None);
-        show_usage(app, Topic::Cost);
+        show_usage(app, Measure::Cost);
     }),
     ("usage-elsewhere", |app| {
         overview(app);
         spent(app);
         elsewhere(app, Some(true));
-        show_usage(app, Topic::Cost);
+        show_usage(app, Measure::Cost);
         app.spending.cause = Cause::Project;
     }),
     ("usage-effort", |app| {
         overview(app);
         spent(app);
         app.spending.cause = Cause::Effort;
-        show_usage(app, Topic::Cost);
+        show_usage(app, Measure::Cost);
     }),
     ("windows-usage", |app| {
         overview(app);
         spent(app);
-        show_usage(app, Topic::Cost);
+        show_usage(app, Measure::Cost);
         app.buttons = Some(BUTTONS);
     }),
     ("usage-threads", |app| {
         overview(app);
         spent(app);
         app.spending.cause = Cause::Thread;
-        show_usage(app, Topic::Tokens);
+        show_usage(app, Measure::Tokens);
     }),
     ("usage-empty", |app| {
         overview(app);
         app.hear(News::Spent(None, Ok(Spent::default())));
-        show_usage(app, Topic::Cost);
+        show_usage(app, Measure::Cost);
     }),
     ("storage-warning", |app| {
         overview(app);
@@ -2274,8 +2274,8 @@ fn joining(app: &mut App, step: Step) {
     });
 }
 
-fn show_usage(app: &mut App, topic: Topic) {
-    app.show_usage(topic);
+fn show_usage(app: &mut App, measure: Measure) {
+    app.measure(measure);
     app.page = Some(Page::Usage);
 }
 

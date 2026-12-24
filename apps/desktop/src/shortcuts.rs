@@ -456,14 +456,14 @@ impl Shortcut {
             Self::Settings => app.toggle_settings(),
             Self::Usage if app.page == Some(Page::Usage) => app.close_settings(),
             Self::Usage => app.show_page(Page::Usage),
-            Self::UsageCost => app.show_usage(Topic::Cost),
-            Self::UsageTokens => app.show_usage(Topic::Tokens),
-            Self::UsageLimits => app.show_usage(Topic::Limits),
+            Self::UsageCost => app.show_usage(Topic::Cost, tx),
+            Self::UsageTokens => app.show_usage(Topic::Tokens, tx),
+            Self::UsageLimits => app.show_usage(Topic::Limits, tx),
             Self::UsageDay => app.show_period(Period::Day),
             Self::UsageWeek => app.show_period(Period::Week),
             Self::UsageMonth => app.show_period(Period::Month),
             Self::UsageQuarter => app.show_period(Period::Quarter),
-            Self::Sidebar => app.sidebar = !app.sidebar,
+            Self::Sidebar => app.toggle_sidebar(),
             Self::RightPanel => app.toggle_beside(),
             Self::CloseRight => app.close_shown(),
             Self::NewRight => app.ask_for_surface(),
@@ -643,12 +643,19 @@ impl App {
     pub fn areas(&self) -> Vec<&'static str> {
         let there = [
             ("sidebar", crate::sidebar::shown(self)),
+            ("settings", self.page.is_some()),
             // A new thread is nothing but its composer.
-            (if self.open.is_some() { "talk" } else { "chat" }, self.open.is_some() || self.covered()),
+            (
+                if self.open.is_some() { "talk" } else { "chat" },
+                self.page.is_none() && (self.open.is_some() || self.covered()),
+            ),
             ("composer", self.board.is_none() && !self.covered()),
-            ("info", self.open.is_some() && self.roomy.get() && crate::info::shown(self)),
-            ("panel", self.beside()),
-            ("drawer-place", self.shows_terminal()),
+            (
+                "info",
+                self.page.is_none() && self.open.is_some() && self.roomy.get() && crate::info::shown(self),
+            ),
+            ("panel", self.page.is_none() && self.beside()),
+            ("drawer-place", self.page.is_none() && self.shows_terminal()),
         ];
         there.into_iter().filter(|it| it.1).map(|it| it.0).collect()
     }

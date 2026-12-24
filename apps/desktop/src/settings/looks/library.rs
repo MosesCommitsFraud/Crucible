@@ -9,6 +9,7 @@ use super::preview::{ball, sample, window};
 use super::variants;
 use crate::app::App;
 use crate::settings::Brightness;
+use crate::settings::lines::{heading, rule};
 use crate::themes::{Adding, Choice, FIELD, NAME, Own, json, lifted};
 
 const BETWEEN: f32 = 8.0;
@@ -24,8 +25,8 @@ const RING: f32 = 68.0;
 
 /// The heading with what makes new themes.
 pub fn head(look: &Look) -> El {
-    let (t, texts, dark) = (&look.theme.t, look.texts, look.theme.dark);
-    let words = text(texts.themes).key("title").font(font::SECTION).color(t.foreground);
+    let (texts, dark) = (look.texts, look.theme.dark);
+    let words = heading(look, texts.themes);
     let make = Button::new(texts.create_theme)
         .size(Size::Xs)
         .glyph(&icons::PAINTBRUSH)
@@ -45,14 +46,13 @@ pub fn head(look: &Look) -> El {
     row()
         .key("head")
         .w_full()
-        .min_h(44.0)
-        .pt(20.0)
+        .min_h(40.0)
+        .pt(12.0)
         .px(16.0)
-        .gap(12.0)
+        .gap(8.0)
         .center_y()
-        .justify_between()
-        .flex_wrap()
         .child(words)
+        .child(rule(look))
         .child(row().key("buttons").gap(8.0).child(make).child(add))
 }
 

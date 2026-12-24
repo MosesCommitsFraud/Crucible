@@ -84,17 +84,6 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             app.fit_window(tx);
         },
     );
-    let effort = Pick {
-        key: "effort",
-        name: texts.effort_display,
-        detail: Some(texts.effort_display_detail),
-        choices: &[texts.as_word, texts.as_bars],
-        chosen: Some(now.effort_bars.into()),
-        usual: usual.effort_bars.into(),
-        wide: 160.0,
-        picture: None,
-    };
-    let effort = effort.build(app, look, layer, |app, at, _| app.settings.effort_bars = at == 1);
     let slides = Amount {
         key: "slides",
         name: texts.slides,
@@ -126,7 +115,6 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         super::details::line(app, look, layer),
         super::rows::line(app, look),
         size,
-        effort,
         formulas,
         more,
     ]

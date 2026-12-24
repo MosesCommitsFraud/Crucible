@@ -6,7 +6,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, LiveRegion, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{ControlSize, Menu, MenuItem, MenuState, Placement, Switch, TextInput};
 
-use super::lines::{card, headed, held};
+use super::lines::{card, headed, heading, held, rule};
 use super::secrets::source;
 use super::starts;
 use crate::app::App;
@@ -26,9 +26,9 @@ const SIGN: f32 = 20.0;
 const MONO: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
 
 pub fn group(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    let (t, texts) = (&look.theme.t, look.texts);
+    let texts = look.texts;
     let all = &app.writing.as_ref()?.generators;
-    let title = text(texts.generators).key("title").font(font::SECTION).color(t.foreground);
+    let title = heading(look, texts.generators);
     let add = Button::new(texts.generator_add)
         .kind(Kind::Outline)
         .size(Size::Xs)
@@ -36,8 +36,8 @@ pub fn group(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .sign_size(12.0)
         .build(look, |app: &mut App, tx: &mut Tx| app.add_generator(tx))
         .key("add");
-    let head = row().key("head").w_full().min_h(28.0).px(16.0).center_y().justify_between();
-    let head = head.child(title).child(held(look, add));
+    let head = row().key("head").w_full().min_h(28.0).px(16.0).gap(8.0).center_y();
+    let head = head.child(title).child(rule(look)).child(held(look, add));
     let rows = if all.is_empty() {
         let line =
             super::lines::line_with(look, texts.generators_none, Some(texts.generators_none_detail), None);

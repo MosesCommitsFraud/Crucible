@@ -1,5 +1,5 @@
 //! What the pages of the settings are put together from: titled groups of rows, each with a name, what it means and
-//! something to set it with. Their measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
+//! something to set it with.
 
 use std::borrow::Cow;
 
@@ -21,7 +21,7 @@ pub(super) const FIELD: f32 = 176.0;
 /// What choosing something does: the place of what was chosen among all there is.
 type Choose = fn(&mut App, usize, &mut Tx);
 
-/// The box that rows lie in.
+/// A box for what is no list of rows.
 pub fn panel(look: &Look) -> El {
     let t = &look.theme.t;
     col()
@@ -37,20 +37,31 @@ pub fn panel(look: &Look) -> El {
 
 /// Rows with a line between each two.
 pub fn card(look: &Look, rows: Vec<El>) -> El {
-    panel(look).children(ruled(look, rows))
+    col().key("rows").w_full().children(ruled(look, rows))
+}
+
+/// What a group is about: small and quiet, so that the rows are what one reads.
+pub fn heading(look: &Look, said: impl Into<String>) -> El {
+    let said = text(said.into()).key("title").font(font::SMALL_MEDIUM).color(look.theme.t.muted_foreground);
+    said.truncate().shrink().role("heading")
+}
+
+/// The line from there to the end of the rows.
+pub fn rule(look: &Look) -> El {
+    let t = &look.theme.t;
+    el().key("rule").h(1.0).min_w(16.0).grow(1.0).fill(t.border.alpha(t.border.a * 0.6)).a11y_hidden()
 }
 
 /// A group whose first line is more than a title.
 pub fn headed(key: &str, head: El, rows: El) -> El {
-    col().key(key.to_owned()).w_full().pb(32.0).gap(10.0).child(head).child(rows)
+    col().key(key.to_owned()).w_full().pb(32.0).gap(4.0).child(head).child(rows)
 }
 
 /// Rows that belong together, below what they are about.
 pub fn group(look: &Look, key: &str, title: Option<&str>, rows: Vec<El>) -> El {
     let title = title.map(|it| {
-        let words =
-            text(it.to_owned()).key("title").font(font::SECTION).color(look.theme.t.foreground).wrap();
-        row().key("head").w_full().min_h(28.0).px(16.0).center_y().child(words)
+        let head = row().key("head").w_full().min_h(28.0).px(16.0).gap(8.0).center_y();
+        head.child(heading(look, it)).child(rule(look))
     });
     let rows = card(look, rows);
     match title {
@@ -65,8 +76,9 @@ pub(super) fn ruled(look: &Look, rows: Vec<El>) -> Vec<El> {
     let mut parts = Vec::with_capacity(rows.len() * 2);
     for it in rows {
         if !parts.is_empty() {
-            let line = el().key(format!("line-{}", parts.len())).w_full().h(1.0);
-            parts.push(line.fill(t.border.alpha(t.border.a * 0.5)).a11y_hidden());
+            let line = el().w_full().h(1.0).fill(t.border.alpha(t.border.a * 0.6));
+            parts
+                .push(row().key(format!("line-{}", parts.len())).w_full().px(16.0).child(line).a11y_hidden());
         }
         parts.push(it);
     }
@@ -280,8 +292,8 @@ pub(super) fn line_drawn(
     let note = note
         .map(|it| text(it.to_owned()).key("note").font(font::SMALL).color(t.muted_foreground).wrap().pt(2.0));
     // The words keep room for themselves: where the control beside them does not fit as well, it goes below them.
-    let words = rune::text::measure(name, &[], font::UI_MEDIUM, None).0.ceil();
-    let named = text(name.to_owned()).key("name").font(font::UI_MEDIUM).color(t.foreground).wrap();
+    let words = rune::text::measure(name, &[], font::LINE_MEDIUM, None).0.ceil();
+    let named = text(name.to_owned()).key("name").font(font::LINE_MEDIUM).color(t.foreground).wrap();
     let named = row().key("named").w_full().min_h(20.0).gap(6.0).center_y().child(named.shrink());
     let about = col()
         .key("about")
@@ -293,7 +305,7 @@ pub(super) fn line_drawn(
         .child(named.children(reset))
         .children(detail)
         .children(note);
-    row().w_full().px(16.0).py(12.0).gap(12.0).center_y().justify_between().flex_wrap().child(about)
+    row().w_full().px(16.0).py(10.0).gap(12.0).center_y().justify_between().flex_wrap().child(about)
 }
 
 /// A small picture beside words, as the navigation has them.

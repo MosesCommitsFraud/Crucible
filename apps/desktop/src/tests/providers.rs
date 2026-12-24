@@ -9,6 +9,9 @@ use crate::agents::care::Part;
 use crate::link::Link;
 use crate::settings::Page;
 
+/// Where the details of an account stand beside the list.
+const WIDE: (f32, f32) = (1700.0, 900.0);
+
 fn there(window: &Window, end: &str) -> bool {
     window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(end))
 }
@@ -38,7 +41,7 @@ fn an_update_is_only_run_once_the_user_saw_its_command() {
 #[test]
 fn an_agent_that_is_missing_is_found_where_one_is_added() {
     let texts = texts();
-    let mut window = Window::new(|app| *app = scene("providers-states"));
+    let mut window = Window::sized(WIDE, |app| *app = scene("providers-states"));
     window.settle();
     assert!(there(&window, "/all/kiro") && !there(&window, "/all/opencode"));
     window.click("/head/named/add");
@@ -59,7 +62,10 @@ fn an_agent_that_is_missing_is_found_where_one_is_added() {
 fn an_account_is_named_set_up_and_switched_off() {
     with_daemon(|profile| {
         let mut window = Window::connected(profile);
-        window.rt.update(|app, _| app.show_page(Page::Agents));
+        window.rt.update(|app, _| {
+            app.show_page(Page::Agents);
+            app.agents.step = true;
+        });
         window.until(|app| app.agents.care.upkeep.is_some());
         window.settle();
         let write = |window: &mut Window, field: &str, words: &str| {
@@ -91,10 +97,14 @@ fn an_account_is_named_set_up_and_switched_off() {
             window.rt.elements().iter().any(|it| it.text.as_deref().is_some_and(|it| it.contains("s3cret")));
         assert!(!said, "it is not shown again");
 
+        window.rt.update(|app, _| app.agents.step = false);
+        window.settle();
         window.click("/scripted/used/on");
         window.until(|app| app.accounts[0].off());
         window.settle();
         window.until_shown(texts().account_off);
+        window.rt.update(|app, _| app.agents.step = true);
+        window.settle();
         window.click("/tail/reset");
         // Whether it is on is not put back with the rest.
         window.until(|app| setup(app) == AccountSetup { off: true, ..AccountSetup::default() });
@@ -104,7 +114,7 @@ fn an_account_is_named_set_up_and_switched_off() {
 
 #[test]
 fn the_keyboard_brings_what_it_comes_to_into_sight() {
-    let mut window = Window::new(|app| *app = scene("harbor-providers"));
+    let mut window = Window::sized(WIDE, |app| *app = scene("harbor-providers"));
     window.settle();
     let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused);
     for _ in 0..80 {
@@ -121,7 +131,7 @@ fn the_keyboard_brings_what_it_comes_to_into_sight() {
 
 #[test]
 fn a_model_that_is_switched_off_keeps_its_place_until_the_list_is_opened_again() {
-    let mut window = Window::new(|app| *app = scene("harbor-providers"));
+    let mut window = Window::sized(WIDE, |app| *app = scene("harbor-providers"));
     window.settle();
     let models = window.rt.state.accounts[0].models.clone();
     let top = |window: &Window, at: usize| {
@@ -152,7 +162,10 @@ fn a_model_that_is_switched_off_keeps_its_place_until_the_list_is_opened_again()
 fn an_account_gets_a_color_that_tells_it_from_the_others() {
     with_daemon(|profile| {
         let mut window = Window::connected(profile);
-        window.rt.update(|app, _| app.show_page(Page::Agents));
+        window.rt.update(|app, _| {
+            app.show_page(Page::Agents);
+            app.agents.step = true;
+        });
         window.until(|app| app.agents.care.upkeep.is_some());
         window.settle();
         let color = |app: &crate::app::App| app.accounts[0].setup.as_deref().unwrap().color.clone();
@@ -166,7 +179,6 @@ fn an_account_gets_a_color_that_tells_it_from_the_others() {
         window.press(Key::Text("A".into()));
         window.until(|app| color(app) == "#16a34a");
         window.settle();
-        assert!(there(&window, "/scripted/left/sign/agent/corner/letters"));
         // It stays with what is typed elsewhere.
         window.press(Key::Escape);
         window.settle();
@@ -175,6 +187,11 @@ fn an_account_gets_a_color_that_tells_it_from_the_others() {
         window.press(Key::Enter);
         window.until(|app| app.accounts[0].setup.as_deref().is_some_and(|it| it.arguments == "--quick"));
         assert_eq!(color(&window.rt.state), "#16a34a");
+        window.settle();
+        window.rt.update(|app, _| app.agents.step = false);
+        window.settle();
+        assert!(there(&window, "/scripted/left/sign/agent/corner/letters"));
+        window.rt.update(|app, _| app.agents.step = true);
         window.settle();
         window.click("/accent-picker-trigger");
         window.settle();
@@ -233,7 +250,10 @@ fn programs_are_only_updated_by_themselves_once_the_user_wants_that() {
 fn a_model_the_agent_does_not_name_can_be_added_changed_and_removed() {
     with_daemon(|profile| {
         let mut window = Window::connected(profile);
-        window.rt.update(|app, _| app.show_page(Page::Agents));
+        window.rt.update(|app, _| {
+            app.show_page(Page::Agents);
+            app.agents.step = true;
+        });
         window.until(|app| app.agents.care.upkeep.is_some());
         window.settle();
         let own = |app: &crate::app::App| app.accounts[0].models.iter().find(|it| it.custom).cloned();
@@ -268,6 +288,7 @@ fn models_change_places_and_what_was_kept_in_the_window_goes_to_the_daemon() {
         window.rt.update(|app, _| {
             app.starred.insert((account.clone(), "one".into()));
             app.show_page(Page::Agents);
+            app.agents.step = true;
             app.check_accounts();
         });
         window.until(|app| app.agents.care.upkeep.is_some() && app.starred.is_empty());
@@ -345,7 +366,7 @@ fn the_color_of_an_account_goes_with_its_threads() {
 #[test]
 fn the_setup_says_where_the_program_runs_and_whether_it_is_there() {
     let texts = texts();
-    let mut window = Window::new(|app| *app = scene("harbor-providers"));
+    let mut window = Window::sized(WIDE, |app| *app = scene("harbor-providers"));
     window.settle();
     assert!(window.shows(texts.device_detail) && window.shows(texts.program_there));
     // A program of the user's own is not Crucible's to install.

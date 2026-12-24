@@ -33,11 +33,11 @@ pub enum Page {
     Archive,
     /// The graphics cards and models of this computer. The palette and the search lead there.
     Local,
-    /// Has the window to itself, without the list of the others.
+    /// Stands alone, without the list of the others.
     Usage,
 }
 
-/// What the pages are sorted by in the list.
+/// What the pages are sorted by in the list. Room between them tells them apart.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Group {
     General,
@@ -50,16 +50,6 @@ pub(super) enum Group {
 impl Group {
     pub(super) const ALL: [Self; 5] =
         [Self::General, Self::Agents, Self::Code, Self::Connections, Self::Program];
-
-    /// The first and the last have none: what is in them says it.
-    pub(super) fn name(self, texts: &Texts) -> Option<&'static str> {
-        match self {
-            Self::General | Self::Program => None,
-            Self::Agents => Some(texts.agents),
-            Self::Code => Some(texts.code),
-            Self::Connections => Some(texts.connections),
-        }
-    }
 }
 
 impl Page {
@@ -200,6 +190,7 @@ impl App {
             self.close_settings();
         } else {
             self.show_page(Page::default());
+            self.page_list = true;
         }
     }
 
@@ -215,7 +206,11 @@ impl App {
     }
 
     pub fn show_page(&mut self, page: Page) {
+        if self.page.is_none() {
+            self.stop_searching_settings();
+        }
         self.page = Some(page);
+        (self.page_list, self.agents.step) = (false, false);
         self.jumped = None;
         self.binding = Default::default();
         self.picks.clear();

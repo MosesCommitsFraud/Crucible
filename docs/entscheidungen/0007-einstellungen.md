@@ -15,8 +15,13 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
 
 **Abgeleitet:**
 
-- Die Liste der Seiten ist nach Art geordnet, mit einem Wort über jeder Art:
-  - Allgemein: Darstellung, Mitteilungen, Tastenkürzel. Diese Art steht zuerst und braucht kein Wort.
+- Die Einstellungen stehen an der Stelle des Chats, neben Leiste und Thread-Liste, und nicht als Fenster darüber. Beide bleiben benutzbar: Wer einen Thread wählt, verlässt damit die Einstellungen.
+- Zuerst steht dort die Liste der Seiten, jede mit Symbol, Name und rechts dem, was dort gewählt ist („Dunkel · Crucible“, „3 von 4 an“), sonst dem, was sich dort einstellen lässt. Eine Seite tritt an die Stelle der Liste, der Pfeil mit ihrem Namen führt zurück.
+- Esc geht je einen Schritt zurück: aus der Suche, von einem Anbieter zur Liste der Anbieter, von der Seite zur Liste, von dort zum Chat.
+- Ab 1280 Punkt neben der Thread-Liste (ohne sie ab 1024) stehen Liste und Seite nebeneinander.
+- Bliebe weniger als 560 Punkt, weicht die Thread-Liste, solange die Einstellungen offen sind. Ihr Knopf bringt sie zurück und schließt die Einstellungen.
+- Die Liste der Seiten ist nach Art geordnet. Etwas Abstand trennt die Arten, ein Wort darüber braucht es nicht:
+  - Allgemein: Darstellung, Mitteilungen, Tastenkürzel. Diese Art steht zuerst.
   - Agenten: Anbieter, Nutzung.
   - Code: Projekte, Versionsverwaltung, Speicher.
   - Verbindungen: Umgebungen.
@@ -29,7 +34,7 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
 **Abgeleitet:**
 
 - Jede Zeile hat einen Namen, bei Bedarf einen Satz darunter und rechts die Wahl.
-- Oben auf jeder Seite steht ihr Titel (20 Punkt), über jeder Gruppe ihre Überschrift (16 Punkt). Die Symbole in der Liste der Seiten sind einfarbig.
+- Der Name der Seite steht in der Zeile ganz oben. Über jeder Gruppe steht klein und leise, worum es geht (12 Punkt), mit einer dünnen Linie bis zum Ende. Die Zeilen (13 Punkt) liegen ohne Kasten auf der Seite, eine Linie trennt je zwei. Die Symbole in der Liste der Seiten sind einfarbig.
 - Die Sprache der Oberfläche steht als Erstes auf der ersten Seite und nennt sich in beiden Sprachen: wie das System, Deutsch oder English. Jede Sprache heißt dort so, wie sie sich selbst nennt, damit man sie auch in der falschen findet. Mitteilungen und die Knöpfe des Fensters folgen der Wahl.
 - Tasten heißen wie auf der Tastatur der Sprache: „Strg+Umschalt+S“ im Deutschen, „Ctrl+Shift+S“ im Englischen. macOS schreibt Zeichen, die keine Sprache brauchen.
 - Weicht eine Wahl vom Üblichen ab, steht links neben ihr ein Pfeil, der sie zurücksetzt. Sonst steht dort nichts. So sieht man beim Überfliegen, was man je verstellt hat.
@@ -44,7 +49,7 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
   - Konto: Name, ein weiteres Konto desselben Agenten, entfernen. Was der Agent selbst verwaltet, steht als Satz dort.
   - Modelle: jedes mit einem Schalter, ob es in der Auswahl steht.
 - Ein neu hinzugefügtes Konto ist sofort das gewählte.
-- In einem schmalen Fenster steht die Liste über den Einzelheiten.
+- Ist neben der Liste kein Platz für die Einzelheiten, hat jedes Konto eine eigene Seite, zu der seine Zeile führt.
 - Die Kacheln der Themes stehen zu so vielen in einer Zeile, wie lesbar Platz haben: sechs im üblichen Fenster, drei im kleinsten. Die Farben eines eigenen Themes stehen dort in einer Spalte, und Knöpfe einer Zeile brechen um.
 - Das kleinste Fenster wächst und schrumpft mit der Schriftgröße: 720 × 480 Punkt bei 100 %, 900 × 600 bei 125 %. So bleibt für die Oberfläche bei jeder Größe gleich viel Platz.
 - **Textgröße des Systems (abgeleitet):** Die eingestellte Größe gilt mal der Textgröße, die das System verlangt (Windows: Einstellungen › Barrierefreiheit › Textgröße, 100 bis 225 %; GNOME: Großer Text; macOS kennt keine). Bei 125 % im System und 100 % in Crucible zeichnet das Fenster also mit 125 %. Größerer Text des Systems zählt nur so weit, wie das Fenster dann noch fasst, was das kleinste Fenster fasst: In einem Fenster von 1280 × 820 Punkt sind das höchstens 170 %, im kleinsten Fenster bleibt es bei der eingestellten Größe. So wächst das kleinste Fenster nicht über einen kleinen Bildschirm hinaus, und nichts rutscht aus dem Fenster. Wer mehr will, vergrößert das Fenster.

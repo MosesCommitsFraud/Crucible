@@ -3,7 +3,7 @@
 use crucible_kit::{Button, Kind, Look, Size, Texts};
 use crucible_proto::machine::{AgentAccess, Machine, MachineAct, MachineNow, VmPower, VmRuns};
 use crucible_theme::{font, icons};
-use rune::{El, row, spacer, text};
+use rune::{El, row, text};
 use rune_kit::MenuItem;
 
 use super::overview::{More, overview};
@@ -12,7 +12,7 @@ use crate::app::App;
 use crate::confirm::Confirm;
 use crate::handing::Home;
 use crate::others::Reach;
-use crate::settings::{card, headed};
+use crate::settings::{card, headed, heading, rule};
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let reached = app.homes().into_iter().filter(|it| app.reach_of(it) == Reach::Connected || it.is_none());
@@ -35,9 +35,9 @@ fn group(app: &App, home: &Home, look: &Look, layer: &mut Vec<El>) -> El {
         .glyph(&icons::PLUS)
         .build(look, move |app: &mut App| app.hosts.editing = Some(Draft::new(of.clone())))
         .key("add");
-    let title = text(title).key("title").font(font::SECTION).color(t.foreground).truncate().shrink();
+    let title = heading(look, title);
     let head = row().key("head").w_full().min_h(28.0).px(16.0).gap(8.0).center_y();
-    let head = head.child(title).child(spacer()).child(add);
+    let head = head.child(title).child(rule(look)).child(add);
     let known = app.hosts.known.get(home).map(Vec::as_slice).unwrap_or_default();
     let rows = if known.is_empty() {
         let none = text(texts.hosts_none).key("none").font(font::UI).color(t.muted_foreground);

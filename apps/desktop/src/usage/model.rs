@@ -7,7 +7,7 @@ use rune_kit::Dialog;
 
 use super::causes::{By, of};
 use super::figures::{Slots, count, money, share};
-use super::overview::{kinds, provider_name, speeds};
+use super::overview::{kinds_of, provider_name, speeds};
 use super::sums::{Sum, Used};
 use super::{Cause, Measure, chart};
 use crate::app::App;
@@ -49,11 +49,10 @@ pub fn dialog(app: &App, used: &[Used], slots: &Slots, measure: Measure, look: &
     // What has no price is unknown and not nothing, so its curve shows tokens.
     let measure = if unknown { Measure::Tokens } else { measure };
     let types = [(!unknown).then_some(Measure::Cost), Some(Measure::Tokens)];
-    let types = types
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .filter_map(|(at, it)| Some(kinds(&sum, it, look)?.key(format!("kinds-{at}")).w(0.0).grow(1.0)));
+    let types =
+        types.into_iter().flatten().enumerate().filter_map(|(at, it)| {
+            Some(kinds_of(&sum, it, look)?.key(format!("kinds-{at}")).w(0.0).grow(1.0))
+        });
     // Below the first of the others.
     let speeds = speeds(&sum, look).map(|it| {
         let other = col().key("other").w(0.0).grow(1.0);

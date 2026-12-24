@@ -47,7 +47,7 @@ pub fn dialog(publishing: &Publishing, look: &Look, layer: &mut Vec<El>) {
     };
     let button = |words, kind| Button::new(words).kind(kind);
     let rests = publishing.since.is_none();
-    let back = |words| button(words, Kind::Outline).enabled(rests).build(look, App::step_back).key("back");
+    let back = |words| button(words, Kind::Outline).enabled(rests).build(look, App::publish_back).key("back");
     let buttons = match publishing.step {
         Step::Host => vec![
             back(texts.cancel),

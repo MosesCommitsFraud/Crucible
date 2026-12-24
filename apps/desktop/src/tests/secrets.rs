@@ -53,7 +53,7 @@ fn an_account_of_a_password_manager_is_added_named_anew_and_removed() {
 #[test]
 fn a_variable_is_read_from_there_once_its_place_is_written() {
     let texts = texts();
-    let mut window = Window::new(|app| *app = scene("providers-secrets"));
+    let mut window = Window::sized((1700.0, 900.0), |app| *app = scene("providers-secrets"));
     window.settle();
     let last = window.rt.state.agents.care.fields.variables.len() - 1;
     window.rt.update(|app, tx| app.choose_secret_source(last, Some("work".into()), tx));

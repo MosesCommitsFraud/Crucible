@@ -1,19 +1,24 @@
 //! What was used in all: the sum, each agent's part of it, and what kinds of tokens it was.
 
 use crucible_kit::{Button, Kind, Look, Size, Texts};
-use crucible_theme::{font, icons, size};
+use crucible_theme::{font, icons};
 use rune::{Color, El, TextStyle, col, el, row, spacer, text};
 
 use super::figures::{Slots, count, grouped, money, share};
 use super::sums::{Sum, Used, caused, sessions};
-use super::{Measure, NARROW, chart};
+use super::{Measure, NAME, chart, pressable};
 use crate::app::App;
 use crate::emblem;
 
-const TOTAL: TextStyle = TextStyle::new(36.0, 600.0).lh(40.0);
-/// The agents beside the chart.
-const AGENTS: f32 = 288.0;
-const GAP: f32 = 24.0;
+/// The sums above the chart.
+const FIGURE: TextStyle = font::even(TextStyle::new(24.0, 500.0).lh(30.0));
+const LINE: TextStyle = font::even(font::LINE);
+/// The columns of a line behind its bar.
+const PART: f32 = 50.0;
+const COST: f32 = 96.0;
+const TOKENS: f32 = 76.0;
+/// What stands for every agent together, which no agent is called.
+const ALL: &str = "*";
 
 /// The agents in the order the page names them, with what it calls each.
 const PROVIDERS: [(&str, &str); 10] = [
@@ -91,187 +96,188 @@ pub fn heading(look: &Look, words: &str) -> El {
     text(words.to_owned()).key("heading").font(font::UI_MEDIUM).color(look.theme.t.foreground)
 }
 
-/// Two parts side by side, the first of a fixed width, or below each other where there is little room.
-pub fn beside(left: El, right: El, room: f32) -> El {
-    if room < NARROW {
-        return col().key("top").w_full().gap(GAP).child(left.w_full()).child(right.w_full());
-    }
-    row().key("top").w_full().gap(GAP).child(left.w(AGENTS)).child(right.w(0.0).grow(1.0))
-}
-
-/// The sum with each agent's part of it, and the chart.
-pub fn top(app: &App, used: &[Used], slots: &Slots, measure: Measure, look: &Look, room: f32) -> El {
+/// What was used in all, on one line. Pressing the cost or the tokens shows them in the chart.
+pub fn stats(app: &App, used: &[Used], look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let total = Sum::of(used);
-    let small =
-        |key: &str, said: String| text(said).key(key.to_owned()).font(font::SMALL).color(t.muted_foreground);
-    let of = |sum: &Sum| match measure {
-        Measure::Cost => money(sum.cost, texts),
-        Measure::Tokens => count(sum.tokens(), texts),
+    let figure = |said: String, about: String, strong: bool| {
+        let color = if strong { t.foreground } else { t.muted_foreground };
+        [
+            text(said).key("figure").font(FIGURE).color(color),
+            text(about).key("about").font(font::LINE).color(t.muted_foreground).pb(3.0),
+        ]
     };
-    let how_many = |sessions: usize| {
-        (texts.sessions)(sessions).replacen(&sessions.to_string(), &grouped(sessions as u64, texts), 1)
+    let pick = |key: &'static str, measure: Measure, said: String, name: &str, about: String| {
+        let chosen = app.spending.shown.measure == measure;
+        let label = format!("{name}: {said}");
+        pressable(row().key(key), look)
+            .role("radio")
+            .label(label)
+            .a11y_selected(chosen)
+            .items_end()
+            .gap(7.0)
+            .px(6.0)
+            .py(2.0)
+            .ml(-6.0)
+            .children(figure(said, about, chosen))
+            .on_press(move |app: &mut App| app.measure(measure))
     };
-    let estimate = match measure {
-        Measure::Cost => format!(" · {}", texts.api_estimate),
-        Measure::Tokens => String::new(),
-    };
-    let without = (measure == Measure::Cost && total.unpriced > 0).then(|| {
+    let without = (total.unpriced > 0).then(|| {
         let part = share(total.unpriced as f64 / total.turns.max(1) as f64, texts);
         let why = texts.without_unpriced.replacen("{}", &part, 1);
-        Button::sign(&icons::INFO, &why)
-            .kind(Kind::GhostMuted)
-            .size(Size::Xs)
-            .sign_size(12.0)
-            .face(look)
-            .ml(-2.0)
+        let sign = Button::sign(&icons::INFO, &why).kind(Kind::GhostMuted).size(Size::Xs).sign_size(12.0);
+        sign.face(look).key("unpriced").mb(2.0)
     });
-    let sum = col()
-        .key("sum")
-        .gap(4.0)
-        .child(text(of(&total)).key("total").font(font::even(TOTAL)).color(t.foreground))
-        .child(
-            row()
-                .key("about")
-                .h(16.0)
-                .center_y()
-                .child(small("sessions", format!("{}{estimate}", how_many(sessions(used)))))
-                .children(without.map(|it| it.key("unpriced"))),
-        );
+    // It is no bill, so it says what it is.
+    let cost = format!("{} · {}", texts.cost, texts.api_estimate);
+    let cost = pick("cost", Measure::Cost, money(total.cost, texts), texts.cost, cost);
+    let tokens = count(total.tokens(), texts);
+    let tokens = pick("tokens", Measure::Tokens, tokens, texts.tokens, texts.tokens.to_owned());
+    let saved = saved(&total, texts).map(|it| {
+        let saved = figure(it, texts.cache_savings.to_owned(), true);
+        row().key("saved").py(2.0).items_end().gap(7.0).children(saved)
+    });
+    row()
+        .key("stats")
+        .w_full()
+        .flex_wrap()
+        .gaps(8.0, 26.0)
+        .items_end()
+        .child(row().key("costs").items_end().gap(2.0).child(cost).children(without))
+        .child(tokens)
+        .children(saved)
+}
+
+/// The curves of the agents, over the hours or days of the period.
+pub fn curves(app: &App, used: &[Used], slots: &Slots, look: &Look) -> El {
     let active = active(used);
-    let whole = total.amount(measure);
-    let mut ranked: Vec<_> = active.iter().collect();
-    ranked.sort_by(|one, other| other.1.amount(measure).total_cmp(&one.1.amount(measure)));
-    let agents = ranked.into_iter().map(|(provider, sum)| {
-        let own = used.iter().filter(|it| it.provider() == provider);
-        let name = row()
-            .key("name")
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(8.0)
-            .center_y()
-            .child(el().size(8.0, 8.0).radius(4.0).fill(provider_color(provider, look)).a11y_hidden())
-            .child(emblem::agent(provider, look, size::ICON))
-            .child(
-                row()
-                    .gap(6.0)
-                    .min_w(0.0)
-                    .child(
-                        text(provider_name(provider, look))
-                            .font(font::UI)
-                            .color(t.foreground)
-                            .truncate()
-                            .shrink(),
-                    )
-                    // On the line the name stands on.
-                    .child(
-                        text(how_many(sessions(own)))
-                            .font(font::even(font::TINY))
-                            .color(t.muted_foreground)
-                            .mt(3.0),
-                    ),
-            );
-        let value = text(of(sum)).key("value").font(font::even(font::UI_MEDIUM)).color(t.foreground);
-        let part = share(if whole > 0.0 { sum.amount(measure) / whole } else { 0.0 }, texts);
-        let about = match measure {
-            Measure::Cost => {
-                let tokens = count(sum.tokens(), texts);
-                texts.share_of_cost.replacen("{}", &part, 1).replacen("{}", &tokens, 1)
-            }
-            Measure::Tokens => {
-                texts.share_of_tokens.replacen("{}", &part, 1).replacen("{}", &money(sum.cost, texts), 1)
-            }
-        };
-        col()
-            .key(format!("agent-{provider}"))
-            .w_full()
-            .gap(4.0)
-            .child(row().w_full().gap(16.0).child(name.pt(1.0)).child(value))
-            .child(small("about", about))
-    });
-    let left = col().key("left").min_w(0.0).gap(20.0).child(sum).children(agents);
-    let title = match (measure, slots.hours) {
-        (Measure::Cost, false) => texts.daily_cost,
-        (Measure::Cost, true) => texts.hourly_cost,
-        (Measure::Tokens, false) => texts.daily_tokens,
-        (Measure::Tokens, true) => texts.hourly_tokens,
-    };
     let providers: Vec<_> = active.iter().map(|it| it.0.as_str()).collect();
-    let right = col().key("right").min_w(0.0).gap(12.0).child(heading(look, title));
-    let right = right.child(chart::chart(app, "chart", used, &providers, slots, measure, look));
-    beside(left, right, room)
+    chart::chart(app, "chart", used, &providers, slots, app.spending.shown.measure, look)
 }
 
-/// The five sums below the chart, with what `value` puts below each name.
-pub fn five(look: &Look, room: f32, value: impl Fn(usize) -> El) -> El {
+/// A line for each agent with its part of the whole, and one for all of them. Each opens what it is made of.
+pub fn agents(app: &App, used: &[Used], look: &Look, room: f32) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let names = [
-        texts.processed_tokens,
-        texts.cached_input,
-        texts.uncached_input,
-        texts.tokens_output,
-        texts.cache_savings,
-    ];
-    let many = if room < NARROW { 2 } else { names.len() };
-    let wide = (room - GAP * (many - 1) as f32) / many as f32;
-    let cells = names.into_iter().enumerate().map(|(at, name)| {
-        let name = text(name).key("name").font(font::SMALL).color(t.muted_foreground);
-        col().key(format!("total-{at}")).w(wide).gap(2.0).child(name).child(value(at))
-    });
-    let cells: Vec<El> = cells.collect();
-    let mut rows: Vec<El> = Vec::new();
-    let mut cells = cells.into_iter().peekable();
-    while cells.peek().is_some() {
-        rows.push(row().w_full().gap(GAP).children(cells.by_ref().take(many).collect::<Vec<_>>()));
+    let measure = app.spending.shown.measure;
+    let total = Sum::of(used);
+    let mut ranked = active(used);
+    ranked.sort_by(|one, other| other.1.amount(measure).total_cmp(&one.1.amount(measure)));
+    let several = ranked.len() > 1;
+    let line = |of: &str, sum: &Sum, own: &[Used]| {
+        let every = of == ALL;
+        let open = app.spending.agent.as_deref() == Some(of);
+        let name = if every { texts.all_providers.to_owned() } else { provider_name(of, look) };
+        let costs = if sum.unknown_cost() { texts.price_unknown.to_owned() } else { money(sum.cost, texts) };
+        let tokens = count(sum.tokens(), texts);
+        // Where nothing has a price, the tokens say who used how much.
+        let part = match measure {
+            Measure::Cost if total.cost > 0.0 => sum.cost / total.cost,
+            _ => sum.tokens() as f64 / total.tokens().max(1) as f64,
+        };
+        let sign = if every { el() } else { emblem::agent(of, look, 14.0) };
+        let shown = (!every).then(|| share(part, texts));
+        let label = [Some(name.clone()), shown.clone(), Some(costs.clone()), Some(tokens.clone())];
+        let label = label.into_iter().flatten().collect::<Vec<_>>().join(", ");
+        let pressed = of.to_owned();
+        let about = pressable(row().key("name"), look)
+            .role("button")
+            .label(label)
+            .expanded(open)
+            .min_h(26.0)
+            .gap(6.0)
+            .px(6.0)
+            .ml(-6.0)
+            .center_y()
+            .shrink()
+            .child(row().size(16.0, 16.0).center().child(sign).a11y_hidden())
+            .child(text(name).font(font::LINE).color(t.muted_foreground).truncate().shrink())
+            .on_press(move |app: &mut App| {
+                let open = app.spending.agent.as_deref() == Some(&*pressed);
+                app.spending.agent = (!open).then(|| pressed.clone());
+            });
+        let bar = (!every).then(|| {
+            let full = el().h_full().w(0.0).grow(part.max(0.005) as f32).radius(1.5);
+            row()
+                .w_full()
+                .h(3.0)
+                .clip_rounded(1.5)
+                .fill(t.foreground.alpha(0.07))
+                .child(full.fill(provider_color(of, look)))
+                .child(el().w(0.0).grow((1.0 - part).max(0.0) as f32))
+                .a11y_hidden()
+        });
+        let value = |key: &str, said: String, wide: f32, color: Color| {
+            let said = text(said).font(LINE).color(color);
+            row().key(key.to_owned()).w(wide).justify_end().child(said)
+        };
+        let priced = if sum.unknown_cost() { t.muted_foreground } else { t.foreground };
+        let head = row()
+            .key("line")
+            .w_full()
+            .min_h(30.0)
+            .gap(16.0)
+            .center_y()
+            .child(row().key("who").w(NAME).child(about))
+            .child(row().key("bar").w(0.0).grow(1.0).children(bar))
+            .child(value("part", shown.unwrap_or_default(), PART, t.muted_foreground))
+            .child(value("cost", costs, COST, priced))
+            .child(value("tokens", tokens, TOKENS, t.muted_foreground));
+        let key = if every { "every".to_owned() } else { format!("agent-{of}") };
+        let it = col().key(key).w_full().child(head).children(open.then(|| parts(sum, own, look, room)));
+        if every {
+            it.mt(4.0).pt(4.0).border_sides([1.0, 0.0, 0.0, 0.0], t.foreground.alpha(0.08))
+        } else {
+            it
+        }
+    };
+    let mut lines: Vec<El> = Vec::new();
+    for (provider, sum) in &ranked {
+        let own: Vec<_> = used.iter().filter(|it| it.provider() == provider).copied().collect();
+        lines.push(line(provider, sum, &own));
     }
-    let table = col().key("table").w_full().py(4.0).gap(16.0).children(rows);
-    col().key("totals").w_full().gap(8.0).child(heading(look, texts.totals)).child(table)
+    lines.extend(several.then(|| line(ALL, &total, used)));
+    col().key("agents").w_full().children(lines)
 }
 
-pub fn totals(used: &[Used], look: &Look, room: f32) -> El {
-    let texts = look.texts;
-    let sum = Sum::of(used);
-    let said = [
-        count(sum.tokens(), texts),
-        count(sum.cache_read, texts),
-        count(sum.input, texts),
-        count(sum.output, texts),
-        saved(&sum, texts),
-    ];
-    five(look, room, |at| {
-        let style = font::even(TextStyle::new(16.0, 500.0).lh(24.0));
-        text(said[at].clone()).key("value").font(style).color(look.theme.t.foreground)
-    })
+/// What the use of an agent is made of: kinds of tokens, what each cost, and what was paid for speed.
+fn parts(sum: &Sum, own: &[Used], look: &Look, room: f32) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let kinds = [Measure::Cost, Measure::Tokens].into_iter().enumerate();
+    let kinds = kinds.filter_map(|(at, it)| Some(kinds_of(sum, it, look)?.key(format!("kinds-{at}"))));
+    let mut bars: Vec<El> = kinds.chain(speeds(sum, look)).collect();
+    let sessions = sessions(own.iter());
+    let said =
+        (texts.sessions)(sessions).replacen(&sessions.to_string(), &grouped(sessions as u64, texts), 1);
+    let said = text(said).key("sessions").font(font::SMALL).color(t.muted_foreground);
+    let wide = (room - 22.0 - 24.0) / 2.0;
+    let mut rows: Vec<El> = Vec::new();
+    while !bars.is_empty() {
+        let two = bars.drain(..bars.len().min(2)).map(|it| it.w(wide)).collect::<Vec<_>>();
+        rows.push(row().key(format!("bars-{}", rows.len())).w_full().gap(24.0).items_start().children(two));
+    }
+    col().key("parts").w_full().pl(22.0).pt(4.0).pb(12.0).gap(12.0).children(rows).child(said)
 }
 
 /// What the cache saved, as far as the prices are known.
-fn saved(sum: &Sum, texts: &Texts) -> String {
+/// `None` where nothing is known about it.
+fn saved(sum: &Sum, texts: &Texts) -> Option<String> {
     let amount = money(sum.kinds.saved.max(0.0), texts);
     match (sum.saved_known, sum.saved_unknown) {
-        (true, true) => texts.partial_amount.replacen("{}", &amount, 1),
-        (false, true) => texts.savings_unknown.to_owned(),
-        _ if sum.turns == 0 => texts.savings_unknown.to_owned(),
-        _ => amount,
+        (true, true) => Some(texts.partial_amount.replacen("{}", &amount, 1)),
+        (false, true) => None,
+        _ => (sum.turns > 0).then_some(amount),
     }
 }
 
-/// What kinds of tokens it was, or what each kind cost and what was paid for speed.
-pub fn types(used: &[Used], measure: Measure, look: &Look, room: f32) -> El {
-    let sum = Sum::of(used);
-    let speeds = (measure == Measure::Cost).then(|| speeds(&sum, look)).flatten();
-    let bars = [kinds(&sum, measure, look), speeds].into_iter().flatten();
-    if room < NARROW {
-        return col().key("types").w_full().gap(32.0).children(bars.map(|it| it.w(room)));
-    }
-    let wide = (room - 48.0) / 2.0;
-    row().key("types").w_full().gap(48.0).items_start().children(bars.map(|it| it.w(wide)))
+fn quiet(look: &Look, words: &str) -> El {
+    text(words.to_owned()).key("heading").font(font::SMALL).color(look.theme.t.muted_foreground)
 }
 
 /// A part of a bar: how much, what it is, and how strong its ink is.
 type Part = (f64, &'static str, u8);
 
 /// One bar with a part for each kind of token. Nothing where nothing was used.
-pub fn kinds(sum: &Sum, measure: Measure, look: &Look) -> Option<El> {
+pub fn kinds_of(sum: &Sum, measure: Measure, look: &Look) -> Option<El> {
     let texts = look.texts;
     let kinds = &sum.kinds;
     // Less than half a cent is not worth a part of its own.
@@ -299,7 +305,7 @@ pub fn kinds(sum: &Sum, measure: Measure, look: &Look) -> Option<El> {
             (texts.tokens_by_type, all)
         }
     };
-    bar("kinds", heading(look, title), &amounts, measure, look)
+    bar("kinds", quiet(look, title), &amounts, measure, look)
 }
 
 /// One bar with what each speed cost, and beside its name how much more that was than at the usual one. Nothing where
@@ -327,7 +333,7 @@ pub fn speeds(sum: &Sum, look: &Look) -> Option<El> {
         .w_full()
         .gap(12.0)
         .center_y()
-        .child(heading(look, texts.cost_by_speed))
+        .child(quiet(look, texts.cost_by_speed))
         .child(spacer())
         .child(premium);
     bar("speeds", head, &amounts, Measure::Cost, look)
@@ -355,17 +361,17 @@ fn bar(key: &'static str, head: El, amounts: &[Part], measure: Measure, look: &L
             .h_full()
             .w(0.0)
             .grow((amount / whole) as f32)
-            .min_w(4.0)
-            .radius(2.0)
+            .min_w(3.0)
+            .radius(1.0)
             .fill(*color)
             .help(help)
     });
     let legend = parts.iter().enumerate().map(|(at, ((amount, name), color))| {
         row()
             .key(format!("kind-{at}"))
-            .gap(6.0)
+            .gap(5.0)
             .center_y()
-            .child(el().size(8.0, 8.0).radius(2.0).fill(*color).a11y_hidden())
+            .child(el().size(6.0, 6.0).radius(2.0).fill(*color).a11y_hidden())
             .child(text(*name).font(font::SMALL).color(t.muted_foreground))
             .child(text(said(*amount)).font(font::even(font::SMALL)).color(t.foreground))
     });
@@ -373,9 +379,9 @@ fn bar(key: &'static str, head: El, amounts: &[Part], measure: Measure, look: &L
         col()
             .key(key)
             .min_w(0.0)
-            .gap(10.0)
+            .gap(6.0)
             .child(head)
-            .child(row().key("bar").w_full().h(8.0).gap(2.0).clip_rounded(4.0).children(bar))
-            .child(row().key("legend").w_full().flex_wrap().gaps(4.0, 16.0).children(legend)),
+            .child(row().key("bar").w_full().h(4.0).gap(2.0).clip_rounded(2.0).children(bar))
+            .child(row().key("legend").w_full().flex_wrap().gaps(2.0, 12.0).children(legend)),
     )
 }

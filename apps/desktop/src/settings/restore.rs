@@ -28,7 +28,6 @@ fn name(part: &str, texts: &Texts) -> Option<&'static str> {
         "page_width" => texts.page_width,
         "math" => texts.math,
         "slides" => texts.slides,
-        "effort_bars" => texts.effort_display,
         "ligatures" => texts.ligatures,
         "font" => texts.font_interface,
         "code_font" | "code_size" => texts.font_code,

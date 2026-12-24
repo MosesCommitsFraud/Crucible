@@ -72,6 +72,7 @@ pub fn strip(app: &App, look: &Look, lights: f32, buttons: f32, end: Option<El>,
                 .center_y()
                 .child(full)
                 .children(end)
+                .child(header::details(app, look, layer))
                 .children(header::panels(app, look)),
         )
 }

@@ -159,7 +159,7 @@ impl App {
         }
     }
 
-    fn step_back(&mut self) {
+    fn publish_back(&mut self) {
         match self.publishing() {
             Some(it) if it.step == Step::Repository => it.step = Step::Host,
             _ => self.end_publish(),

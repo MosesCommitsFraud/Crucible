@@ -228,6 +228,7 @@ impl App {
     /// Shows everything about it on the page.
     pub fn list_account(&mut self, account: &str) {
         self.agents.listed = Some(account.to_owned());
+        self.agents.step = true;
         self.agents.filter = TextEdit::new("");
         self.agents.placed.clear();
         self.agents.custom = super::models::Custom::default();

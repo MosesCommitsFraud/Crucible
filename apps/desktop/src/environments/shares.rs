@@ -12,7 +12,7 @@ use super::balance::Liking;
 use super::row::way;
 use crate::app::App;
 use crate::handing::Home;
-use crate::settings::{List, card, panel};
+use crate::settings::{List, card};
 
 fn named(share: Liking, texts: &Texts) -> &'static str {
     match share {
@@ -87,7 +87,7 @@ pub fn group(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         rows.push(row().key("about").w_full().px(16.0).py(10.0).child(why.w_full()));
         rows.extend(homes.iter().map(|it| line(app, it, on, look, layer)));
     }
-    let rows = if open { card(look, rows) } else { panel(look).children(rows) };
+    let rows = card(look, rows);
     Some(col().key("balance").w_full().pb(32.0).child(rows))
 }
 

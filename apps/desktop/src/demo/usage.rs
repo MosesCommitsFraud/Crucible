@@ -6,11 +6,11 @@ use super::{MINUTE, Scene, harbor};
 use crate::app::App;
 use crate::link::News;
 use crate::settings::Page;
-use crate::usage::Topic;
+use crate::usage::Measure;
 
 pub const SCENES: &[Scene] = &[
-    ("harbor-usage-cost", |app| used(app, Topic::Cost)),
-    ("harbor-usage-tokens", |app| used(app, Topic::Tokens)),
+    ("harbor-usage-cost", |app| used(app, Measure::Cost)),
+    ("harbor-usage-tokens", |app| used(app, Measure::Tokens)),
     ("harbor-usage-limits", limits),
     ("harbor-usage-prices", prices),
     ("harbor-usage-quotas", |app| {
@@ -58,7 +58,7 @@ const DAYS: [(u64, u64, u64); 30] = [
     (98, 139, 46),
 ];
 
-fn used(app: &mut App, topic: Topic) {
+fn used(app: &mut App, measure: Measure) {
     harbor::seed(app);
     app.clock = || NOW;
     let part = |all: u64, of: u64, whole: u64| (all as f64 * of as f64 / whole as f64) as u64;
@@ -96,7 +96,7 @@ fn used(app: &mut App, topic: Topic) {
     });
     app.hear(News::Spent(None, Ok(Spent::default())));
     app.hear(News::Elsewhere(None, Ok(Elsewhere { records: records.to_vec(), uses })));
-    app.show_usage(topic);
+    app.measure(measure);
     app.page = Some(Page::Usage);
 }
 
@@ -125,7 +125,7 @@ pub fn quotas() -> Vec<QuotaSource> {
 
 /// The window with the prices of the user, where one line cannot be kept.
 fn prices(app: &mut App) {
-    used(app, Topic::Cost);
+    used(app, Measure::Cost);
     app.edit_prices(Some("gpt-6.3-astra".into()));
     let price = |input, output, cache_read| Price { input, output, cache_read, cache_write: None };
     let own = [("claude-sonnet-5-6", price(2.0, 10.0, Some(0.2))), ("glm-5.2", price(0.6, 2.2, None))];
@@ -137,7 +137,7 @@ fn prices(app: &mut App) {
 }
 
 fn limits(app: &mut App) {
-    used(app, Topic::Limits);
+    used(app, Measure::Cost);
     let window = |window: &str, minutes: Time, left: f64, resets: Time| Limit {
         window: window.into(),
         lasts: Some(minutes * MINUTE),

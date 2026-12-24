@@ -61,6 +61,8 @@ pub struct Agents {
     pub draft: Option<adding::Draft>,
     /// Whose details are shown.
     pub listed: Option<String>,
+    /// Whether they are shown instead of the list, where there is no room for both.
+    pub step: bool,
     /// What its models are looked through for.
     pub filter: TextEdit,
     /// Models that were just switched off or on, and whether they were hidden before. They keep their place until

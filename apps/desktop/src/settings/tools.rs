@@ -10,10 +10,10 @@ mod troubles;
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{McpSetup, McpSign};
 use crucible_theme::{font, icons, size};
-use rune::{El, TextStyle, col, icon, row, spacer, text};
+use rune::{El, TextStyle, col, icon, row, text};
 use rune_kit::{ControlSize, Menu, MenuItem, Placement, Switch};
 
-use super::lines::{card, headed, held};
+use super::lines::{card, headed, heading, held, rule};
 use super::{line, scope};
 use crate::app::App;
 use crate::confirm::Confirm;
@@ -50,12 +50,18 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
 /// What a group is about, and what can be done with all of it.
 fn head<'a>(look: &Look, title: &str, detail: impl Into<Option<&'a str>>, end: Option<El>) -> El {
     let t = &look.theme.t;
-    let title = text(title.to_owned()).key("title").font(font::SECTION).color(t.foreground).role("heading");
-    let top = row().key("top").w_full().min_h(28.0).gap(8.0).center_y().child(title).child(spacer());
+    let top = row()
+        .key("top")
+        .w_full()
+        .min_h(28.0)
+        .gap(8.0)
+        .center_y()
+        .child(heading(look, title))
+        .child(rule(look));
     let detail = detail
         .into()
         .map(|it| text(it.to_owned()).key("detail").font(font::SMALL).color(t.muted_foreground).wrap());
-    col().key("head").w_full().px(16.0).gap(4.0).child(top.children(end)).children(detail)
+    col().key("head").w_full().px(16.0).gap(2.0).child(top.children(end)).children(detail)
 }
 
 /// A server with how it is reached, and what else there is to say about it.

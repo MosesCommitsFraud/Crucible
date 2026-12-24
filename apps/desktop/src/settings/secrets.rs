@@ -8,7 +8,7 @@ use crucible_theme::{font, icons, programs};
 use rune::{El, LiveRegion, TextEdit, Tx, col, icon, row, text};
 use rune_kit::TextInput;
 
-use super::lines::{card, headed, held, line, line_drawn};
+use super::lines::{card, headed, heading, held, line, line_drawn, rule};
 use super::scope;
 use super::veil::veiled;
 use crate::app::App;
@@ -30,9 +30,9 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         .enabled(app.link.is_some())
         .build(look, |app: &mut App, tx: &mut Tx| app.add_secret_store(tx))
         .key("add");
-    let title = text(texts.secret_providers).key("title").font(font::SECTION).color(look.theme.t.foreground);
-    let head = row().key("head").w_full().min_h(24.0).px(16.0).gap(12.0).center_y().justify_between();
-    let head = head.child(title.role("heading")).child(held(look, add));
+    let title = heading(look, texts.secret_providers);
+    let head = row().key("head").w_full().min_h(24.0).px(16.0).gap(8.0).center_y();
+    let head = head.child(title).child(rule(look)).child(held(look, add));
     let rows = match app.secrets.stores.as_deref() {
         None => Vec::new(),
         Some([]) => {

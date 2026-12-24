@@ -9,7 +9,7 @@ use crucible_theme::{font, icons, size};
 use rune::{El, Icon, PointerPress, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{MenuItem, TextInput, context_menu};
 
-use super::lines::{card, headed, line};
+use super::lines::{card, headed, heading, line, rule};
 use super::scope;
 use crate::app::App;
 use crate::emblem::emblem;
@@ -135,13 +135,12 @@ pub fn page(app: &App, look: &Look, high: f32, layer: &mut Vec<El>) -> Vec<El> {
         });
         let project = project.and_then(|it| app.state.projects.get(&it));
         let name = project.map_or(texts.without_project, |it| it.name.as_str()).to_owned();
-        let name =
-            text(name).key("title").font(font::SECTION).color(look.theme.t.foreground).truncate().shrink();
-        let sign = project.map(|it| emblem(app, it, look, 16.0));
+        let name = heading(look, name);
+        let sign = project.map(|it| emblem(app, it, look, 14.0));
         let head = row().key("head").w_full().min_h(28.0).px(16.0).gap(8.0).center_y().children(sign);
         // The search of the settings leads to the first.
         let key = if at == 0 { "archive".to_owned() } else { format!("archive-{at}") };
-        page.push(headed(&key, head.child(name), card(look, rows.collect())));
+        page.push(headed(&key, head.child(name).child(rule(look)), card(look, rows.collect())));
     }
     if count > PORTION * (app.archive.more + 1) {
         let hidden = (count - PORTION * (app.archive.more + 1)).min(PORTION);

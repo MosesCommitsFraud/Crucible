@@ -70,7 +70,6 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Appearance, "interface/rows/thread-details", texts.info),
         (Page::Appearance, "interface/rows/thread-rows", texts.thread_rows),
         (Page::Appearance, "interface/rows/size", texts.size),
-        (Page::Appearance, "interface/rows/effort", texts.effort_display),
         (Page::Appearance, "interface/rows/math", texts.math),
         (Page::Appearance, "interface/rows/more/slides", texts.slides),
         (Page::Appearance, "type/rows/font", texts.font_interface),
@@ -295,15 +294,20 @@ impl App {
 
     pub(super) fn search_settings(&mut self, tx: &mut Tx) {
         self.page_searching = true;
-        tx.focus(SEARCH, false);
+        self.page_list = true;
+        tx.focus_when_shown(SEARCH, false);
     }
 
     /// While the field of the search has the keyboard.
     pub(super) fn settings_search_key(&mut self, key: &KeyEvent, texts: &Texts, tx: &mut Tx) -> bool {
         if key.key == Key::Escape {
-            // Without words it closes the window, as anywhere else in it.
+            // Without words it goes back, as anywhere else in the settings.
             let had_words = !self.page_search.text.is_empty();
             (self.page_search, self.page_hit, self.page_searching) = (TextEdit::new(""), 0, true);
+            // One goes on writing there, though the list below it is another one now.
+            if had_words {
+                tx.focus_when_shown(SEARCH, false);
+            }
             return had_words;
         }
         let found = found(self, texts);

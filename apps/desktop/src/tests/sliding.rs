@@ -37,18 +37,13 @@ fn the_sidebar_is_gone_at_once_unless_it_is_to_slide() {
 }
 
 #[test]
-fn the_effort_can_be_shown_as_bars() {
-    let mut window = Window::new(|app| {
-        *app = scene("new");
-        app.settings.effort_bars = true;
-    });
-    let has = |window: &Window, end: &str| {
-        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(end))
-    };
-    window.rt.update(|app, _| app.setup.effort = Some("high".into()));
-    window.settle();
-    assert!(has(&window, "/effort-trigger/sign") && !has(&window, "/effort-trigger/said"));
-    window.rt.update(|app, _| app.settings.effort_bars = false);
-    window.settle();
-    assert!(has(&window, "/effort-trigger/said"));
+fn a_gauge_shows_the_effort_also_where_there_is_no_room_for_its_name() {
+    for (wide, named) in [(1340.0, true), (780.0, false)] {
+        let mut window = Window::sized((wide, 480.0), |app| *app = scene("harbor-failed"));
+        window.settle();
+        let elements = window.rt.elements();
+        let has = |end: &str| elements.iter().any(|it| !it.exiting && it.path.ends_with(end));
+        assert!(has("/effort-trigger/sign"), "at {wide}");
+        assert_eq!(has("/effort-trigger/said"), named, "at {wide}");
+    }
 }

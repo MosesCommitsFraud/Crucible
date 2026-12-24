@@ -6,7 +6,7 @@ use crucible_theme::{font, icons, size};
 use rune::{El, LiveRegion, TextStyle, Tx, col, row, text};
 use rune_kit::TextInput;
 
-use super::super::lines::{held, line, line_with, put_back, ruled};
+use super::super::lines::{heading, held, line, line_with, put_back, rule, ruled};
 use super::super::veil::veiled;
 use super::{coloring, dot, models, sessions, setup, state, update, variables, version};
 use crate::agents::care::{self, Part, fields};
@@ -23,8 +23,8 @@ pub fn all(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> Ve
     let about = [status(app, account, look), name(app, account, look, layer)];
     let about = about.into_iter().chain(access(app, account, look)).collect();
     let title = |it: &str| {
-        let words = text(it.to_owned()).key("title").font(font::SECTION).color(look.theme.t.foreground);
-        row().key("head").w_full().min_h(28.0).px(16.0).center_y().child(words.wrap())
+        let head = row().key("head").w_full().min_h(28.0).px(16.0).gap(8.0).center_y();
+        head.child(heading(look, it)).child(rule(look))
     };
     let head = head(app, account, look, layer);
     let mut all = vec![section(look, "about", head, about)];
@@ -48,14 +48,14 @@ pub fn all(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> Ve
 /// Rows that belong together, without a card of their own.
 pub fn section(look: &Look, key: &str, head: El, rows: Vec<El>) -> El {
     let rows = col().key("rows").w_full().padding(1.0).children(ruled(look, rows));
-    col().key(key.to_owned()).w_full().gap(10.0).child(head).child(rows)
+    col().key(key.to_owned()).w_full().gap(4.0).child(head).child(rows)
 }
 
 fn head(app: &App, account: &Account, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let sign = row().key("sign").size(20.0, 20.0).center();
     let sign = sign.child(emblem::named_sign(account, t.card, look, size::ICON));
-    let name = text(account.name.clone()).key("title").font(font::SECTION).color(t.foreground).truncate();
+    let name = text(account.name.clone()).key("title").font(font::UI_MEDIUM).color(t.foreground).truncate();
     let id = account.id.clone();
     let changed = account.setup.as_deref().is_some_and(|it| {
         let off = it.off;

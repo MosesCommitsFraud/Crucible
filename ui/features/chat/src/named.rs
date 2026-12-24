@@ -21,6 +21,9 @@ pub(crate) const MODEL: &str = "model:";
 /// A pull request or an issue, as `#12` or `owner/name#12`.
 pub(crate) const NUMBER: &str = "number:";
 
+/// It has no width and is nothing to read out.
+pub(crate) const JOINER: char = '\u{2060}';
+
 /// Who wrote a text, since only the user names files with `@` and skills with `$`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Writer {
@@ -207,13 +210,27 @@ fn in_line(
                 let named = match letter {
                     '@' => is_path(name).then(|| {
                         let short = split_path(name.trim_end_matches(['/', '\\'])).1;
-                        link(short, name)
+                        link(&whole(short), name)
                     }),
                     _ => skills.iter().any(|it| it == name).then(|| link(name, &format!("{SKILL}{name}"))),
                 };
                 if let Some(named) = named {
                     found.push(InputEdit::new(start..at + length, named));
                     at += length;
+                }
+            }
+            // What the menu of the field put in is a link already.
+            '[' if *writer != Writer::Agent => {
+                let rest = &text[at..line.end];
+                let Some((name, target)) = rest.split_once("](") else { continue };
+                let ours = [MACHINE, MODEL, "thread:"].iter().any(|it| target.starts_with(it));
+                if ours && !name.contains(['[', ']']) {
+                    let end = at + name.len();
+                    let kept = whole(name);
+                    if kept != name {
+                        found.push(InputEdit::new(at..end, kept));
+                    }
+                    (at, before) = (end + 1, Some(']'));
                 }
             }
             '#' if numbers => {
@@ -261,6 +278,18 @@ fn numbered(text: &str, line: Range<usize>, at: usize) -> Option<Range<usize>> {
         KINDS.contains(&word.to_lowercase().as_str())
     };
     (digits > 1 || kind()).then(|| at..at + 1 + digits)
+}
+
+/// A name with its words held together. The text around a pill sets a word such as `5.6` apart for languages that
+/// are written from right to left, and a name with only a part of it set apart is not read out.
+fn whole(name: &str) -> String {
+    let mut kept = name.to_owned();
+    if name.contains(char::is_whitespace) {
+        for word in rune::text::ltr_units(name).iter().rev() {
+            kept.insert(word.start, JOINER);
+        }
+    }
+    kept
 }
 
 fn is_path(name: &str) -> bool {
@@ -315,13 +344,26 @@ mod tests {
         assert_eq!(shown("See @src/a.rs, please"), "See [a\\.rs](<src/a.rs>), please");
         assert_eq!(
             shown("@\"my notes/a b.md\" and @src/lib/"),
-            "[a b\\.md](<my notes/a b.md>) and [lib](<src/lib/>)"
+            "[a \u{2060}b\\.md](<my notes/a b.md>) and [lib](<src/lib/>)"
         );
         assert_eq!(shown("$review it for $5"), "[review](<skill:review>) it for $5");
         for same in ["me@example.org", "@someone", "`$review`", "$reviews"] {
             assert_eq!(shown(same), same);
         }
         assert!(names_any("a @b/c", &[], false) && !names_any("a $review", &[], false));
+    }
+
+    #[test]
+    fn a_name_of_several_words_is_kept_whole() {
+        let user = Writer::User(Vec::new());
+        let shown = |it| shown(it, &user, true);
+        assert_eq!(
+            shown("Ask [Opus 5.6](model:a/b) #12"),
+            "Ask [Opus \u{2060}5.6](model:a/b) [\\#12](<number:#12>)"
+        );
+        for same in ["[Hetzner](machine:a)", "[at 5.6 now](https://a.b)", "[Opus 5.6]"] {
+            assert_eq!(shown(same), same);
+        }
     }
 
     #[test]

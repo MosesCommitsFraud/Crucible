@@ -1,7 +1,7 @@
 //! How new worktrees of a project are made ready: agreeing to what the project says, changing it, and what to do
 //! when it fails.
 
-use crucible_kit::{Look, button};
+use crucible_kit::{Look, Sunk, button};
 use crucible_proto::{
     Command, Delivery, FoundSetup, ItemKind, Project, ProjectId, ThreadId, TurnId, WorktreeSetup,
 };
@@ -220,6 +220,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             .on_edit(move |app: &mut App| edited(app, part))
             .on_submit(|app: &mut App, _| app.save_setup())
             .build(&theme.kit)
+            .sunk_line(look)
     };
     let files = TextArea::new(&preparing.copy)
         .label(texts.setup_copy)
@@ -227,7 +228,8 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .auto_grow(2, 6)
         .width(None)
         .on_edit(|app: &mut App| edited(app, |it| &mut it.copy))
-        .build(&theme.kit);
+        .build(&theme.kit)
+        .sunk(look);
     let found = app.setups.get(&preparing.project).and_then(|it| it.found.as_ref());
     let offer = found.filter(|_| preparing.read().is_empty()).map(|found| {
         let (id, setup) = (preparing.project, found.setup.clone());

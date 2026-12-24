@@ -1,6 +1,6 @@
 //! The dialog where the user makes the card with the details of a thread their own.
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_theme::{font, icons, size};
 use rune::{El, Key, KeyEvent, TextEdit, Tx, col, icon, row, spacer, text};
 use rune_kit::{Checkbox, TextInput};
@@ -245,7 +245,13 @@ fn own(app: &App, look: &Look) -> El {
     }
     let field =
         |typed: &TextEdit, label: &'static str, hint: &'static str, edit: fn(&mut App) -> &mut TextEdit| {
-            TextInput::new(typed).label(label).placeholder(hint).width(None).on_edit(edit).build(kit)
+            TextInput::new(typed)
+                .label(label)
+                .placeholder(hint)
+                .width(None)
+                .on_edit(edit)
+                .build(kit)
+                .sunk_line(look)
         };
     let ready = !app.shaping.name.text.trim().is_empty() && !app.shaping.command.text.trim().is_empty();
     let name = field(&app.shaping.name, texts.name, texts.name, |app| &mut app.shaping.name);

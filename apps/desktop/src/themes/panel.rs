@@ -1,7 +1,7 @@
 //! The editor of a theme. It lies over the window like a tool and leaves everything below it usable, so that the
 //! colours can be looked at everywhere.
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_theme::{Role, font, icons, size};
 use rune::{
     Color, Cursor, Drag, El, Key, KeyEvent, LiveRegion, Phase, ScrollSpec, TextEdit, Transition, Tx, col,
@@ -252,7 +252,8 @@ fn named(app: &App, draft: &Draft, look: &Look) -> El {
         })
         .on_change(move |app: &mut App, _| app.name_draft(before))
         .height(LOW)
-        .build(&low(look, 9.0, size::CONTROL_RADIUS));
+        .build(&low(look, 9.0, size::CONTROL_RADIUS))
+        .sunk_line(look);
     beside(look, texts.theme_name, field.key(NAME).w_full()).key("name")
 }
 
@@ -330,7 +331,8 @@ fn heading(draft: &Draft, look: &Look) -> El {
                 empties
             })
             .height(LOW)
-            .build(&low(look, 9.0, size::CONTROL_RADIUS));
+            .build(&low(look, 9.0, size::CONTROL_RADIUS))
+            .sunk_line(look);
         row().key("place").w(0.0).grow(1.0).child(field.key("filter").w_full())
     });
     let on = draft.advanced;

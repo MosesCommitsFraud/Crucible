@@ -1,7 +1,7 @@
 //! The profiles of the browser: each keeps its own cookies and logins. One of them is what new browsers and agents
 //! use.
 
-use crucible_kit::{Button, Kind, Look, Size, Tone, badge, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, Tone, badge};
 use crucible_proto::{BrowserProfile, Cookies, ProfileId};
 use crucible_theme::{font, icons};
 use rune::{El, TextEdit, Tx, col, el, row, text};
@@ -176,9 +176,7 @@ fn field(app: &App, id: ProfileId, name: &str, look: &Look) -> El {
         .build(&look.theme.kit)
         .key("field")
         .w_full()
-        .h(28.0)
-        .fill(ground(look))
-        .border(1.0, look.theme.t.input);
+        .sunk_line(look);
     row().key("held").w_full().child(field).on_focus_within_change(|app: &mut App, within, _: &mut Tx| {
         if !within {
             app.rename_profile();

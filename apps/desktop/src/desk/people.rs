@@ -213,8 +213,8 @@ fn list(app: &App, on: On, facet: PullFacet, look: &Look) -> El {
             .px(8.0)
             .gap(8.0)
             .center_y()
-            .radius(4.0)
-            .hover(t.accent)
+            .radius(size::CONTROL_RADIUS)
+            .hover_fill(look.theme.calm.rest)
             .cursor(Cursor::Pointer)
             .role("option")
             .label(name.clone())
@@ -225,7 +225,7 @@ fn list(app: &App, on: On, facet: PullFacet, look: &Look) -> El {
             .child(spacer())
             .children(tick)
             .on_press(move |app: &mut App| app.take_facet(on, at));
-        if at == line { row.fill(t.accent) } else { row }
+        if at == line { row.fill(look.theme.calm.rest) } else { row }
     });
     col()
         .key("list")

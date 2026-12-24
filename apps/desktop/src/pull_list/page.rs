@@ -236,9 +236,8 @@ fn tools(app: &App, look: &Look, room: f32, shown: &Shown, layer: &mut Vec<El>) 
 fn again(app: &App, look: &Look) -> El {
     let busy = app.pull_list.refreshing;
     let sign = Button::sign(&icons::REFRESH, look.texts.refresh_pulls).kind(Kind::GhostMuted).size(Size::Sm);
-    let sign = sign.enabled(!busy);
-    let sign = sign.build(look, App::refresh_pulls).key("again");
-    if busy { sign.looping(LoopSpec::rotation(1.0)) } else { sign }
+    let sign = sign.turns(busy).enabled(!busy);
+    sign.build(look, App::refresh_pulls).key("again")
 }
 
 /// Whether the page is scrolled, so that the row above it holds what went out of sight.

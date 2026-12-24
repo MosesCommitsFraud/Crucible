@@ -1,7 +1,7 @@
 //! The dialog that adds a computer: its address, and then whatever has to be settled before it is connected.
 
 use crucible_client::ssh::{Trouble, program_for};
-use crucible_kit::{Button, Kind, Look, Size, Texts, working};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, Texts, working};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, LiveRegion, TextEdit, col, row, spacer, text};
 use rune_kit::{Dialog, TextInput};
@@ -116,6 +116,7 @@ fn field(
         })
         .on_submit(|app: &mut App, _| app.look_at_machine())
         .build(&look.theme.kit)
+        .sunk_line(look)
         .key(key);
     let name = text(name.to_owned()).key("name").font(font::SMALL_MEDIUM).color(look.theme.t.foreground);
     col().key(format!("{key}-field")).w_full().gap(6.0).child(name).child(input)

@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, Kind, Look, Segments, Size};
 use crucible_theme::{font, icons};
-use rune::{El, LoopSpec, ScrollSpec, Tx, col, icon, row, text};
+use rune::{El, ScrollSpec, Tx, col, icon, row, text};
 
 use super::{Group, MOST, Part, STEP, Shown, filters, row as rows};
 use crate::app::App;
@@ -82,8 +82,7 @@ fn tools(app: &App, look: &Look, room: f32, shown: &Shown, layer: &mut Vec<El>) 
     };
     let busy = list.refreshing;
     let again = Button::sign(&icons::REFRESH, texts.refresh_issues).kind(Kind::GhostMuted).size(Size::Sm);
-    let again = again.enabled(!busy).build(look, App::refresh_issues).key("again");
-    let again = if busy { again.looping(LoopSpec::rotation(1.0)) } else { again };
+    let again = again.turns(busy).enabled(!busy).build(look, App::refresh_issues).key("again");
     let new = Button::sign(&icons::PLUS, texts.issue_new).kind(Kind::GhostMuted).size(Size::Sm);
     let new = (!app.issue_targets().is_empty()).then(|| new.build(look, App::write_issue).key("new"));
     let parts = [Part::Everyone, Part::Assigned, Part::Authored, Part::Mentioned];

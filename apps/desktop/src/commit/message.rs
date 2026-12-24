@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crucible_kit::{Button, Kind, Look, Size, ground, working};
 use crucible_proto::{Failure, ThreadId, Touched};
 use crucible_theme::{font, size};
-use rune::{Color, Cursor, El, ScrollSpec, Shadow, TextEdit, TextStyle, Tx, col, row, spacer, text};
+use rune::{Color, Cursor, El, ScrollSpec, TextEdit, TextStyle, Tx, col, row, spacer, text};
 use rune_kit::{Checkbox, TextArea};
 
 use super::{Committing, Leaving, Onward, notes};
@@ -316,8 +316,8 @@ pub fn framed(input: El, high: f32, look: &Look) -> El {
         .items_start()
         .radius(size::CONTROL_RADIUS)
         .fill(ground(look))
-        .border(1.0, look.theme.t.input)
-        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() })
+        .border(1.0, look.theme.calm.edge)
+        .focus_within_ring(1.0, -1.0, look.theme.calm.ring)
         // It brings more room above and below its words than there is here.
         .child(input.grow(1.0).my(-3.0))
 }

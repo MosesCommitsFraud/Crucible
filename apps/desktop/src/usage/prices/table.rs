@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crucible_kit::{Button, Kind, Look, Size, Texts, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, Texts};
 use crucible_theme::{font, icons, size};
 use rune::{El, TextStyle, Tx, col, row, text};
 use rune_kit::{Menu, MenuItem, MenuState, Placement, TextInput};
@@ -247,7 +247,14 @@ fn line(it: &Row, wrong: Option<Wrong>, locked: bool, look: &Look) -> El {
         let hint = texts.model_id;
         input(&it.model, (texts.new_model_id, hint), (key, Field::Model), locked, look)
             .key(model_key(key))
-            .border(1.0, if bad.is_some() { t.destructive.alpha(t.destructive.a * 0.36) } else { t.input })
+            .border(
+                1.0,
+                if bad.is_some() {
+                    t.destructive.alpha(t.destructive.a * 0.48)
+                } else {
+                    look.theme.calm.edge
+                },
+            )
     } else {
         let ink = if it.reset { t.muted_foreground } else { t.foreground };
         let name = text(it.name().to_owned()).font(font::SMALL).color(ink).wrap_anywhere();
@@ -338,8 +345,7 @@ fn input(
         .height(30.0)
         .build(&look.theme.kit)
         .radius(size::SMALL_ROW_RADIUS)
-        .fill(ground(look))
-        .border(1.0, look.theme.t.input)
+        .sunk(look)
 }
 
 fn said(wrong: Wrong, texts: &Texts) -> String {

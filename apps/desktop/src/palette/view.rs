@@ -409,7 +409,7 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
             }
         });
     let line = if high { line.min_h(48.0).center_y() } else { line.center_y() };
-    let line = if pointed { line.fill(t.accent) } else { line };
+    let line = if pointed { line.fill(look.theme.calm.rest) } else { line };
     let line = if let End::Tick(on) = item.end { line.checked(on) } else { line };
     if item.off {
         return line.opacity(0.64).disabled(true);

@@ -2,7 +2,7 @@
 //! it, so it is the same for every window.
 
 use crucible_chat::Pace;
-use crucible_kit::{Look, dropdown, field, ground};
+use crucible_kit::{Look, Sunk, dropdown, field};
 use crucible_proto::Terms;
 use crucible_proto::message::Status;
 use crucible_theme::{font, size};
@@ -154,9 +154,8 @@ fn days(app: &App, look: &Look) -> El {
         })
         .build(&look.theme.kit)
         .key("field")
-        .size(WIDE, 28.0)
-        .fill(ground(look))
-        .border(1.0, look.theme.t.input);
+        .w(WIDE)
+        .sunk_line(look);
     line_with(look, texts.settle_days, Some(texts.settle_days_detail), reset)
         .key("days")
         .child(held(look, field))

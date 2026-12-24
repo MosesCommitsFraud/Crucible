@@ -134,7 +134,7 @@ fn search(app: &App, open: bool, look: &Look, layer: &mut Vec<El>) -> El {
         .center_y()
         .radius(size::SMALL_ROW_RADIUS)
         .fill(t.row_hover)
-        .focus_within_ring(1.0, -1.0, t.ring.alpha(t.ring.a * 0.7))
+        .focus_within_ring(1.0, -1.0, look.theme.calm.ring)
         .child(icon(&icons::SEARCH, 14.0).color(quiet(look)).a11y_hidden())
         .child(words.ml(-3.0).grow(1.0).min_w(0.0))
         .children((!app.list.searched.is_empty()).then(|| searches(app, look, layer)))

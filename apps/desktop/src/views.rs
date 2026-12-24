@@ -228,7 +228,7 @@ pub fn dialog<T: Viewed>(app: &App, look: &Look, layer: &mut Vec<El>) {
         .gap(8.0)
         .child(text(texts.view_name).key("label").font(font::UI_MEDIUM).color(t.foreground))
         .child(
-            well(look).key("field").w_full().h(32.0).px(8.0).child(row().grow(1.0).min_w(0.0).child(field)),
+            well(look).key("field").w_full().h(28.0).px(8.0).child(row().grow(1.0).min_w(0.0).child(field)),
         )
         .children(words);
     let back = |app: &mut App| T::views_mut(app).naming = None;

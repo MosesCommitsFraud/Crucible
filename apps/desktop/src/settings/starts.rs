@@ -1,8 +1,8 @@
 //! What new projects and new threads start with.
 
-use crucible_kit::{Look, field_after, ground};
+use crucible_kit::{Look, Sunk, field_after};
 use crucible_proto::{Chosen, Defaults, Mode, Start};
-use crucible_theme::font;
+use crucible_theme::{font, size};
 use rune::{Color, Cursor, El, FocusGroupAxis, Tx, col, icon, row, text};
 use rune_kit::{Placement, Popover, TextInput};
 
@@ -43,9 +43,7 @@ pub fn projects(app: &App, look: &Look) -> El {
         .build(&look.theme.kit)
         .key("folder")
         .w(FOLDER)
-        .h(28.0)
-        .fill(ground(look))
-        .border(1.0, look.theme.t.input);
+        .sunk_line(look);
     // What was typed counts as soon as one is somewhere else.
     let field =
         row().key("field").child(field).on_focus_within_change(|app: &mut App, within, _: &mut Tx| {
@@ -250,6 +248,8 @@ pub fn mode(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .on_close(|app: &mut App| app.popped = None);
     if open {
         let lines = modes::ALL.map(|mode| {
+            let calm = &look.theme.calm;
+            let near = if mode == now { calm.held } else { calm.rest };
             let (name, detail) = modes::mode(mode, texts);
             let name = text(name).font(font::UI_MEDIUM).color(t.foreground).truncate().shrink();
             let detail = text(detail).font(font::SMALL).color(t.muted_foreground).truncate();
@@ -259,16 +259,16 @@ pub fn mode(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .h(HIGH)
                 .px(8.0)
                 .justify_center()
-                .radius(4.0)
-                .fill(if mode == now { t.accent } else { Color::TRANSPARENT })
-                .hover(t.accent)
+                .radius(size::CONTROL_RADIUS)
+                .fill(if mode == now { calm.rest } else { Color::TRANSPARENT })
+                .hover_fill(near)
                 .cursor(Cursor::Pointer)
                 .role("option")
                 .label(modes::mode(mode, texts).0)
                 .a11y_selected(mode == now)
                 .focusable(true)
                 .no_focus_ring()
-                .focus_highlight(t.accent)
+                .focus_highlight(near)
                 .child(row().key("name").h(20.0).gap(6.0).center_y().child(sign(mode)).child(name))
                 .child(detail)
                 .on_press(move |app: &mut App| {

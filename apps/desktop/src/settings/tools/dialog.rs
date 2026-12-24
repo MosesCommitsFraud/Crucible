@@ -1,6 +1,6 @@
 //! The dialog that sets up a server, changes one, or takes one over from an agent.
 
-use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_theme::{font, icons, size};
 use rune::{El, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{Checkbox, SegmentedControl, TextArea, TextInput};
@@ -134,7 +134,7 @@ fn labelled(
     let input = input(edit, (name, hint), said.is_some())
         .on_edit(move |app: &mut App| app.mcp_field(of))
         .on_submit(|app: &mut App, _| app.keep_mcp());
-    let input = drawn(input, key, said.is_some(), look).h(32.0);
+    let input = drawn(input, key, look);
     let input = if held { input.opacity(0.6).inert() } else { input };
     let said = said.map(|it| wrong(it, look));
     col().key(format!("{key}-field")).w_full().gap(6.0).child(label(name, look)).child(input).children(said)
@@ -144,12 +144,12 @@ fn input(edit: &TextEdit, (name, hint): (&str, &str), wrong: bool) -> TextInput 
     TextInput::new(edit).label(name).placeholder(hint).invalid(wrong).width(None)
 }
 
-pub fn drawn(input: TextInput, key: impl Into<String>, wrong: bool, look: &Look) -> El {
+pub fn drawn(input: TextInput, key: impl Into<String>, look: &Look) -> El {
     let t = &look.theme.t;
     let mut kit = look.theme.kit.clone();
     kit.c.text_faint = t.placeholder;
-    let input = input.build(&kit).key(key.into()).w_full().fill(ground(look));
-    if wrong { input } else { input.border(1.0, t.input) }
+    let input = input.build(&kit).key(key.into()).w_full();
+    input.sunk_line(look)
 }
 
 /// The variables of a program or the headers for an address, each with whether it is told again.
@@ -196,7 +196,7 @@ fn value(http: bool, at: usize, known: &Row, said: Option<Wrong>, look: &Look) -
             .on_edit(move |app: &mut App| app.mcp_row(at, of_value))
             .on_submit(|app: &mut App, _| app.keep_mcp());
         let input = if of_value && known.secret { input.secure() } else { input };
-        drawn(input, key, wrong, look).h(28.0)
+        drawn(input, key, look)
     };
     let (named, hint) =
         if http { (texts.mcp_header_name, "Authorization") } else { (texts.mcp_variable_name, "API_KEY") };
@@ -266,7 +266,7 @@ fn client(known: &Client, said: Option<Wrong>, look: &Look) -> El {
         .on_submit(|app: &mut App, _| app.keep_mcp());
     let secret = col().key("mcp-client-secret-field").w_full().gap(6.0);
     let secret = secret.child(label(texts.mcp_client_secret, look));
-    let secret = secret.child(drawn(input, "mcp-client-secret", false, look).h(32.0));
+    let secret = secret.child(drawn(input, "mcp-client-secret", look));
     all.child(labelled(
         look,
         "mcp-client-id",

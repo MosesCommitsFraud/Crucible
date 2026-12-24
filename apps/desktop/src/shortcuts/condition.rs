@@ -97,9 +97,8 @@ pub fn editor(app: &App, draft: &Draft, look: &Look, lists: &mut Vec<El>) -> El 
             well(look)
                 .key("field")
                 .w(0.0)
-                .h(30.0)
+                .h(28.0)
                 .grow(1.0)
-                .focus_within_ring(3.0, 0.0, t.ring.alpha(t.ring.a * 0.24))
                 .child(row().key("text").grow(1.0).min_w(0.0).child(written)),
         )
         .children(unknown);

@@ -1,6 +1,6 @@
 //! The list below a field that one of several things is chosen with.
 
-use crucible_theme::{font, size};
+use crucible_theme::{Calm, font, size};
 use rune::{Color, El, ScrollSpec, Transition, col, row, text};
 use rune_kit::headless::{Select, SelectOptionState};
 
@@ -27,7 +27,7 @@ pub fn pictured(
     picture: impl Fn(usize) -> Option<El> + 'static,
     layer: &mut Vec<El>,
 ) -> El {
-    let (kit, t) = (&look.theme.kit, &look.theme.t);
+    let (kit, t, calm) = (&look.theme.kit, &look.theme.t, look.theme.calm);
     let glass = kit.metrics.popup_backdrop.unwrap_or(rune_kit::PopupBackdrop::NONE);
     let ground = glass.fill.unwrap_or(t.popover.alpha(t.popover.a * glass.fill_alpha));
     let surface = col()
@@ -36,35 +36,41 @@ pub fn pictured(
         .max_h(HIGH)
         .min_h(0.0)
         .shrink()
-        .radius(size::CONTROL_RADIUS)
+        .radius(size::POPUP_RADIUS)
         .border(1.0, t.foreground.alpha(0.10))
         .fill(ground);
     let surface = if glass.sigma > 0.0 { surface.backdrop_blur(glass.sigma) } else { surface };
-    let (on, near, ink) = (t.foreground.alpha(0.08), t.accent, t.foreground);
+    let ink = t.foreground;
     select
         .trigger(field)
         .surface(kit.elevate(surface, &kit.elevation.floating))
         .rows_container(col().key("rows").w_full().padding(PAD).items_stretch())
-        .render_option(move |it| line(&it, picture(it.index), on, near, ink))
+        .render_option(move |it| line(&it, picture(it.index), calm, ink))
         .transition(Transition::opacity())
         .build_with(layer, |rows| {
             col().key("scrolled").w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(rows)
         })
 }
 
-fn line(it: &SelectOptionState<'_>, picture: Option<El>, on: Color, near: Color, ink: Color) -> El {
-    let words = text(it.label.to_owned()).key("label").font(font::UI).color(ink).truncate().shrink();
-    let line =
-        row().h(LINE).px(8.0).center_y().radius(4.0).gap(6.0).children(picture).child(words.a11y_hidden());
+fn line(it: &SelectOptionState<'_>, picture: Option<El>, calm: Calm, ink: Color) -> El {
+    let words = text(it.label.to_owned()).key("label").font(font::LINE).color(ink).truncate().shrink();
+    let line = row()
+        .h(LINE)
+        .px(8.0)
+        .center_y()
+        .radius(size::CONTROL_RADIUS)
+        .gap(8.0)
+        .children(picture)
+        .child(words.a11y_hidden());
     if it.disabled {
         return line.opacity(0.64);
     }
-    let line = if it.highlighted {
-        line.fill(near)
-    } else if it.selected {
-        line.fill(on)
-    } else {
-        line
+    // The chosen one is told apart, also while the keyboard or the pointer is on it.
+    let near = if it.selected { calm.held } else { calm.rest };
+    let line = match (it.highlighted, it.selected) {
+        (true, _) => line.fill(near),
+        (false, true) => line.fill(calm.rest),
+        (false, false) => line,
     };
-    line.no_focus_ring().focus_highlight(near).hover(near)
+    line.no_focus_ring().focus_highlight(if it.selected { calm.rest } else { near }).hover_fill(near)
 }

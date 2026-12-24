@@ -90,7 +90,7 @@ fn filters(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let glass = icon(&icons::SEARCH, size::ICON).color(t.foreground.alpha(0.8)).a11y_hidden();
     let search = well(look)
         .key("search")
-        .h(34.0)
+        .h(28.0)
         .pl(9.0)
         .grow(1.0)
         .min_w(192.0)

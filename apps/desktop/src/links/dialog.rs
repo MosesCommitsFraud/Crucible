@@ -1,6 +1,6 @@
 //! Links a pull request to a thread by its address or its number.
 
-use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_proto::{Command, Failure, LinkKey, LinkedItem, ProjectId, ThreadId};
 use crucible_theme::font;
 use rune::{El, TextEdit, Tx, col, text};
@@ -125,7 +125,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             None => &mut app.list.search,
         })
         .on_submit(|app: &mut App, _: &mut Tx| app.link_written());
-    let input = input.build(&look.theme.kit).key(FIELD).w_full().h(32.0).fill(ground(look));
+    let input = input.build(&look.theme.kit).key(FIELD).w_full().sunk_line(look);
     let found = match meant {
         Meant::Pull(project, number) => repository(app, project).map(|it| format!("{it} #{number}")),
         _ => None,
@@ -144,7 +144,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
     let wrong = wrong.map(|it| {
         text(it).key("wrong").font(font::SMALL).color(t.destructive_foreground).wrap().role("alert")
     });
-    let body = col().w_full().gap(8.0).child(input.border(1.0, t.input)).children(found).children(wrong);
+    let body = col().w_full().gap(8.0).child(input).children(found).children(wrong);
     let back = |app: &mut App| app.links.linking = None;
     let busy = linking.busy.is_some();
     let cancel = Button::new(texts.cancel).kind(Kind::Outline).size(Size::Sm).build(look, back);

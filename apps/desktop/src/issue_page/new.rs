@@ -94,7 +94,7 @@ fn form(app: &App, new: &Creating, look: &Look, layer: &mut Vec<El>) -> El {
         .w_full()
         .gap(12.0)
         .child(top(app, new, look, layer))
-        .child(well(look).key("title").w_full().h(32.0).px(1.0).center_y().child(title.grow(1.0)))
+        .child(well(look).key("title").w_full().h(28.0).px(1.0).center_y().child(title.grow(1.0)))
         .child(description(app, new, look))
         .children(given(app, new, look, layer))
         .children(failed)

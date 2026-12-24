@@ -32,7 +32,7 @@ Stand 23.12.2026. Anlass: Vor dem ersten Release soll Crucible an einigen Stelle
 - Alle mit Bild gibt es nur dunkel. Wer das Fenster hell stellt, bekommt dort das Theme, das für hell gewählt ist.
 - Wer eines der früheren Themes gewählt hatte, bekommt im Dunkeln das mit Bild in derselben Farbe: Grove, Ember und Iris heißen noch so, aus Ocean wird Carina und aus Orchid wird Rose. Im Hellen bekommt er das helle Theme.
 - `tools/scenes.py` macht aus einem Foto das Bild: 768 × 480 Punkte, elf Stufen von Schwarz an in einer oder zwei Farben, geordnet gerastert, nach unten schwarz. Keine Stufe ist heller als der Himmel von Cloudbreaker, damit alles lesbar bleibt. Die Farben sind gedämpft, und was fein und unruhig ist, etwa Sterne, ist schwächer als auf dem Foto.
-- Die Fotos sind gemeinfrei oder unter CC0. Woher jedes kommt, steht in `THIRD_PARTY_NOTICES.md`.
+- Die Fotos sind gemeinfrei oder unter CC0. Woher jedes kommt, steht in `LICENSES.md`.
 - In den Einstellungen steht jedes Theme als kleines Fenster mit seinem Bild: oben „Crucible Hell“ und „Crucible Dunkel“, darunter die mit Bild, zuletzt die eigenen.
 - Ein Klick zeigt das Theme sofort: Ein Fenster, das immer hell ist, wird für ein dunkles Theme dunkel, und umgekehrt. Wer dem System folgt, tut das weiter. Dann sind zwei Karten gewählt, und Sonne und Mond sagen, welche wofür gilt.
 
@@ -80,4 +80,6 @@ Stand 23.12.2026. Anlass: Vor dem ersten Release soll Crucible an einigen Stelle
 
 ## Die Seite über Crucible
 
-**Entschieden:** Sie sieht wieder aus wie vor dem Umbau: oben das Zeichen, der Name, ein Satz und die Version zum Kopieren, darunter die Angaben und die Arbeit anderer.
+**Entschieden:** Sie sieht wieder aus wie vor dem Umbau: oben das Zeichen, der Name, ein Satz und die Version zum Kopieren, darunter die Angaben und die Arbeit anderer. Dort stehen nur Lucide, T3 Code, OpenCode und Blood.
+
+**Abgeleitet:** Was die Lizenzen von Schriften, Zeichen und Bildern sonst verlangen, steht in `LICENSES.md`. Die Datei liegt jedem Paket bei, die App zeigt sie nicht. Eigene Projekte des Autors stehen in keiner der beiden.

@@ -6346,8 +6346,8 @@ fn restoring_the_settings_names_what_goes_and_asks_the_daemon_too() {
         let names = spoken.into_iter().chain(names).collect::<Vec<_>>().join(", ");
         assert!(window.shows(&texts.restore_settings_why.replacen("{}", &names, 1)));
         window.click("/buttons/act");
-        window.until(|app| app.state.terms == Terms::default());
-        assert!(!window.rt.state.has_changed_settings());
+        // Each kind of setting comes back from the daemon by itself.
+        window.until(|app| app.state.terms == Terms::default() && !app.has_changed_settings());
     });
 }
 

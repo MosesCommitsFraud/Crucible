@@ -2,11 +2,12 @@
 
 use crucible_diff::Kinds;
 use crucible_kit::{Button, Kind, Look, Size, spinner};
-use crucible_proto::{Check, Pull, PullState};
+use crucible_proto::{Check, Pull};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, Drag, El, ScrollSpec, TextStyle, Tx, col, row, text};
 use rune_kit::{HoverCard, Placement, Popover};
 
+use super::need::Need;
 use super::order::outcome;
 use super::quick::{Deed, Of, Peek, Place};
 use super::row::check_sign;
@@ -64,10 +65,12 @@ pub fn listing(words: El, of: Of, said: &str, look: &Look) -> El {
 }
 
 /// What can be done at once with the pull request of a line, while Shift is held.
-pub fn deeds(app: &App, of: Of, state: PullState, look: &Look) -> Option<El> {
+pub fn deeds(app: &App, of: Of, pull: &Pull, look: &Look) -> Option<El> {
     let (texts, quick) = (look.texts, &app.pull_list.quick);
-    let (all, busy) = (Deed::all(state), quick.does(of) || quick.sweeps(of));
-    if all.is_empty() || !(quick.held || busy) {
+    let (all, busy) = (Deed::all(pull.state), quick.does(of) || quick.sweeps(of));
+    // The button of the line itself says so then.
+    let own = !quick.held && quick.merges(of) && Need::of(pull) == Some(Need::Merge);
+    if own || all.is_empty() || !(quick.held || busy) {
         return None;
     }
     // A button that cannot be pressed would let go of the pointer that goes over the lines.

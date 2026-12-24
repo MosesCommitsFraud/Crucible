@@ -26,6 +26,7 @@ use crate::way::Board;
 mod beside;
 pub mod filters;
 pub mod hints;
+pub mod need;
 pub mod order;
 pub mod page;
 mod query;

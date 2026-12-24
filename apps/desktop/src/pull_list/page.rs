@@ -297,6 +297,7 @@ fn group(
     let texts = look.texts;
     let kind = group.kind;
     let name = match kind {
+        Why::Needs => Some(texts.needs_you),
         Why::Authored => Some(texts.pulls_authored),
         Why::Asked => Some(texts.review_requested),
         Why::Others if !alone => Some(texts.other_pulls),

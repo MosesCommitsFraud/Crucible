@@ -293,7 +293,7 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "crucible-acp"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "crucible-agent",
@@ -306,7 +306,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-agent"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "crucible-core",
@@ -320,7 +320,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-browser"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "base64",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-chat"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "crucible-core",
  "crucible-kit",
@@ -349,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-claude"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "crucible-agent",
@@ -363,7 +363,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-cli"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "crucible-client",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-client"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "crucible-proto",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-codex"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "crucible-agent",
@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "crucible-proto",
  "serde",
@@ -413,7 +413,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-desktop"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "base64",
@@ -445,7 +445,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-diff"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "crucible-kit",
  "crucible-proto",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-disk"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "fs4",
@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-files"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "crucible-kit",
  "crucible-proto",
@@ -480,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-forge"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64",
  "crucible-git",
@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-git"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "log",
@@ -505,7 +505,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-install"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "crucible-agent",
  "crucible-proto",
@@ -516,7 +516,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-kit"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "crucible-theme",
  "rune",
@@ -525,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-licenses"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "serde",
@@ -536,7 +536,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-muse"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "crucible-acp",
@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-opencode"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "base64",
@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-pi"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "crucible-acp",
@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-proto"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64",
  "serde",
@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-pty"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "portable-pty",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-running"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "listeners",
@@ -607,7 +607,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-setup"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "rune",
  "rune-update",
@@ -615,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-store"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "crucible-core",
  "crucible-proto",
@@ -629,14 +629,14 @@ dependencies = [
 
 [[package]]
 name = "crucible-term"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "alacritty_terminal",
 ]
 
 [[package]]
 name = "crucible-terminal"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "crucible-kit",
  "crucible-proto",
@@ -648,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-theme"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "rune",
  "rune-kit",
@@ -657,7 +657,7 @@ dependencies = [
 
 [[package]]
 name = "crucible-voice"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "cpal",
  "flate2",
@@ -675,7 +675,7 @@ dependencies = [
 
 [[package]]
 name = "crucibled"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "base64",
@@ -3503,7 +3503,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "xtask"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "crucible-disk",

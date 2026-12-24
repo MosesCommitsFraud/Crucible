@@ -37,7 +37,8 @@ class Daemon(turns["Daemon"]):
         return super().even(it, key)
 
     def why(self, it):
-        """The daemon in Rust adds what Windows says, in the language of the system."""
+        """The daemon in Rust adds what Windows says, in the language of the system. And which of the two outputs of a program is read first depends on the time."""
+        it = re.sub(r"^(to the errors \r?\n)(.+\r?\n)$", r"\2\1", it)
         return re.sub(r"(could not delete [^:]*):.*", r"\1", it)
 
     def tree(self, at):

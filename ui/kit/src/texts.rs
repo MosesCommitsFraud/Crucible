@@ -1605,8 +1605,10 @@ texts! {
     skills_in_slash: "Skills im Slash-Menü anzeigen", "Show skills in slash menu";
     skills_in_slash_detail: "Skills auch im /-Befehlsmenü anzeigen. Skills erscheinen immer, wenn du $ tippst.", "Also include skills in the / command menu. Skills always appear when you type $.";
     send: "Nachricht senden", "Submit message";
+    prompt_too_long: "Der Prompt ist {over} Zeichen länger als erlaubt", "The prompt is {over} characters too long";
+    prompt_too_long_detail: "Höchstens {most} Zeichen", "At most {most} characters";
     long_paste: "Großer eingefügter Text als {} angehängt", "Large paste attached as {}";
-    long_paste_detail: "{size} · Mit {keys} bleibt großer eingefügter Text im Text.", "{size} · Use {keys} to keep a large paste inline.";
+    long_paste_detail: "Mit {keys} bleibt er Text", "{keys} keeps it as text";
     drop_to_attach: "Dateien zum Anhängen ablegen", "Drop files to attach";
     branch_drifted: "Branch geändert von", "Branch changed from";
     branch_drifted_help: "Dieser Thread lief zuletzt auf {was}. Beim Senden geht es auf {now} weiter.", "This thread last ran on {was}. Sending will continue on {now}.";
@@ -1793,6 +1795,9 @@ texts! {
     deny: "Ablehnen", "Deny";
     more_approvals: "Weitere Genehmigungsoptionen", "More approval options";
     next_question: "Weiter", "Next";
+    previous_asker: "Vorherige Anfrage", "Previous request";
+    next_asker: "Nächste Anfrage", "Next request";
+    stopping: "Wird gestoppt", "Stopping";
     previous_question: "Vorherige Frage", "Previous question";
     submit_answers: "Senden", "Submit";
     type_answer: "Gib deine Antwort ein", "Type your answer";
@@ -3032,6 +3037,9 @@ texts! {
     stopped_unknown: "Zeitpunkt der Zurücksetzung unbekannt, versuch es später selbst erneut", "Reset time unavailable; retry manually";
     resume_at_reset: "Bei Zurücksetzung fortsetzen", "Resume at reset";
     resume_not: "Automatisches Fortsetzen abbrechen", "Cancel auto-resume";
+    resume_then: "Dann fortsetzen", "Resume then";
+    resume_not_short: "Nicht fortsetzen", "Don't resume";
+    snooze_short: "Zurückstellen", "Snooze";
     resume_now: "Jetzt fortsetzen", "Resume now";
     wake_now: "Jetzt wecken", "Wake now";
     snooze_until_reset: "Bis zur Zurücksetzung zurückstellen", "Snooze until reset";
@@ -3501,6 +3509,7 @@ texts! {
     voice_checking: "Sprachmodell wird geprüft", "Checking voice model";
     voice_starting: "Mikrofon startet…", "Starting…";
     voice_recording: "Aufnahme", "Recording";
+    voice_back: "Zurück zur Aufnahme", "Back to the recording";
     voice_for: "für {}", "for {}";
     voice_for_new: "für einen neuen Thread", "for a new thread";
     voice_transcribing: "Wird transkribiert…", "Transcribing…";
@@ -4655,6 +4664,8 @@ texts! {
     turns_running: ("1 Agent arbeitet", "{n} Agenten arbeiten"), ("1 agent at work", "{n} agents at work");
     commits_latest: ("Der letzte Commit", "Die letzten {n} Commits"), ("Showing latest commit", "Showing latest {n} commits");
     commits_along: ("1 Commit", "{n} Commits"), ("1 commit", "{n} commits");
+    messages_wait: ("1 Nachricht wartet", "{n} Nachrichten warten"), ("1 message waits", "{n} messages wait");
+    show_agents_all: ("1 Agent", "Alle {n} Agenten"), ("1 agent", "All {n} agents");
     files_along: ("1 Datei geändert", "{n} Dateien geändert"), ("1 file changed", "{n} files changed");
     files_more: ("und 1 weitere", "und {n} weitere"), ("and 1 more", "and {n} more");
     terminals_run: ("1 Terminal-Prozess läuft", "{n} Terminal-Prozesse laufen"), ("1 terminal process running", "{n} terminal processes running");

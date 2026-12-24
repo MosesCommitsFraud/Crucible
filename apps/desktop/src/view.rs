@@ -197,6 +197,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let calm = cx.is_reduced_motion();
     let pane = settings::pane(app, &look, (room, cx.window_size().1), (lights, buttons), calm, &mut layer);
     let card = card.children(pane);
+    app.talks.set(app.talks.get() && stands != tabs::Place::Alone && app.breakage.is_none());
+    // The settings take all presses in the card, so it stands above that.
+    layer.extend(crate::voice::far_pill(app, &look, room, cx.window_size()));
     let bar = if lights > 0.0 || buttons > 0.0 { look.bar } else { 0.0 };
     crate::cite::tools(app, &look, cx, &mut layer);
     crate::cite::comment::view(app, &look, cx, &mut layer);
@@ -310,6 +313,7 @@ fn chat(
     let width = if column { info::lane(wide, look.chat, look.info) } else { wide };
     let page = page(app, look, width, layer);
     let talks = page.is_none();
+    app.talks.set(talks && app.page.is_none());
     let body = page.unwrap_or_else(|| main(app, look, width, rest, layer));
     let head = header(app, look, lights, buttons, layer);
     let body = if column {
@@ -418,17 +422,12 @@ fn main(app: &App, look: &Look, width: f32, high: f32, layer: &mut Vec<El>) -> E
                 tx.live_only();
             }
         });
+        let around = Around { before: moved(app, look), after };
+        let talk = transcript(&app.chat, look, app.now, width, CHAT, around);
         let body = col().key("main").w_full().grow(1.0).min_h(0.0);
         return body
             .children(find_bar(&app.chat, look, CHAT))
-            .child(transcript(
-                &app.chat,
-                look,
-                app.now,
-                width,
-                CHAT,
-                Around { before: moved(app, look), after },
-            ))
+            .child(if app.lands_at_once() { talk.instant_changes() } else { talk })
             .child(dock)
             .children(minimap(&app.chat, look, width, CHAT));
     }

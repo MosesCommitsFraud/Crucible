@@ -39,7 +39,8 @@ pub fn transcript<S: 'static>(
     access: Access<S>,
     Around { before, after }: Around<S>,
 ) -> El {
-    let at_end = scroll_to_end(chat, look);
+    // The pill of the window leads there too.
+    let at_end = if access.says_status { scroll_to_end(chat, look) } else { None };
     let look = look.clone();
     let (read, write) = (access.read, access.write);
     let wide = (room - 2.0 * GUTTER).min(look.chat);

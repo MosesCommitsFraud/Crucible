@@ -22,6 +22,15 @@ pub struct Todo<'a> {
     pub text: &'a str,
 }
 
+/// What a turn did to files, as far as its tools say so.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Changed<'a> {
+    /// Each once, as the tools call them.
+    pub files: Vec<&'a str>,
+    pub added: usize,
+    pub removed: usize,
+}
+
 /// A subagent of the last turn.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Agent<'a> {
@@ -51,6 +60,38 @@ impl Chat {
         items.into_iter().flat_map(|it| it.iter().rev()).filter_map(|it| match &it.kind {
             ItemKind::Tool(tool) if tool.class == ToolClass::Edit && tool.state == ToolState::Done => {
                 Some(tool.title.as_str())
+            }
+            _ => None,
+        })
+    }
+
+    /// The same for one turn, with how many lines that were.
+    pub fn changed_in(&self, turn: TurnId) -> Changed<'_> {
+        let mut changed = Changed::default();
+        // Those of a turn stand together, and the last one is asked for most.
+        let items =
+            self.items().iter().rev().skip_while(|it| it.turn != turn).take_while(|it| it.turn == turn);
+        for item in items {
+            let ItemKind::Tool(tool) = &item.kind else { continue };
+            if tool.class != ToolClass::Edit || tool.state != ToolState::Done {
+                continue;
+            }
+            if !changed.files.contains(&tool.title.as_str()) {
+                changed.files.push(&tool.title);
+            }
+            for file in self.diff(item.id).files() {
+                changed.added += file.additions();
+                changed.removed += file.deletions();
+            }
+        }
+        changed
+    }
+
+    /// What the shell runs right now.
+    pub fn running_command(&self) -> Option<&str> {
+        self.items().iter().rev().find_map(|it| match &it.kind {
+            ItemKind::Tool(tool) if tool.class == ToolClass::Command && tool.state == ToolState::Running => {
+                Some(tool.input["command"].as_str().unwrap_or(&tool.title))
             }
             _ => None,
         })

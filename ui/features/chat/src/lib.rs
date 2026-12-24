@@ -43,7 +43,7 @@ pub use message::sender::{TALLEST, sender_line, sender_name, sent_by_crucible};
 pub use minimap::{minimap, opening};
 pub use pace::Pace;
 pub use page::{Page, PagePart, page};
-pub use progress::{Agent, Mark, Todo};
+pub use progress::{Agent, Changed, Mark, Todo};
 pub use prose::{Logo, prose};
 pub use rows::Calls;
 use rows::Row;
@@ -281,6 +281,11 @@ impl Chat {
             self.refresh(item);
         }
         true
+    }
+
+    /// Whether the end of the conversation is out of sight.
+    pub fn is_far(&self) -> bool {
+        self.far
     }
 
     /// Whether a turn is under way.

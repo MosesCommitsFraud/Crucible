@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 mod draw;
 mod works;
 
-pub use draw::{BARS, button, pill, why, wide};
+pub use draw::{BARS, button, far_pill, pill, why, wide};
 pub use works::Real;
 
 use crate::app::App;

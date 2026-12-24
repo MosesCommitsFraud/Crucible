@@ -22,7 +22,7 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
 - Die Zeilen der Liste wachsen mit dem Fenster (32 bis 44 Punkt), damit sie seine Höhe füllt und nicht oben in der Ecke hängt.
 - Bei Themes mit Bild haben die Einstellungen denselben klaren Grund wie die Thread-Liste daneben, ohne Milchglas (**vom Nutzer gewünscht**, 24.12.2026). Der Chat dahinter ist solange nicht zu sehen.
 - Ein X zum Schließen gibt es nicht (**vom Nutzer gewünscht**, 24.12.2026). Hinaus führen Esc, das Zahnrad und jeder Thread.
-- Was zum Chat gehört, auch die Pille über dem Eingabefeld, liegt nie über den Einstellungen (**vom Nutzer gewünscht**, 24.12.2026). Dass der Daemon nicht erreichbar ist, steht im Chat und unten in der Thread-Liste, und nur bis er wieder antwortet.
+- Was zum Chat gehört, auch die Pille über dem Eingabefeld, liegt nie über den Einstellungen (**vom Nutzer gewünscht**, 24.12.2026). Einzige Ausnahme ist eine laufende Aufnahme: Ihre Linie steht unten in der Mitte, weil sonst nichts sagt, dass das Mikrofon an ist. Dass der Daemon nicht erreichbar ist, steht im Chat und unten in der Thread-Liste, und nur bis er wieder antwortet.
 - Kann eine Version etwas aus `window.json` nicht lesen, gilt nur dafür wieder der Anfangswert. Alles andere bleibt, und die alte Datei liegt als `window.json.unreadable` daneben.
 - Bliebe weniger als 560 Punkt, weicht die Thread-Liste, solange die Einstellungen offen sind. Ihr Knopf bringt sie zurück und schließt die Einstellungen.
 - Die Liste der Seiten ist nach Art geordnet. Etwas Abstand trennt die Arten, ein Wort darüber braucht es nicht:

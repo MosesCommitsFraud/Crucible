@@ -5,6 +5,11 @@ use rune::{Key, KeyEvent, Mods, PointerPress, Tx};
 use super::{Window, git, scene, texts, with_daemon};
 use crate::choice::Of;
 
+/// Another branch cannot be chosen for it.
+fn says_worktree(window: &Window) -> bool {
+    window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/shared-branch"))
+}
+
 #[test]
 fn a_new_thread_goes_on_in_the_worktree_that_was_worked_in_last() {
     with_daemon(|profile| {
@@ -20,12 +25,12 @@ fn a_new_thread_goes_on_in_the_worktree_that_was_worked_in_last() {
 
         window.rt.update(|app, _| app.new_thread(None));
         window.settle();
-        assert!(!window.shows(texts().current_worktree));
+        assert!(!says_worktree(&window));
         window.click("/workspace-menu-trigger");
         window.settle();
         window.click("/previous-worktree");
         window.settle();
-        assert!(window.shows(texts().current_worktree));
+        assert!(says_worktree(&window));
         window.send("say two");
         window.until(|app| app.chat.asked().len() == 1 && !app.chat.working());
         let second = window.rt.state.thread().unwrap().clone();

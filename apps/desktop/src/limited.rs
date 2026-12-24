@@ -5,7 +5,7 @@ use crucible_proto::{Command, ThreadId, Time, TurnId};
 use crucible_theme::icons;
 
 use crate::app::App;
-use crate::banner::{Note, Rank, act};
+use crate::banner::{Note, Rank, choice};
 
 /// The limit that stopped the open thread.
 struct Stop {
@@ -57,17 +57,23 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
     if let Some((resets, resumes)) = again.filter(|_| !waits && !settled) {
         let over = resets <= now;
         let said = match (resumes, over) {
-            (true, false) => texts.resume_not,
-            (false, false) => texts.resume_at_reset,
+            (true, false) => (texts.resume_not_short, texts.resume_not),
+            (false, false) => (texts.resume_then, texts.resume_at_reset),
             // Then the only thing left to do is to go on.
-            (_, true) => texts.resume_now,
+            (_, true) => (texts.resume_now, texts.resume_now),
         };
-        acts.push(act(look, "resume", said).on_press(move |app: &mut App| {
+        // To stop it from going on is not what most want here.
+        let main = !resumes || over;
+        acts.push(choice(look, "resume", said.0, said.1, main).on_press(move |app: &mut App| {
             app.run(Command::Resume { thread, turn, resumes: over || !resumes });
         }));
         if !over {
-            let said = if away { texts.wake_now } else { texts.snooze_until_reset };
-            acts.push(act(look, "snooze", said).on_press(move |app: &mut App| {
+            let said = if away {
+                (texts.wake_now, texts.wake_now)
+            } else {
+                (texts.snooze_short, texts.snooze_until_reset)
+            };
+            acts.push(choice(look, "snooze", said.0, said.1, false).on_press(move |app: &mut App| {
                 app.run(Command::Snooze { thread, until: (!away).then_some(resets) });
             }));
         }

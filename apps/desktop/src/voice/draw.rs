@@ -17,6 +17,8 @@ pub const BARS: usize = 49;
 const APART: f32 = 4.0;
 const THICK: f32 = 2.0;
 const HIGH: f32 = 22.0;
+/// The room below it on a page without a field. The top belongs to what the page can do.
+const BELOW: f32 = 28.0;
 /// How high the microphone is on the ground it shares with the button to send.
 const SIDE: f32 = size::SEND - 4.0;
 /// The share of the line at each end where it fades.
@@ -99,6 +101,58 @@ pub fn pill(app: &App, look: &Look) -> Option<El> {
             .on_press(App::go_where_dictated),
         None => inside,
     })
+}
+
+/// The same on a page without a field, `wide` at the right of the window, where nothing else would say that somebody
+/// listens. It leads back to where the words will be, and its end stops it.
+pub fn far_pill(app: &App, look: &Look, wide: f32, (all, high): (f32, f32)) -> Option<El> {
+    if app.talks.get() || !app.voice.busy() {
+        return None;
+    }
+    let (t, texts) = (&look.theme.t, look.texts);
+    let says = app.dictates_for(texts).unwrap_or_else(|| texts.voice_back.to_owned());
+    let back = row()
+        .key("whose")
+        .min_w(0.0)
+        .radius(crate::pill::HIGH / 2.0)
+        .hover(t.foreground.alpha(0.06))
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(says.clone())
+        .help(says)
+        .focusable(true)
+        .focus_ring(2.0, -2.0, look.focus)
+        .child(heard(app, look))
+        .on_press(App::go_where_dictated);
+    let stops = matches!(app.voice.stage, Stage::Starting | Stage::Recording { .. });
+    let stop = stops.then(|| {
+        row()
+            .key("stop")
+            .size(26.0, 26.0)
+            .mr(2.0)
+            .center()
+            .radius(13.0)
+            .fill(t.foreground.alpha(0.08))
+            .hover(t.foreground.alpha(0.08))
+            .cursor(Cursor::Pointer)
+            .role("button")
+            .label(texts.voice_stop)
+            .help(texts.voice_stop)
+            .focusable(true)
+            .focus_ring(2.0, -1.0, look.focus)
+            .child(el().size(8.0, 8.0).radius(1.5).fill(t.destructive))
+            .on_press(|app: &mut App, tx: &mut Tx| app.press_voice(tx))
+    });
+    let pill = crate::pill::surface(look).key("voice-pill").max_w(wide - 32.0);
+    let pill = pill.child(row().key("line").min_w(0.0).center_y().child(back).children(stop));
+    Some(
+        row()
+            .key("voice-far")
+            .absolute(all - wide, high - crate::pill::HIGH - BELOW)
+            .w(wide)
+            .justify_center()
+            .child(pill),
+    )
 }
 
 /// How loud it is says all there is to say. Once somebody has spoken, the line stays as it was until the words take

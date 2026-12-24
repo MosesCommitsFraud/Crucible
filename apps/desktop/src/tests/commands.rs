@@ -59,7 +59,7 @@ fn a_new_thread_begins_where_another_one_works() {
     choose(&mut window, &name);
     let app = &window.rt.state;
     assert_eq!((app.open, app.shared_tree().map(|it| it.id)), (None, Some(of.id)));
-    assert!(window.shows(texts().current_worktree));
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/where/shared-branch")));
 }
 
 #[test]

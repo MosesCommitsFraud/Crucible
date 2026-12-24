@@ -8,7 +8,7 @@ use rune_kit::{Placement, Popover};
 
 use crate::app::App;
 use crate::choice::{Of, choice, on_server};
-use crate::strip::{fixed, own_branch, quiet};
+use crate::strip::{beside, fixed, own_branch, quiet};
 
 impl App {
     /// The branch a new thread starts from.
@@ -165,12 +165,15 @@ pub fn has_choice(app: &App) -> bool {
     app.origin.is_none() && app.repository().is_some()
 }
 
-pub fn folder(app: &App, look: &Look, short: bool, layer: &mut Vec<El>) -> Option<El> {
+/// Its sign says enough here, and more of it on hover.
+pub fn folder(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let texts = look.texts;
     if let Some(thread) = app.thread().filter(|_| has_choice(app)) {
         let glyph = if thread.branch.is_some() { &icons::FOLDER_GIT } else { &icons::FOLDER };
         let said = folder_words(app, look);
-        return Some(fixed(glyph, &said, short, look).key("workspace").help(thread.workdir.clone()));
+        return Some(
+            fixed(glyph, &said, true, look).key("workspace").help(format!("{said}\n{}", thread.workdir)),
+        );
     }
     if app.open.is_none() && app.origin.is_some() {
         return Some(earlier(look));
@@ -179,7 +182,7 @@ pub fn folder(app: &App, look: &Look, short: bool, layer: &mut Vec<El>) -> Optio
         return None;
     }
     let said = folder_words(app, look);
-    let trigger = quiet(now(app), &said, short, look)
+    let trigger = quiet(now(app), &said, true, look)
         .label(texts.workspace)
         .description(said.clone())
         .help(said)
@@ -327,9 +330,9 @@ pub fn branch(app: &App, look: &Look, short: bool, layer: &mut Vec<El>) -> Optio
     }
     if app.shared_tree().is_some() {
         // Another one there would be another one for its threads too.
-        return Some(fixed(&icons::GIT_BRANCH, &said, short, look).key("shared-branch").help(said));
+        return Some(beside(&said, short, look, fixed).key("shared-branch").help(said));
     }
-    let trigger = quiet(&icons::GIT_BRANCH, &said, short, look)
+    let trigger = beside(&said, short, look, quiet)
         .label(look.texts.branch_is.replace("{}", &said))
         .help(said)
         .role("combobox");

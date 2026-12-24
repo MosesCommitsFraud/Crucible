@@ -74,12 +74,12 @@ fn the_list_of_what_was_put_aside_is_used_by_keys() {
     assert!(!window.rt.state.stash_open());
 
     // Escape closes only the list, and so does writing.
-    window.click_text(texts().stash);
+    window.click("/foot/stash");
     window.settle();
     assert!(window.rt.state.stash_open());
     window.press(Key::Escape);
     assert!(!window.rt.state.stash_open());
-    window.click_text(texts().stash);
+    window.click("/foot/stash");
     writes(&mut window, "!");
     window.settle();
     assert!(!window.rt.state.stash_open());

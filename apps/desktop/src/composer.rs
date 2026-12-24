@@ -2,20 +2,19 @@
 
 use crucible_files::Dragged;
 use crucible_kit::{Button, KeepsFocus, Kind, Link, Look, Place, Size, Texts};
-use crucible_proto::{Delivery, RequestKind};
+use crucible_proto::{Delivery, RequestKind, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, Cursor, DragPayload, El, Icon, Key, KeyEvent, Mods, PayloadHover, PointerEvent, Shadow, Spring,
-    Tx, auto_grow, col, el, icon, row, text,
+    Color, Cursor, DragPayload, El, Icon, Key, KeyEvent, Mods, PayloadHover, PointerEvent, Shadow, Tx,
+    auto_grow, col, el, icon, row, text,
 };
 
 use crate::app::App;
 use crate::attach::{attached, blind};
 use crate::dragged::takes_threads;
 use crate::field::chips;
-use crate::pill::pill;
 use crate::shortcuts::Shortcut;
-use crate::{compact, field, menus, pasted, reply, stash, strip, voice};
+use crate::{compact, field, menus, pasted, pill, reply, stash, strip, voice};
 
 const FIELD: &str = "composer-field";
 /// Held while the button to send is pressed, it does what it else does not.
@@ -46,7 +45,7 @@ pub fn composer(app: &App, look: &Look, (width, high): (f32, f32), layer: &mut V
     } else {
         // What stands together shares a ground.
         let ground = look.theme.t.foreground.alpha(0.07);
-        let trail = if shares(app) { trail.padding(INSET).radius(ROUND).fill(ground) } else { trail };
+        let trail = if shares(app) { trail.padding(INSET).radius(ROUND + INSET).fill(ground) } else { trail };
         trail.child(controls(app, look))
     };
     let chips = row().key("chips").w(0.0).grow(1.0).h(size::SEND).scroll_x().scroll_edge_fade(20.0).child(
@@ -75,7 +74,7 @@ pub fn composer(app: &App, look: &Look, (width, high): (f32, f32), layer: &mut V
     };
     let field =
         takes_threads(face(look, app.dropping || app.mentioning || app.list.naming)).key(FIELD).child(field);
-    let room = pill(app, look, FIELD, (wide, high), layer);
+    let room = pill::pill(app, look, FIELD, (wide, high), layer);
     let menu = menus::card(app, look, FIELD, wide).or_else(|| stash::card(app, look, FIELD, wide));
     // A menu stands on it, and both look like one.
     let round = size::MESSAGE_RADIUS;
@@ -98,11 +97,9 @@ pub fn composer(app: &App, look: &Look, (width, high): (f32, f32), layer: &mut V
             }
         })
         // The pill lies above everything. Its room is here, so that it covers nothing that is said.
-        .child(col().key("pill-room").w_full().animated_height(room, GROWS))
+        .child(col().key("pill-room").w_full().animated_height(room, pill::GROWS))
         .child(tray)
 }
-
-const GROWS: Spring = Spring::new(0.25, 0.0);
 
 /// Whether what is written has room in one line with everything beside it.
 fn fits(app: &App, look: &Look, room: f32) -> bool {
@@ -265,7 +262,7 @@ fn controls(app: &App, look: &Look) -> El {
         return place.child(send(look, side, says, true, |app: &mut App| app.send()));
     }
     if working && !can {
-        return place.child(stop(look, side, |app: &mut App| app.stop()));
+        return place.child(own_stop(app, look, side));
     }
     let asleep = app.elsewhere().and_then(App::wakeable).is_some();
     let compacts = app.compactable().filter(|_| app.compacts_first());
@@ -356,8 +353,19 @@ fn answers(app: &App, look: &Look) -> El {
     } else {
         next.disabled(true).cursor(Cursor::Default).opacity(0.64)
     };
-    let stop = app.chat.working().then(|| stop(look, size::STEP, |app: &mut App| app.stop()));
+    let stop = app.chat.working().then(|| own_stop(app, look, size::STEP));
     row().key("controls").gap(6.0).center_y().children(before).child(next).children(stop)
+}
+
+/// The one for the open thread. It was pressed already while the turn comes to its end.
+fn own_stop(app: &App, look: &Look, side: f32) -> El {
+    let stops = app.chat.last_turn().is_some_and(|it| it.state == TurnState::Stopping);
+    let button = stop(look, side, |app: &mut App| app.stop());
+    if !stops {
+        return button;
+    }
+    let says = look.texts.stopping;
+    button.label(says).help(says).disabled(true).cursor(Cursor::Default).opacity(0.5)
 }
 
 pub fn stop(look: &Look, side: f32, act: impl Fn(&mut App) + 'static) -> El {
@@ -368,24 +376,10 @@ pub fn stop(look: &Look, side: f32, act: impl Fn(&mut App) + 'static) -> El {
 
 /// The one button of the field. Without a `fill` it cannot be pressed.
 fn round(label: &str, side: f32, fill: Option<Color>, sign: El) -> El {
-    let face = row()
-        .size(side, side)
-        .center()
-        .radius(ROUND - (size::SEND - side) / 2.0)
-        .role("button")
-        .label(label)
-        .help(label)
-        .child(sign);
+    let face =
+        row().size(side, side).center().radius(ROUND).role("button").label(label).help(label).child(sign);
     let Some(fill) = fill else { return face.disabled(true).cursor(Cursor::Default) };
-    let light = Shadow { y: 1.0, color: Color::WHITE.alpha(0.16), inset: true, ..Shadow::default() };
-    let below = Shadow { y: 1.0, blur: 2.0, color: fill.alpha(0.24), ..Shadow::default() };
-    face.fill(fill)
-        .hover(Color::WHITE.alpha(0.10))
-        .press_scale(0.96)
-        .box_shadow(light)
-        .box_shadow(below)
-        .focusable(true)
-        .cursor(Cursor::Pointer)
+    face.fill(fill).hover(Color::WHITE.alpha(0.10)).press_scale(0.96).focusable(true).cursor(Cursor::Pointer)
 }
 
 /// How a button beside the model looks: quiet until the pointer is on it.

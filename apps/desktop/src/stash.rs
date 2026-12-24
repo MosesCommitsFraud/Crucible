@@ -1,9 +1,11 @@
 //! Drafts put aside for later. They belong to no thread, so one can be taken up anywhere.
 
+use std::time::Duration;
+
 use crucible_kit::{KeepsFocus, Kind, Look, Size};
 use crucible_proto::{Attachment, Reason, ThreadId, Time};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{Cursor, El, Icon, Key, KeyEvent, ScrollSpec, Spring, Tx, col, el, icon, row, text};
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
@@ -18,6 +20,8 @@ const LINE: f32 = size::TARGET;
 const HEIGHT: f32 = 384.0;
 /// So many images of a draft are shown in its line.
 const IMAGES: usize = 3;
+/// So long its sign is lit once something has come, in milliseconds.
+const LIT: Time = 700;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -36,6 +40,8 @@ pub struct Stash {
     /// The thread and the draft it was opened over. It closes once either is another.
     open: Option<(Option<ThreadId>, String)>,
     pointed: usize,
+    /// Until when its sign is lit, as something has just come.
+    pub lit: Option<Time>,
 }
 
 impl App {
@@ -80,7 +86,10 @@ impl App {
         }
         let away = self.elsewhere().map(|it| it.address.to_string());
         let place = away.filter(|_| !files.is_empty());
-        self.stash.kept.insert(0, Stashed { text, files, place, at: (self.clock)() });
+        let now = (self.clock)();
+        self.stash.kept.insert(0, Stashed { text, files, place, at: now });
+        self.stash.lit = Some(now + LIT);
+        tx.wake_after(Duration::from_millis(LIT));
         self.stash.open = None;
         self.recalled = None;
         self.attached.remove(&self.open);
@@ -115,6 +124,14 @@ impl App {
             self.add(self.open, file);
         }
         self.write(tx);
+    }
+
+    /// Says whether its sign goes back to how it always is.
+    pub fn keep_stash(&mut self, now: Time, tx: &mut Tx) -> bool {
+        if let Some(until) = self.stash.lit.filter(|it| *it > now) {
+            tx.wake_after(Duration::from_millis(until - now));
+        }
+        self.stash.lit.take_if(|it| *it <= now).is_some()
     }
 
     fn drop_stashed(&mut self, at: usize) {
@@ -157,30 +174,34 @@ fn line_key(at: usize) -> String {
     format!("stashed-{at}")
 }
 
-/// What reaches out from behind the field at its right as long as there is something.
+/// At the right end of the pill as long as there is something. How many there are says it.
 pub fn badge(app: &App, look: &Look) -> Option<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     let count = app.stash.kept.len();
-    let open = app.stash_open();
-    let ink = if open { t.foreground } else { t.muted_foreground };
+    let lit = app.stash.lit.is_some();
+    let ink = if lit { t.foreground } else { t.muted_foreground };
+    let says = texts.open_stash.replace("{}", &count.to_string());
     (count > 0).then(|| {
         row()
             .key("stash")
             .h(crate::pill::HIGH)
-            .px(5.0)
+            .px(12.0)
+            .gap(4.0)
             .center_y()
             .radius(crate::pill::HIGH / 2.0)
             .role("button")
-            .label(texts.open_stash.replace("{}", &count.to_string()))
-            .expanded(open)
+            .label(says.clone())
+            .help(says)
+            .expanded(app.stash_open())
+            .fill(t.foreground.alpha(if lit { 0.12 } else { 0.0 }))
+            .motion(Spring::new(0.4, 0.0))
             .hover(t.foreground.alpha(0.05))
             .cursor(Cursor::Pointer)
             .focusable(true)
+            .focus_ring(2.0, -2.0, look.focus)
             .keeps_focus()
-            .child(sign(&icons::BOOKMARK, look))
-            .gap(4.0)
-            .child(text(texts.stash).key("name").font(font::SMALL).color(ink))
-            .child(number(count, look))
+            .child(icon(&icons::BOOKMARK, 12.0).key("sign").color(ink).a11y_hidden())
+            .child(text(count.to_string()).key("count").font(font::even(font::TINY_MEDIUM)).color(ink))
             .on_press(|app: &mut App, tx: &mut Tx| {
                 app.toggle_stash();
                 app.write(tx);

@@ -12,7 +12,9 @@ use crate::{emblem, issue_list, pull};
 /// How much of the list shows without scrolling.
 const HEIGHT: f32 = 288.0;
 const PAD: f32 = 6.0;
-const LINE: f32 = 28.0;
+const LINE: f32 = 32.0;
+/// From the edge of a line to what is on it, and between that.
+const EDGE: f32 = 10.0;
 
 pub fn line_key(line: usize) -> String {
     format!("offer-{line}")
@@ -168,24 +170,40 @@ fn line(app: &App, look: &Look, sign: Sign, offer: Offer, at: usize, (pointed, w
         Offer::File(path) | Offer::Folder(path) => path.clone(),
         _ => name.clone(),
     };
-    let before = (!before.is_empty())
-        .then(|| text(before).key("kind").font(font::SMALL_MEDIUM).color(t.muted_foreground));
+    let before_wide = rune::text::measure(before, &[], font::LINE, None).0;
+    let before =
+        (!before.is_empty()).then(|| text(before).key("kind").font(font::LINE).color(t.muted_foreground));
+    let badge_wide = badge.as_ref().map_or(0.0, |it: &(El, f32)| it.1 + EDGE);
+    let shown_name = name.clone();
     let said = text(name)
         .key("name")
-        .font(font::SMALL_MEDIUM)
+        .font(font::LINE_MEDIUM)
         .color(if waits { t.muted_foreground } else { t.foreground })
         .truncate();
-    let named = row().key("named").max_w((width - 2.0 * PAD) * 0.45).children(before).child(said);
-    let detail =
-        text(detail).key("detail").font(font::SMALL).color(t.muted_foreground).truncate().w(0.0).grow(1.0);
+    let inner = width - 2.0 * PAD;
+    let wide = |it: &str, style| rune::text::measure(it, &[], style, None).0;
+    // What does not fit beside the name of the one that is marked gets two lines below it.
+    let taken = 2.0 * EDGE + if picture.is_some() { size::ICON + EDGE } else { 0.0 } + badge_wide + EDGE;
+    let beside = inner - taken - (before_wide + wide(&shown_name, font::LINE_MEDIUM)).min(inner * 0.45);
+    let opens = pointed && !detail.is_empty() && wide(&detail, font::SMALL) > beside;
+    let named = row().key("named").children(before).child(said);
+    let detail = text(detail).key("detail").font(font::SMALL).color(t.muted_foreground);
+    let words = if opens {
+        let words = col().key("words").w(0.0).grow(1.0).child(named.w_full());
+        words.child(detail.wrap().wrap_anywhere().max_lines(2).w_full())
+    } else {
+        let words = row().key("words").w(0.0).grow(1.0).gap(EDGE).center_y();
+        words.child(named.max_w(inner * 0.45)).child(detail.truncate().w(0.0).grow(1.0))
+    };
     let line = row()
         .key(line_key(at))
         .w_full()
-        .h(if badge.is_some() { LINE + 2.0 } else { LINE })
-        .px(8.0)
-        .gap(8.0)
+        .min_h(LINE)
+        .px(EDGE)
+        .py(if opens { 7.0 } else { 0.0 })
+        .gap(EDGE)
         .center_y()
-        .radius(size::CONTROL_RADIUS)
+        .radius(size::CARD_RADIUS)
         .cursor(Cursor::Pointer)
         .role("option")
         .label(label)
@@ -197,15 +215,14 @@ fn line(app: &App, look: &Look, sign: Sign, offer: Offer, at: usize, (pointed, w
             }
         })
         .children(picture)
-        .child(named)
-        .child(detail)
-        .children(badge)
+        .child(words)
+        .children(badge.map(|it| it.0))
         .on_press(move |app: &mut App, tx: &mut Tx| app.take_offer(&offer, tx));
     if pointed { line.fill(look.theme.calm.rest) } else { line }
 }
 
-/// Whose skill it is. `whole` says so without the list around it.
-fn whose(look: &Look, source: SkillSource, whole: bool) -> El {
+/// Whose skill it is, and how wide that is. `whole` says so without the list around it.
+fn whose(look: &Look, source: SkillSource, whole: bool) -> (El, f32) {
     let (t, texts) = (&look.theme.t, look.texts);
     let (glyph, short, long): (&'static Icon, _, _) = match source {
         SkillSource::App => (&icons::BLOCKS, texts.source_app, texts.skill_app),
@@ -215,7 +232,9 @@ fn whose(look: &Look, source: SkillSource, whole: bool) -> El {
         SkillSource::System => (&icons::SETTINGS, texts.source_system, texts.skill_system),
         SkillSource::Other => (&icons::PACKAGE, texts.source_other, texts.skill_other),
     };
-    row()
+    let said = if whole { long } else { short };
+    let wide = 24.0 + rune::text::measure(said, &[], font::SMALL_MEDIUM, None).0;
+    let face = row()
         .key("source")
         .h(18.0)
         .px(4.0)
@@ -224,5 +243,6 @@ fn whose(look: &Look, source: SkillSource, whole: bool) -> El {
         .radius(4.0)
         .fill(t.foreground.alpha(0.03))
         .child(icon(glyph, 12.0).color(t.foreground.alpha(0.8)).a11y_hidden())
-        .child(text(if whole { long } else { short }).font(font::SMALL_MEDIUM).color(t.foreground))
+        .child(text(said).font(font::SMALL_MEDIUM).color(t.foreground));
+    (face, wide)
 }

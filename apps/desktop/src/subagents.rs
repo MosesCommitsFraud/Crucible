@@ -10,11 +10,15 @@ use crate::app::App;
 use crate::emblem::agent as logo;
 use crate::overview::{Status, ago, status};
 use crate::picker::short_name;
+use crate::pill::{leading, pressed};
+use crate::tabs::Tab;
 use crate::usage::model_name;
 
 /// How far a subagent of a subagent is moved in, and how often at most.
 const STEP: f32 = 20.0;
 const DEEP: usize = 3;
+/// So many have a line above the field.
+const SHORT: usize = 4;
 
 /// What someone who works for the thread is at.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -136,6 +140,69 @@ pub fn pane(app: &App, look: &Look) -> El {
     page.child(scrolled).child(foot)
 }
 
+/// Those who work for the open thread now or began in its last turn, for a few lines above the field.
+pub fn short(app: &App, look: &Look) -> Vec<El> {
+    let Some(open) = app.open else { return Vec::new() };
+    let since = app.chat.last_turn().map_or(app.now, |it| it.started);
+    let provider = app.thread().and_then(|it| account_of(app, it)).map(|it| it.provider.clone());
+    let mut all = Vec::new();
+    for thread in app.working_for(open).iter().filter_map(|it| app.state.threads.get(&it.0)) {
+        let turn = app.state.turns.get(&thread.id);
+        let at = at(app, thread, look);
+        if matches!(at, At::Works | At::Asks(_)) || turn.is_some_and(|it| it.started >= since) {
+            let took = turn.map(|it| it.ended.unwrap_or(app.now).saturating_sub(it.started));
+            let provider = account_of(app, thread).map(|it| it.provider.clone());
+            all.push((thread.id.to_string(), thread.title.clone(), provider, at, took));
+        }
+    }
+    // What goes on in the background has its lines already.
+    let background = app.thread().map_or(&[][..], |it| &it.background);
+    let own = app.chat.agents(app.now);
+    let own = own.iter().filter(|it| background.iter().all(|task| task.call.as_deref() != Some(it.call)));
+    all.extend(
+        own.map(|it| (it.call.to_owned(), it.task.to_owned(), provider.clone(), of_tool(it.state), it.took)),
+    );
+    let count = all.len();
+    let shown = if count > SHORT { SHORT - 1 } else { SHORT };
+    let open = |app: &mut App| app.show_beside(Tab::Subagents);
+    let lines = all.into_iter().take(shown).map(|(key, title, provider, at, took)| {
+        let line = leading(look, sign_of(provider.as_deref(), look), &title, short_state(at, took, look));
+        pressed(line.key(format!("agent-{key}")), look, &title).on_press(open)
+    });
+    let all = (count > shown).then(|| {
+        let says = (look.texts.show_agents_all)(count);
+        let words = text(says.clone()).font(font::SMALL).color(look.theme.t.muted_foreground);
+        let line = row().key("all-agents").w_full().h(29.0).px(4.0).center_y().radius(8.0).child(words);
+        pressed(line, look, &says).on_press(open)
+    });
+    lines.chain(all).collect()
+}
+
+/// How long it took, and as a sign how it stands.
+fn short_state(at: At, took: Option<Time>, look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let took = took.map(|it| {
+        let said = text(duration(texts, it.max(1000) / 1000 * 1000)).key("took");
+        said.font(font::even(font::TINY)).color(t.muted_foreground)
+    });
+    let of = |glyph, ink, says: &'static str| icon(glyph, 12.0).color(ink).label(says);
+    let sign = match at {
+        At::Works => spinner(look, 12.0, t.muted_foreground).label(texts.agent_runs),
+        At::Asks(what) => of(&icons::MESSAGE_CIRCLE_QUESTION_MARK, t.warning_foreground, what),
+        At::Done => of(&icons::CHECK, t.muted_foreground, texts.agent_ran),
+        At::Failed => of(&icons::CIRCLE_ALERT, t.destructive, texts.failed),
+        At::Stopped => of(&icons::CIRCLE_ALERT, t.muted_foreground, texts.cancelled),
+    };
+    row().key("state").gap(8.0).center_y().children(took).child(sign.key("at"))
+}
+
+fn sign_of(provider: Option<&str>, look: &Look) -> El {
+    match provider {
+        Some(it) => logo(it, look, 14.0),
+        None => icon(&icons::AGENT, 14.0).color(look.theme.t.muted_foreground).a11y_hidden(),
+    }
+}
+
 pub fn account_of<'a>(app: &'a App, thread: &Thread) -> Option<&'a Account> {
     app.accounts.iter().find(|it| it.id == thread.account)
 }
@@ -185,10 +252,7 @@ fn small(said: String, look: &Look) -> El {
 /// The logo of who works, with a dot that says how it stands.
 fn face(provider: Option<&str>, at: At, look: &Look) -> El {
     let t = &look.theme.t;
-    let sign = match provider {
-        Some(it) => logo(it, look, 14.0),
-        None => icon(&icons::AGENT, 14.0).color(t.muted_foreground),
-    };
+    let sign = sign_of(provider, look);
     let ink = match at {
         At::Works | At::Asks(_) => t.info,
         At::Done => t.success,

@@ -2,20 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use crucible_kit::{KeepsFocus, Look};
-use crucible_proto::{Request, ThreadId};
-use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Tx, row, text};
+use crucible_proto::{Request, RequestKind, ThreadId};
 
 use crate::app::App;
-use crate::banner::{Note, act};
-
-/// What a thread waits for.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Need {
-    Approval,
-    Answer,
-}
 
 impl App {
     /// All threads that began for the open one, also those of its subagents, and its side chats.
@@ -30,78 +19,58 @@ impl App {
         all
     }
 
-    fn need(&self, thread: ThreadId) -> Option<Need> {
-        let first = self.state.requests_of(thread).next()?;
-        let question = first.kind.wants_input();
-        Some(if question { Need::Answer } else { Need::Approval })
+    /// All that they ask, in the order it came.
+    pub fn asked_all_beneath(&self) -> Vec<&Request> {
+        // Most of the time nobody asks anything.
+        if self.state.requests.values().all(|it| Some(it.thread) == self.open) {
+            return Vec::new();
+        }
+        let beneath = self.beneath();
+        let mut asked: Vec<_> =
+            self.state.requests.values().filter(|it| beneath.contains(&it.thread)).collect();
+        // Their numbers count up with the time.
+        asked.sort_by_key(|it| it.id);
+        asked
     }
 
-    pub fn waiting_beneath(&self) -> Vec<(ThreadId, Need)> {
-        self.beneath().into_iter().filter_map(|it| Some((it, self.need(it)?))).collect()
+    /// The one of them that is on the pill, which of all it is and how many there are.
+    pub fn beneath_shown(&self) -> Option<(&Request, usize, usize)> {
+        let all = self.asked_all_beneath();
+        let at = self.asks.picked.and_then(|id| all.iter().position(|it| it.id == id)).unwrap_or(0);
+        Some((*all.get(at)?, at, all.len()))
     }
 
-    fn name_beneath(&self, thread: ThreadId) -> &str {
-        self.state.threads.get(&thread).map_or("", |it| it.title.as_str())
+    /// The question of a thread beneath that the field answers. While it is folded the field is for messages.
+    pub fn asked_beneath(&self) -> Option<&Request> {
+        let shown = self.beneath_shown()?.0;
+        let question = matches!(shown.kind, RequestKind::Question { .. });
+        (question && !self.chat.is_question_folded(shown.id)).then_some(shown)
     }
-}
 
-/// What they ask to be allowed or told, to be decided above the field for the open thread.
-pub fn to_decide(app: &App) -> Vec<(ThreadId, &Request)> {
-    app.beneath().into_iter().flat_map(|it| app.to_decide(it).map(move |request| (it, request))).collect()
-}
-
-/// Which of them wait. Not while the open thread itself waits.
-pub fn note(app: &App, look: &Look) -> Option<Note> {
-    if app.open.is_some_and(|it| app.state.requests_of(it).next().is_some()) {
-        return None;
+    /// The one before or after that.
+    pub fn step_beneath(&mut self, forward: bool) {
+        let Some((_, at, count)) = self.beneath_shown() else { return };
+        let next = if forward { (at + 1) % count } else { (at + count - 1) % count };
+        let next = self.asked_all_beneath()[next].id;
+        self.keep_writing(|app| app.asks.picked = Some(next));
     }
-    let waiting = app.waiting_beneath();
-    let (first, need) = *waiting.first()?;
-    let (t, texts) = (&look.theme.t, look.texts);
-    let glyph = if need == Need::Approval { &icons::SHIELD_QUESTION_MARK } else { &icons::MESSAGE_CIRCLE };
-    let names = waiting.iter().map(|(it, _)| {
-        let name = app.name_beneath(*it);
-        let said = text(name.to_owned()).font(font::SMALL).color(t.muted_foreground).truncate();
-        press(said, name, *it).key(format!("name-{it}"))
-    });
-    let names = row().key("names").gap(6.0).center_y().children(names);
-    let says_act = if need == Need::Approval { texts.open_approval } else { texts.open_question };
-    let act = act(look, "open", says_act);
-    let act = act.on_press(move |app: &mut App, tx: &mut Tx| app.open_named(Some(first), tx));
-    let note = Note::new("waiting-beneath", (glyph, t.info_foreground), says(app, look, &waiting));
-    Some(note.about(names).acts(vec![act]))
-}
 
-/// Words that lead to a thread.
-fn press(said: El, says: &str, thread: ThreadId) -> El {
-    row()
-        .shrink()
-        .min_h(size::TARGET)
-        .center_y()
-        .cursor(Cursor::Pointer)
-        .role("button")
-        .label(says)
-        .focusable(true)
-        .keeps_focus()
-        .on_press(move |app: &mut App, tx: &mut Tx| app.open_named(Some(thread), tx))
-        .child(said.shrink())
-}
+    /// What is asked while a message is being written does not take the field away: it comes folded.
+    pub fn meet_beneath(&mut self) {
+        let writes = self.writes_message();
+        let new = self.asked_all_beneath().into_iter().map(|it| it.id);
+        let new: Vec<_> = new.filter(|it| !self.asks.met.contains(it)).collect();
+        for id in new {
+            self.asks.met.insert(id);
+            if writes && !self.chat.is_question_folded(id) {
+                self.chat.fold_question(id);
+            }
+        }
+    }
 
-fn says(app: &App, look: &Look, waiting: &[(ThreadId, Need)]) -> String {
-    let texts = look.texts;
-    let approvals = waiting.iter().filter(|it| it.1 == Need::Approval).count();
-    let sides = waiting.iter().filter(|it| app.state.threads.get(&it.0).is_some_and(|it| it.side.is_some()));
-    let who = match sides.count() {
-        0 => texts.subagents_wait,
-        it if it == waiting.len() => texts.side_chats_wait,
-        _ => texts.threads_wait,
-    };
-    let what = match (approvals, waiting.len()) {
-        (0, 1) => texts.one_needs_input,
-        (_, 1) => texts.one_needs_approval,
-        (0, _) => texts.need_input,
-        (some, all) if some == all => texts.need_approval,
-        _ => texts.need_you,
-    };
-    what.replacen("{}", &who(waiting.len()), 1)
+    fn writes_message(&self) -> bool {
+        let words = self.drafts.get(&self.open).is_some_and(|it| !it.text.trim().is_empty());
+        let files = self.attached.get(&self.open).is_some_and(|it| !it.files.is_empty() || it.pending > 0);
+        words || files || self.dictates_here()
+    }
 }

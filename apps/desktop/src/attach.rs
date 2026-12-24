@@ -10,11 +10,12 @@ use crucible_theme::{font, icons, size};
 use image::ImageEncoder;
 use rune::{
     ClipboardContent, Cursor, El, FileDialogOptions, Image, ImageCache, KeyEvent, Keybind, Pixels,
-    SurfaceFit, Tx, Waker, col, icon, row, text,
+    SurfaceFit, Tx, Waker, col, el, icon, row, text,
 };
 use rune_kit::Dialog;
 
 use crate::app::App;
+use crate::banner::{self, Note, Rank, close};
 use crate::drawings;
 use crate::link::Given;
 use crate::others::Thing;
@@ -29,6 +30,8 @@ const KEPT: (f32, f32) = (340.0, 2.0);
 /// The same for an image that is looked at by itself.
 const LARGE: (f32, f32) = (1600.0, 2.0);
 
+/// The most letters of a message. Agents take little more at once.
+const MOST_LETTERS: usize = 120_000;
 /// A longer text that is pasted becomes a file, in bytes.
 const LONG_PASTE: usize = 32 * 1024;
 const AS_TEXT: &str = "mod+shift+v";
@@ -297,13 +300,19 @@ impl App {
         let mut names = (2..).map(|it| format!("pasted-text-{it}.txt"));
         let first = Some("pasted-text.txt".to_owned()).filter(|it| !taken(it));
         let Some(name) = first.or_else(|| names.find(|it| !taken(it))) else { return false };
-        let texts = self.texts(self.language.as_deref());
-        let keys = said_of(&Keybind::new(AS_TEXT), texts).unwrap_or_default();
-        let size = crate::storage::bytes(text.len() as u64, texts);
-        let about = texts.long_paste_detail.replacen("{size}", &size, 1).replacen("{keys}", &keys, 1);
-        self.say(texts.long_paste.replacen("{}", &name, 1), Some(about), Tone::Good);
+        self.became_file = Some((self.open, name.clone()));
         self.attach(Given::Text(name, text.to_owned()));
         true
+    }
+
+    /// How many letters a message has more than an agent takes at once.
+    pub fn too_long(&self) -> Option<usize> {
+        let written = &self.draft().text;
+        // Most of the time counting them all would be for nothing.
+        if written.len() <= MOST_LETTERS || self.question().is_some() {
+            return None;
+        }
+        written.trim().chars().count().checked_sub(MOST_LETTERS).filter(|it| *it > 0)
     }
 
     pub fn pick_files(&mut self, tx: &mut Tx) {
@@ -313,6 +322,35 @@ impl App {
             Err(error) => app.problem = Some(own(&error)),
         });
     }
+}
+
+/// What keeps the message from being sent until it is shorter.
+pub fn too_long(app: &App, look: &Look) -> Option<Note> {
+    let texts = look.texts;
+    let over = texts.grouped(app.too_long()? as u64);
+    let about = texts.prompt_too_long_detail.replacen("{most}", &texts.grouped(MOST_LETTERS as u64), 1);
+    let sign = (&icons::ALERT_CIRCLE, look.theme.t.destructive);
+    let note = Note::new("too-long", sign, texts.prompt_too_long.replacen("{over}", &over, 1));
+    Some(note.rank(Rank::Fails).detail(about))
+}
+
+/// That a long text went along as a file, for as long as it does.
+pub fn became_file(app: &App, look: &Look) -> Option<Note> {
+    let (thread, name) = app.became_file.as_ref()?;
+    let there = app.attaching() || app.attached().iter().any(|it| it.name == *name);
+    if *thread != app.open || !there {
+        return None;
+    }
+    let texts = look.texts;
+    let keys = said_of(&Keybind::new(AS_TEXT), texts).unwrap_or_default();
+    let about = texts.long_paste_detail.replacen("{keys}", &keys, 1);
+    let away = close(look, "dismiss", texts.close).on_press(|app: &mut App| app.became_file = None);
+    let note = Note::new(
+        "became-file",
+        banner::plain(look, &icons::FILE_TEXT),
+        texts.long_paste.replacen("{}", name, 1),
+    );
+    Some(note.rank(Rank::Warns).detail(about).acts(vec![away]))
 }
 
 /// Lies over the conversation while files are held above it.
@@ -431,8 +469,29 @@ pub fn attached(app: &App, look: &Look) -> Vec<El> {
         let path = it.path.clone();
         let label = format!("{}: {}", look.texts.remove, it.name);
         let away = Button::sign(&icons::X, &label).kind(Kind::GhostMuted).size(Size::Xs);
-        let away = away.build(look, move |app: &mut App| app.detach(&path)).key("remove");
-        chip(index.to_string()).child(if pictured { opened(shown, it) } else { shown }).child(away)
+        let away =
+            away.build(look, move |app: &mut App| app.detach(&path)).key("remove").group_opacity(0.0, 1.0);
+        // It lies over the end, which fades below it, so that the chip stays as wide as it is.
+        let ground = look.theme.composer;
+        let fade = el()
+            .key("fade")
+            .w(18.0)
+            .h_full()
+            .linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, ground.alpha(0.0)), (1.0, ground)]);
+        let fade = fade.group_opacity(0.0, 1.0);
+        let solid = row().key("solid").h_full().pr(3.0).center_y().child(
+            el().key("ground").absolute(0.0, 0.0).w_full().h_full().fill(ground).group_opacity(0.0, 1.0),
+        );
+        let end = row()
+            .key("end")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .justify_end()
+            .child(fade)
+            .child(solid.child(away));
+        let shown = if pictured { opened(shown, it) } else { shown };
+        chip(index.to_string()).pr(9.0).clip_rounded(10.0).hover_group().child(shown).child(end)
     });
     let pending = app.attaching().then(|| {
         let sign = working(look, t.muted_foreground);

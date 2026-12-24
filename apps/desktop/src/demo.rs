@@ -2602,7 +2602,7 @@ fn history(app: &mut App) {
 
 fn inbox(app: &mut App) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").map(|it| it.id);
-    app.inbox.shown = true;
+    app.board = Some(crate::way::Board::Inbox);
     let notice = |id: &str, why, kind, title: &str, repository: &str, number, minutes: Time, unread| {
         crucible_proto::Notice {
             id: id.into(),

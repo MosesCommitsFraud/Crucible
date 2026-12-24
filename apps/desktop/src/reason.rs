@@ -1,10 +1,14 @@
 //! Says in the language of the app why something was refused.
 
+use crucible_client::ClientError;
 use crucible_kit::Texts;
 use crucible_proto::{Failure, FailureKind, Reason};
 
 /// What Git, a provider or the system said stays as it is.
 pub fn said(failure: &Failure, texts: &Texts) -> String {
+    if is_lost(failure) {
+        return texts.disconnected.to_owned();
+    }
     let known = match failure.reason {
         Some(Reason::NoThread) => texts.because_no_thread,
         Some(Reason::NoProject) => texts.because_no_project,
@@ -120,6 +124,11 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::Broken | Reason::NotBroken | Reason::Unknown) | None => return failure.message.clone(),
     };
     known.to_owned()
+}
+
+/// Whether it only says that the daemon went away before it answered.
+pub fn is_lost(failure: &Failure) -> bool {
+    *failure == Failure::from(ClientError::Disconnected)
 }
 
 /// Something that went wrong in the app itself.

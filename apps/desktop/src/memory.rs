@@ -11,6 +11,7 @@ use crucible_diff::{Aside, Comment};
 use crucible_files::{Edit, Habits};
 use crucible_proto::{Attachment, ProjectId, ThreadId, Time, TrackedFolder};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use crate::alike::{Kin, Rule};
 use crate::begun::Begun;
@@ -160,8 +161,9 @@ impl Memory {
         let path = folder.join(FILE);
         let mut kept: Kept = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).or_else(|_| {
-                // Someone may still want the drafts in it, so it is not written over.
-                std::fs::rename(&path, path.with_extension("json.unreadable")).map(|()| Kept::default())
+                // Someone may still want what is lost of it, so it is not written over.
+                std::fs::copy(&path, path.with_extension("json.unreadable"))?;
+                Ok(serde_json::from_slice(&bytes).map_or_else(|_| Kept::default(), mended))
             }),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Kept::default()),
             Err(error) => Err(error),
@@ -249,6 +251,58 @@ impl Memory {
     }
 }
 
+/// Another version may have written some of it in another way. Only that is as at first then, and all else stays.
+fn mended(found: Value) -> Kept {
+    let mut whole = serde_json::to_value(Kept::default()).unwrap_or_default();
+    take(&mut whole, &mut Vec::new(), found);
+    serde_json::from_value(whole).unwrap_or_default()
+}
+
+/// Puts `found` in its place, or else those parts of it that can be read there.
+fn take(whole: &mut Value, path: &mut Vec<String>, found: Value) {
+    let Some(before) = put(whole, path, found.clone()) else { return };
+    match found {
+        Value::Object(parts) => {
+            if !before.is_object() && put(whole, path, Value::Object(Map::new())).is_some() {
+                return;
+            }
+            for (key, part) in parts {
+                path.push(key);
+                take(whole, path, part);
+                path.pop();
+            }
+        }
+        Value::Array(parts) => {
+            let mut good = Vec::new();
+            for part in parts {
+                good.push(part);
+                if put(whole, path, Value::Array(good.clone())).is_some() {
+                    good.pop();
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Gives back what was there before, and leaves it there, if the whole could not be read with the new.
+fn put(whole: &mut Value, path: &[String], new: Value) -> Option<Value> {
+    fn place<'a>(whole: &'a mut Value, path: &[String]) -> &'a mut Value {
+        path.iter().fold(whole, |at, key| &mut at[key.as_str()])
+    }
+    let missing = path.split_last().is_some_and(|(key, above)| place(whole, above).get(key).is_none());
+    let before = std::mem::replace(place(whole, path), new);
+    if Kept::deserialize(&*whole).is_ok() {
+        return None;
+    }
+    if let Some((key, above)) = path.split_last().filter(|_| missing) {
+        place(whole, above).as_object_mut().map(|it| it.remove(key));
+    } else {
+        *place(whole, path) = before.clone();
+    }
+    Some(before)
+}
+
 /// Where the last window stood, for one that is about to open and does not have the rest yet.
 pub fn place(folder: &Path) -> Option<Place> {
     #[derive(Deserialize)]
@@ -276,6 +330,37 @@ mod tests {
     use super::*;
 
     const OTHER: &str = r#"[{ "key": "f9", "command": "chat.new" }]"#;
+
+    #[test]
+    fn what_another_version_wrote_differently_costs_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let thread = ThreadId::new();
+        let kept = Kept {
+            drafts: [(thread, "half a thought".to_owned())].into(),
+            started: true,
+            settings: Settings { size: 110, wrap: false, ..Settings::default() },
+            ..Kept::default()
+        };
+        let mut file = serde_json::to_value(&kept).unwrap();
+        file["usage"]["period"] = "decade".into();
+        file["settings"]["quits"] = "never".into();
+        file["settings"]["brightness"] = 7.into();
+        file["drafts"]["no thread"] = "lost".into();
+        file["pins"] = serde_json::json!([thread, "no thread"]);
+        file["window"] = "somewhere".into();
+        file["later"] = "not known here".into();
+        std::fs::write(dir.path().join(FILE), file.to_string()).unwrap();
+        let (_, found) = Memory::open(dir.path()).unwrap();
+        let (found, wanted) = (
+            serde_json::to_value(found).unwrap(),
+            serde_json::to_value(Kept { pins: vec![thread], ..kept }).unwrap(),
+        );
+        for (key, it) in wanted.as_object().unwrap() {
+            assert_eq!(&found[key], it, "{key}");
+        }
+        let aside = std::fs::read_to_string(dir.path().join("window.json.unreadable")).unwrap();
+        assert!(aside.contains("decade"));
+    }
 
     #[test]
     fn shortcuts_move_into_a_file_of_their_own() {

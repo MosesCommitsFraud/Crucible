@@ -211,7 +211,7 @@ impl App {
     /// Goes on with one of them.
     pub fn open_unsent(&mut self, id: ThreadId) {
         if self.is_writing(id) {
-            (self.page, self.inbox.shown) = (None, false);
+            self.page = None;
             return;
         }
         let Some(it) = self.unsent.get(id).cloned() else { return };

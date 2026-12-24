@@ -220,7 +220,7 @@ fn all(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         way.on_press(|app: &mut App| app.show_page(Page::Environments))
     });
     // It is there while there is something to read. The palette always leads to it.
-    let inbox = (app.unread_notices() > 0 || app.inbox.shown)
+    let inbox = (app.unread_notices() > 0 || app.shows_inbox())
         .then(|| mark(way(&icons::INBOX, texts.inbox, "inbox"), t.info).on_press(App::toggle_inbox));
     let shown = Way::ALL.into_iter().filter(|it| app.settings.ways.has(*it)).map(|it| {
         let button = way(it.glyph(), it.name(texts), it.key());

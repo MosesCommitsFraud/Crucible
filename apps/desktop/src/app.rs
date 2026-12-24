@@ -1695,10 +1695,16 @@ impl App {
         self.recall_spent();
     }
 
+    /// The daemon answers. That it did not for a while is no longer worth a word.
+    fn daemon_answers(&mut self) {
+        self.connection = Connection::Connected;
+        self.problem.take_if(|it| crate::reason::is_lost(it));
+    }
+
     fn update(&mut self, update: Update) {
         match update {
             Update::Snapshot { overview, .. } => {
-                self.connection = Connection::Connected;
+                self.daemon_answers();
                 self.breakage = None;
                 self.take_over(None, overview);
                 self.defaults_known();
@@ -1718,7 +1724,7 @@ impl App {
                 self.breakage = Some(Breakage { broken, restoring: None });
             }
             Update::Resumed => {
-                self.connection = Connection::Connected;
+                self.daemon_answers();
                 // Answers that were on their way are lost.
                 self.look_up();
                 self.ask_hosts_of(None);
@@ -2236,7 +2242,7 @@ impl App {
     /// Unfolds a project in the list. Whatever is open stays if it belongs there. Otherwise the thread that was
     /// last open in the project comes back, or its page.
     pub fn show_project(&mut self, project: ProjectId) {
-        (self.page, self.sidebar, self.inbox.shown) = (None, true, false);
+        (self.page, self.sidebar) = (None, true);
         self.fold_project(project, false);
         if self.settings.rail || !self.limits().has_project(Some(project)) {
             self.limit_to(vec![self.first_of(project)]);
@@ -2256,7 +2262,7 @@ impl App {
     }
 
     pub fn open(&mut self, thread: ThreadId) {
-        (self.page, self.inbox.shown) = (None, false);
+        self.page = None;
         if self.open == Some(thread) {
             self.entered = true;
             return;
@@ -2362,7 +2368,7 @@ impl App {
     }
 
     pub fn new_thread(&mut self, project: Option<ProjectId>) {
-        (self.page, self.inbox.shown) = (None, false);
+        self.page = None;
         self.free &= project.is_none();
         // Without a wish it is the one that was worked in last.
         let last = self.thread().and_then(|it| it.project);

@@ -313,7 +313,7 @@ impl App {
     /// Goes to a project of the bar, or to all of them. The list stays hidden if it is.
     pub fn go_in_rail(&mut self, project: Option<ProjectId>) {
         let Some(project) = project else {
-            (self.page, self.inbox.shown) = (None, false);
+            self.page = None;
             return self.limit_to(Vec::new());
         };
         let shown = self.sidebar;

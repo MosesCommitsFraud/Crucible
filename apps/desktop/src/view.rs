@@ -157,6 +157,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         (None, None) => (taken.leading, taken.trailing),
     };
     let mut layer = Vec::new();
+    // What the chat has open lies above everything, and so it would lie above the settings as well.
+    let mut covered = Vec::new();
+    let behind = if app.page.is_some() { &mut covered } else { &mut layer };
     app.wide.set(cx.window_size().0);
     app.tall.set(cx.window_size().1);
     let slide = app.slide(drawn(app, cx.window_size()));
@@ -166,12 +169,12 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let width =
         app.beside_list().map_or_else(|| tabs::width(stands, room), |it| desk::panel::beside(app, it, room));
     let mut chat = (stands != tabs::Place::Alone)
-        .then(|| chat(app, &look, width, cx.window_size().1, (lights, buttons), slide, &mut layer));
+        .then(|| chat(app, &look, width, cx.window_size().1, (lights, buttons), slide, behind));
     if let Some(on) = app.beside_list() {
         let frame = desk::panel::Frame { lights, buttons, high: cx.window_size().1 };
-        chat = chat.map(|list| desk::panel::split(app, (on, room), &look, list, &frame, &mut layer));
+        chat = chat.map(|list| desk::panel::split(app, (on, room), &look, list, &frame, behind));
     }
-    let panel = tabs::body(app, &look, stands, (cx.window_size().0, room), (lights, buttons), &mut layer);
+    let panel = tabs::body(app, &look, stands, (cx.window_size().0, room), (lights, buttons), behind);
     let panel = match stands {
         tabs::Place::Alone => panel,
         _ => slide.beside("panel-place", Edge::Trailing, room - width, panel),

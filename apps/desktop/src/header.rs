@@ -118,7 +118,6 @@ pub fn inset(buttons: f32) -> f32 {
 pub fn starts(app: &App) -> bool {
     app.open.is_none()
         && app.board.is_none()
-        && !app.inbox.shown
         && app.listed.is_none()
         && app.stand.viewing.is_none()
         && !start::shown(app)
@@ -136,6 +135,7 @@ fn way(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             return joined(std::iter::once(title).chain(filters).collect(), look);
         }
         Some(Board::Issues) => return vec![name("title", texts.issues, look)],
+        Some(Board::Inbox) => return vec![name("title", texts.inbox, look)],
         None => {}
     }
     let project = app.in_front().filter(|_| app.open.is_some() || starts(app));

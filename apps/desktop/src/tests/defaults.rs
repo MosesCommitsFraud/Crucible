@@ -1,9 +1,13 @@
 //! What new threads start with, and the times that a thread can be put off to.
 
-use crucible_proto::{Chosen, Command, Day, Later, Mode, Start};
+use std::sync::Arc;
+
+use crucible_agent::{Events, Provider, Session, SessionSpec};
+use crucible_client::Profile;
+use crucible_proto::{Account, Chosen, Command, Day, Later, Mode, Model, Start};
 use rune::Key;
 
-use super::{Window, scene, texts, with_daemon};
+use super::{Scripted, Window, scene, texts, with_agent, with_daemon};
 use crate::picker::{Wish, picked};
 use crate::settings::Page;
 
@@ -179,4 +183,55 @@ fn a_project_does_differently_what_is_set_for_it() {
     window.click("/start-apart/about/named/signs/reset");
     window.settle();
     assert!(window.rt.state.state.defaults.projects.is_empty());
+}
+
+/// The scripted agent with two models, that may do anything.
+struct Choosy;
+
+impl Provider for Choosy {
+    fn account(&self) -> Account {
+        let mut account = Scripted.account();
+        account.capabilities.modes = vec![Mode::ReadOnly, Mode::Supervised, Mode::Full];
+        account.models = ["mini", "large"].map(|it| Model::new(it, it)).into();
+        account
+    }
+
+    fn open(&self, spec: &SessionSpec, events: Events) -> anyhow::Result<Box<dyn Session>> {
+        Scripted.open(spec, events)
+    }
+}
+
+#[test]
+fn what_was_set_is_there_after_the_daemon_and_the_window_start_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let profile = Profile::new(dir.path().join("data"));
+    let folder = tempfile::tempdir().unwrap();
+    with_agent(profile.clone(), Arc::new(Choosy), |profile| {
+        let mut window = Window::in_project(profile, folder.path());
+        window.rt.state.remember(profile.data()).unwrap();
+        window.until(|app| picked(app, Wish::Message).is_some());
+        assert_eq!(takes(&window.rt.state).1, "mini");
+        window.rt.update(|app, _| {
+            let account = picked(app, Wish::Message).unwrap().0.id.clone();
+            app.set_defaults(|it| {
+                (it.start.model, it.start.mode) = (Some(chosen(&account, "large")), Some(Mode::Full));
+            });
+            app.settings.wrap = !app.settings.wrap;
+            app.save();
+        });
+        // It is not only shown here at once, the daemon has it.
+        let mut other = Window::connected(profile);
+        other.until(|app| app.state.defaults.start.mode == Some(Mode::Full));
+    });
+    with_agent(profile, Arc::new(Choosy), |profile| {
+        let mut window = Window::connected(profile);
+        window.rt.state.remember(profile.data()).unwrap();
+        window.until(|app| picked(app, Wish::Message).is_some());
+        for project in [window.rt.state.state.projects.keys().next().copied(), None] {
+            window.rt.update(move |app, _| app.new_thread(project));
+            let app = &window.rt.state;
+            assert_eq!((takes(app).1.as_str(), app.setup.mode), ("large", Mode::Full));
+        }
+        assert_ne!(window.rt.state.settings.wrap, crate::settings::Settings::default().wrap);
+    });
 }

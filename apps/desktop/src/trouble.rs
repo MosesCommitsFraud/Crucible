@@ -6,7 +6,7 @@ use rune::{El, col, icon, row, text};
 
 use crate::app::App;
 use crate::banner::{Note, Rank, close};
-use crate::reason::said;
+use crate::reason::{is_lost, said};
 
 /// The widest the banner gets, and what it keeps to the sides.
 const WIDEST: f32 = 768.0;
@@ -21,10 +21,10 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
     Some(Note::new("problem", sign, words).rank(Rank::Fails).acts(vec![away]))
 }
 
-/// On a page `width` wide that begins below the bar.
+/// On a page `width` wide that begins below the bar. That the daemon is gone says the list, and the chat.
 pub fn banner(app: &App, look: &Look, width: f32) -> Option<El> {
     let t = &look.theme.t;
-    let words = said(app.problem.as_ref()?, look.texts);
+    let words = said(app.problem.as_ref().filter(|it| !is_lost(it))?, look.texts);
     let away = Button::sign(&icons::X, look.texts.dismiss_error)
         .size(Size::Xs)
         .build(look, |app: &mut App| app.problem = None)

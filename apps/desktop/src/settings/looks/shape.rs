@@ -97,6 +97,15 @@ fn face(app: &App, look: &Look) -> El {
     let rows = vec![
         setting(
             look,
+            "opens",
+            texts.opens_details,
+            Some(texts.opens_details_detail),
+            &on,
+            (Some(usize::from(app.settings.opens_details)), Some(1)),
+            |app, at, _| app.open_details_first(at == 1),
+        ),
+        setting(
+            look,
             "width",
             texts.shape_width,
             None,
@@ -282,10 +291,20 @@ fn own(app: &App, look: &Look) -> El {
 }
 
 impl App {
+    /// What was chosen for single threads was against how it is now, so it goes.
+    fn open_details_first(&mut self, on: bool) {
+        if self.settings.opens_details != on {
+            self.settings.opens_details = on;
+            self.bare.clear();
+            self.details.away = false;
+        }
+    }
+
     pub fn has_usual_details(&self) -> bool {
         self.settings.details.is_usual()
             && self.details.order.is_usual()
             && self.settings.face == Face::default()
+            && self.settings.opens_details
     }
 
     /// The programs of the user stay, as nothing could bring them back.
@@ -293,5 +312,6 @@ impl App {
         self.stop_choosing_details();
         self.details.order = Order::default();
         (self.settings.details, self.settings.face) = (Items::default(), Face::default());
+        self.open_details_first(true);
     }
 }

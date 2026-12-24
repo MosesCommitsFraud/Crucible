@@ -139,6 +139,13 @@ pub const SCENES: &[Scene] = &[
         thread.background = tasks;
         app.pill_open = true;
     }),
+    ("harbor-ending", super::usage::ending),
+    ("harbor-expects", |app| {
+        background(app, 3);
+        let thread = app.open.and_then(|it| app.state.threads.get_mut(&it)).expect("it is shown");
+        thread.unread = false;
+        show(app, "Fix the flaky checkout test");
+    }),
     ("harbor-goal", goal),
     ("harbor-page", |app| drop(page(app))),
     ("harbor-page-full", |app| {

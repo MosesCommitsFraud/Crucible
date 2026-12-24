@@ -3,15 +3,17 @@
 //! Threads go by their last work unless they are pinned. So dragging one between pinned threads pins it there, and
 //! dragging it onto another thread or the heading of its project lets go of it. In the folder of a project it is
 //! pinned there, so only the threads of that take it. Where nothing is pinned yet, a line above them takes the first
-//! one. On the folder of another project it is asked to move there.
+//! one. On the folder of another project it is asked to move there. On the shelves below the list it is put away, and
+//! from there it comes back on the folder of its project.
 
 use crucible_kit::Look;
 use crucible_proto::{ProjectId, Thread, ThreadId};
 use crucible_theme::size;
-use rune::{DragPayload, El, PayloadHover, PointerEvent, Tx, col, el};
+use rune::{DragPayload, El, PayloadHover, PointerEvent, PointerPress, Tx, col, el};
 
 use crate::app::App;
 use crate::overview::{self, Grouping, Order, Shelf, shelf};
+use crate::sidebar::Submenu;
 
 /// What is being dragged, or where it would go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +23,8 @@ pub enum Row {
     Top(ProjectId),
     /// Above the threads of its project, while nothing is pinned there.
     Pins,
+    /// The heading of what was put away.
+    Away(Shelf),
     Thread(ThreadId),
 }
 
@@ -55,6 +59,13 @@ impl App {
         match (moved, target) {
             (Row::Project(moved), Row::Project(target)) => moved != target,
             (Row::Thread(moved), Row::Pins) => thread(moved).is_some_and(|it| !it.pinned),
+            (Row::Thread(moved), Row::Away(Shelf::Snoozed)) => {
+                self.can_snooze(moved) && thread(moved).is_some()
+            }
+            (Row::Thread(moved), Row::Away(Shelf::Settled)) => {
+                thread(moved).is_some() && self.state.active_turn(moved).is_none()
+            }
+            (Row::Thread(moved), Row::Top(project)) if self.comes_back(moved, project) => true,
             (Row::Thread(moved), Row::Top(project)) => {
                 let own = |it: &Thread| it.project.is_some_and(|it| self.is_same(it, project));
                 thread(moved).is_some_and(|it| it.pinned && own(it))
@@ -73,9 +84,31 @@ impl App {
         }
     }
 
-    fn move_row(&mut self, moved: Row, (target, below): Place) {
+    /// Whether it was put away and belongs to this project.
+    fn comes_back(&self, thread: ThreadId, project: ProjectId) -> bool {
+        let Some(it) = self.state.threads.get(&thread) else { return false };
+        matches!(shelf(self, it), Shelf::Snoozed | Shelf::Settled)
+            && it.project.is_some_and(|it| self.is_same(it, project))
+    }
+
+    fn move_row(&mut self, moved: Row, (target, below): Place, at: PointerPress) {
         if !self.can_move(moved, target) {
             return;
+        }
+        match (moved, target) {
+            (Row::Thread(thread), Row::Away(Shelf::Snoozed)) => {
+                // Until when is for the user to say.
+                self.list.menu = Some((thread, at));
+                self.list.submenu = Some(Submenu::Snooze);
+                return;
+            }
+            (Row::Thread(thread), Row::Away(_)) => return self.settle(thread, true),
+            (Row::Thread(thread), Row::Top(project)) if self.comes_back(thread, project) => {
+                let snoozed =
+                    self.state.threads.get(&thread).map(|it| shelf(self, it)) == Some(Shelf::Snoozed);
+                return if snoozed { self.wake_thread(thread) } else { self.settle(thread, false) };
+            }
+            _ => {}
         }
         if let (Row::Thread(thread), Row::Top(folder)) = (moved, target)
             && let Some(project) = self.moves_to(thread, folder)
@@ -114,7 +147,7 @@ pub fn sortable(app: &App, row: Row, element: El, look: &Look) -> El {
     let dragged = match row {
         // The heading takes the press, so it is what the whole project is dragged by.
         Row::Top(project) => Row::Project(project),
-        Row::Project(_) | Row::Pins => return element,
+        Row::Project(_) | Row::Pins | Row::Away(_) => return element,
         Row::Thread(_) => row,
     };
     drags(dragged, element)
@@ -130,13 +163,18 @@ pub fn drags(row: Row, element: El) -> El {
 
 /// Lets a row take others that are dragged onto it, and shows where one would go.
 pub fn takes(app: &App, row: Row, element: El, look: &Look) -> El {
-    let below = move |point: PointerEvent| !matches!(row, Row::Top(_) | Row::Pins) && point.y > point.h / 2.0;
+    let below = move |point: PointerEvent| {
+        !matches!(row, Row::Top(_) | Row::Pins | Row::Away(_)) && point.y > point.h / 2.0
+    };
     let wants = move |app: &App, payload: &DragPayload| {
         payload.downcast_ref::<Row>().is_some_and(|it| app.can_move(*it, row))
     };
     let over = app.list.over.filter(|it| it.0 == row);
     let into = match (row, app.list.dragged) {
-        (Row::Top(folder), Some(Row::Thread(thread))) => app.moves_to(thread, folder).is_some(),
+        (Row::Top(folder), Some(Row::Thread(thread))) => {
+            app.moves_to(thread, folder).is_some() || app.comes_back(thread, folder)
+        }
+        (Row::Away(_), _) => true,
         _ => false,
     };
     let around = over.filter(|_| into).map(|_| {
@@ -159,7 +197,7 @@ pub fn takes(app: &App, row: Row, element: El, look: &Look) -> El {
         .on_payload_drop(move |app: &mut App, payload: &DragPayload, point: PointerEvent, _: &mut Tx| {
             app.list.over = None;
             if let Some(moved) = payload.downcast_ref::<Row>() {
-                app.move_row(*moved, (row, below(point)));
+                app.move_row(*moved, (row, below(point)), point.window());
             }
         })
         .children(line)

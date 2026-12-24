@@ -4,6 +4,33 @@ use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, TextStyle, col, el, icon, row, spacer, text};
 use rune_kit::MenuItem;
+use serde::{Deserialize, Serialize};
+
+use crate::app::App;
+
+/// The parts of the card that can be folded away. The names are written down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Part {
+    Servers,
+    Background,
+    Lineage,
+    /// All limits of an account but the one with the least left, if there are many.
+    Limits,
+}
+
+impl App {
+    pub fn is_folded(&self, part: Part) -> bool {
+        (part == Part::Limits) != self.details.turned.contains(&part)
+    }
+
+    pub fn fold_part(&mut self, part: Part) {
+        let turned = &mut self.details.turned;
+        if !turned.remove(&part) {
+            turned.insert(part);
+        }
+    }
+}
 
 pub const LABEL: TextStyle = TextStyle::new(13.0, 500.0).lh(20.0);
 /// What stands beside a label.
@@ -39,6 +66,48 @@ pub fn section(key: &str, lines: Vec<El>) -> Option<El> {
 pub fn divider(look: &Look) -> El {
     let ink = look.theme.t.foreground;
     rune::el().w_full().h(1.0).fill(ink.alpha(ink.a * 0.07))
+}
+
+/// The same as [`heading`], where a press folds the lines below away. `count` says how many these are.
+pub fn folds(app: &App, part: Part, said: &str, count: usize, end: Option<El>, look: &Look) -> El {
+    let (t, open) = (&look.theme.t, !app.is_folded(part));
+    let word = |it: String| text(it).font(font::TINY_MEDIUM).color(t.muted_foreground);
+    let chevron = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
+    // The sign is only needed where the lines are not seen, or by who is about to press.
+    let chevron = icon(chevron, 12.0).color(t.muted_foreground).a11y_hidden();
+    let chevron = if open { chevron.group_opacity(0.0, 1.0) } else { chevron };
+    let press = row()
+        .key("folds")
+        .h(size::TARGET)
+        .min_w(0.0)
+        .shrink()
+        .px(6.0)
+        .mx(-6.0)
+        .gap(4.0)
+        .center_y()
+        .radius(size::SMALL_ROW_RADIUS)
+        .hover_group()
+        .hover_fill(faint(look))
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(said.to_owned())
+        .expanded(open)
+        .focusable(true)
+        .focus_ring(2.0, 0.0, look.focus)
+        .child(word(said.to_owned()).key("name").group_color(t.foreground).truncate().shrink())
+        .children((!open).then(|| word(count.to_string()).key("count")))
+        .child(chevron)
+        .on_press(move |app: &mut App| app.fold_part(part));
+    row()
+        .key("heading")
+        .w_full()
+        .h(size::DETAIL)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .child(press)
+        .child(spacer())
+        .children(end)
 }
 
 /// What the lines below it are about, and at its end something to do with all of them.

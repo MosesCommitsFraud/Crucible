@@ -2,13 +2,14 @@
 
 use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, LiveRegion, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Icon, LiveRegion, TextStyle, col, el, icon, row, text};
 
 use crate::app::App;
 pub use foot::{Way, Ways};
 
 mod card;
 mod edge;
+pub mod ends;
 pub mod entry;
 pub mod facts;
 mod folder;
@@ -40,6 +41,8 @@ pub use state::{Room, slot as state_slot, word as state_word};
 /// none, and the look of a row under the pointer alone does not show on the row that is chosen. Inside, so that
 /// what the list is cut by takes nothing of it.
 const RING: (f32, f32) = (2.0, -2.0);
+/// What a notice at the foot says.
+const SAID: TextStyle = TextStyle::new(13.0, 500.0).lh(18.0);
 
 /// `lights` is what the window's own buttons take at the left.
 pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Option<El> {
@@ -135,10 +138,10 @@ pub fn sentence(glyph: &'static Icon, said: &str, tone: Tone, look: &Look) -> El
         Tone::Warning => (t.warning_foreground, t.warning.alpha(0.12)),
         Tone::Broken => (t.destructive_foreground, t.destructive.alpha(0.12)),
     };
-    let words = text(said.to_owned()).font(font::SMALL_MEDIUM).color(t.sidebar_foreground);
+    let words = text(said.to_owned()).font(SAID).color(t.sidebar_foreground);
     row()
         .w_full()
-        .min_h(36.0)
+        .min_h(34.0)
         .px(8.0)
         .py(6.0)
         .gap(8.0)

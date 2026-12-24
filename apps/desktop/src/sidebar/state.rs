@@ -89,7 +89,7 @@ pub fn slot(facts: &Facts, side: f32, lasts: bool, room: Room, look: &Look) -> S
 
 /// Whether it says that the thread woke up, and nothing more important.
 pub fn says_woke(facts: &Facts, look: &Look) -> bool {
-    facts.woke && sign(facts.status, facts.unread, facts.goal, look).is_none()
+    facts.woke && !facts.expects && sign(facts.status, facts.unread, facts.goal, look).is_none()
 }
 
 /// Only its state, if there is one.
@@ -134,6 +134,10 @@ fn signs(facts: &Facts, lasts: bool, look: &Look) -> Option<Signs> {
     if let Some(said) = away(facts, look) {
         return Some(Signs { glyph: &icons::UNPLUG, said, time: None, color: t.muted_foreground });
     }
+    if facts.expects {
+        let color = t.muted_foreground;
+        return Some(Signs { glyph: &icons::HOURGLASS, said: look.texts.status_expects, time: None, color });
+    }
     if let Some((glyph, said, color)) = sign(facts.status, facts.unread, facts.goal, look) {
         let time = match facts.status {
             Status::Working(since) if lasts => Some(overview::lasting(since, facts.now)),
@@ -173,6 +177,9 @@ pub fn describe(facts: &Facts, look: &Look) -> String {
     let (texts, unread, now) = (look.texts, facts.unread, facts.now);
     if let Some(said) = away(facts, look) {
         return said.into();
+    }
+    if facts.expects {
+        return texts.expects_agents.into();
     }
     let (said, since) = match facts.status {
         Status::Permission => return texts.status_permission.into(),

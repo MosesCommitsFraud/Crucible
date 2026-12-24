@@ -368,6 +368,8 @@ texts! {
     status_permission: "Genehmigung", "Approval";
     status_question: "Eingabe", "Input";
     status_failed: "Fehlgeschlagen", "Failed";
+    status_expects: "Wartet", "Waiting";
+    expects_agents: "Wartet auf Agenten, die noch arbeiten", "Waiting for agents that still work";
     status_done: "Fertig", "Done";
     now: "jetzt", "now";
     more: "Weitere Aktionen", "More actions";
@@ -379,6 +381,8 @@ texts! {
     pin_thread: "Thread anheften", "Pin thread";
     unpin_thread: "Thread loslösen", "Unpin thread";
     pin_here: "Hier anheften", "Pin here";
+    snooze_here: "Zum Zurückstellen hier ablegen", "Drop here to snooze";
+    settle_here: "Zum Erledigen hier ablegen", "Drop here to settle";
     rename: "Umbenennen", "Rename";
     rename_thread: "Thread umbenennen", "Rename thread";
     unsettle: "Erledigt aufheben", "Un-settle thread";
@@ -2513,6 +2517,8 @@ texts! {
     show_in_details: "In Thread-Details anzeigen", "Show in thread details";
     details_detail: "Wähle, was die Thread-Details-Karte zeigt. Auf der Karte öffnet ein Rechtsklick diese Liste, und du kannst ein Element ziehen, um es zu verschieben.", "Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.";
     shape_why: "Lege fest, was neben dem Chat steht und wie es aussieht.", "Decide what stands beside the chat and how it looks.";
+    opens_details: "Von Anfang an zeigen", "Show from the start";
+    opens_details_detail: "Sonst öffnest du sie in jedem Thread selbst.", "Otherwise you open them in each thread yourself.";
     shape_width: "Breite", "Width";
     shape_narrow: "Schmal", "Narrow";
     shape_medium: "Mittel", "Medium";
@@ -2935,6 +2941,7 @@ texts! {
     at_pace: "Im Tempo", "On pace";
     under_pace: "Unter dem Tempo", "Under pace";
     window_left: "{} % des Zeitfensters übrig", "{}% of the window left";
+    quiet_until_reset: "Bis zum Zurücksetzen ausblenden", "Hide until it resets";
     limit_again_at: "Setzt sich in {in} zurück · {at}", "Resets in {in} · {at}";
     browser_in_profile: "Browser in einem Profil öffnen", "Open browser in a profile";
     no_environments: "Keine Umgebungen", "No environments";

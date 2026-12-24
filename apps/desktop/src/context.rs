@@ -56,7 +56,7 @@ impl App {
     }
 }
 
-fn name(part: Part, texts: &Texts) -> &'static str {
+pub fn name(part: Part, texts: &Texts) -> &'static str {
     match part {
         Part::Files => texts.files_tab,
         Part::Commands => texts.part_commands,

@@ -1,13 +1,14 @@
 //! How much is left or used of something: the limits of the account, the memory of the conversation and the computer.
 
+use crucible_chat::Part as Filling;
 use crucible_kit::{Look, Texts, clock};
 use crucible_proto::strain::{Drive, Short};
-use crucible_proto::{Context, Load, Time};
+use crucible_proto::{Context, Load, ThreadId, Time};
 use crucible_theme::{icons, size};
 use rune::{Color, Cursor, El, Icon, Tx, el, icon, row, spacer, text};
 
 use super::items::Item;
-use super::lines::{LABEL, NOTE, bare, faint, ink, small, small_waiting, title};
+use super::lines::{LABEL, NOTE, Part, bare, faint, folds, ink, small, small_waiting, title};
 use crate::app::App;
 use crate::settings::Page;
 use crate::storage::bytes;
@@ -16,6 +17,14 @@ use crate::usage::limits;
 /// How often a computer is asked how busy it is while that is shown.
 const AGAIN: Time = 5_000;
 const BAR: f32 = 4.0;
+/// More limits than this are folded away behind the one with the least left.
+const UNFOLDED: usize = 2;
+/// How strong the parts of what fills the memory are, the largest first. All others are as the last one.
+const SHADES: [f32; 4] = [1.0, 0.65, 0.42, 0.26];
+
+/// What fills the memory of a thread, as it was with so many items and tokens: how many each part has, and which
+/// share of all that is.
+pub type Filled = ((ThreadId, usize, u64), Vec<(Filling, u64, f32)>);
 /// A bar gets no shorter for the words around it.
 const SHORTEST: f32 = 24.0;
 
@@ -26,6 +35,8 @@ struct Meter {
     /// Whether it has a bar, how much of that is filled, from 0 to 100, and where a mark stands on it.
     bar: bool,
     full: Option<f32>,
+    /// What fills it, each as a part of all of that and the largest first.
+    parts: Vec<f32>,
     tick: Option<f32>,
     color: Color,
     /// What there is to warn of.
@@ -37,6 +48,8 @@ struct Meter {
     /// What is said of it on hover, and to a screen reader.
     said: String,
     press: Option<fn(&mut App, &mut Tx)>,
+    /// Whether others are folded away behind it, which a press shows.
+    folds: bool,
 }
 
 impl App {
@@ -108,6 +121,7 @@ pub fn usage(app: &App, look: &Look) -> Vec<El> {
             name,
             bar: false,
             full: Some(shown),
+            parts: Vec::new(),
             tick: None,
             color,
             sign: ahead.then_some(&icons::GAUGE_FAST),
@@ -118,9 +132,38 @@ pub fn usage(app: &App, look: &Look) -> Vec<El> {
                 app.info = false;
                 app.show_page(Page::Usage);
             }),
+            folds: false,
         }
     });
-    meters.map(|it| line(it, look)).collect()
+    let meters: Vec<Meter> = meters.collect();
+    if meters.len() <= UNFOLDED {
+        return meters.into_iter().map(|it| line(it, look)).collect();
+    }
+    let count = meters.len();
+    if app.is_folded(Part::Limits) {
+        // The one that ends the work first stands for all.
+        let left = |it: &Meter| it.full.map_or(100.0, |it| if used { 100.0 - it } else { it });
+        let first = meters.into_iter().min_by(|a, b| left(a).total_cmp(&left(b)));
+        let first =
+            first.map(|it| Meter { press: Some(|app, _| app.fold_part(Part::Limits)), folds: true, ..it });
+        return first.map(|it| line(it, look)).into_iter().collect();
+    }
+    let heading = folds(app, Part::Limits, texts.usage_limits, count, None, look);
+    std::iter::once(heading).chain(meters.into_iter().map(|it| line(it, look))).collect()
+}
+
+/// To estimate it takes a look at all that was said, so that is only done anew when there is more of it.
+fn filled(app: &App) -> Vec<(Filling, u64, f32)> {
+    let Some((thread, context)) = app.open.zip(app.chat.context()) else { return Vec::new() };
+    let now = (thread, app.chat.items().len(), context.used);
+    let mut kept = app.details.filled.borrow_mut();
+    if kept.as_ref().is_none_or(|it| it.0 != now) {
+        let buckets = app.chat.filling().map_or(Vec::new(), |it| it.buckets);
+        let all = buckets.iter().map(|it| it.tokens).sum::<u64>().max(1) as f32;
+        let parts = buckets.iter().filter(|it| it.tokens > 0);
+        *kept = Some((now, parts.map(|it| (it.part, it.tokens, it.tokens as f32 / all)).collect()));
+    }
+    kept.as_ref().map_or(Vec::new(), |it| it.1.clone())
 }
 
 /// How full the model's memory of the conversation is, and the way to have it summed up.
@@ -139,6 +182,10 @@ pub fn context(app: &App, look: &Look) -> Option<El> {
         texts.tokens_of.replacen("{}", &texts.grouped(used), 1).replacen("{}", &texts.grouped(it), 1)
     }));
     said.extend(compacts.map(|it| texts.compacts_at.replacen("{}", &texts.grouped(it), 1)));
+    let filled = filled(app);
+    said.extend(filled.iter().take(SHADES.len()).map(|(part, count, _)| {
+        format!("{}: {}", crate::context::name(*part, texts), super::tokens(*count, texts))
+    }));
     let full = full.map(f32::round);
     let color =
         |usual| tone(look, full.is_some_and(|it| it >= 90.0), full.is_some_and(|it| it >= 80.0), usual);
@@ -148,6 +195,7 @@ pub fn context(app: &App, look: &Look) -> Option<El> {
         name: texts.context.into(),
         bar: true,
         full,
+        parts: filled.iter().map(|it| it.2).collect(),
         tick: size.zip(compacts).map(|(size, it)| it as f32 / size as f32 * 100.0).filter(|it| *it < 100.0),
         color: color(ink(look)),
         sign: None,
@@ -159,6 +207,7 @@ pub fn context(app: &App, look: &Look) -> Option<El> {
             app.info = false;
             app.toggle_context();
         }),
+        folds: false,
     };
     let line = line(meter, look).w(0.0).grow(1.0).min_w(0.0);
     Some(row().key("about-context").w_full().center_y().child(line).children(compact(app, look)))
@@ -196,6 +245,7 @@ pub fn load(app: &App, look: &Look) -> Vec<El> {
             name: name.into(),
             bar: false,
             full: None,
+            parts: Vec::new(),
             tick: None,
             color,
             sign: None,
@@ -203,6 +253,7 @@ pub fn load(app: &App, look: &Look) -> Vec<El> {
             ink: color,
             about: None,
             press: None,
+            folds: false,
         }
     };
     let memory = format!("{} / {}", bytes(load.memory_used, texts), bytes(load.memory_total, texts));
@@ -300,7 +351,18 @@ fn line(meter: Meter, look: &Look) -> El {
         let round = |color| el().h(BAR).radius(BAR / 2.0).fill(color);
         let bar = row().key("bar").h(9.0).min_w(SHORTEST).grow(1.0).center_y().a11y_hidden();
         // As much of the row as it is full.
-        let full = [round(meter.color).key("full").w(0.0).grow(full), el().w(0.0).grow(100.0 - full)];
+        let inside = match &meter.parts[..] {
+            [] | [_] => round(meter.color).w_full(),
+            parts => {
+                let shade = |at: usize| SHADES[at.min(SHADES.len() - 1)];
+                let part = |(at, share): (usize, &f32)| {
+                    el().h(BAR).w(0.0).grow(*share).fill(meter.color.alpha(meter.color.a * shade(at)))
+                };
+                let line = row().w_full().h(BAR).gap(1.0).clip_rounded(BAR / 2.0);
+                line.children(parts.iter().enumerate().map(part))
+            }
+        };
+        let full = [row().key("full").w(0.0).grow(full).child(inside), el().w(0.0).grow(100.0 - full)];
         let track =
             round(t.foreground.alpha(t.foreground.a * 0.08)).w_full().absolute(0.0, (9.0 - BAR) / 2.0);
         let tick = meter.tick.map(|it| {
@@ -320,6 +382,7 @@ fn line(meter: Meter, look: &Look) -> El {
         .children(meter.sign.map(|it| icon(it, 14.0).color(meter.ink)))
         .child(word(meter.value.clone(), LABEL, meter.ink))
         .children(meter.about.map(|it| word(it, NOTE, muted)));
+    let more = meter.folds.then(|| icon(&icons::CHEVRON_RIGHT, 12.0).key("folds").color(muted).a11y_hidden());
     let line = bare(icon(meter.glyph, size::ICON).key("sign").color(ink(look)).a11y_hidden())
         .key(meter.key)
         .label(if meter.said.starts_with(&meter.name) {
@@ -331,14 +394,17 @@ fn line(meter: Meter, look: &Look) -> El {
         .child(title(&meter.name, look).key("name").truncate().shrink().a11y_hidden())
         .children(track)
         .children(space)
-        .child(value);
+        .child(value)
+        .children(more);
     match meter.press {
         None => line.role("group"),
-        Some(act) => line
-            .hover_fill(faint(look))
-            .cursor(Cursor::Pointer)
-            .role("button")
-            .focusable(true)
-            .on_press(move |app: &mut App, tx: &mut Tx| act(app, tx)),
+        Some(act) => {
+            let line = if meter.folds { line.expanded(false) } else { line };
+            line.hover_fill(faint(look))
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .focusable(true)
+                .on_press(move |app: &mut App, tx: &mut Tx| act(app, tx))
+        }
     }
 }

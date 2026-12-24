@@ -42,7 +42,7 @@ use crate::reason;
 
 const MINUTE: Time = 60_000;
 const HOUR: Time = 60 * MINUTE;
-const DAY: Time = 24 * HOUR;
+pub const DAY: Time = 24 * HOUR;
 /// How far back the daemon is asked. Every period is a part of that, so choosing another one needs no question.
 const KNOWN: Time = 91 * DAY;
 /// How often the window asks without the page being open, so that the list can say what a day cost.

@@ -165,9 +165,14 @@ pub fn pin_among(app: &App, threads: &[&Thread], look: &Look) -> Option<El> {
 
 /// Takes the first thread that is pinned by dragging it.
 fn pin_here(app: &App, look: &Look) -> El {
+    takes(app, Row::Pins, drop_here("pin-here", &icons::PIN, look.texts.pin_here, look), look)
+}
+
+/// The outline of a place that a dragged thread can be let go over.
+fn drop_here(key: &str, glyph: &'static Icon, said: &str, look: &Look) -> El {
     let muted = look.theme.t.sidebar_muted;
-    let line = row()
-        .key("pin-here")
+    row()
+        .key(key.to_owned())
         .w_full()
         .h(size::FOLDER)
         .px(10.0)
@@ -175,9 +180,8 @@ fn pin_here(app: &App, look: &Look) -> El {
         .center_y()
         .radius(size::SMALL_ROW_RADIUS)
         .border(1.0, look.theme.t.sidebar_border)
-        .child(icon(&icons::PIN, 12.0).color(muted).a11y_hidden())
-        .child(text(look.texts.pin_here).font(font::SMALL_MEDIUM).color(muted));
-    takes(app, Row::Pins, line, look)
+        .child(icon(glyph, 12.0).color(muted).a11y_hidden())
+        .child(text(said.to_owned()).font(font::SMALL_MEDIUM).color(muted))
 }
 
 fn no_projects(look: &Look) -> El {
@@ -244,6 +248,16 @@ fn shelf(app: &App, shelf: Shelf, look: &Look) -> Option<El> {
         Shelf::Settled => ("settled", texts.settled, list.settled),
     };
     let threads = overview::threads(app, shelf);
+    let place = Row::Away(shelf);
+    // While a thread is dragged that could be put there, it says so, also where nothing was put away yet.
+    if app.drags_to(place) {
+        let (glyph, said) = match shelf {
+            Shelf::Snoozed => (&icons::ALARM_CLOCK, texts.snooze_here),
+            _ => (&icons::CIRCLE_CHECK, texts.settle_here),
+        };
+        let line = drop_here("away", glyph, said, look);
+        return Some(group(key, Some(takes(app, place, line, look)), None));
+    }
     if threads.is_empty() {
         return None;
     }

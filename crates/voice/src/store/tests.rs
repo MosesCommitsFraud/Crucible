@@ -176,6 +176,25 @@ fn what_is_not_what_it_should_be_never_gets_its_name() {
 }
 
 #[test]
+fn a_network_that_was_there_is_waited_for() {
+    let home = tempfile::tempdir().unwrap();
+    let (engine, model) = (engine(), model());
+    let store = store(home.path(), catalog(&engine, &model));
+    let there = answers(engine, model, 100_000);
+    let left = Mutex::new(TRIES + 2);
+    let server = Server::new(Box::new(move |path, from| {
+        let mut left = left.lock().unwrap();
+        if path == "/model" && from >= 200_000 && *left > 0 {
+            *left -= 1;
+            return (408, Vec::new());
+        }
+        there(path, from)
+    }));
+    store.download(&server, &AtomicBool::new(false), &|_| ()).unwrap();
+    assert!(store.ready());
+}
+
+#[test]
 fn it_gives_up_and_can_be_cancelled() {
     let home = tempfile::tempdir().unwrap();
     let (engine, model) = (engine(), model());

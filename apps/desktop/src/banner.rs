@@ -1,118 +1,177 @@
-//! What is to know before the next message, on a card that reaches out from behind the field it is written in.
+//! What is to know before the next message: one line of it on the pill above the field, or among the others in it.
 
-use crucible_kit::Look;
+use crucible_kit::{KeepsFocus, Look};
 use crucible_theme::{font, icons, size};
-use rune::{Color, El, Icon, col, icon, row, text};
+use rune::{Color, Cursor, El, Icon, col, icon, row, text};
 
 use crate::app::App;
-use crate::{bringing_back, clear, drifted, handing, held, limited, reply, rewind, stash, used_up};
+use crate::{
+    bringing_back, clear, drifted, goal, handing, held, hero, limited, rewind, used_up,
+};
 
-/// How far the card stands in from the sides of the field.
-const INSET: f32 = 22.0;
-/// How much of it lies behind the field, whose upper corners are round.
-const BEHIND: f32 = size::MESSAGE_RADIUS + 1.0;
+/// Which of several is on the pill. What the agent does at the moment stands between the last two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Rank {
+    /// The thread cannot go on.
+    Stops,
+    /// The message is on its way.
+    Held,
+    /// To know before the next message.
+    Warns,
+    /// Good to know.
+    Informs,
+}
 
-/// The field with what stands above it. `asks` comes last, right at the field.
-pub fn above(app: &App, look: &Look, asks: Option<El>, field: El) -> El {
-    let t = &look.theme.t;
-    let missing = crate::hero::missing(app, look);
-    let notes = [
-        missing,
-        limited::bar(app, look).or_else(|| used_up::bar(app, look)),
-        rewind::bar(app, look),
-        handing::bar(app, look),
-        clear::bar(app, look),
-        bringing_back::bar(app, look),
-        reply::bar(app, look),
-        held::bar(app, look),
-        drifted::bar(app, look),
-        asks,
-    ];
-    let mut notes = notes.into_iter().flatten().peekable();
-    let stash = stash::badge(app, look).map(|it| {
-        col()
-            .key("stash-place")
-            .px(4.0)
-            .pt(5.0)
-            .pb(5.0 + BEHIND)
-            .radius(size::MESSAGE_RADIUS)
-            .fill(look.theme.composer)
-            .border(1.0, t.composer_edge)
-            .child(it)
-    });
-    if notes.peek().is_none() && stash.is_none() {
-        return field;
+/// One line: a sign, what is said, something about it and what can be done.
+pub struct Note {
+    pub key: &'static str,
+    pub rank: Rank,
+    pub sign: El,
+    pub said: String,
+    pub detail: Option<El>,
+    pub acts: Vec<El>,
+}
+
+impl Note {
+    pub fn new(key: &'static str, sign: (&'static Icon, Color), said: impl Into<String>) -> Self {
+        let sign = icon(sign.0, 14.0).color(sign.1).a11y_hidden();
+        Self { key, rank: Rank::Informs, sign, said: said.into(), detail: None, acts: Vec::new() }
     }
-    let any = notes.peek().is_some();
-    let notes = notes.enumerate().map(|(at, it)| {
-        let edge = if at == 0 { 0.0 } else { 1.0 };
-        col()
-            .key(format!("note-{at}"))
+
+    pub fn rank(self, rank: Rank) -> Self {
+        Self { rank, ..self }
+    }
+
+    pub fn detail(self, look: &Look, detail: impl Into<String>) -> Self {
+        let detail = text(detail.into()).key("detail").font(font::SMALL).color(look.theme.t.muted_foreground);
+        Self { detail: Some(detail), ..self }
+    }
+
+    pub fn about(self, detail: El) -> Self {
+        Self { detail: Some(detail), ..self }
+    }
+
+    pub fn acts(self, acts: Vec<El>) -> Self {
+        Self { acts, ..self }
+    }
+
+    fn role(&self) -> &'static str {
+        if self.rank == Rank::Informs { "status" } else { "alert" }
+    }
+
+    fn buttons(&mut self) -> Option<El> {
+        let acts = std::mem::take(&mut self.acts);
+        (!acts.is_empty()).then(|| row().key("acts").gap(3.0).center_y().children(acts))
+    }
+
+    fn title(&self, look: &Look) -> El {
+        text(self.said.clone()).key("said").font(font::SMALL_MEDIUM).color(look.theme.t.foreground)
+    }
+
+    /// As the only thing on the pill. The label gives way before what can be done.
+    pub fn face(mut self, look: &Look) -> El {
+        let role = self.role();
+        let acts = self.buttons();
+        let said = self.title(look).truncate().shrink();
+        row()
+            .key(self.key)
+            .role(role)
+            .min_w(0.0)
+            .shrink()
+            .h(super::pill::HIGH)
+            .pl(13.0)
+            .pr(if acts.is_some() { 4.0 } else { 13.0 })
+            .gap(8.0)
+            .center_y()
+            .child(self.sign.key("sign"))
+            .child(said)
+            .children(self.detail.map(|it| it.truncate().shrink()))
+            .children(acts)
+    }
+
+    /// Among the others, with all that is to say.
+    pub fn line(mut self, look: &Look) -> El {
+        let role = self.role();
+        let acts = self.buttons();
+        let said = self.title(look).wrap();
+        let words = col().key("words").w(0.0).grow(1.0).gap(1.0).child(said);
+        row()
+            .key(self.key)
+            .role(role)
             .w_full()
-            .padding(4.0)
-            .border_sides([edge, 0.0, 0.0, 0.0], t.composer_edge)
-            .child(it)
-    });
-    let card = col()
-        .key("notes")
-        .w(0.0)
-        .grow(1.0)
-        .pb(BEHIND)
-        .radius(size::MESSAGE_RADIUS)
-        .fill(look.theme.composer)
-        .border(1.0, t.composer_edge)
-        .children(notes);
-    let place = row().key("notes-place").w_full().px(INSET).mb(-BEHIND).gap(4.0).items_end().justify_end();
-    let card = place.children(any.then_some(card)).children(stash);
-    col().key("field-place").w_full().child(card).child(field)
+            .min_h(30.0)
+            .px(4.0)
+            .py(5.0)
+            .gap(9.0)
+            .center_y()
+            .child(self.sign.key("sign"))
+            .child(words.children(self.detail.map(|it| it.wrap())))
+            .children(acts)
+    }
 }
 
-/// One line on that card: a sign, what is said and what can be done about it.
-pub fn note(look: &Look, sign: (&'static Icon, Color), said: String, acts: Vec<El>) -> El {
-    let said = text(said).key("said").font(font::SMALL_MEDIUM).color(look.theme.t.foreground).wrap();
-    line(sign, vec![said.w(0.0).grow(1.0)], acts)
+/// All there are, the most urgent first.
+pub fn notes(app: &App, look: &Look) -> Vec<Note> {
+    let notes = [
+        limited::note(app, look),
+        held::note(app, look),
+        hero::missing(app, look),
+        // The limit that stopped the thread says it already.
+        if app.is_stopped() { None } else { used_up::note(app, look) },
+        drifted::note(app, look),
+        rewind::note(app, look),
+        handing::note(app, look),
+        clear::note(app, look),
+        bringing_back::note(app, look),
+        goal::note(app, look),
+    ];
+    let mut notes: Vec<_> = notes.into_iter().flatten().collect();
+    notes.sort_by_key(|it| it.rank);
+    notes
 }
 
-/// The same with something about it behind what is said. What can be done goes below both where there is no room.
-pub fn told(look: &Look, sign: (&'static Icon, Color), said: String, detail: String, acts: Vec<El>) -> El {
-    /// Less of the detail than this says nothing.
-    const LEAST: f32 = 120.0;
+/// What can be done about it, as a quiet button of the pill.
+pub fn act(look: &Look, key: &'static str, said: &str) -> El {
+    named(look, key, said)
+}
+
+/// The same with a key made up at the time.
+pub fn named(look: &Look, key: impl Into<String>, said: &str) -> El {
     let t = &look.theme.t;
-    let need = rune::text::measure(&said, &[], font::SMALL_MEDIUM, None).0.ceil();
-    let said = text(said).key("said").font(font::SMALL_MEDIUM).color(t.foreground).truncate().shrink();
-    let detail = text(detail).key("detail").font(font::SMALL).color(t.muted_foreground).truncate();
-    let words = row()
-        .key("words")
-        .min_w(need + LEAST)
-        .w(0.0)
-        .grow(1.0)
-        .gap(8.0)
-        .child(said)
-        .child(detail.w(0.0).grow(1.0));
-    let acts = row().key("acts").gap(12.0).px(4.0).center_y().flex_wrap().children(acts);
-    line(
-        sign,
-        vec![row().key("both").w(0.0).grow(1.0).gap(4.0).center_y().flex_wrap().child(words).child(acts)],
-        vec![],
-    )
+    row()
+        .key(key.into())
+        .h(size::TARGET)
+        .px(8.0)
+        .center()
+        .radius(9.0)
+        .fill(t.foreground.alpha(0.06))
+        .hover(t.foreground.alpha(0.08))
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(said)
+        .focusable(true)
+        .focus_ring(2.0, 0.0, look.focus)
+        .keeps_focus()
+        .child(text(said.to_owned()).font(font::TINY_MEDIUM).color(t.foreground.alpha(0.85)))
 }
 
-pub fn line((glyph, ink): (&'static Icon, Color), said: Vec<El>, acts: Vec<El>) -> El {
+/// The one that takes the note away.
+pub fn close(look: &Look, key: &'static str, says: &str) -> El {
+    let t = &look.theme.t;
     row()
-        .w_full()
-        .min_h(size::TARGET)
-        .py(1.0)
-        .gap(4.0)
-        .center_y()
-        .child(
-            row()
-                .key("sign")
-                .size(size::TARGET, size::TARGET)
-                .center()
-                .child(icon(glyph, 12.0).color(ink).a11y_hidden()),
-        )
-        .children(said)
-        .children(acts)
+        .key(key)
+        .size(size::TARGET, size::TARGET)
+        .center()
+        .radius(size::TARGET / 2.0)
+        .hover(t.foreground.alpha(0.08))
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(says)
+        .help(says.to_owned())
+        .focusable(true)
+        .focus_ring(2.0, 0.0, look.focus)
+        .keeps_focus()
+        .child(icon(&icons::X, 12.0).color(t.muted_foreground).a11y_hidden())
 }
 
 /// What only informs.

@@ -76,23 +76,15 @@ impl App {
     }
 }
 
-pub fn bar(app: &App, look: &Look) -> Option<El> {
-    let (t, texts) = (&look.theme.t, look.texts);
+pub fn note(app: &App, look: &Look) -> Option<Note> {
+    let texts = look.texts;
     let pending = app.attached.get(&app.open).filter(|_| app.held())?.pending;
     let said = match pending {
         1 => texts.held_for_image.to_owned(),
         _ => texts.held_for_images.replacen("{}", &pending.to_string(), 1),
     };
-    let said = text(said).key("said").font(font::SMALL_MEDIUM).color(t.foreground).truncate().shrink();
-    let hint = text(texts.held_hint).key("hint").font(font::SMALL).color(t.muted_foreground).truncate();
-    let words = row().key("words").w(0.0).grow(1.0).gap(8.0).center_y().child(said);
-    let sign = row().key("sign").size(size::TARGET, size::TARGET).center();
-    let cancel = Button::new(texts.cancel).kind(Kind::Ghost).size(Size::Xs);
-    let cancel = cancel.build(look, |app: &mut App| app.held = None).key("cancel").keeps_focus();
-    let line = row().key("held").w_full().min_h(size::TARGET).py(1.0).gap(4.0).center_y();
-    Some(
-        line.child(sign.child(working(look, t.muted_foreground)))
-            .child(words.child(hint.w(0.0).grow(1.0)))
-            .child(cancel),
-    )
+    let cancel = act(look, "cancel", texts.cancel).on_press(|app: &mut App| app.held = None);
+    let note = Note::new("held", plain(look, &icons::CLOCK), said).rank(Rank::Held);
+    let note = Note { sign: working(look, look.theme.t.muted_foreground), ..note };
+    Some(note.detail(look, texts.held_hint).acts(vec![cancel]))
 }

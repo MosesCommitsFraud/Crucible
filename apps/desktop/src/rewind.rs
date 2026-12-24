@@ -1,12 +1,12 @@
 //! Going back to an earlier message of a conversation, and going on from one in another thread.
 
-use crucible_kit::{Look, word};
+use crucible_kit::Look;
 use crucible_proto::{Attachment, Command, ThreadId, TurnId};
 use crucible_theme::icons;
-use rune::{El, TextEdit, Tx};
+use rune::{TextEdit, Tx};
 
 use crate::app::App;
-use crate::banner::{note, plain};
+use crate::banner::{Note, act, plain};
 use crate::branch;
 
 /// The message that is written again once the daemon has gone back or made the other thread.
@@ -130,14 +130,14 @@ impl App {
 }
 
 /// Says above the composer what was taken back, and how it comes back.
-pub fn bar(app: &App, look: &Look) -> Option<El> {
+pub fn note(app: &App, look: &Look) -> Option<Note> {
     let texts = look.texts;
     let turn = app.rewound()?;
     let count = app.chat.asked().iter().skip_while(|it| **it != turn).count().max(1);
-    let files = app
-        .can_restore()
-        .then(|| word(look, texts.files_too).key("files").on_press(move |app: &mut App| app.go_back(turn)));
-    let back = word(look, texts.bring_back_messages).key("bring-back").on_press(App::bring_back);
-    let acts = files.into_iter().chain([back]).collect();
-    Some(note(look, plain(look, &icons::ARROW_BACK_UP), (texts.taken_back)(count), acts).key("rewound"))
+    let files = app.can_restore().then(|| {
+        act(look, "files", texts.files_too).on_press(move |app: &mut App| app.go_back(turn))
+    });
+    let back = act(look, "bring-back", texts.bring_back_messages).on_press(App::bring_back);
+    let note = Note::new("rewound", plain(look, &icons::ARROW_BACK_UP), (texts.taken_back)(count));
+    Some(note.acts(files.into_iter().chain([back]).collect()))
 }

@@ -7,7 +7,7 @@ use rune::El;
 
 use super::Handing;
 use crate::app::App;
-use crate::banner::{plain, told};
+use crate::banner::{Note, act, plain};
 use crate::others::Thing;
 
 impl App {
@@ -52,15 +52,14 @@ impl App {
 }
 
 /// That the open thread goes when its turn ends.
-pub(super) fn bar(app: &App, look: &Look) -> Option<El> {
+pub(super) fn note(app: &App, look: &Look) -> Option<Note> {
     let (thread, texts) = (app.open?, look.texts);
     let waits = app.handing_later.iter().find(|it| it.thread == thread)?;
     let there = app.name_of(waits.to.as_ref()?);
-    let keep =
-        word(look, texts.keep_here).key("keep-here").on_press(move |app: &mut App| app.keep_here(thread));
+    let keep = act(look, "keep-here", texts.keep_here).on_press(move |app: &mut App| app.keep_here(thread));
     let said = texts.goes_when_done.replacen("{}", &there, 1);
-    let sign = plain(look, &icons::HAND_OVER);
-    Some(told(look, sign, said, texts.sending_keeps_here.to_owned(), vec![keep]).key("handed-later"))
+    let note = Note::new("handed-later", plain(look, &icons::HAND_OVER), said);
+    Some(note.detail(look, texts.sending_keeps_here).acts(vec![keep]))
 }
 
 /// Whether what is chosen in the dialog waits for the end of a turn.

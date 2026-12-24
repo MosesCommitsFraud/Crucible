@@ -1,12 +1,11 @@
 //! When the agent at hand has used up its subscription for now, the others that can work are offered.
 
-use crucible_kit::{Look, word};
+use crucible_kit::Look;
 use crucible_proto::Chosen;
 use crucible_theme::icons;
-use rune::El;
 
 use crate::app::App;
-use crate::banner::{note, plain, told, warning};
+use crate::banner::{Note, Rank, act, named, plain, warning};
 use crate::picker::{Wish, picked};
 use crate::usage::from_now;
 
@@ -31,7 +30,7 @@ impl App {
 }
 
 /// Above the field of the message, while the agent at hand cannot work.
-pub fn bar(app: &App, look: &Look) -> Option<El> {
+pub fn note(app: &App, look: &Look) -> Option<Note> {
     let texts = look.texts;
     if let Some(before) = app.stands_in.as_ref().filter(|_| app.open.is_none()) {
         return replaced(app, before, look);
@@ -51,15 +50,14 @@ pub fn bar(app: &App, look: &Look) -> Option<El> {
     };
     let offers = app.instead().into_iter().take(OFFERED).map(|it| {
         let id = it.id.clone();
-        word(look, &texts.continue_with.replace("{}", &it.name))
-            .key(format!("with-{}", it.id))
+        named(look, format!("with-{}", it.id), &texts.continue_with.replace("{}", &it.name))
             .on_press(move |app: &mut App| app.continue_with(&id))
     });
-    Some(note(look, warning(look), said, offers.collect()).key("used-up").role("alert"))
+    Some(Note::new("used-up", warning(look), said).rank(Rank::Warns).acts(offers.collect()))
 }
 
 /// Says that a new thread takes the fallback, with the way back to the model it stands in for.
-fn replaced(app: &App, before: &Chosen, look: &Look) -> Option<El> {
+fn replaced(app: &App, before: &Chosen, look: &Look) -> Option<Note> {
     let texts = look.texts;
     let now = (app.clock)();
     let (_, model) = picked(app, Wish::Message)?;
@@ -72,8 +70,8 @@ fn replaced(app: &App, before: &Chosen, look: &Look) -> Option<El> {
         }
         None => texts.no_usage.replacen("{}", &account.name, 1),
     };
-    let back = word(look, &texts.use_model.replacen("{}", &usual.name, 1)).key("default");
+    let back = act(look, "default", &texts.use_model.replacen("{}", &usual.name, 1));
     let said = texts.uses_model.replacen("{}", &model.name, 1);
-    let acts = vec![back.on_press(App::use_default)];
-    Some(told(look, plain(look, &icons::GAUGE), said, detail, acts).key("replaced").role("status"))
+    let note = Note::new("replaced", plain(look, &icons::GAUGE), said).detail(look, detail);
+    Some(note.acts(vec![back.on_press(App::use_default)]))
 }

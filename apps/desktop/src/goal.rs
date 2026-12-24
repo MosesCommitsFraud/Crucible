@@ -2,11 +2,10 @@
 
 use crucible_kit::{Look, duration};
 use crucible_proto::{Command, Delivery, GOAL, Goal, GoalState, Thread, ThreadId};
-use crucible_theme::{font, icons};
-use rune::{El, row, text};
+use crucible_theme::icons;
 
 use crate::app::App;
-use crate::background::{act, line, quiet};
+use crate::banner::{Note, act, plain};
 use crate::info::tokens;
 
 impl App {
@@ -21,33 +20,25 @@ pub fn pursued(thread: &Thread) -> bool {
     thread.goal.as_ref().is_some_and(|it| it.state == GoalState::Active)
 }
 
-pub fn shown(app: &App, look: &Look) -> Option<El> {
+pub fn note(app: &App, look: &Look) -> Option<Note> {
     let (texts, thread) = (look.texts, app.thread()?);
     let goal = thread.goal.as_ref()?;
     let works = app.state.active_turn(thread.id).is_some();
     let mut said = vec![title(goal, works, look).to_owned()];
     said.extend(used(goal, look));
-    let muted = look.theme.t.muted_foreground;
-    let faint = muted.alpha(muted.a * if look.theme.dark { 0.6 } else { 0.8 });
     let objective = goal.objective.split_whitespace().collect::<Vec<_>>().join(" ");
-    let objective = text(objective).key("objective").font(font::SMALL).color(faint).truncate().shrink();
     let id = thread.id;
     // Claude Code only knows how to drop one.
     let resumes = !works
         && !matches!(goal.state, GoalState::Active | GoalState::Complete | GoalState::Unknown)
         && app.account_of(thread).is_some_and(|it| it.provider == "codex");
     let resume = resumes.then(|| {
-        [
-            act("resume", texts.resume_goal, look)
-                .on_press(move |app: &mut App| app.wish_of_goal(id, "resume")),
-            quiet("·", look).key("dot").a11y_hidden(),
-        ]
+        act(look, "resume", texts.resume_goal).on_press(move |app: &mut App| app.wish_of_goal(id, "resume"))
     });
     let clear =
-        act("clear", texts.clear_goal, look).on_press(move |app: &mut App| app.wish_of_goal(id, "clear"));
-    let actions = row().key("actions").pl(6.0).gap(6.0).children(resume.into_iter().flatten()).child(clear);
-    let title = quiet(&said.join(" · "), look).key("title").help(goal.objective.clone());
-    Some(line(&icons::TARGET, 1.0, look).key("goal").child(title).child(objective).child(actions))
+        act(look, "clear", texts.clear_goal).on_press(move |app: &mut App| app.wish_of_goal(id, "clear"));
+    let note = Note::new("goal", plain(look, &icons::TARGET), said.join(" · "));
+    Some(note.detail(look, objective).acts(resume.into_iter().chain([clear]).collect()))
 }
 
 fn title(goal: &Goal, works: bool, look: &Look) -> &'static str {

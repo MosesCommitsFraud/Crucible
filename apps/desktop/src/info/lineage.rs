@@ -7,7 +7,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Tx, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, Placement, Switch};
 
-use super::lines::{NOTE, WIDE, bare, faint, heading, line, name, pressed, section, sign, split};
+use super::lines::{NOTE, bare, faint, heading, line, name, pressed, section, sign, split, wide};
 use crate::app::App;
 use crate::tabs::Tab;
 
@@ -199,8 +199,8 @@ pub fn team(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .open_state(&app.team_menu, |app: &mut App| &mut app.team_menu)
         .placement(Placement::BottomEnd)
         .gutter(4.0)
-        .min_width(WIDE)
-        .max_width(WIDE);
+        .min_width(wide(look))
+        .max_width(wide(look));
     let all = std::iter::once(None).chain(Team::ALL.map(Some));
     let menu = all.fold(menu, |menu, team| {
         let key = team.map_or("alone".to_owned(), |it| format!("{it:?}").to_lowercase());

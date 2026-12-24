@@ -35,7 +35,7 @@ fn room(app: &App, look: &Look, chat: &Chat) -> Room {
     Room {
         size: (chat.wide, chat.high),
         composer: Some(((left, left + composer), app.dock.get())),
-        infos: chat.infos.then(|| ((right - size::INFO, right), size::INFO_GAP + info::high(app))),
+        infos: chat.infos.then(|| ((right - look.info, right), size::INFO_GAP + info::high(app))),
     }
 }
 

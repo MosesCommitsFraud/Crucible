@@ -259,7 +259,7 @@ fn lines(meters: Vec<Meter>, look: &Look) -> Vec<El> {
     let wide = |said: &str, font| rune::text::measure(said, &[], font, None).0.ceil();
     let names = meters.iter().map(|it| wide(&it.name, font::SMALL)).fold(0.0, f32::max);
     let values = meters.iter().map(|it| wide(&it.value, font::SMALL_MEDIUM)).fold(0.0, f32::max);
-    let room = super::lines::WIDE - 20.0 - 2.0 * GAP;
+    let room = super::lines::wide(look) - 20.0 - 2.0 * GAP;
     let names = names.min(room - values - SHORTEST);
     let bar = room - names - values;
     meters.into_iter().map(|it| line(it, (names, bar, values), look)).collect()

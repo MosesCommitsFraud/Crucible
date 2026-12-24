@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use crucible_proto::ThreadId;
 use rune::El;
 
+use super::face::{Extent, Face};
 use super::items::Items;
 use super::order::Order;
 use crate::app::App;
@@ -23,7 +24,7 @@ pub enum Density {
 }
 
 /// What the card is about: another thread or another choice is measured anew.
-type Subject = (Option<ThreadId>, Order, Items);
+type Subject = (Option<ThreadId>, Order, Items, Face);
 
 #[derive(Debug)]
 struct List {
@@ -59,15 +60,19 @@ impl Fit {
         self.density.get()
     }
 
-    /// Chooses for this much height. Which lists there are is said anew.
-    pub fn choose(&self, high: f32, subject: Subject) {
+    /// Chooses for this much height, unless the user has. Which lists there are is said anew.
+    pub fn choose(&self, high: f32, extent: Extent, subject: Subject) {
         let mut measured = self.measured.borrow_mut();
         if self.subject.borrow().as_ref() != Some(&subject) {
             *measured = Default::default();
             *self.subject.borrow_mut() = Some(subject);
         }
         let [full, compact] = &*measured;
-        let density = density(high, full.needs(), compact.needs());
+        let density = match extent {
+            Extent::Fitting => density(high, full.needs(), compact.needs()),
+            Extent::Full => Density::Full,
+            Extent::Compact => Density::Compact,
+        };
         self.density.set(density);
         if let Some(it) = measured.get_mut(density as usize) {
             it.lists.iter_mut().for_each(|it| it.shown = false);

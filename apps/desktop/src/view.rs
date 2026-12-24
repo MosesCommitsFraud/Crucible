@@ -140,6 +140,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         theme: Rc::new(theme),
         texts: app.texts(cx.locale()),
         chat: app.settings.chat(),
+        info: app.settings.face.wide(),
         wrap: app.settings.wrap,
         math: app.settings.math,
         focus,
@@ -198,6 +199,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     crate::placing::view::dialog(app, &look, &mut layer);
     settings::picture_dialog(app, &look, &mut layer);
     settings::rows_dialog(app, &look, &mut layer);
+    settings::shape_dialog(app, &look, &mut layer);
     moving::dialog(app, &look, &mut layer);
     crate::background::dialog(app, &look, &mut layer);
     moving::project::dialog(app, &look, &mut layer);
@@ -286,9 +288,9 @@ fn chat(
     let rest = high - below;
     let room = rest - look.bar;
     app.details.room.set(room);
-    app.roomy.set(info::fits(wide) && info::has_height(room));
+    app.roomy.set(info::fits(wide, look.info) && info::has_height(room));
     let column = app.roomy.get() && info::is_there(app) && info::shown(app);
-    let width = if column { info::lane(wide, look.chat) } else { wide };
+    let width = if column { info::lane(wide, look.chat, look.info) } else { wide };
     let page = page(app, look, width, layer);
     let talks = page.is_none();
     let body = page.unwrap_or_else(|| main(app, look, width, rest, layer));

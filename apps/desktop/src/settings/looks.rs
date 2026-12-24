@@ -15,6 +15,7 @@ mod library;
 mod preview;
 pub mod rows;
 mod schemes;
+pub mod shape;
 mod typography;
 mod variants;
 

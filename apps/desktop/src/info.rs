@@ -3,6 +3,7 @@
 //! DevBench, see THIRD_PARTY_NOTICES.md.
 
 mod blocks;
+pub mod face;
 mod fit;
 mod git;
 mod going;
@@ -44,6 +45,8 @@ const ABOVE_MENU: f32 = 52.0;
 pub struct Details {
     /// In which order it shows what it does.
     pub order: order::Order,
+    /// What it opens the folder in.
+    pub programs: face::Programs,
     moving: blocks::Moving,
     /// Where the menu was opened that says what the card shows.
     choosing: Option<PointerPress>,
@@ -73,9 +76,9 @@ pub struct Details {
     pub load_at: Option<Time>,
 }
 
-/// Whether the card fits beside the lines of a chat this wide.
-pub fn fits(pane: f32) -> bool {
-    lines_end(pane) - GUTTER >= LINES
+/// Whether a card this wide fits beside the lines of a chat.
+pub fn fits(pane: f32, card: f32) -> bool {
+    lines_end(pane, card) - GUTTER >= LINES
 }
 
 /// Whether a chat this high has room for it.
@@ -103,14 +106,14 @@ pub fn side(app: &App) -> f32 {
     if app.open.is_some() || beside { GUTTER } else { size::PAGE_SIDE }
 }
 
-fn lines_end(pane: f32) -> f32 {
-    pane - size::INFO - size::INFO_GAP - CLEAR
+fn lines_end(pane: f32, card: f32) -> f32 {
+    pane - card - size::INFO_GAP - CLEAR
 }
 
 /// How much of the pane the chat is centred in, so that its lines, at most `most` wide, end before the card. That is
 /// all of it as long as they do anyway.
-pub fn lane(pane: f32, most: f32) -> f32 {
-    let end = lines_end(pane);
+pub fn lane(pane: f32, most: f32, card: f32) -> f32 {
+    let end = lines_end(pane, card);
     let lines = most.min(end - GUTTER);
     2.0 * ((pane - lines) / 2.0).min(end - lines) + lines
 }
@@ -129,23 +132,27 @@ pub fn column(app: &App, look: &Look, pane: f32, high: f32, layer: &mut Vec<El>)
     let content = col().key("scroll").w_full().min_h(0.0).shrink().scroll(ScrollSpec::default());
     let card = col()
         .key("info")
-        .w(size::INFO)
+        .w(look.info)
         .min_h(0.0)
         .shrink()
         // The edge is drawn on it.
         .padding(1.0)
-        .radius(size::BOX_RADIUS)
-        .clip_rounded(size::BOX_RADIUS)
-        .fill(t.popover.alpha(t.popover.a * share))
-        .backdrop_blur(blur)
-        .border(1.0, t.foreground.alpha(t.foreground.a * 0.1))
         .role("region")
         .label(look.texts.info)
         .child(content.child(sections(app, look, room - 2.0, layer)));
+    let card = if app.settings.face.bare {
+        card
+    } else {
+        card.radius(size::BOX_RADIUS)
+            .clip_rounded(size::BOX_RADIUS)
+            .fill(t.popover.alpha(t.popover.a * share))
+            .backdrop_blur(blur)
+            .border(1.0, t.foreground.alpha(t.foreground.a * 0.1))
+    };
     col()
         .key("info-side")
-        .absolute(pane - size::INFO - size::INFO_GAP, size::INFO_GAP)
-        .w(size::INFO)
+        .absolute(pane - look.info - size::INFO_GAP, size::INFO_GAP)
+        .w(look.info)
         .h(room)
         .child(items::chosen_on(card.on_layout_tx(|app: &mut App, [_, _, _, high], tx| {
             if app.details.high.replace(high) == high {
@@ -166,7 +173,7 @@ pub fn menu(app: &App, look: &Look, button: El, layer: &mut Vec<El>) -> El {
         .close_on_escape(true)
         .placement(Placement::BottomEnd)
         .padding(0.0)
-        .width(size::INFO);
+        .width(look.info);
     if app.info {
         let room = (app.details.room.get() - ABOVE_MENU).max(0.0);
         let content = col()
@@ -186,7 +193,8 @@ pub fn menu(app: &App, look: &Look, button: El, layer: &mut Vec<El>) -> El {
 
 fn sections(app: &App, look: &Look, high: f32, layer: &mut Vec<El>) -> El {
     let details = &app.details;
-    details.fit.choose(high, (app.open, details.order.clone(), app.settings.details));
+    let face = app.settings.face;
+    details.fit.choose(high, face.extent, (app.open, details.order.clone(), app.settings.details, face));
     let density = details.fit.density();
     let blocks = details.order.all().into_iter();
     let blocks: Vec<_> =

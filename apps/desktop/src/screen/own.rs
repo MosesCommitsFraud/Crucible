@@ -121,6 +121,7 @@ fn view(own: &Own, cx: &mut Cx<Own>) -> El {
         theme: Rc::new(theme),
         texts: settings.texts(cx.locale()),
         chat: settings.chat(),
+        info: settings.face.wide(),
         wrap: settings.wrap,
         math: settings.math,
         focus,

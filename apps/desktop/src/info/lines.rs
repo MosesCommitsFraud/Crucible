@@ -11,7 +11,9 @@ pub const NOTE: TextStyle = TextStyle::new(13.0, 400.0).lh(20.0);
 /// The name in a line of a list.
 const NAME: TextStyle = TextStyle::new(14.0, 500.0).lh(16.0);
 /// How wide a line is, and what opens below it.
-pub const WIDE: f32 = size::INFO - 18.0;
+pub fn wide(look: &Look) -> f32 {
+    look.info - 18.0
+}
 
 /// What lies on a line under the pointer.
 pub fn faint(look: &Look) -> Color {

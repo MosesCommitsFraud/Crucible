@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_theme::icons;
-use rune::El;
+use rune::{El, row};
 use rune_kit::{Menu, Placement};
 
 use crate::app::App;
@@ -32,8 +32,10 @@ pub fn line(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .placement(Placement::BottomEnd)
         .open_state(&app.details.chooser, |app: &mut App| &mut app.details.chooser);
     let menu = choices(app, menu, look).build(&look.theme.kit, layer);
+    let shape = Button::new(texts.customize).kind(Kind::Outline).size(Size::Sm);
+    let shape = shape.build(look, App::shape_details).key("shape");
     let reset = (!app.has_usual_details()).then(|| put_back(look, |app, _| app.reset_details()));
     line_with(look, texts.info, Some(texts.details_detail), reset)
         .key("thread-details")
-        .child(held(look, menu))
+        .child(held(look, row().gap(8.0).child(menu).child(shape)))
 }

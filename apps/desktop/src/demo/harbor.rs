@@ -317,6 +317,21 @@ pub const SCENES: &[Scene] = &[
         app.page = Some(Page::Appearance);
         app.arrange_rows();
     }),
+    ("harbor-settings-details", |app| {
+        seed(app);
+        app.page = Some(Page::Appearance);
+        app.add_program("Windows Terminal", "wt -d .");
+        app.shape_details();
+    }),
+    ("harbor-details-own", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.settings.face = crate::info::face::Face {
+            width: crate::info::face::Width::Wide,
+            bare: true,
+            signs: true,
+            ..Default::default()
+        };
+    }),
     ("harbor-environments", |app| {
         seed(app);
         app.page = Some(crate::settings::Page::Environments);

@@ -32,6 +32,59 @@ fn the_card_shows_what_was_chosen_and_goes_back_to_the_usual() {
     assert!(window.rt.state.settings.details.is_usual());
 }
 
+#[test]
+fn the_card_is_made_to_measure() {
+    let mut window = Window::sized((1440.0, 1700.0), |app| *app = scene("harbor"));
+    let wide = |window: &Window| {
+        window.rt.elements().iter().find(|it| it.path.ends_with("/info")).map(|it| it.rect[2])
+    };
+    let usual = wide(&window).unwrap();
+    window.click_secondary("/block-git");
+    window.click("/rows/shape");
+    window.settle();
+    window.rt.update(|app, _| app.settings.face.width = crate::info::face::Width::Wide);
+    window.settle();
+    assert!(wide(&window).unwrap() > usual + 50.0);
+
+    // The first cannot go further up, and the order here is that on the card.
+    window.click("/content/rows/openin/arrows/up");
+    window.settle();
+    assert_eq!(blocks(&window)[..2], ["openin", "environment"]);
+    window.click("/content/rows/openin/shown");
+    window.settle();
+    assert!(!blocks(&window).contains(&"openin".into()));
+
+    // Not that of the width alone.
+    window.press_on("the way back", |it| it.path.ends_with("/reset") && !it.path.contains("/rows/"));
+    window.settle();
+    assert_eq!(wide(&window), Some(usual));
+    assert_eq!(blocks(&window)[..2], ["environment", "openin"]);
+}
+
+#[test]
+fn an_own_program_is_offered_until_it_is_removed() {
+    let mut app = scene("harbor");
+    assert!(!app.add_program("  ", "wt -d ."));
+    assert!(app.add_program(" Terminal ", "wt -d ."));
+    // Another command for the same name.
+    assert!(app.add_program("Terminal", "wt -w 0 -d ."));
+    let own: Vec<_> =
+        app.programs().into_iter().filter(|it| matches!(it, crate::info::face::Program::Own(_))).collect();
+    assert_eq!(own.len(), 1);
+    app.take_program(&own[0]);
+    assert_eq!(app.usual_program(), own[0]);
+    assert_eq!(app.kept().programs, app.details.programs);
+    app.remove_program("Terminal");
+    assert!(!app.programs().contains(&own[0]));
+    assert_ne!(app.usual_program(), own[0]);
+
+    // One of them always stays.
+    let kinds: Vec<_> =
+        app.editors.iter().map(|it| it.kind).chain([crate::files::EditorKind::Folder]).collect();
+    kinds.into_iter().for_each(|it| app.show_program(it, false));
+    assert_eq!(app.programs().len(), 1);
+}
+
 /// The blocks that the card shows, from top to bottom.
 fn blocks(window: &Window) -> Vec<String> {
     let name = |it: &ElementInfo| Some(it.path.rsplit_once("/block-")?.1.to_owned());

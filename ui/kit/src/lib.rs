@@ -48,6 +48,8 @@ pub struct Look {
     pub texts: &'static Texts,
     /// How wide the text of a conversation may get.
     pub chat: f32,
+    /// How wide the card with the details of a thread is.
+    pub info: f32,
     /// Long lines of code go on in the next one, unless the user wants it otherwise for a block.
     pub wrap: bool,
     /// Formulas are drawn, and do not stay as they were written.

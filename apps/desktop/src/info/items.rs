@@ -5,12 +5,11 @@ use std::collections::BTreeMap;
 use crucible_kit::{Look, Texts};
 use crucible_theme::icons;
 use rune::{El, PointerPress, el};
-use rune_kit::{Menu, MenuItem, MenuState, context_menu};
+use rune_kit::{Menu, MenuItem, context_menu};
 use serde::{Deserialize, Serialize};
 
 use super::Details;
 use super::lines::{line, pressed};
-use super::order::Order;
 use crate::app::App;
 
 /// The names are written down in the settings.
@@ -49,7 +48,7 @@ impl Item {
         Self::MachineLoad,
     ];
 
-    fn name(self, texts: &Texts) -> &'static str {
+    pub fn name(self, texts: &Texts) -> &'static str {
         match self {
             Self::Environment => texts.show_environment,
             Self::OpenIn => texts.open_in_editor,
@@ -163,18 +162,16 @@ pub fn choices(app: &App, menu: Menu, look: &Look) -> Menu {
         menu.item(choice.on_select(move |app: &mut App| app.settings.details.set(item, !on)))
     });
     let usual = MenuItem::new(texts.keys_reset).key("usual").aria_disabled(app.has_usual_details());
-    menu.separator().item(usual.on_select(App::reset_details))
+    let shape = MenuItem::new(texts.customize).key("shape").on_select(|app: &mut App| {
+        app.stop_choosing_details();
+        app.shape_details();
+    });
+    menu.separator().item(usual.on_select(App::reset_details)).item(shape)
 }
 
 impl App {
-    pub fn has_usual_details(&self) -> bool {
-        self.settings.details.is_usual() && self.details.order.is_usual()
-    }
-
-    pub fn reset_details(&mut self) {
+    pub fn stop_choosing_details(&mut self) {
         self.details.choosing = None;
-        self.details.chooser = MenuState::default();
-        self.details.order = Order::default();
-        self.settings.details = Items::default();
+        self.details.chooser = Default::default();
     }
 }

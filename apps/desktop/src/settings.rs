@@ -59,6 +59,7 @@ pub use forges::Forges;
 pub use laters::Laters;
 pub use lines::{List, Pick, card, group, headed, led, line, panel, pick, setting};
 pub use looks::rows::{Arranging, dialog as rows_dialog};
+pub use looks::shape::{Shaping, dialog as shape_dialog};
 pub use looks::{Folds, small_balls, tiny_balls};
 pub use pages::Page;
 pub use picture::{Picturing, dialog as picture_dialog};
@@ -195,6 +196,8 @@ pub struct Settings {
     /// What the card with the details of a thread shows, as far as that was chosen.
     #[serde(skip_serializing_if = "crate::info::items::Items::is_usual")]
     pub details: crate::info::items::Items,
+    /// How it looks.
+    pub face: crate::info::face::Face,
     /// The program that folders are opened in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor: Option<crate::files::EditorKind>,
@@ -298,6 +301,7 @@ impl Default for Settings {
             folds_working: true,
             joins_projects: true,
             details: Default::default(),
+            face: Default::default(),
             editor: None,
         }
     }

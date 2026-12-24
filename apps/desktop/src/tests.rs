@@ -616,6 +616,8 @@ fn a_permission_is_asked_for_and_answered() {
         window.send("ask make the thing");
         window.until(|app| !app.state.requests.is_empty());
         assert!(window.shows("make the thing"));
+        // The pill grows until all of it is there.
+        window.settle();
         window.click("/yes");
         window.until(|app| app.state.requests.is_empty() && !app.chat.working());
         assert_eq!(window.rt.state.problem, None);
@@ -624,6 +626,7 @@ fn a_permission_is_asked_for_and_answered() {
         window.send("ask make it always");
         window.until(|app| !app.state.requests.is_empty());
         let id = window.rt.state.asked().unwrap().id;
+        window.settle();
         window.click(&format!("/more-{id}-trigger"));
         window.settle();
         window.click("/always");
@@ -3825,9 +3828,9 @@ fn questions_are_answered_one_after_the_other() {
     assert_eq!((window.rt.state.draft().text.as_str(), at(&window)), ("Only at night", 1));
     // Folded away, only the question is left.
     let has = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
-    window.click("/head/toggle");
+    window.click("/foot/head");
     window.settle();
-    assert!(has(&window, "/toggle/asks") && !has(&window, "/options"));
+    assert!(has(&window, "/head/title") && !has(&window, "/options"));
 }
 
 #[test]
@@ -4550,7 +4553,7 @@ fn files_and_images_go_along_with_a_message() {
         assert_eq!(next.attached(), window.rt.state.attached());
 
         let fake = window.rt.state.attached().iter().position(|it| it.name == "b.PNG").unwrap();
-        window.click(&format!("/chips/row/{fake}/remove"));
+        window.click(&format!("/chips/row/{fake}/end/solid/remove"));
         assert_eq!(window.rt.state.attached().len(), 2);
         window.click("/send");
         assert!(window.rt.state.attached().is_empty());
@@ -6598,11 +6601,11 @@ fn a_thread_that_a_limit_stopped_can_wait_for_it() {
         window.send("limit 3600000");
         window.until(|app| app.thread().is_some_and(|it| overview::status(app, it) == Status::Limited));
         window.settle();
-        assert!(window.shows(texts.limit_stopped) && window.shows(texts.resume_at_reset));
+        assert!(window.shows(texts.limit_stopped) && window.names(texts.resume_at_reset));
         window.click("/stopped/acts/resume");
         window.until(|app| app.thread().is_some_and(|it| it.resumes.is_some_and(|it| it.1)));
         window.settle();
-        assert!(window.shows(texts.resume_not));
+        assert!(window.names(texts.resume_not));
         window.click("/stopped/acts/snooze");
         window.until(|app| app.thread().is_some_and(|it| it.snoozed_until.is_some()));
         window.settle();

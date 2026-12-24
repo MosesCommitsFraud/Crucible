@@ -409,6 +409,8 @@ pub struct App {
     pub dock: Cell<f32>,
     /// The same for what is asked above it.
     pub asked_high: Cell<f32>,
+    /// How much room there is above the field for it.
+    pub pill_above: Cell<f32>,
     pub details: crate::info::Details,
     /// Whether the menu with the thread's infos is open.
     pub info: bool,
@@ -607,6 +609,11 @@ pub struct App {
     pub popped: Option<&'static str>,
     /// Whether the pill above the field shows all that goes on.
     pub pill_open: bool,
+    pub pill: crate::pill::Moves,
+    /// The long text that was pasted last as a file: into which draft, its name and how long it is.
+    pub became_file: Option<(Option<ThreadId>, String)>,
+    /// Whether there is a field to write in, and so a place for the pill.
+    pub talks: Cell<bool>,
     /// The project whose settings are shown, instead of those of all.
     pub scope: Option<ProjectId>,
     /// The computer whose own rules the settings show, `None` for all.
@@ -833,6 +840,7 @@ impl App {
             seen: Seen::default(),
             dock: Cell::new(0.0),
             asked_high: Cell::new(0.0),
+            pill_above: Cell::new(f32::MAX),
             details: Default::default(),
             info: false,
             bare: BTreeSet::new(),
@@ -956,6 +964,9 @@ impl App {
             profiles: HashMap::new(),
             popped: None,
             pill_open: false,
+            pill: Default::default(),
+            became_file: None,
+            talks: Cell::new(true),
             scope: None,
             scope_home: None,
             scope_search: TextEdit::new(""),
@@ -1296,6 +1307,8 @@ impl App {
             | self.keep_typed(tx)
             | self.keep_previews(tx)
             | self.keep_voice(now, tx)
+            | self.keep_done(now, tx)
+            | self.keep_stash(now, tx)
             | self.keep_everything(now, tx);
         let reviews = [&mut self.review, &mut self.pulls.files, &mut self.history.files];
         let forgot = reviews
@@ -1358,6 +1371,7 @@ impl App {
             }
         }
         self.slide_rows(tx);
+        self.move_pill(tx);
         tx.wake_after(Duration::from_millis(pace - now % pace));
         // Not only if nothing else is new, since it takes note of them.
         let arrived = self.pictures.arrived()
@@ -1382,6 +1396,8 @@ impl App {
         }
         self.hear(news);
         self.slide_rows(tx);
+        self.keep_done((self.clock)(), tx);
+        self.move_pill(tx);
         if std::mem::take(&mut self.pulls.brought) {
             self.write(tx);
         }
@@ -1394,7 +1410,10 @@ impl App {
     }
 
     pub fn hear(&mut self, news: News) {
-        self.keep_writing(|app| app.learn_here(news));
+        self.keep_writing(|app| {
+            app.learn_here(news);
+            app.meet_beneath();
+        });
         self.offer_beside();
         self.replace_daemon();
     }
@@ -2299,6 +2318,7 @@ impl App {
         self.look_at_aside();
         self.look_at_terminal();
         self.show_ahead(thread);
+        self.meet_beneath();
         self.read();
     }
 
@@ -2532,7 +2552,7 @@ impl App {
             Some(_) if self.question().is_some() => self.is_answered(),
             _ => self.written() || self.attaching(),
         };
-        ready && self.permitted() && written && self.waiting_keys().is_empty()
+        ready && self.permitted() && written && self.too_long().is_none() && self.waiting_keys().is_empty()
     }
 
     /// Whether nothing has to be allowed before an agent may work here.

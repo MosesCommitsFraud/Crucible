@@ -61,6 +61,14 @@ pub const SCENES: &[Scene] = &[
         said(app);
         app.open(open.expect("it was shown"));
     }),
+    ("voice-recording-settings", |app| {
+        recording(app);
+        app.show_page(Page::General);
+    }),
+    ("voice-recording-pulls", |app| {
+        recording(app);
+        app.show_pulls();
+    }),
     ("voice-transcribing", |app| begun(app, Stage::Transcribing)),
     ("voice-sending", |app| {
         recording(app);

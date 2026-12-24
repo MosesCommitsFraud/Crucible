@@ -2,7 +2,7 @@
 
 use crucible_kit::{KeepsFocus, Look};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, col, icon, row, text};
+use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, text};
 
 use crate::app::App;
 use crate::{bringing_back, clear, drifted, goal, handing, held, hero, limited, rewind, used_up};
@@ -32,10 +32,12 @@ pub struct Note {
     /// In place of words about it.
     pub about: Option<El>,
     pub acts: Vec<El>,
+    /// What a press on it does.
+    pub leads: Option<fn(&mut App, &mut Tx)>,
 }
 
 /// The most of what is said about it on the pill.
-const DETAIL: f32 = 180.0;
+const DETAIL: f32 = 250.0;
 
 impl Note {
     pub fn new(key: &'static str, sign: (&'static Icon, Color), said: impl Into<String>) -> Self {
@@ -48,6 +50,7 @@ impl Note {
             detail: None,
             about: None,
             acts: Vec::new(),
+            leads: None,
         }
     }
 
@@ -65,6 +68,10 @@ impl Note {
 
     pub fn acts(self, acts: Vec<El>) -> Self {
         Self { acts, ..self }
+    }
+
+    pub fn leads(self, leads: fn(&mut App, &mut Tx)) -> Self {
+        Self { leads: Some(leads), ..self }
     }
 
     fn role(&self) -> &'static str {
@@ -100,8 +107,9 @@ impl Note {
         };
         let full = self.detail.clone().unwrap_or_default();
         let detail = self.words(look).map(|it| it.truncate().max_w(DETAIL).shrink().help(full));
+        let (leads, says) = (self.leads, self.said.clone());
         let what = row().key("what").min_w(0.0).shrink().min_h(size::TARGET).gap(8.0).center_y();
-        row()
+        let face = row()
             .key(self.key)
             .role(role)
             .min_w(0.0)
@@ -117,7 +125,20 @@ impl Note {
             .child(what.child(self.sign.key("sign")).child(said))
             .children(detail)
             .children(self.about.map(|it| it.min_w(0.0).shrink()))
-            .children(acts)
+            .children(acts);
+        match leads {
+            Some(leads) => face
+                .role("button")
+                .label(says)
+                .radius(crate::pill::HIGH / 2.0)
+                .hover(look.theme.t.foreground.alpha(0.05))
+                .cursor(Cursor::Pointer)
+                .focusable(true)
+                .focus_ring(2.0, -2.0, look.focus)
+                .keeps_focus()
+                .on_press(leads),
+            None => face,
+        }
     }
 
     /// Among the others, with all that is to say.
@@ -146,9 +167,11 @@ impl Note {
 pub fn notes(app: &App, look: &Look) -> Vec<Note> {
     let notes = [
         crate::trouble::note(app, look),
+        crate::attach::too_long(app, look),
         crate::agents::note::note(app, look),
         limited::note(app, look),
         held::note(app, look),
+        crate::attach::became_file(app, look),
         hero::missing(app, look),
         // The limit that stopped the thread says it already.
         if app.is_stopped() { None } else { used_up::note(app, look) },
@@ -187,6 +210,31 @@ pub fn named(look: &Look, key: impl Into<String>, said: &str) -> El {
         .focus_ring(2.0, 0.0, look.focus)
         .keeps_focus()
         .child(text(said.to_owned()).font(font::TINY_MEDIUM).color(t.foreground.alpha(0.85)))
+}
+
+/// One of two ways to go on: the `main` one stands out, the other is quiet. `whole` says more than fits on it.
+pub fn choice(look: &Look, key: &'static str, said: &str, whole: &str, main: bool) -> El {
+    let t = &look.theme.t;
+    let (ink, wide) = if main { (t.primary_foreground, 10.0) } else { (t.muted_foreground, 8.0) };
+    let face = row()
+        .key(key)
+        .h(26.0)
+        .px(wide)
+        .center()
+        .radius(13.0)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(whole)
+        .help(whole.to_owned())
+        .focusable(true)
+        .focus_ring(2.0, 0.0, look.focus)
+        .keeps_focus()
+        .child(text(said.to_owned()).font(font::TINY_MEDIUM).color(ink));
+    if main {
+        look.theme.strong(face.fill(t.primary)).hover(Color::WHITE.alpha(0.1))
+    } else {
+        face.hover(t.foreground.alpha(0.06))
+    }
 }
 
 /// The one that takes the note away.

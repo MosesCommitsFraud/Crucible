@@ -139,6 +139,51 @@ pub const SCENES: &[Scene] = &[
         thread.background = tasks;
         app.pill_open = true;
     }),
+    ("harbor-pill-agents", |app| {
+        show(app, "Dark mode for the notes editor");
+        let open = app.open.expect("it is shown");
+        let titles = [
+            "Sync offline edits on reconnect",
+            "Upgrade to Node 24",
+            "Rewrite the quickstart guide",
+            "Rate limit the public search endpoint",
+            "Cache search results",
+        ];
+        for title in titles {
+            let child = app.state.threads.values().find(|it| it.title == title).map(|it| it.id);
+            if let Some(turn) = child.and_then(|it| app.state.turns.get_mut(&it)) {
+                (turn.started, turn.ended) = (NOW - 90_000, turn.ended.map(|_| NOW - 20_000));
+            }
+            app.tasks.extend(child.map(|it| (it, open)));
+        }
+        app.state.requests.clear();
+        app.pill_open = true;
+    }),
+    ("harbor-short-answers", |app| {
+        show(app, "Speed up zsh startup");
+        let request = app.asked().map(|it| it.id).expect("it asks something");
+        if let Some(RequestKind::Question { questions }) =
+            app.state.requests.get_mut(&request).map(|it| &mut it.kind)
+        {
+            questions.truncate(1);
+            questions[0].text = "Shall I keep the old completion cache?".into();
+            questions[0].options = ["Yes", "No", "Only today"].map(|it| choice(it, "")).to_vec();
+        }
+    }),
+    ("harbor-turn-done", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.end_seen();
+    }),
+    ("harbor-too-long", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.rewrite("All of the log. ".repeat(8_000));
+    }),
+    ("harbor-pasted-file", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.attached.entry(app.open).or_default().files =
+            vec![crate::attach::plain("pasted-text.txt".as_ref())];
+        app.became_file = Some((app.open, "pasted-text.txt".into()));
+    }),
     ("harbor-goal", goal),
     ("harbor-page", |app| drop(page(app))),
     ("harbor-page-full", |app| {

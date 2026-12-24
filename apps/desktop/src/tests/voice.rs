@@ -355,3 +355,31 @@ fn what_is_dictated_has_a_place_of_its_own() {
     window.settle();
     assert!(window.rt.state.open != here && window.rt.state.dictates_here() && speaks(&window));
 }
+
+#[test]
+fn a_page_without_a_field_still_says_that_somebody_listens() {
+    let mut window = Window::new(|app| *app = scene("voice-recording"));
+    window.settle();
+    let thread = window.rt.state.open;
+    let there = |window: &Window, end: &str| {
+        window
+            .rt
+            .elements()
+            .iter()
+            .any(|it| !it.exiting && it.path.contains("/voice-far/") && it.path.ends_with(end))
+    };
+    assert!(!there(&window, "/whose"));
+    window.rt.update(|app, _| app.show_page(Page::Appearance));
+    window.settle();
+    assert!(there(&window, "/whose") && there(&window, "/stop"));
+    window.click("/voice-pill/line/whose");
+    window.settle();
+    assert_eq!((window.rt.state.page, window.rt.state.open), (None, thread));
+    assert!(!there(&window, "/whose") && speaks(&window));
+    // Its end stops it, and there is nothing more to stop then.
+    window.rt.update(|app, _| app.show_page(Page::Appearance));
+    window.settle();
+    window.click("/voice-pill/line/stop");
+    window.settle();
+    assert!(!there(&window, "/stop"));
+}

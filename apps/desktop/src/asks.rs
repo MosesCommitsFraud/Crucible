@@ -1,6 +1,6 @@
 //! What the agent wants to know before it goes on, and how it gets its answer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use crucible_proto::{
@@ -25,6 +25,10 @@ pub struct Asks {
     /// What else there is to answer to each permission, or to do with a plan.
     menus: HashMap<RequestId, MenuState>,
     closed: MenuState,
+    /// Which of those that threads beneath the open one ask is on the pill. The first without.
+    pub picked: Option<RequestId>,
+    /// Those that were there already when the user came or went on.
+    pub met: HashSet<RequestId>,
     /// The long plans that are shown in full.
     pub unfolded: Vec<RequestId>,
     pub saving: Option<crate::plan::save::Saving>,
@@ -57,7 +61,18 @@ fn told(file: &Attachment) -> String {
 impl App {
     /// The request that keys and words answer: the first one. A secret is only given in its card.
     pub fn asked(&self) -> Option<&Request> {
-        self.state.requests_of(self.open?).find(|it| !matches!(it.kind, RequestKind::Secret(_)))
+        let open = self.open?;
+        let own = || self.state.requests_of(open);
+        // A plan of the thread itself does not hide it.
+        let waits = || own().any(|it| !matches!(it.kind, RequestKind::Plan { .. }));
+        // Words that were begun for a thread beneath this one never end up as an answer to another.
+        let beneath = self.asked_beneath().filter(|it| self.answers_in_words(it.id) || !waits());
+        beneath.or_else(|| own().find(|it| !matches!(it.kind, RequestKind::Secret(_))))
+    }
+
+    /// Whether something is written as an answer to it.
+    pub fn answers_in_words(&self, id: RequestId) -> bool {
+        self.asks.own.iter().any(|(it, words)| it.0 == id && !words.text.trim().is_empty())
     }
 
     /// What waits in a card of its own.
@@ -80,6 +95,10 @@ impl App {
 
     pub fn own_answer_mut(&mut self) -> Option<&mut TextEdit> {
         let (id, at, _) = self.question()?;
+        // Others may come while it is being answered.
+        if self.asked_beneath().is_some_and(|it| it.id == id) {
+            self.asks.picked = Some(id);
+        }
         Some(self.asks.own.entry((id, at)).or_insert_with(|| TextEdit::new("")))
     }
 
@@ -146,6 +165,16 @@ impl App {
         if let Some((id, at, _)) = self.question().filter(|it| it.1 > 0) {
             self.asks.goes_on = None;
             self.turn_to_question(id, at - 1);
+        }
+    }
+
+    /// Looks at the one after or before, answered or not.
+    pub fn skip_question(&mut self, on: bool) {
+        let Some((id, at, all)) = self.question() else { return };
+        let to = if on { Some(at + 1).filter(|it| *it < all.len()) } else { at.checked_sub(1) };
+        if let Some(to) = to {
+            self.asks.goes_on = None;
+            self.turn_to_question(id, to);
         }
     }
 
@@ -218,6 +247,8 @@ impl App {
         });
         self.asks.menus.retain(|it, _| open.contains_key(it));
         self.asks.unfolded.retain(|it| open.contains_key(it));
+        self.asks.met.retain(|it| open.contains_key(it));
+        self.asks.picked.take_if(|it| !open.contains_key(it));
         self.wishes.keep(|it| open.contains_key(it));
     }
 

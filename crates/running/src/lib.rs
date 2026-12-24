@@ -3,8 +3,9 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use listeners::SocketState;
 use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, Signal, System, UpdateKind};
 
@@ -52,20 +53,70 @@ pub fn listening(mark: Mark, agents: &[&str]) -> Result<Vec<Program>> {
     Ok(programs)
 }
 
+/// What became of the process with a number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Now {
+    Same,
+    Gone,
+    /// Its number belongs to a process that began at another time or has no such mark.
+    Another,
+}
+
 /// Asks a program to end, if it is still the one that was found. Windows knows no asking, it ends there at once.
 pub fn end(mark: Mark, pid: u32, since: u64) -> Result<bool> {
     let pid = Pid::from_u32(pid);
-    let system = look_at(&[pid])?;
-    let found = system.process(pid).filter(|it| it.start_time() == since && carries(it, mark));
+    let mut system = System::new()?;
+    let now = until_sure(pid, || {
+        system = look_at(&[pid])?;
+        Ok(judge(&system, pid, mark, |began| began == since))
+    })?;
+    let found = system.process(pid).filter(|_| now == Now::Same);
     Ok(found.is_some_and(|it| it.kill_with(Signal::Term).unwrap_or_else(|| it.kill())))
 }
 
 /// Whether this process has the mark and began at about `since`, so that it is not another one with its old number.
-pub fn is_still(mark: Mark, pid: u32, since: u64) -> Result<bool> {
+pub fn is_still(mark: Mark, pid: u32, since: u64) -> Result<Now> {
     const ABOUT: u64 = 10;
     let pid = Pid::from_u32(pid);
-    let system = look_at(&[pid])?;
-    Ok(system.process(pid).is_some_and(|it| it.start_time().abs_diff(since) <= ABOUT && carries(it, mark)))
+    until_sure(pid, || Ok(judge(&look_at(&[pid])?, pid, mark, |began| began.abs_diff(since) <= ABOUT)))
+}
+
+/// What one look says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Seen {
+    Sure(Now),
+    Unmarked,
+    /// Nothing of its environment could be read, which `sysinfo` does not call an error.
+    Unread,
+}
+
+fn judge(system: &System, pid: Pid, mark: Mark, began: impl Fn(u64) -> bool) -> Seen {
+    match system.process(pid) {
+        None => Seen::Sure(Now::Gone),
+        Some(it) if !began(it.start_time()) => Seen::Sure(Now::Another),
+        Some(it) if carries(it, mark) => Seen::Sure(Now::Same),
+        Some(it) if it.environ().is_empty() => Seen::Unread,
+        Some(_) => Seen::Unmarked,
+    }
+}
+
+/// Looks again at a process that seems to have no mark. Windows moves the environment of a process while it starts,
+/// and about one look in 1700 then finds none or only a part of it.
+fn until_sure(pid: Pid, mut look: impl FnMut() -> Result<Seen>) -> Result<Now> {
+    const WAITS: [u64; 4] = [5, 20, 50, 100];
+    let mut seen = look()?;
+    for wait in WAITS {
+        if let Seen::Sure(now) = seen {
+            return Ok(now);
+        }
+        std::thread::sleep(Duration::from_millis(wait));
+        seen = look()?;
+    }
+    match seen {
+        Seen::Sure(now) => Ok(now),
+        Seen::Unmarked => Ok(Now::Another),
+        Seen::Unread => bail!("the environment of process {pid} cannot be read"),
+    }
 }
 
 fn look_at(pids: &[Pid]) -> Result<System> {
@@ -123,14 +174,31 @@ mod tests {
         assert!(found.iter().any(|it| it.process.pid == pid && it.socket.port() == port));
 
         let since = process.start_time();
-        assert!(is_still((NAME, &value), pid, since + 1).unwrap());
-        assert!(!is_still((NAME, "another"), pid, since).unwrap());
-        assert!(!is_still((NAME, &value), pid, since + 60).unwrap());
+        let still = |value: &str, since| is_still((NAME, value), pid, since).unwrap();
+        assert_eq!(still(&value, since + 1), Now::Same);
+        assert_eq!(still("another", since), Now::Another);
+        assert_eq!(still(&value, since + 60), Now::Another);
         let end = |value: &str, since| end((NAME, value), pid, since).unwrap();
         assert!(!end("another", since));
         assert!(!end(&value, since + 1));
         assert!(end(&value, since));
         server.wait().unwrap();
         assert!(!end(&value, since));
+    }
+
+    #[test]
+    fn a_process_that_seems_unmarked_is_looked_at_again() {
+        let pid = Pid::from_u32(1);
+        let say = |seen: &[Seen]| {
+            let mut seen = seen.iter().copied();
+            let said = until_sure(pid, || Ok(seen.next().expect("no look too many")));
+            (said.ok(), seen.count())
+        };
+        let same = Seen::Sure(Now::Same);
+        assert_eq!(say(&[Seen::Unread, Seen::Unmarked, same, Seen::Unread]), (Some(Now::Same), 1));
+        assert_eq!(say(&[Seen::Sure(Now::Gone), same]), (Some(Now::Gone), 1));
+        assert_eq!(say(&[Seen::Unmarked; 5]), (Some(Now::Another), 0));
+        // Nobody knows whose it is, which is not the same as knowing that it is another one.
+        assert_eq!(say(&[Seen::Unread; 5]), (None, 0));
     }
 }

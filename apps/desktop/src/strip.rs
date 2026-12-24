@@ -21,9 +21,11 @@ pub fn strip(app: &App, look: &Look, wide: f32, layer: &mut Vec<El>) -> El {
     let server = app.elsewhere().filter(|_| !chooses_server).map(|it| Some(it.address.clone()));
     let named_server = chosen.or_else(|| server.as_ref().map(|it| app.name_of(it)));
     let chooses = workspace::has_choice(app);
-    let folder = if chooses { words(&workspace::folder_words(app, look)) } else { 0.0 };
+    // Its sign and the name of the branch say where, as one.
+    let folder = if chooses { ICON_ONLY } else { 0.0 };
     // The branch may lose its end.
-    let branch = if chooses { words(&workspace::branch_words(app, look)).min(BRANCH) } else { 0.0 };
+    let named = |said: String| words(&said) - CHIP + BESIDE + 8.0 - GAP;
+    let branch = if chooses { named(workspace::branch_words(app, look)).min(BRANCH) } else { 0.0 };
     let mode = words(mode(app.setup().mode, texts).0);
     let how = |worded| picker::wide(app, look, worded) + if worded { mode } else { ICON_ONLY };
     // The effort and what the agent may do have signs that say as much, so their words go before the branch does.
@@ -36,13 +38,11 @@ pub fn strip(app: &App, look: &Look, wide: f32, layer: &mut Vec<El>) -> El {
     let tells = chooses_server && app.environments.spread != Spread::No;
     let short =
         named_server.as_ref().is_some_and(|it| if tells { words(it) + ICON_ONLY > rest } else { both });
-    let sign = if named_server.is_some() { ICON_ONLY } else { 0.0 };
-    let tight = if tells { both } else { sign + folder > rest };
     let place = work_on::chosen(app, look).map(|it| words(&it.0));
     let named = |it: Option<f32>, short| it.map_or(0.0, |wide| if short { ICON_ONLY } else { wide });
     // The place of the work comes first to lose its words, as it is seldom changed.
     let server_wide = named(named_server.as_deref().map(words), short);
-    let before = server_wide + if tight { ICON_ONLY } else { folder } + GAP;
+    let before = server_wide + folder + GAP;
     let small = before + named(place, false) > rest;
     // The branch gets all that the others leave.
     let left = (rest + branch - before - named(place, small)).max(BRANCH);
@@ -60,8 +60,8 @@ pub fn strip(app: &App, look: &Look, wide: f32, layer: &mut Vec<El>) -> El {
         .children(run_on)
         .children(server)
         .children((chooses_server && chooses).then(|| rule(look)))
-        .children(workspace::folder(app, look, tight, layer))
         .children(work_on::button(app, look, small, layer))
+        .children(workspace::folder(app, look, layer))
         .children(workspace::branch(app, look, room < TIGHTEST, layer).map(|it| it.max_w(left)));
     let how = side("how").children(picker(app, look, worded, layer)).child(modes(app, look, worded, layer));
     let line = row().key("around").w_full().h(HIGH).px(SIDE).gap(GAP).center_y();
@@ -84,11 +84,13 @@ const GAP: f32 = 4.0;
 const CHIP: f32 = 8.0 + 12.0 + 6.0 + 8.0;
 /// A button in that line with only its sign.
 const ICON_ONLY: f32 = 8.0 + 12.0 + 8.0;
+/// Between the sign of the folder and the branch in it.
+const BESIDE: f32 = 2.0;
 /// What the branch gets at least, if its name is that long.
 const BRANCH: f32 = 120.0;
 
 /// A button in that line. `short` leaves out its words, which it then says on hover.
-pub fn quiet(glyph: &'static Icon, said: &str, short: bool, look: &Look) -> El {
+pub fn quiet(glyph: impl Into<Option<&'static Icon>>, said: &str, short: bool, look: &Look) -> El {
     let t = &look.theme.t;
     row()
         .h(size::TARGET)
@@ -104,9 +106,9 @@ pub fn quiet(glyph: &'static Icon, said: &str, short: bool, look: &Look) -> El {
         .role("button")
         .label(said.to_owned())
         .focusable(true)
-        .child(
-            icon(glyph, 12.0).key("sign").color(t.muted_foreground).group_color(t.foreground).a11y_hidden(),
-        )
+        .children(glyph.into().map(|glyph| {
+            icon(glyph, 12.0).key("sign").color(t.muted_foreground).group_color(t.foreground).a11y_hidden()
+        }))
         .children((!short).then(|| {
             text(said.to_owned())
                 .key("said")
@@ -119,7 +121,7 @@ pub fn quiet(glyph: &'static Icon, said: &str, short: bool, look: &Look) -> El {
 }
 
 /// The same for what is as it is.
-pub fn fixed(glyph: &'static Icon, said: &str, short: bool, look: &Look) -> El {
+pub fn fixed(glyph: impl Into<Option<&'static Icon>>, said: &str, short: bool, look: &Look) -> El {
     let t = &look.theme.t;
     row()
         .h(size::TARGET)
@@ -130,17 +132,33 @@ pub fn fixed(glyph: &'static Icon, said: &str, short: bool, look: &Look) -> El {
         .center_y()
         .role("group")
         .label(said.to_owned())
-        .child(icon(glyph, 12.0).key("sign").color(t.muted_foreground).a11y_hidden())
+        .children(
+            glyph.into().map(|glyph| icon(glyph, 12.0).key("sign").color(t.muted_foreground).a11y_hidden()),
+        )
         .children((!short).then(|| {
             let words = text(said.to_owned()).key("said").font(font::SMALL).color(t.muted_foreground);
             words.truncate().shrink()
         }))
 }
 
+/// A branch right behind the folder it is in, whose sign is enough for both. Where there is no room for its name it
+/// has one of its own.
+pub fn beside(
+    said: &str,
+    short: bool,
+    look: &Look,
+    looks: fn(Option<&'static Icon>, &str, bool, &Look) -> El,
+) -> El {
+    match short {
+        true => looks(Some(&icons::GIT_BRANCH), said, true, look),
+        false => looks(None, said, false, look).pl(BESIDE).ml(-GAP),
+    }
+}
+
 /// The branch of a thread with a worktree of its own.
 pub fn own_branch(branch: &str, short: bool, look: &Look) -> El {
     let name = branch.to_owned();
-    quiet(&icons::GIT_BRANCH, branch, short, look)
+    beside(branch, short, look, quiet)
         .key("own-branch")
         .label(look.texts.branch_is.replacen("{}", branch, 1))
         .help(format!("{branch}\n{}", look.texts.copy_branch))

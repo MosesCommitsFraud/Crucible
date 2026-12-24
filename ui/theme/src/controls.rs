@@ -10,9 +10,45 @@ use rune_kit::{
 use crate::scene::BLUR;
 use crate::{LEGIBLE, Tokens, above_all, floating, font, icons, size};
 
-/// What the kit's faintest writing stands on: the card, what opens, and code.
-pub(crate) fn faint_grounds(kit: &Kit, code: Color) -> [Color; 4] {
-    [kit.c.bg_base, kit.c.surface_raised, kit.c.layer_01, code]
+/// What tells controls apart: a little of the colour of the text over whatever they stand on, without an edge.
+#[derive(Clone, Copy, Debug)]
+pub struct Calm {
+    /// A button, a field or a list of choices at rest, and a row that is pointed at.
+    pub rest: Color,
+    /// The same while it is pointed at, pressed in or open.
+    pub held: Color,
+    /// Around a control. Only seen where the system asks for more contrast.
+    pub edge: Color,
+    /// Around the field that is written in or chosen with.
+    pub ring: Color,
+    /// Around everything else that has the keyboard. Nothing blinks in it, so it is stronger.
+    pub keys: Color,
+}
+
+impl Calm {
+    pub(crate) fn of(t: &Tokens, dark: bool) -> Self {
+        let share = |share: f32| t.foreground.alpha(share);
+        let (rest, held) = if dark { (0.08, 0.12) } else { (0.06, 0.10) };
+        Self {
+            rest: share(rest),
+            held: share(held),
+            edge: Color::TRANSPARENT,
+            ring: share(0.45),
+            keys: share(0.60),
+        }
+    }
+
+    /// For a system that asks for more contrast.
+    pub(crate) fn clearer(self, t: &Tokens) -> Self {
+        let strong = t.foreground.alpha(0.85);
+        Self { edge: t.input, ring: strong, keys: strong, ..self }
+    }
+}
+
+/// What the kit's faintest writing stands on: the card, what opens, code, and a field on each of the first two.
+pub(crate) fn faint_grounds(kit: &Kit, code: Color, rest: Color) -> [Color; 6] {
+    let (card, open) = (kit.c.bg_base, kit.c.surface_raised);
+    [card, open, kit.c.layer_01, code, rune_kit::over(rest, card), rune_kit::over(rest, open)]
 }
 
 /// What lies above the window lets it show through, blurred, and covers `glass` percent of it. Over a picture it is
@@ -42,11 +78,17 @@ fn frosted(it: PopupBackdrop) -> PopupBackdrop {
 }
 
 /// `floor` is the contrast the faintest writing is held to.
-pub(crate) fn shape(kit: &mut Kit, t: &Tokens, dark: bool, backdrop: PopupBackdrop, floor: f32) {
-    colours(kit, t, dark, floor);
-    kit.ty.ui = font::UI;
-    kit.ty.ui_medium = font::UI_MEDIUM;
-    kit.ty.ui_compact = font::UI;
+pub(crate) fn shape(
+    kit: &mut Kit,
+    (t, calm): (&Tokens, &Calm),
+    dark: bool,
+    backdrop: PopupBackdrop,
+    floor: f32,
+) {
+    colours(kit, (t, calm), dark, floor);
+    kit.ty.ui = font::LINE;
+    kit.ty.ui_medium = font::LINE_MEDIUM;
+    kit.ty.ui_compact = font::LINE;
     kit.ty.small = font::SMALL;
     kit.ty.small_medium = font::SMALL_MEDIUM;
     kit.ty.body = font::CHAT;
@@ -55,8 +97,9 @@ pub(crate) fn shape(kit: &mut Kit, t: &Tokens, dark: bool, backdrop: PopupBackdr
     kit.glyph.caret_right = &icons::CHEVRON_RIGHT;
     kit.radius.xs = size::SMALL_RADIUS;
     kit.radius.sm = size::SMALL_RADIUS;
-    kit.radius.md = size::CONTROL_RADIUS;
-    kit.radius.lg = size::CONTROL_RADIUS;
+    // Both are only read by what opens above the window.
+    kit.radius.md = size::POPUP_RADIUS;
+    kit.radius.lg = size::POPUP_RADIUS;
     kit.radius.xl = size::CARD_RADIUS;
     kit.elevation.floating = floating(dark);
     kit.elevation.md = floating(dark);
@@ -64,19 +107,20 @@ pub(crate) fn shape(kit: &mut Kit, t: &Tokens, dark: bool, backdrop: PopupBackdr
     kit.elevation.switch_on = Vec::new();
     kit.elevation.switch_off = Vec::new();
     kit.elevation.elements = Vec::new();
-    measures(kit, t, dark);
+    kit.elevation = std::mem::take(&mut kit.elevation).with_input(Vec::new());
+    measures(kit, (t, calm), dark);
     kit.metrics.popup_backdrop = Some(frosted(backdrop));
 }
 
-fn colours(kit: &mut Kit, t: &Tokens, dark: bool, floor: f32) {
+fn colours(kit: &mut Kit, (t, calm): (&Tokens, &Calm), dark: bool, floor: f32) {
     let c = &mut kit.c;
     c.text_base = t.foreground;
     (c.text_muted, c.text_weak, c.icon_muted) = (t.muted_foreground, t.muted_foreground, t.icon_muted);
     (c.surface_raised, c.layer_01, c.surface_float) = (t.popover, t.popover, t.popover);
     (c.border_muted, c.border_weak, c.border_base) = (t.border, t.border, t.border);
     (c.border_strong, c.border_hover) = (t.input, t.input);
-    c.border_focus = t.ring;
-    c.hover = t.accent;
+    c.border_focus = calm.ring;
+    c.hover = calm.rest;
     c.scrim = t.backdrop;
     // The track of a switch that is off, and its knob: the window's own colour on the main one.
     c.layer_04 = t.input;
@@ -85,11 +129,11 @@ fn colours(kit: &mut Kit, t: &Tokens, dark: bool, floor: f32) {
     (c.danger.fg, c.danger.icon) = (t.destructive_foreground, t.destructive_foreground);
     // The kit writes what a menu's entry does, a shortcut and the numbers of lines in its faintest colour and
     // holds that to less than text needs. They are read like any other text.
-    let grounds = faint_grounds(kit, t.code);
+    let grounds = faint_grounds(kit, t.code, calm.rest);
     kit.c.text_faint = rune_kit::legible_on_all(kit.c.text_faint, &grounds, floor.max(LEGIBLE));
 }
 
-fn measures(kit: &mut Kit, t: &Tokens, dark: bool) {
+fn measures(kit: &mut Kit, (t, calm): (&Tokens, &Calm), dark: bool) {
     let hair = t.foreground.alpha(0.10);
     let m = |height, padding_x, radius, icon| ButtonMetrics { height, padding_x, radius, icon };
     let (small, usual) = (size::SMALL_RADIUS, size::CONTROL_RADIUS);
@@ -142,10 +186,10 @@ fn measures(kit: &mut Kit, t: &Tokens, dark: bool) {
     kit.metrics.field = Some(FieldMetrics {
         height: 28.0,
         large_height: 32.0,
-        padding_x: 11.0,
+        padding_x: 10.0,
         radius: usual,
-        focus_width: 3.0,
-        focus_offset: -3.0,
+        focus_width: 1.0,
+        focus_offset: -1.0,
     });
     kit.metrics.focus_ring = Some(FocusRingMetrics { width: 2.0, offset: -2.0 });
     kit.metrics.segmented =
@@ -163,7 +207,7 @@ fn measures(kit: &mut Kit, t: &Tokens, dark: bool) {
     });
     kit.metrics.badge = Some(BadgeMetrics { height: 18.0, padding_x: 4.0, radius: small, border_width: 0.0 });
     kit.metrics.popup_row =
-        Some(PopupRowMetrics { height: 28.0, radius: small, selected_fill: Some(t.foreground.alpha(0.08)) });
+        Some(PopupRowMetrics { height: 28.0, radius: usual, selected_fill: Some(calm.rest) });
     kit.metrics.select = Some(SelectMetrics { chevron: 14.0, chevron_box: 16.0 });
     kit.metrics.menu = Some(MenuMetrics {
         // The edge is drawn on it.
@@ -173,7 +217,7 @@ fn measures(kit: &mut Kit, t: &Tokens, dark: bool) {
         standard_inner_border: 0.0,
         border_width: 1.0,
         border_color: Some(hair),
-        selected_fill: Some(t.foreground.alpha(0.08)),
+        selected_fill: Some(calm.rest),
         ..MenuMetrics::kit(kit)
     });
     kit.metrics.popover = Some(PopoverMetrics { border_color: Some(hair), ..PopoverMetrics::kit(kit) });

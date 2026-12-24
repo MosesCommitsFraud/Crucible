@@ -7,7 +7,6 @@ use rune::{Color, Cursor, El, FocusGroupAxis, Tx, col, icon, row, text};
 use rune_kit::{Placement, Popover};
 
 use super::options::{Group, groups};
-use super::window::faint;
 use super::{Wish, picked, title};
 use crate::app::{App, Setup};
 
@@ -75,11 +74,11 @@ pub fn traits(
         .label(format!("{label}, {}: {said}", first.title(texts)))
         .expanded(open)
         .focusable(true)
-        .focus_ring(2.0, 0.0, look.focus)
+        .focus_ring(1.0, -1.0, look.theme.calm.ring)
         .child(icon(&icons::GAUGE, size::ICON).color(t.muted_foreground).a11y_hidden())
         .child(text(said).key("said").font(font::UI).color(t.foreground).truncate().shrink())
         .on_press(move |app: &mut App, tx: &mut Tx| app.pop(key, focused.clone(), tx));
-    let face = if open { face } else { face.hover(t.accent) };
+    let face = if open { face } else { face.hover_fill(look.theme.calm.held) };
     let mut popover = Popover::new(format!("{key}-choices"))
         .trigger(face)
         .label(label)
@@ -110,6 +109,8 @@ pub fn traits(
 
 fn line(group: &Group, id: Option<String>, name: String, on: bool, wish: Wish, look: &Look) -> El {
     let t = &look.theme.t;
+    let calm = &look.theme.calm;
+    let near = if on { calm.held } else { calm.rest };
     let extra = group.extra;
     row()
         .key(group.line_key(id.as_ref()))
@@ -117,16 +118,16 @@ fn line(group: &Group, id: Option<String>, name: String, on: bool, wish: Wish, l
         .h(28.0)
         .px(8.0)
         .center_y()
-        .radius(4.0)
-        .fill(if on { faint(t.accent, 1.0) } else { Color::TRANSPARENT })
-        .hover(t.accent)
+        .radius(size::CONTROL_RADIUS)
+        .fill(if on { calm.rest } else { Color::TRANSPARENT })
+        .hover_fill(near)
         .cursor(Cursor::Pointer)
         .role("menuitemradio")
         .label(name.clone())
         .checked(on)
         .focusable(true)
         .no_focus_ring()
-        .focus_highlight(t.accent)
+        .focus_highlight(near)
         .child(text(name).font(font::UI).color(t.foreground).truncate())
         .on_press(move |app: &mut App| app.tell_default(wish, extra, id.clone()))
 }

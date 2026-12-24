@@ -3,7 +3,7 @@
 use crucible_kit::{Button, Kind, Look};
 use crucible_proto::{Command, Failure, Project, ProjectId, Reason, ThreadId};
 use crucible_theme::{font, size};
-use rune::{Color, Cursor, El, FocusGroupAxis, Shadow, col, el, row, text};
+use rune::{Cursor, El, FocusGroupAxis, col, el, row, text};
 
 use crate::app::App;
 use crate::others::Thing;
@@ -265,7 +265,5 @@ fn radio(on: bool, look: &Look) -> El {
         let dot = el().w(6.0).h(6.0).radius(3.0).fill(t.primary_foreground);
         return round.fill(t.primary).child(dot);
     }
-    let ground = if look.theme.dark { t.input.alpha(t.input.a * 0.32) } else { t.background };
-    let shadow = Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() };
-    round.fill(ground).border(1.0, t.input).box_shadow(shadow)
+    round.fill(crucible_kit::ground(look)).border(1.0, t.input)
 }

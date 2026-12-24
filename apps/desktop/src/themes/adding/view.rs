@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crucible_kit::{Button, Kind, Look, Size, Texts};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, Texts};
 use crucible_theme::{Named, font, icons, size};
 use rune::{Color, El, ScrollSpec, Span, TextStyle, Tx, col, row, text};
 use rune_kit::{Dialog, TextArea, TextAreaMetrics};
@@ -177,6 +177,7 @@ fn field(app: &App, adding: &Adding, look: &Look) -> El {
             }
         })
         .build(&kit)
+        .sunk(look)
         .key("json")
 }
 

@@ -2,7 +2,7 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use crucible_kit::{Button, Kind, Look, Size, Texts, ground, working};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, Texts, working};
 use crucible_proto::Call;
 use crucible_proto::machine::{AgentAccess, BROADCAST, LIBVIRT, MachineSeen, VNC_PORT, WAKE_PORT, Wrong};
 use crucible_theme::{font, icons, size};
@@ -128,7 +128,7 @@ impl Form<'_> {
         let t = &self.look.theme.t;
         let mut kit = self.look.theme.kit.clone();
         kit.c.text_faint = t.placeholder;
-        input.build(&kit).key("field").w_full().fill(ground(self.look)).border(1.0, t.input)
+        input.build(&kit).key("field").w_full().sunk_line(self.look)
     }
 
     /// A field right below its name. Fills what is left of its line.

@@ -95,9 +95,8 @@ fn field(search: &Search, look: &Look) -> El {
     well(look)
         .key("field")
         .w_full()
-        .h(36.0)
-        .pl(11.0)
-        .focus_within_ring(3.0, 0.0, t.ring.alpha(t.ring.a * 0.24))
+        .h(28.0)
+        .pl(10.0)
         .child(sign)
         .child(row().key("text").grow(1.0).min_w(0.0).ml(-4.0).child(field))
 }

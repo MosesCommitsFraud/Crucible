@@ -30,6 +30,7 @@ use rune_kit::syntax::SyntaxTheme;
 use rune_kit::{FindHighlightColors, Kit, PaletteFocus, PaletteSeed, PopupBackdrop, SegmentedLook};
 
 pub use builtin::Named;
+pub use controls::Calm;
 use controls::shape;
 pub use css::Tone;
 pub use eight::Eight;
@@ -95,7 +96,9 @@ pub mod size {
     pub const CARD_RADIUS: f32 = 12.0;
     pub const DIALOG_RADIUS: f32 = 16.0;
     pub const CONTROL_RADIUS: f32 = 8.0;
-    /// Rows of a menu, badges and keys.
+    /// Menus, lists of choices and cards that open at a control. Their rows are as round as a control.
+    pub const POPUP_RADIUS: f32 = 12.0;
+    /// Badges and keys.
     pub const SMALL_RADIUS: f32 = 4.0;
     pub const MESSAGE_RADIUS: f32 = 16.0;
     /// The sidebar, at first.
@@ -303,6 +306,8 @@ pub struct Theme {
     /// A window over the window.
     pub sheet: Ground,
     pub relief: Relief,
+    /// The grounds and rings of controls.
+    pub calm: Calm,
     /// A selected row on the frame.
     pub frame_selected: Color,
     pub frame_hover: Color,
@@ -396,8 +401,8 @@ impl Relief {
 
 /// What lies below a menu and everything else that opens at a control.
 fn floating(dark: bool) -> Vec<Shadow> {
-    let (y, blur, share) = if dark { (18.0, 44.0, 0.80) } else { (16.0, 40.0, 0.55) };
-    vec![Shadow { y, blur, spread: -18.0, color: Color::BLACK.alpha(share), ..Shadow::default() }]
+    let (y, blur, share) = if dark { (12.0, 32.0, 0.70) } else { (8.0, 24.0, 0.24) };
+    vec![Shadow { y, blur, spread: -12.0, color: Color::BLACK.alpha(share), ..Shadow::default() }]
 }
 
 /// The same for a dialog, which lies above everything and catches some light on its upper edge.
@@ -474,6 +479,7 @@ impl Theme {
             edge,
             soft: clear,
         };
+        theme.calm = Calm { edge, ring: asks.highlight, keys: asks.highlight, ..theme.calm };
         // What opens keeps its edge and loses its shadow.
         let elevation = &mut theme.kit.elevation;
         (elevation.floating, elevation.md, elevation.overlay) = (Vec::new(), Vec::new(), Vec::new());
@@ -503,11 +509,13 @@ impl Theme {
         let (window, text) = (Rgb::of(t.background), Rgb::of(t.foreground));
         let over = |veil: Color| Tone::of(veil).on(window);
         let relief = Relief::new(&t, dark);
+        let calm = Calm::of(&t, dark);
+        let calm = if floor > LEGIBLE { calm.clearer(&t) } else { calm };
         // What is told apart from the window opens above it or lies in it. All of them are read on, and so are a
         // field there and a line that the pointer is on.
         let below = [window, over(t.popover), over(t.card)];
-        let seen = |it: Rgb| [it, Tone::of(t.accent).on(it), Tone::of(relief.top).on(it)];
-        let grounds: Vec<Rgb> = below.into_iter().flat_map(seen).collect();
+        let seen = |it: Rgb| [t.accent, relief.top, calm.rest].map(|veil| Tone::of(veil).on(it));
+        let grounds: Vec<Rgb> = below.into_iter().flat_map(|it| [it].into_iter().chain(seen(it))).collect();
         let readable = |ink: Color| Rgb::of(ink).legible(&grounds, text).color();
         // The kit tints its surfaces like the text or the card, whichever has more colour. It has to be the card.
         let mut kit = Kit::from_palette_focus(
@@ -518,7 +526,7 @@ impl Theme {
         if floor > LEGIBLE {
             kit = kit.increased_contrast();
         }
-        shape(&mut kit, &t, dark, backdrop, floor);
+        shape(&mut kit, (&t, &calm), dark, backdrop, floor);
         let syntax = code.syntax(&kit, &[window, over(t.code)], text);
         let diff_dots = if wishes.blue_orange { code.dots() } else { (t.success, t.destructive) };
         let shades = |ground| code.shades(ground, Rgb::of(t.code_foreground), diff_dots, dark);
@@ -542,6 +550,7 @@ impl Theme {
             sheet: scene.map_or(Ground::plain(t.background), |it| it.sheet),
             scene,
             relief,
+            calm,
             frame_text: t.sidebar_foreground,
             frame_muted: t.sidebar_muted,
             frame_selected: t.row_active,
@@ -709,7 +718,7 @@ mod tests {
         for named in Named::ALL {
             for dark in [true, false] {
                 let theme = Theme::new(&named.tokens(dark), dark, Wishes::default());
-                for below in faint_grounds(&theme.kit, theme.code) {
+                for below in faint_grounds(&theme.kit, theme.code, theme.calm.rest) {
                     let reads = ratio(theme.kit.c.text_faint, below);
                     assert!(reads >= LEGIBLE, "{named:?} dark: {dark}, {reads}");
                 }
@@ -864,7 +873,7 @@ mod tests {
                         ratio(clear.muted, below)
                     );
                 }
-                for below in faint_grounds(&clear.kit, clear.code) {
+                for below in faint_grounds(&clear.kit, clear.code, clear.calm.rest) {
                     let reads = ratio(clear.kit.c.text_faint, below);
                     assert!(reads >= CLEAR, "{named:?} dark: {dark}, {reads}");
                 }

@@ -3,7 +3,7 @@
 
 mod places;
 
-use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_theme::{font, icons, size};
 use rune::{
     Color, Cursor, Drag, El, Key, KeyEvent, LineCap, Path, Phase, Shadow, Shape, TextStyle, Tx, canvas_with,
@@ -184,9 +184,7 @@ fn search(app: &App, homes: &[Home], look: &Look) -> El {
         })
         .build(&look.theme.kit)
         .key("find")
-        .h(28.0)
-        .fill(ground(look))
-        .border(1.0, look.theme.t.input)
+        .sunk_line(look)
 }
 
 fn help(app: &App, look: &Look, layer: &mut Vec<El>) -> El {

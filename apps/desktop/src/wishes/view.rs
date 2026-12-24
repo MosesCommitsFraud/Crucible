@@ -1,6 +1,6 @@
 //! The card in which the user gives an agent something secret.
 
-use crucible_kit::{Button, Kind, Look, Size, Texts, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, Texts};
 use crucible_proto::{Answer, Request, RequestId, RequestKind, SecretField, SecretWish};
 use crucible_theme::{font, icons, size};
 use rune::{El, InlineAlign, InlineBox, Link, LiveRegion, Span, Tx, col, icon, rich, row, text};
@@ -228,7 +228,7 @@ fn drawn(look: &Look, input: TextInput) -> El {
     let t = &look.theme.t;
     let mut kit = look.theme.kit.clone();
     kit.c.text_faint = t.placeholder;
-    input.build(&kit).w_full().fill(ground(look)).border(1.0, t.input)
+    input.build(&kit).w_full().sunk_line(look)
 }
 
 fn place(look: &Look, id: RequestId, wish: &SecretWish, filled: &Filled) -> El {

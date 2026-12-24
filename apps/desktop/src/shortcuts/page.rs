@@ -263,9 +263,8 @@ fn head(app: &App, look: &Look, room: f32) -> El {
         .key("keys-search");
     let field = well(look)
         .key("search")
-        .h(34.0)
+        .h(28.0)
         .pl(10.0)
-        .focus_within_ring(3.0, 0.0, t.ring.alpha(t.ring.a * 0.24))
         .child(icon(&icons::SEARCH, 14.0).color(t.foreground.alpha(t.foreground.a * 0.8)).a11y_hidden())
         .child(row().key("text").grow(1.0).min_w(0.0).ml(-7.0).child(field));
     // Without room for all three, the search has a line of its own.
@@ -400,18 +399,17 @@ fn record(look: &Look, draft: &Draft, name: &str, back: String) -> El {
         Some(it) => text(it.clone()).color(t.foreground),
         None => text(hint).color(t.muted_foreground.alpha(t.muted_foreground.a * 0.72)),
     };
-    let ring = if draft.waiting { t.ring } else { t.input };
     well(look)
         .key(RECORD)
         .w(176.0)
         .h(28.0)
         .px(10.0)
-        .border(1.0, ring)
+        .border(1.0, if draft.waiting { t.ring } else { look.theme.calm.edge })
         .cursor(Cursor::Text)
         .role("button")
         .label(format!("{name}: {}", keys.as_deref().unwrap_or(hint)))
         .focusable(true)
-        .focus_ring(3.0, 0.0, t.ring.alpha(t.ring.a * 0.24))
+        .focus_ring(1.0, -1.0, look.theme.calm.ring)
         .child(words.key("words").font(font::CODE).truncate().shrink())
         .on_press(|app: &mut App| {
             if let Some(draft) = app.binding.draft() {

@@ -265,7 +265,7 @@ fn saved(sum: &Sum, texts: &Texts) -> Option<String> {
     match (sum.saved_known, sum.saved_unknown) {
         (true, true) => Some(texts.partial_amount.replacen("{}", &amount, 1)),
         (false, true) => None,
-        _ => Some(amount).filter(|_| sum.turns > 0),
+        _ => (sum.turns > 0).then_some(amount),
     }
 }
 

@@ -5210,6 +5210,11 @@ impl Worker {
     fn session(&mut self, id: ThreadId) -> Result<&mut dyn Session> {
         let crucible = self.crucible(id);
         let thread = self.state.threads.get(&id).context("this thread does not exist")?;
+        // Nobody is told to use tools that are not there.
+        let off = match &crucible {
+            Some(_) => self.groups_off(thread.project),
+            None => crate::own::GROUPS.map(str::to_owned).to_vec(),
+        };
         let mut spec = SessionSpec {
             thread: id.to_string(),
             workdir: PathBuf::from(&thread.workdir),
@@ -5226,7 +5231,7 @@ impl Worker {
                 != crucible_proto::Idle::Never,
             goal: thread.goal.clone(),
             unsigned: self.state.repos.of(thread.project).1,
-            note: crate::own::note(&self.groups_off(thread.project), self.state.repos.of(thread.project).1),
+            note: crate::own::note(&off, self.state.repos.of(thread.project).1),
         };
         // A token was made new meanwhile, or a setting changed. That is no reason to stop what runs.
         let works = self.state.active_turn(id).is_some_and(|it| it.state != TurnState::Starting);

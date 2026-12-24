@@ -78,25 +78,55 @@ fn is_set_up(program: &Path) -> bool {
     cfg!(windows) && program.with_file_name("install.json").is_file()
 }
 
-/// An AppImage is only there as long as its window, and the daemon outlives that. So it runs from a copy, and the
-/// copies of other versions go: one that still runs does not need its file.
+/// An AppImage is only there as long as its window, and the daemon outlives that. So it runs from a copy in a folder
+/// for each version, together with the program that serves Crucible's own tools, which the daemon looks for beside
+/// itself.
 fn kept(folder: &Path, program: &Path) -> Result<PathBuf> {
     let what = || format!("could not copy {} to {}", program.display(), folder.display());
-    let hash = fingerprint(&std::fs::read(program).with_context(what)?);
-    let name = format!("crucibled-{hash:016x}{}", std::env::consts::EXE_SUFFIX);
-    let copy = folder.join(&name);
-    std::fs::create_dir_all(folder).with_context(what)?;
-    if !copy.is_file() {
-        // Another window may do the same right now.
-        let part = folder.join(format!("{name}.{}", std::process::id()));
-        std::fs::copy(program, &part).and_then(|_| std::fs::rename(&part, &copy)).with_context(what)?;
+    let tools = program.with_file_name(format!("crucible{}", std::env::consts::EXE_SUFFIX));
+    let mut bytes = std::fs::read(program).with_context(what)?;
+    if tools.is_file() {
+        bytes.extend(std::fs::read(&tools).with_context(what)?);
     }
-    for other in std::fs::read_dir(folder).with_context(what)?.flatten() {
-        if !other.file_name().to_string_lossy().starts_with(&name) {
+    let name = format!("{:016x}", fingerprint(&bytes));
+    let own = folder.join(&name);
+    std::fs::create_dir_all(&own).with_context(what)?;
+    // The daemon comes last: once it is there, all is.
+    let mut copy = own.join(program.file_name().with_context(what)?);
+    for from in [tools.as_path(), program].into_iter().filter(|it| it.is_file()) {
+        copy = own.join(from.file_name().with_context(what)?);
+        if !copy.is_file() {
+            // Another window may do the same right now.
+            let part = copy.with_extension(format!("part-{}", std::process::id()));
+            let done = std::fs::copy(from, &part).and_then(|_| std::fs::rename(&part, &copy));
+            if done.is_err() && !copy.is_file() {
+                done.with_context(what)?;
+            }
+        }
+    }
+    clear(folder, &name);
+    Ok(copy)
+}
+
+/// Removes the copies of other versions, except the one before: its daemon may still be at work, and its agents need
+/// what lies beside it.
+fn clear(folder: &Path, current: &str) {
+    let mut others = Vec::new();
+    for other in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if other.file_type().is_ok_and(|it| it.is_dir()) {
+            if other.file_name() != current {
+                others.push((other.metadata().and_then(|it| it.modified()).ok(), other.path()));
+            }
+        } else {
+            // Before, the daemon was copied alone. One that still runs does not need its file.
             let _ = std::fs::remove_file(other.path());
         }
     }
-    Ok(copy)
+    others.sort();
+    others.pop();
+    for (_, other) in others {
+        let _ = std::fs::remove_dir_all(other);
+    }
 }
 
 #[cfg(unix)]
@@ -134,16 +164,41 @@ mod tests {
     }
 
     #[test]
-    fn a_daemon_that_goes_with_its_window_is_copied() {
+    fn a_daemon_that_goes_with_its_window_is_copied_with_its_tools() {
         let dir = tempfile::tempdir().unwrap();
-        let (mounted, folder) = (dir.path().join("crucibled"), dir.path().join("programs"));
-        std::fs::write(&mounted, "one").unwrap();
-        let first = kept(&folder, &mounted).unwrap();
-        assert_eq!(kept(&folder, &mounted).unwrap(), first);
-        std::fs::write(&mounted, "two").unwrap();
-        let second = kept(&folder, &mounted).unwrap();
+        let suffix = std::env::consts::EXE_SUFFIX;
+        let folder = dir.path().join("programs");
+        let (daemon, tools) = (format!("crucibled{suffix}"), format!("crucible{suffix}"));
+        let mounted = dir.path().join(&daemon);
+        std::fs::create_dir_all(&folder).unwrap();
+        let alone = folder.join("crucibled-0123");
+        std::fs::write(&alone, "old").unwrap();
+        let version = |said: &str| {
+            std::fs::write(&mounted, said).unwrap();
+            std::fs::write(dir.path().join(&tools), format!("tools of {said}")).unwrap();
+            let copy = kept(&folder, &mounted).unwrap();
+            assert_eq!(kept(&folder, &mounted).unwrap(), copy);
+            // So that one is older than the other.
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            copy
+        };
+        let first = version("one");
+        assert!(!alone.exists());
+        let second = version("two");
+        assert!(first.exists(), "its daemon may still be at work");
+        let third = version("three");
         std::fs::remove_file(&mounted).unwrap();
-        assert_eq!(std::fs::read_to_string(&second).unwrap(), "two");
-        assert!(!first.exists());
+        assert!(!first.exists() && second.exists());
+        assert_eq!(std::fs::read_to_string(&third).unwrap(), "three");
+        assert_eq!(std::fs::read_to_string(third.with_file_name(&tools)).unwrap(), "tools of three");
+    }
+
+    #[test]
+    fn a_daemon_without_tools_is_copied_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mounted = dir.path().join("crucibled");
+        std::fs::write(&mounted, "one").unwrap();
+        let copy = kept(&dir.path().join("programs"), &mounted).unwrap();
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), "one");
     }
 }

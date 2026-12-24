@@ -1039,7 +1039,7 @@ priv fn Agents.spec_of(a: Agents, t: crucibled.model.Thread, mut engine: crucibl
     crucibled.speech.Spec {
         thread: t.id.clone(), workdir: t.workdir.clone(), native: if t.lost { .None } else { t.native.clone() }, from: if t.lost { .None } else { t.from.clone() },
         model: t.model.clone(), effort: t.effort.clone(), extras, mode: t.mode, off: engine.mcp.goes_without(t.account, kind, t.project, t.workdir, homes.of_codex()), crucible: engine.own.crucible(t.id), servers, asks_to_compact: !never, goal: t.goal.clone(),
-        unsigned, note: crucibled.own.note(crucibled.own.groups_off(engine, t.project), unsigned),
+        unsigned, note: crucibled.own.note(if engine.own.program is .Some(_) { crucibled.own.groups_off(engine, t.project) } else { ["forge"] }, unsigned),
     }
 }
 

@@ -234,6 +234,12 @@ impl Window {
             .any(|it| !it.exiting && it.text.as_deref().is_some_and(|it| it.contains(text)))
     }
 
+    /// Whether there is something with this name. A sign has no other words.
+    fn names(&self, label: &str) -> bool {
+        let names = |it: &ElementInfo| it.label.as_deref().is_some_and(|it| it.contains(label));
+        self.rt.elements().iter().any(|it| !it.exiting && names(it))
+    }
+
     fn rect(&self, what: &str, found: impl Fn(&ElementInfo) -> bool) -> [f32; 4] {
         let elements = self.rt.elements();
         elements.iter().find(|it| !it.exiting && found(it)).unwrap_or_else(|| panic!("no {what}")).rect
@@ -4310,7 +4316,7 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     let column = wide.rect("the column", |it| it.path.ends_with("/info-side/info"));
     assert_eq!(column[2], 280.0);
     assert!(wide.shows("fix/logger-flush") && wide.shows("2/4") && wide.shows("src/log/tests.rs"));
-    assert!(wide.shows("123k / 200k"));
+    assert!(wide.names(&texts().grouped(200_000)));
     assert!(wide.shows("cargo watch -x test") && wide.shows("npm run dev"));
     // A server says where it listens. The other one was not started as a task.
     assert!(wide.shows(":5173") && wide.shows("postgres") && wide.shows(":5432") && !wide.shows("node"));
@@ -4318,7 +4324,7 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
         ["/context/bar", "/context/bar/full"].map(|path| wide.rect(path, |it| it.path.ends_with(path)));
     assert!((used[2] / bar[2] - 0.617).abs() < 0.01, "{used:?} of {bar:?}");
     // The changes take its place, and it moves into the menu.
-    wide.click("/block-git/shown/changes");
+    wide.click("/block-branch/shown/changes");
     wide.settle();
     let lists =
         |window: &Window| window.rt.elements().iter().any(|it| it.path.contains("/sections/block-tasks"));
@@ -4423,7 +4429,7 @@ fn a_provider_shows_its_mcp_servers_and_skills() {
 
 #[test]
 fn what_only_this_computer_can_do_is_not_offered_elsewhere() {
-    let there = |it: &Window| it.rt.elements().iter().any(|it| it.path.ends_with("/block-openin/shown/open"));
+    let there = |it: &Window| it.rt.elements().iter().any(|it| it.path.ends_with("/where/open"));
     let mut window = Window::new(|app| {
         *app = scene("elsewhere");
         app.open = app.state.threads.values().find(|it| it.workdir.starts_with("/srv")).map(|it| it.id);
@@ -6816,7 +6822,7 @@ fn the_infos_lead_to_what_fills_the_context_and_from_there_to_the_chat() {
         app.settings.details.set(Detail::Context, true);
     });
     assert!(!window.rt.state.panel.open);
-    window.click("/context/context");
+    window.click("/about-context/context");
     assert!(window.rt.state.panel.open && window.rt.state.panel.shown == Tab::Context);
     assert!(window.shows(texts().outside_conversation));
     assert!(!window.shows("release-notes"));
@@ -6960,11 +6966,11 @@ fn the_row_for_git_says_what_is_in_the_way() {
         window
     };
     let mut window = sized("git-behind");
-    assert!(window.shows(texts.git_pull));
+    assert!(window.names(texts.git_pull));
     window.click("/git-actions-trigger");
     window.settle();
     assert!(window.shows(texts.git_behind));
-    assert!(sized("git-apart").shows(texts.git_sync));
+    assert!(sized("git-apart").names(texts.git_sync));
     assert!(sized("git-detached").shows(texts.git_detached));
 }
 
@@ -6984,7 +6990,7 @@ fn the_box_beside_the_chat_leads_to_editor_action_and_commit() {
     for (last, shown) in
         [(None, "Zed"), (Some(EditorKind::Code), "Visual Studio Code"), (Some(EditorKind::Sublime), "Zed")]
     {
-        assert!(open(last).shows(&texts.open_with.replace("{}", shown)));
+        assert!(open(last).names(&texts.open_with.replace("{}", shown)));
     }
 
     let mut window = open(None);
@@ -7193,7 +7199,7 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
     let has = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
     let mut window = Window::new(|app| *app = scene("pull-next"));
     window.settle();
-    assert!(window.shows(texts.create_pull));
+    assert!(window.names(texts.create_pull));
     window.rt.update(App::start_pull);
     window.settle();
     let title = |app: &App| app.leaving.as_ref()?.pull.as_ref().map(|it| it.title.text.clone());

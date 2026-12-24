@@ -7,7 +7,9 @@ use rune::{El, Icon, Key, KeyEvent, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Menu, MenuEntry, MenuItem, Placement, Popover};
 
 use super::face::Program;
-use super::lines::{LABEL, bare, item, line, more, pressed, select, sign, signed, split, title, wide};
+use super::lines::{
+    LABEL, bare, item, line, more, opens, pressed, quiet, select, sign, signed, small, split, title, wide,
+};
 use crate::actions::{said_keys, view::glyph};
 use crate::app::App;
 use crate::files::EditorKind;
@@ -17,8 +19,9 @@ use crate::workspace;
 /// The sign of the computer is larger than the others, and its words begin where theirs do.
 const COMPUTER: f32 = 18.0;
 
-/// The computer, and whether the folder is that of the project or a worktree.
-pub fn environment(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+/// The computer, and whether the folder is that of the project or a worktree. `both` leaves the end of the line to
+/// others.
+fn environment(app: &App, both: bool, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let home = app.elsewhere().map(|it| it.address.clone());
     let chosen = crate::run_on::chosen(app, texts);
@@ -28,7 +31,7 @@ pub fn environment(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         |glyph: &'static Icon| icon(glyph, size::ICON).key("place").color(t.muted_foreground).a11y_hidden();
     let line = |ink| {
         let name = text(name.clone()).key("said").font(LABEL).color(ink).truncate().shrink();
-        bare(computer).px(10.0).gap(9.0).child(name).child(spacer())
+        bare(computer).px(9.0).gap(9.0).child(name).child(spacer())
     };
     if let Some(thread) = app.thread() {
         let own = thread.branch.is_some();
@@ -49,11 +52,10 @@ pub fn environment(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let open = app.details.folders;
     let said = workspace::folder_words(app, look);
     let line = line(super::lines::ink(look)).child(place(workspace::now(app)));
-    let trigger = select(line, texts.workspace.to_owned(), open, look)
-        .description(said.clone())
-        .help(said)
-        .expanded(open)
-        .on_press(|app: &mut App, tx: &mut Tx| {
+    let label = texts.workspace.to_owned();
+    let trigger = if both { opens(line, label, open, look) } else { select(line, label, open, look) };
+    let trigger =
+        trigger.description(said.clone()).help(said).expanded(open).on_press(|app: &mut App, tx: &mut Tx| {
             app.details.folders = !app.details.folders;
             tx.focus_when_shown(workspace::folder_key(app.apart), tx.focus_visible());
         });
@@ -126,7 +128,15 @@ fn name(it: &Program, look: &Look) -> String {
 
 /// Opens the folder in the program that was chosen last, or in any of them.
 pub fn open_in(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    if app.settings.face.signs { signs(app, look) } else { button(app, look, layer) }
+    if app.settings.face.signs {
+        return signs(app, look);
+    }
+    let now = app.usual_program();
+    let said = look.texts.open_with.replacen("{}", &name(&now, look), 1);
+    let main = pressed(signed(face(&now, look), &said, look), said, look)
+        .on_press(|app: &mut App, tx: &mut Tx| app.open_folder(tx));
+    let open = app.editor_menu.is_open();
+    split("open", main, editors(app, more(look.texts.choose_editor, open, look), look, layer), open, look)
 }
 
 fn signs(app: &App, look: &Look) -> El {
@@ -139,19 +149,29 @@ fn signs(app: &App, look: &Look) -> El {
             .on_press(move |app: &mut App, tx: &mut Tx| app.open_folder_in(&it, tx))
     });
     // The sign of the first stands where those of the lines do.
-    row().key("open").w_full().px(3.0).gap(2.0).flex_wrap().children(signs)
+    row().key("open").w_full().px(4.0).gap(2.0).flex_wrap().children(signs)
 }
 
-fn button(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+/// The same as two signs at the end of a line.
+fn opens_beside(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     let now = app.usual_program();
     let said = texts.open_with.replacen("{}", &name(&now, look), 1);
-    let main = pressed(signed(face(&now, look), &said, look), said, look)
+    let main = small(face(&now, look), &said, look)
+        .key("main")
         .on_press(|app: &mut App, tx: &mut Tx| app.open_folder(tx));
     let open = app.editor_menu.is_open();
+    let others = small(quiet(&icons::CHEVRON_DOWN, look), texts.choose_editor, look).expanded(open);
+    let menu = editors(app, others, look, layer);
+    row().key("open").center_y().child(main).child(menu)
+}
+
+/// The programs it can be opened in.
+fn editors(app: &App, trigger: El, look: &Look, layer: &mut Vec<El>) -> El {
+    let (now, texts) = (app.usual_program(), look.texts);
     let menu = Menu::new("open-with")
         .label(texts.choose_editor)
-        .trigger(more(texts.choose_editor, open, look))
+        .trigger(trigger)
         .open_state(&app.editor_menu, |app: &mut App| &mut app.editor_menu)
         .placement(Placement::BottomEnd)
         .gutter(4.0)
@@ -172,8 +192,7 @@ fn button(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     });
     let shape =
         item(texts.customize, sign(&icons::SETTINGS, look)).key("shape").on_select(App::shape_details);
-    let menu = menu.separator().item(shape);
-    split("open", main, menu.build(&look.theme.kit, layer), open, look)
+    menu.separator().item(shape).build(&look.theme.kit, layer)
 }
 
 /// Starts the first script of the project, with the others in a menu.
@@ -250,7 +269,9 @@ fn from_file(look: &Look) -> El {
 }
 
 /// Where it works, and what can be said about that.
-pub fn whereabouts(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    let line = row().key("where").w_full().child(environment(app, look, layer).grow(1.0));
+pub fn whereabouts(app: &App, both: bool, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    let line = environment(app, both, look, layer).w(0.0).grow(1.0).min_w(0.0);
+    let line = row().key("where").w_full().center_y().child(line);
+    let line = line.children(both.then(|| opens_beside(app, look, layer)));
     std::iter::once(line).chain(crate::work_on::line(app, look, layer)).collect()
 }

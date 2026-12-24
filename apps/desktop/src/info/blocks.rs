@@ -9,14 +9,13 @@ use rune::{
 };
 use rune::{col, el, icon, row, text};
 
-use super::fit::Density;
-use super::lines::{LABEL, divider, ink, section};
+use super::lines::{ENDS, LABEL, SIDE, divider, ink, section};
 use super::order::{Block, Group};
 use crate::app::App;
 
-const GRIP: f32 = 10.0;
-/// What a section keeps free above its first line.
-const ABOVE: f32 = 8.0;
+const GRIP: f32 = 8.0;
+/// Between two lines that say how much is left.
+const APART: f32 = 2.0;
 
 /// A block that is being moved, and the one whose place it would take.
 #[derive(Default)]
@@ -29,7 +28,7 @@ pub struct Moving {
 }
 
 /// Those that show something, in the order the user chose.
-pub fn sections(app: &App, blocks: Vec<(Block, Vec<El>)>, density: Density, look: &Look) -> El {
+pub fn sections(app: &App, blocks: Vec<(Block, Vec<El>)>, look: &Look) -> El {
     let shown: Vec<Block> = blocks.iter().map(|it| it.0).collect();
     let mut runs: Vec<(Option<Group>, Block, Vec<El>)> = Vec::new();
     for (block, content) in blocks {
@@ -43,9 +42,7 @@ pub fn sections(app: &App, blocks: Vec<(Block, Vec<El>)>, density: Density, look
     let mut met = Vec::new();
     let mut parts = Vec::new();
     for (at, (group, first, mut run)) in runs.into_iter().enumerate() {
-        // Where there is little room, nothing stands between the place and Git.
-        let apart = (density == Density::Full || group != Some(Group::Git)) && !app.settings.face.unruled;
-        parts.extend((at > 0 && apart).then(|| line(at)));
+        parts.extend((at > 0 && !app.settings.face.unruled).then(|| line(at)));
         let Some(group) = group else {
             parts.append(&mut run);
             continue;
@@ -56,7 +53,8 @@ pub fn sections(app: &App, blocks: Vec<(Block, Vec<El>)>, density: Density, look
         let name = format!("{group:?}").to_lowercase();
         let name = if again == 0 { name } else { format!("{name}-{first:?}").to_lowercase() };
         // The blocks are as wide as the card, as their grips stand at its edge.
-        parts.extend(section(&name, run).map(|it| it.px(0.0)));
+        let apart = if group == Group::Meters { APART } else { 0.0 };
+        parts.extend(section(&name, run).map(|it| it.px(0.0).gap(apart)));
     }
     col()
         .key("sections")
@@ -80,7 +78,7 @@ pub fn sections(app: &App, blocks: Vec<(Block, Vec<El>)>, density: Density, look
 /// A block with its grip, and with the line that shows where another one would go.
 fn held(app: &App, block: Block, content: Vec<El>, shown: &[Block], look: &Look) -> El {
     let moving = &app.details.moving;
-    let (t, top) = (&look.theme.t, if block.group().is_some() { 0.0 } else { ABOVE });
+    let (t, top) = (&look.theme.t, if block.group().is_some() { 0.0 } else { ENDS });
     let name = format!("{block:?}").to_lowercase();
     let place = |it: Block| shown.iter().position(|other| *other == it);
     // One that moves down lands after its target, and one that moves up before it.
@@ -90,8 +88,12 @@ fn held(app: &App, block: Block, content: Vec<El>, shown: &[Block], look: &Look)
         line.absolute(8.0, if place(it) < place(block) { high - 1.0 } else { -1.0 }).a11y_hidden()
     });
     // A section brings its own room at the sides.
-    let content =
-        col().key("shown").w_full().px(if block.group().is_some() { 8.0 } else { 0.0 }).children(content);
+    let content = col().key("shown").w_full().children(content);
+    let content = match block.group() {
+        Some(Group::Meters) => content.px(SIDE).gap(APART),
+        Some(_) => content.px(SIDE),
+        None => content,
+    };
     let moved = moving.block == Some(block);
     let content = if moved { content.opacity(0.4) } else { content };
     col()
@@ -144,7 +146,7 @@ fn lifted(block: Block, look: &Look) -> El {
         |y, blur, spread| Shadow { y, blur, spread, color: Color::BLACK.alpha(0.1), ..Shadow::default() };
     row()
         .h(size::DETAIL)
-        .px(11.0)
+        .px(10.0)
         .gap(10.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
@@ -164,7 +166,7 @@ impl Moving {
     fn drag(&mut self, point: PointerEvent) {
         let Some(block) = self.block else { return };
         let middle = |it: &[f32; 4]| it[1] + it[3] / 2.0;
-        let inset = if block.group().is_some() { 0.0 } else { ABOVE };
+        let inset = if block.group().is_some() { 0.0 } else { ENDS };
         let below = self.places.get(&block).map_or(0.0, |it| it[3] / 2.0 - inset - size::DETAIL / 2.0);
         let at = self.around[1] + point.y + below;
         let near = self
@@ -177,9 +179,9 @@ impl Moving {
 
 impl App {
     fn drop_block(&mut self) {
-        let moving = &mut self.details.moving;
-        if let (Some(block), Some(over)) = (moving.block, moving.over) {
-            self.details.order.put(block, over);
+        if let (Some(block), Some(over)) = (self.details.moving.block, self.details.moving.over) {
+            let beside = super::beside(self);
+            self.details.order.put(block, over, &beside);
         }
         self.details.moving.stop();
     }

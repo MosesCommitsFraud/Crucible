@@ -58,6 +58,15 @@ pub fn named(limit: &Limit, texts: &Texts) -> String {
     }
 }
 
+pub fn is_weekly(limit: &Limit) -> bool {
+    length(limit) == Some(7 * DAY)
+}
+
+/// Whether it is used up faster than its time goes by.
+pub fn is_ahead(limit: &Limit, now: Time) -> bool {
+    elapsed(limit, now).is_some_and(|it| Pace::of(1.0 - left(limit, now) / 100.0, it) == Pace::Ahead)
+}
+
 /// Which part of a window is over.
 pub fn elapsed(limit: &Limit, now: Time) -> Option<f64> {
     let (resets, length) = (limit.resets.filter(|it| *it > now)?, length(limit)?);

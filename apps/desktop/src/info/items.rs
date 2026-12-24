@@ -72,7 +72,7 @@ impl Item {
 
     /// What nobody chose stays this way.
     fn usually(self) -> bool {
-        !matches!(self, Self::Team | Self::Tasks | Self::Usage | Self::Context | Self::MachineLoad)
+        !matches!(self, Self::Team | Self::Tasks | Self::MachineLoad)
     }
 }
 

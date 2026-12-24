@@ -3,11 +3,11 @@
 use crucible_kit::{Look, Texts, clock};
 use crucible_proto::strain::{Drive, Short};
 use crucible_proto::{Context, Load, Time};
-use crucible_theme::{font, size};
-use rune::{Color, Cursor, El, Tx, el, row, text};
+use crucible_theme::{icons, size};
+use rune::{Color, Cursor, El, Icon, Tx, el, icon, row, spacer, text};
 
 use super::items::Item;
-use super::lines::{faint, ink, section};
+use super::lines::{LABEL, NOTE, bare, faint, ink, small, small_waiting, title};
 use crate::app::App;
 use crate::settings::Page;
 use crate::storage::bytes;
@@ -15,21 +15,25 @@ use crate::usage::limits;
 
 /// How often a computer is asked how busy it is while that is shown.
 const AGAIN: Time = 5_000;
-/// Between a name, its bar and its number.
-const GAP: f32 = 12.0;
-const HIGH: f32 = 3.0;
+const BAR: f32 = 4.0;
 /// A bar gets no shorter for the words around it.
-const SHORTEST: f32 = 48.0;
+const SHORTEST: f32 = 24.0;
 
 struct Meter {
     key: String,
+    glyph: &'static Icon,
     name: String,
-    /// How much of the bar is filled, from 0 to 100, if that is known.
+    /// Whether it has a bar, how much of that is filled, from 0 to 100, and where a mark stands on it.
+    bar: bool,
     full: Option<f32>,
-    /// Where a mark stands on it.
     tick: Option<f32>,
     color: Color,
+    /// What there is to warn of.
+    sign: Option<&'static Icon>,
     value: String,
+    ink: Color,
+    /// What the value is, where the name does not say it.
+    about: Option<String>,
     /// What is said of it on hover, and to a screen reader.
     said: String,
     press: Option<fn(&mut App, &mut Tx)>,
@@ -69,19 +73,22 @@ fn tone(look: &Look, error: bool, warning: bool, usual: Color) -> Color {
     }
 }
 
-/// The windows of the account the thread works with. Each says what is left of it, or what is
-/// used where the user wants that, and its mark what would be if all of it was used evenly.
-pub fn usage(app: &App, look: &Look) -> Option<El> {
+/// The windows of the account the thread works with. Each says what is left of it, or what is used where the user
+/// wants that. One that is used up faster than its time goes by warns of that.
+pub fn usage(app: &App, look: &Look) -> Vec<El> {
     let texts = look.texts;
     let now = (app.clock)();
-    let account = app.account()?.id.clone();
+    let Some(account) = app.account().map(|it| it.id.clone()) else { return Vec::new() };
     let used = app.settings.shows_used;
     let meters = app.limits_of(&account).into_iter().map(|limit| {
         let left = limits::left(&limit, now) as f32;
         let shown = limits::shown(f64::from(left), used) as f32;
         let words = if used { texts.percent_used } else { texts.percent_left };
         let name = limits::named(&limit, texts);
-        let mut said = vec![format!("{name}: {}", words.replacen("{}", &shown.to_string(), 1))];
+        let words = words.replacen("{}", &shown.to_string(), 1);
+        let (value, about) = words.rsplit_once(' ').unwrap_or((&words, ""));
+        let (value, about) = (value.to_owned(), about.to_owned());
+        let mut said = vec![format!("{name}: {words}")];
         said.extend(limits::pace(&limit, now, texts).zip(limits::elapsed(&limit, now)).map(
             |(pace, over)| {
                 let time = (100.0 - over * 100.0).round().to_string();
@@ -92,25 +99,31 @@ pub fn usage(app: &App, look: &Look) -> Option<El> {
             let after = crate::usage::span(it - now, texts);
             texts.limit_again_at.replacen("{in}", &after, 1).replacen("{at}", &clock(texts, it, now), 1)
         }));
+        let ahead = limits::is_ahead(&limit, now);
+        let color = tone(look, left <= 10.0, left <= 20.0 || ahead, look.theme.t.foreground);
         Meter {
             key: limit.window.clone(),
+            glyph: if limits::is_weekly(&limit) { &icons::CALENDAR } else { &icons::CLOCK },
             said: said.join("\n"),
             name,
+            bar: false,
             full: Some(shown),
-            tick: limits::elapsed(&limit, now).map(|it| limits::shown(100.0 - it * 100.0, used) as f32),
-            color: tone(look, left <= 10.0, left <= 20.0, ink(look)),
-            value: percent(shown, texts),
+            tick: None,
+            color,
+            sign: ahead.then_some(&icons::GAUGE_FAST),
+            value,
+            ink: color,
+            about: Some(about).filter(|it| !it.is_empty()),
             press: Some(|app, _| {
                 app.info = false;
                 app.show_page(Page::Usage);
             }),
         }
     });
-    let meters = lines(meters.collect(), look);
-    section("usage", meters)
+    meters.map(|it| line(it, look)).collect()
 }
 
-/// How full the model's memory of the conversation is.
+/// How full the model's memory of the conversation is, and the way to have it summed up.
 pub fn context(app: &App, look: &Look) -> Option<El> {
     let texts = look.texts;
     let Context { used, size, compacts } = app.chat.context()?;
@@ -127,45 +140,70 @@ pub fn context(app: &App, look: &Look) -> Option<El> {
     }));
     said.extend(compacts.map(|it| texts.compacts_at.replacen("{}", &texts.grouped(it), 1)));
     let full = full.map(f32::round);
+    let color =
+        |usual| tone(look, full.is_some_and(|it| it >= 90.0), full.is_some_and(|it| it >= 80.0), usual);
     let meter = Meter {
         key: "context".into(),
+        glyph: &icons::GAUGE,
         name: texts.context.into(),
+        bar: true,
         full,
-        tick: None,
-        color: tone(
-            look,
-            full.is_some_and(|it| it >= 90.0),
-            full.is_some_and(|it| it >= 80.0),
-            look.theme.t.muted_foreground,
-        ),
-        value: size.map_or(words.clone(), |it| format!("{words} / {}", super::tokens(it, texts))),
+        tick: size.zip(compacts).map(|(size, it)| it as f32 / size as f32 * 100.0).filter(|it| *it < 100.0),
+        color: color(ink(look)),
+        sign: None,
+        value: full.map_or(words, |it| percent(it, texts)),
+        ink: color(look.theme.t.muted_foreground),
+        about: None,
         said: said.join("\n"),
         press: Some(|app, _| {
             app.info = false;
             app.toggle_context();
         }),
     };
-    section("context", lines(vec![meter], look))
+    let line = line(meter, look).w(0.0).grow(1.0).min_w(0.0);
+    Some(row().key("about-context").w_full().center_y().child(line).children(compact(app, look)))
+}
+
+fn compact(app: &App, look: &Look) -> Option<El> {
+    let (t, texts) = (&look.theme.t, look.texts);
+    if !app.can_compact() {
+        return None;
+    }
+    let sign = icon(&icons::MINIMIZE_2, 14.0).color(t.muted_foreground).group_color(t.foreground);
+    let button = if app.compacts_later() {
+        small_waiting(sign, texts.slash_compact, texts.once_done)
+    } else {
+        small(sign, texts.slash_compact, look).on_press(App::compact_now)
+    };
+    Some(button.key("compact").fill(t.foreground.alpha(t.foreground.a * 0.06)))
 }
 
 /// The processors, the memory and the drive of the computer the thread works on.
-pub fn load(app: &App, look: &Look) -> Option<El> {
+pub fn load(app: &App, look: &Look) -> Vec<El> {
     let texts = look.texts;
-    let load: &Load = match app.elsewhere() {
-        Some(other) => other.load.as_ref()?,
-        None => app.machine.load.as_ref()?,
+    let load = match app.elsewhere() {
+        Some(other) => other.load.as_ref(),
+        None => app.machine.load.as_ref(),
     };
-    let share = |part: u64, all: u64| (all > 0).then(|| (part as f32 / all as f32 * 100.0).round());
+    let Some(load) = load else { return Vec::new() };
     let strain = &load.strain;
-    let meter = |key: &str, name: &str, full, value: String, short: Short, said: String| Meter {
-        key: key.into(),
-        said,
-        name: name.into(),
-        full,
-        tick: None,
-        color: tone(look, short == Short::Badly, short == Short::Somewhat, look.theme.t.muted_foreground),
-        value,
-        press: None,
+    let meter = |key: &str, glyph, name: &str, value: String, short: Short, said: String| {
+        let color = tone(look, short == Short::Badly, short == Short::Somewhat, ink(look));
+        Meter {
+            key: key.into(),
+            glyph,
+            said,
+            name: name.into(),
+            bar: false,
+            full: None,
+            tick: None,
+            color,
+            sign: None,
+            value,
+            ink: color,
+            about: None,
+            press: None,
+        }
     };
     let memory = format!("{} / {}", bytes(load.memory_used, texts), bytes(load.memory_total, texts));
     let taken = load.disk_total.saturating_sub(load.disk_free);
@@ -174,8 +212,8 @@ pub fn load(app: &App, look: &Look) -> Option<El> {
     let mut meters = vec![
         meter(
             "cpu",
+            &icons::ACTIVITY,
             texts.load_processor,
-            Some(cpu),
             percent(cpu, texts),
             strain.cpu,
             match strain.cpu {
@@ -185,8 +223,8 @@ pub fn load(app: &App, look: &Look) -> Option<El> {
         ),
         meter(
             "memory",
+            &icons::MEMORY_STICK,
             texts.load_storage,
-            share(load.memory_used, load.memory_total),
             memory,
             strain.memory,
             match strain.memory {
@@ -199,15 +237,15 @@ pub fn load(app: &App, look: &Look) -> Option<El> {
         ),
     ];
     if load.disk_total > 0 {
-        let full = share(taken, load.disk_total);
-        meters.push(meter("disk", texts.load_drive, full, room, strain.disk, room_said(load, texts)));
+        let said = room_said(load, texts);
+        meters.push(meter("disk", &icons::HARD_DRIVE, texts.load_drive, room, strain.disk, said));
     }
     if strain.io != Short::No {
         let waits = if strain.io == Short::Badly { texts.waits_long } else { texts.waits_longer };
         let said = texts.waits_for_io.to_owned();
-        meters.push(meter("io", texts.drive_waits, None, waits.to_owned(), strain.io, said));
+        meters.push(meter("io", &icons::HARD_DRIVE, texts.drive_waits, waits.to_owned(), strain.io, said));
     }
-    section("machine-load", lines(meters, look))
+    meters.into_iter().map(|it| line(it, look)).collect()
 }
 
 /// How much room is left, and where, one below the other.
@@ -255,53 +293,45 @@ fn room_said(load: &Load, texts: &Texts) -> String {
     said.join("\n")
 }
 
-/// Below each other, with bars that begin and end at the same places.
-fn lines(meters: Vec<Meter>, look: &Look) -> Vec<El> {
-    let wide = |said: &str, font| rune::text::measure(said, &[], font, None).0.ceil();
-    let names = meters.iter().map(|it| wide(&it.name, font::SMALL)).fold(0.0, f32::max);
-    let values = meters.iter().map(|it| wide(&it.value, font::SMALL_MEDIUM)).fold(0.0, f32::max);
-    let room = super::lines::wide(look) - 20.0 - 2.0 * GAP;
-    let names = names.min(room - values - SHORTEST);
-    let bar = room - names - values;
-    meters.into_iter().map(|it| line(it, (names, bar, values), look)).collect()
-}
-
-fn line(meter: Meter, (name, bar, value): (f32, f32, f32), look: &Look) -> El {
-    let muted = look.theme.t.muted_foreground;
-    let at = |share: f32| bar * share / 100.0;
-    let round = |wide: f32, color| el().size(wide, HIGH).radius(HIGH / 2.0).fill(color);
-    let track = el()
-        .key("bar")
-        .size(bar, 9.0)
-        .child(round(bar, muted.alpha(muted.a * 0.2)).absolute(0.0, 3.0))
-        .children(meter.full.map(|it| round(at(it), meter.color).key("full").absolute(0.0, 3.0)))
-        .children(meter.tick.map(|it| {
-            let ink = look.theme.t.foreground;
-            el().key("tick").absolute(at(it), 0.0).size(1.0, 9.0).fill(ink.alpha(ink.a * 0.75))
-        }));
-    let line = row()
-        .key(meter.key)
-        .w_full()
-        .h(size::TARGET)
-        .px(10.0)
-        .gap(GAP)
+fn line(meter: Meter, look: &Look) -> El {
+    let t = &look.theme.t;
+    let muted = t.muted_foreground;
+    let track = meter.full.filter(|_| meter.bar).map(|full| {
+        let round = |color| el().h(BAR).radius(BAR / 2.0).fill(color);
+        let bar = row().key("bar").h(9.0).min_w(SHORTEST).grow(1.0).center_y().a11y_hidden();
+        // As much of the row as it is full.
+        let full = [round(meter.color).key("full").w(0.0).grow(full), el().w(0.0).grow(100.0 - full)];
+        let track =
+            round(t.foreground.alpha(t.foreground.a * 0.08)).w_full().absolute(0.0, (9.0 - BAR) / 2.0);
+        let tick = meter.tick.map(|it| {
+            let mark = el().key("compacts-at").size(1.0, 9.0).fill(t.foreground.alpha(t.foreground.a * 0.75));
+            let place = row().absolute(0.0, 0.0).w_full().h_full();
+            place.child(el().w(0.0).grow(it)).child(mark).child(el().w(0.0).grow(100.0 - it))
+        });
+        bar.child(track).children(full).children(tick)
+    });
+    let space = track.is_none().then(spacer);
+    let word = |it: String, font, color| text(it).font(font).color(color);
+    let value = row()
+        .key("value")
+        .gap(4.0)
         .center_y()
-        .radius(size::CONTROL_RADIUS)
+        .a11y_hidden()
+        .children(meter.sign.map(|it| icon(it, 14.0).color(meter.ink)))
+        .child(word(meter.value.clone(), LABEL, meter.ink))
+        .children(meter.about.map(|it| word(it, NOTE, muted)));
+    let line = bare(icon(meter.glyph, size::ICON).key("sign").color(ink(look)).a11y_hidden())
+        .key(meter.key)
         .label(if meter.said.starts_with(&meter.name) {
             meter.said.replace('\n', ". ")
         } else {
             format!("{}: {}. {}", meter.name, meter.value, meter.said.replace('\n', ". "))
         })
         .help(meter.said)
-        .child(text(meter.name).key("name").w(name).font(font::SMALL).color(muted).truncate().a11y_hidden())
-        .child(track.a11y_hidden())
-        .child(
-            row()
-                .w(value)
-                .justify_end()
-                .a11y_hidden()
-                .child(text(meter.value).key("value").font(font::SMALL_MEDIUM).color(ink(look))),
-        );
+        .child(title(&meter.name, look).key("name").truncate().shrink().a11y_hidden())
+        .children(track)
+        .children(space)
+        .child(value);
     match meter.press {
         None => line.role("group"),
         Some(act) => line

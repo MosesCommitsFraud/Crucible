@@ -145,7 +145,7 @@ pub mod size {
     pub const INFO_GAP: f32 = 12.0;
     pub const BOX_RADIUS: f32 = 16.0;
     /// A line in it.
-    pub const DETAIL: f32 = 32.0;
+    pub const DETAIL: f32 = 28.0;
     /// On a narrower card it is a menu.
     pub const INFO_FROM: f32 = 960.0;
     /// What the page of a project keeps to its sides.

@@ -74,6 +74,10 @@ pub fn all_details(app: &mut App) {
     for item in [Item::Usage, Item::Context, Item::MachineLoad] {
         app.settings.details.set(item, true);
     }
+    // Only what an agent knows of can be summed up by it.
+    if let Some(thread) = app.open.and_then(|it| app.state.threads.get_mut(&it)) {
+        thread.native = Some("it had begun".into());
+    }
     const HOUR: Time = 60 * super::MINUTE;
     let limit = |window: &str, used, left: Time| Limit {
         window: window.into(),

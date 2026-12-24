@@ -31,12 +31,13 @@ use crate::app::App;
 use crate::header;
 use fit::Density;
 use items::Item;
-use order::Block;
+use order::{Beside, Block};
 
 /// What stays free between the lines of the chat and the card.
 const CLEAR: f32 = 32.0;
 /// The lines of the chat get no narrower beside it.
 const LINES: f32 = 640.0;
+const ROUND: f32 = 14.0;
 /// What a menu leaves free of the height of the chat.
 const ABOVE_MENU: f32 = 52.0;
 
@@ -63,9 +64,10 @@ pub struct Details {
     /// The whole list of what is to do is shown, and the agents that are done.
     all_tasks: bool,
     previous: bool,
-    fit: fit::Fit,
     /// The pull request of the thread, with its checks.
     pub own: pull::Own,
+    /// How much of it there is height for.
+    fit: fit::Fit,
     /// How much height there is for the card.
     pub room: Cell<f32>,
     /// How high the card is.
@@ -147,11 +149,11 @@ pub fn column(app: &App, look: &Look, pane: f32, high: f32, layer: &mut Vec<El>)
     let card = if app.settings.face.bare {
         card
     } else {
-        card.radius(size::BOX_RADIUS)
-            .clip_rounded(size::BOX_RADIUS)
+        card.radius(ROUND)
+            .clip_rounded(ROUND)
             .fill(t.popover.alpha(t.popover.a * share))
             .backdrop_blur(blur)
-            .border(1.0, t.foreground.alpha(t.foreground.a * 0.1))
+            .border(1.0, t.foreground.alpha(t.foreground.a * 0.07))
     };
     col()
         .key("info-side")
@@ -195,40 +197,58 @@ pub fn menu(app: &App, look: &Look, button: El, layer: &mut Vec<El>) -> El {
     menu
 }
 
+/// What is only signs at the end of the line of another block, as it follows that one.
+fn beside(app: &App) -> Vec<Beside> {
+    let (order, wants) = (&app.details.order, |item| app.settings.details.has(item));
+    let place = app.details.fit.density() != Density::Essential;
+    let opens = place && !app.settings.face.signs && wants(Item::Environment) && wants(Item::OpenIn);
+    let opens = opens && app.own_folder().is_some();
+    let steps = wants(Item::GitActions) || wants(Item::Changes);
+    let steps = steps && wants(Item::Branch) && git::has_branch(app);
+    [(opens, (Block::Environment, Block::OpenIn)), (steps, (Block::Branch, Block::Git))]
+        .into_iter()
+        .filter(|(shown, (block, next))| *shown && order.follows(*block, *next))
+        .map(|it| it.1)
+        .collect()
+}
+
 fn sections(app: &App, look: &Look, high: f32, layer: &mut Vec<El>) -> El {
     let details = &app.details;
     let face = app.settings.face;
     details.fit.choose(high, face.extent, (app.open, details.order.clone(), app.settings.details, face));
-    let density = details.fit.density();
-    let blocks = details.order.all().into_iter();
-    let blocks: Vec<_> =
-        blocks.map(|it| (it, content(app, it, density, look, layer))).filter(|it| !it.1.is_empty()).collect();
+    let beside = beside(app);
+    let blocks = details.order.all().into_iter().filter(|it| !beside.iter().any(|(_, next)| next == it));
+    let blocks: Vec<_> = blocks
+        .map(|it| (it, content(app, it, beside.iter().any(|(block, _)| *block == it), look, layer)))
+        .filter(|it| !it.1.is_empty())
+        .collect();
     items::menu(app, look, layer);
     if blocks.is_empty() {
         let nothing = lines::section("nothing", vec![items::nothing(look)]);
         return col().key("sections").w_full().children(nothing);
     }
     place::path_menu(app, look, layer);
-    fit::whole(app, col().w_full().child(blocks::sections(app, blocks, density, look)))
+    fit::whole(app, blocks::sections(app, blocks, look))
 }
 
-/// What a block shows, if there is anything.
-fn content(app: &App, block: Block, density: Density, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    let full = density == Density::Full;
+/// What a block shows, if there is anything. `both` is for one that has the next one at the end of its line.
+fn content(app: &App, block: Block, both: bool, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    let density = app.details.fit.density();
+    let (full, essential) = (density == Density::Full, density == Density::Essential);
     let wants = |item| app.settings.details.has(item);
     let open = app.open.is_some();
     let part = match block {
-        Block::Environment if full && wants(Item::Environment) => {
-            return place::whereabouts(app, look, layer);
+        // The line of the programs is no lower than the one that has both.
+        Block::Environment if (full || both) && wants(Item::Environment) => {
+            return place::whereabouts(app, both, look, layer);
         }
+        Block::Branch if both => return git::whole(app, look, layer),
         Block::Branch if wants(Item::Branch) => return git::about_branch(app, look, layer),
         Block::Git => return git::steps(app, !full, look, layer),
-        Block::Repositories if density != Density::Essential && wants(Item::GitActions) => {
+        Block::Repositories if !essential && wants(Item::GitActions) => {
             return repositories::part(app, look, layer);
         }
-        Block::OpenIn
-            if density != Density::Essential && wants(Item::OpenIn) && app.own_folder().is_some() =>
-        {
+        Block::OpenIn if !essential && wants(Item::OpenIn) && app.own_folder().is_some() => {
             Some(place::open_in(app, look, layer))
         }
         Block::Scripts if wants(Item::Scripts) && app.acts_in().is_some() => {
@@ -240,9 +260,9 @@ fn content(app: &App, block: Block, density: Density, look: &Look, layer: &mut V
         }
         Block::Team if full && open && wants(Item::Team) => lineage::team(app, look, layer),
         Block::Tasks if open && wants(Item::Tasks) => tasks::part(app, !full, look),
-        Block::Usage if wants(Item::Usage) => meters::usage(app, look),
+        Block::Usage if wants(Item::Usage) => return meters::usage(app, look),
         Block::Context if wants(Item::Context) => meters::context(app, look),
-        Block::MachineLoad if wants(Item::MachineLoad) => meters::load(app, look),
+        Block::MachineLoad if wants(Item::MachineLoad) => return meters::load(app, look),
         _ => None,
     };
     part.into_iter().collect()

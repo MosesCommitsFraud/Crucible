@@ -11,47 +11,52 @@ use serde::{Deserialize, Serialize};
 pub enum Block {
     Environment,
     OpenIn,
-    Scripts,
     Branch,
     Git,
     Repositories,
+    Scripts,
+    Usage,
+    Context,
+    MachineLoad,
     Servers,
     Lineage,
     Team,
     Tasks,
-    Usage,
-    Context,
-    MachineLoad,
 }
 
 /// Blocks of the same kind that follow each other share one section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
-    Place,
-    Git,
+    Machine,
+    Work,
+    Meters,
 }
+
+/// A block that is only signs at the end of the line of another one, after that one.
+pub type Beside = (Block, Block);
 
 impl Block {
     pub const ALL: [Self; 13] = [
         Self::Environment,
         Self::OpenIn,
-        Self::Scripts,
         Self::Branch,
         Self::Git,
         Self::Repositories,
+        Self::Scripts,
+        Self::Usage,
+        Self::Context,
+        Self::MachineLoad,
         Self::Servers,
         Self::Lineage,
         Self::Team,
         Self::Tasks,
-        Self::Usage,
-        Self::Context,
-        Self::MachineLoad,
     ];
 
     pub fn group(self) -> Option<Group> {
         match self {
-            Self::Environment | Self::OpenIn | Self::Scripts => Some(Group::Place),
-            Self::Branch | Self::Git | Self::Repositories => Some(Group::Git),
+            Self::Environment => Some(Group::Machine),
+            Self::OpenIn | Self::Branch | Self::Git | Self::Repositories | Self::Scripts => Some(Group::Work),
+            Self::Usage | Self::Context | Self::MachineLoad => Some(Group::Meters),
             _ => None,
         }
     }
@@ -94,13 +99,24 @@ impl Order {
         all
     }
 
-    /// Puts a block where `target` is, which makes room towards where it came from.
-    pub fn put(&mut self, block: Block, target: Block) {
+    /// Whether `next` comes right after `block`.
+    pub fn follows(&self, block: Block, next: Block) -> bool {
+        self.all().windows(2).any(|it| it == [block, next])
+    }
+
+    /// Puts a block where `target` is, which makes room towards where it came from. What stands `beside` another one
+    /// goes with that.
+    pub fn put(&mut self, block: Block, target: Block, beside: &[Beside]) {
         let mut all = self.all();
+        all.retain(|it| !beside.iter().any(|(_, other)| other == it));
         let place = |it| all.iter().position(|other| *other == it);
         let (Some(from), Some(to)) = (place(block), place(target)) else { return };
         let moved = all.remove(from);
         all.insert(to, moved);
+        for (block, other) in beside {
+            let after = all.iter().position(|it| it == block).map_or(all.len(), |it| it + 1);
+            all.insert(after, *other);
+        }
         self.0 = if all == Block::ALL { Vec::new() } else { all };
     }
 
@@ -136,11 +152,22 @@ mod tests {
     #[test]
     fn a_block_takes_the_place_of_another() {
         let mut order = Order::default();
-        order.put(Block::Environment, Block::Scripts);
-        assert_eq!(order.all()[..4], [Block::OpenIn, Block::Scripts, Block::Environment, Block::Branch]);
-        order.put(Block::Environment, Block::OpenIn);
+        order.put(Block::Environment, Block::Branch, &[]);
+        assert_eq!(order.all()[..4], [Block::OpenIn, Block::Branch, Block::Environment, Block::Git]);
+        order.put(Block::Environment, Block::OpenIn, &[]);
         assert!(order.is_usual());
         assert_eq!(serde_json::to_string(&order).unwrap(), "[]");
+    }
+
+    #[test]
+    fn what_stands_beside_a_block_goes_with_it() {
+        let beside = [(Block::Environment, Block::OpenIn), (Block::Branch, Block::Git)];
+        let mut order = Order::default();
+        order.put(Block::Environment, Block::Branch, &beside);
+        assert_eq!(order.all()[..4], [Block::Branch, Block::Git, Block::Environment, Block::OpenIn]);
+        assert!(order.follows(Block::Branch, Block::Git) && !order.follows(Block::Git, Block::Branch));
+        order.put(Block::Branch, Block::Environment, &beside);
+        assert!(order.is_usual());
     }
 
     #[test]
@@ -149,8 +176,8 @@ mod tests {
         let order: Order = serde_json::from_str(kept).unwrap();
         let all = order.all();
         assert_eq!(all.len(), Block::ALL.len());
-        assert_eq!(all[..3], [Block::Environment, Block::OpenIn, Block::Scripts]);
-        assert_eq!(all[3..6], [Block::Git, Block::Repositories, Block::Servers]);
-        assert_eq!(all[11..], [Block::Branch, Block::MachineLoad]);
+        assert_eq!(all[..3], [Block::Environment, Block::OpenIn, Block::Git]);
+        assert_eq!(all[3..6], [Block::Repositories, Block::Scripts, Block::Usage]);
+        assert_eq!(all[7..9], [Block::Branch, Block::MachineLoad]);
     }
 }

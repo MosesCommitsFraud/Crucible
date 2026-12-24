@@ -8,8 +8,8 @@ use rune_kit::{Menu, MenuState, Placement};
 
 use super::items::Item;
 use super::lines::{
-    NOTE, bare, closed_more, faint, item, line, more, pressed, select, sign, signed, split, title, waiting,
-    wide,
+    bare, closed_more, faint, item, line, more, opens, pressed, quiet, select, sign, signed, small,
+    small_waiting, split, title, waiting, wide,
 };
 use crate::app::App;
 use crate::beyond::Side;
@@ -22,10 +22,29 @@ const COUNT: TextStyle = TextStyle::new(13.0, 500.0).mono().lh(20.0);
 
 /// The branch, its pull request and what else the thread is linked to.
 pub fn about_branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    let branch = branch(app, look, layer);
+    branch(app, false, look, layer).into_iter().chain(linked(app, look, layer)).collect()
+}
+
+fn linked(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let side = app.side(None);
     let pull = side.pull.map(|it| super::pull::row_of(side, it, look, layer));
-    branch.into_iter().chain(pull).chain(super::links::lines(app, look)).collect()
+    pull.into_iter().chain(super::links::lines(app, look)).collect()
+}
+
+/// Both of them as one, with what Git can do at the end of the line of the branch. What it does right now, and what
+/// came of it, has a line below that.
+pub fn whole(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+    let wants = |item| app.settings.details.has(item);
+    let side = app.side(None);
+    let says = side.leaving.is_some_and(|it| it.doing.is_some() || it.did.is_some());
+    let steps = wants(Item::GitActions).then(|| actions(side, !says, look, layer)).flatten();
+    let (beside, below) = if says { (None, steps) } else { (steps, None) };
+    let line = branch(app, true, look, layer).map(|it| {
+        let it = it.w(0.0).grow(1.0).min_w(0.0);
+        row().key("about-branch").w_full().center_y().child(it).children(beside)
+    });
+    let changes = wants(Item::Changes).then(|| changes(app, look)).flatten();
+    line.into_iter().chain(below).chain(linked(app, look, layer)).chain(changes).collect()
 }
 
 /// What Git can do, and what was changed. The short one only says what is under way.
@@ -39,7 +58,7 @@ pub fn steps(app: &App, short: bool, look: &Look, layer: &mut Vec<El>) -> Vec<El
             // A folder that only holds repositories is not asked to become one.
             Some(_) if app.reaches_beyond() => {}
             Some(makes) => lines.push(begins(makes, look)),
-            None => lines.extend(actions(side, look, layer)),
+            None => lines.extend(actions(side, false, look, layer)),
         }
     }
     if wants(Item::Changes) {
@@ -48,8 +67,17 @@ pub fn steps(app: &App, short: bool, look: &Look, layer: &mut Vec<El>) -> Vec<El
     lines
 }
 
-/// The branch, instead of which another one can be taken once the others are known.
-fn branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+/// Whether there is a branch to show.
+pub fn has_branch(app: &App) -> bool {
+    match app.repository_in_front() {
+        None => app.thread().is_some_and(|it| it.branch.is_some()),
+        Some(_) => app.origin.is_none() || app.open.is_some(),
+    }
+}
+
+/// The branch, instead of which another one can be taken once the others are known. `both` leaves the end of the line
+/// to others.
+fn branch(app: &App, both: bool, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let texts = look.texts;
     let found = app.repository_in_front();
     let own = app.thread().and_then(|it| it.branch.as_deref());
@@ -78,8 +106,9 @@ fn branch(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     }
     let open = app.choosing.as_ref().is_some_and(|it| it.of == Of::Beside);
     let label = texts.branch_is.replacen("{}", &said, 1);
-    let trigger =
-        select(line(&icons::GIT_BRANCH, &said, look), label, open, look).help(said).role("combobox");
+    let face = line(&icons::GIT_BRANCH, &said, look);
+    let trigger = if both { opens(face, label, open, look) } else { select(face, label, open, look) };
+    let trigger = trigger.help(said).role("combobox");
     Some(row().key("branch").w_full().child(choice(app, Of::Beside, trigger, look, layer).grow(1.0)))
 }
 
@@ -150,7 +179,7 @@ fn doing(app: &App, doing: Doing, way: &Underway, look: &Look) -> Option<El> {
     let output = way.said.as_ref().map(|it| {
         let words = text(it.clone()).key("output").font(font::TINY.lh(14.0)).color(t.muted_foreground);
         // Below the words above it, beside the sign.
-        row().w_full().pl(33.0).pr(11.0).pb(6.0).child(words.truncate().w_full().help(it.clone()))
+        row().w_full().pl(36.0).pr(10.0).pb(6.0).child(words.truncate().w_full().help(it.clone()))
     });
     let line = col().w_full().child(line).children(output);
     let line = line.role("status").label(said).live_region(LiveRegion::Polite).opacity(0.64);
@@ -186,7 +215,7 @@ fn did(did: &Did, look: &Look) -> El {
     row()
         .w_full()
         .min_h(size::DETAIL)
-        .px(11.0)
+        .px(10.0)
         .py(6.0)
         .gap(10.0)
         .items_start()
@@ -199,8 +228,8 @@ fn did(did: &Did, look: &Look) -> El {
         .child(words)
 }
 
-/// What comes next, with every step in a menu.
-pub fn actions(side: Side<'_>, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+/// What comes next, with every step in a menu. `beside` makes both only signs at the end of another line.
+pub fn actions(side: Side<'_>, beside: bool, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let texts = look.texts;
     let leaving = side.leaving?;
     let found = &leaving.found;
@@ -238,15 +267,19 @@ pub fn actions(side: Side<'_>, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     } else {
         (Act::Commit(Onward::Stay), Some(halted.clone().unwrap_or_else(|| texts.git_done.to_owned())))
     };
-    let github = found.github;
+    // A mark of its own colour stands out too much among the other signs.
+    let github = found.github && !beside;
     let (said, sign_of) = match act {
         Act::CatchUp if ahead => (texts.git_sync, &icons::INFO_CIRCLE),
         _ => (act.name(texts), act.sign(github)),
     };
+    let take = in_it(side, move |app| app.take_step(act));
     let face = line(sign_of, said, look);
     let main = match &why {
+        None if beside => small(quiet(sign_of, look), said, look).key("main").on_press(take),
+        Some(why) if beside => small_waiting(quiet(sign_of, look), said, why).key("main"),
         _ if leaving.did.is_some() => did(&leaving.did.as_ref()?.0, look),
-        None => pressed(face, said.to_owned(), look).on_press(in_it(side, move |app| app.take_step(act))),
+        None => pressed(face, said.to_owned(), look).on_press(take),
         Some(why) => waiting(face, said.to_owned(), why),
     };
 
@@ -266,6 +299,9 @@ pub fn actions(side: Side<'_>, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         (behind && !found.uncommitted).then_some(texts.git_behind)
     };
     if note.is_none() && steps.iter().all(|it| it.2.is_some() || !it.3) {
+        if beside {
+            return Some(row().key("git").center_y().child(main));
+        }
         let menu = closed_more(look).opacity(0.64);
         return Some(split("git", main, menu, false, look));
     }
@@ -274,9 +310,14 @@ pub fn actions(side: Side<'_>, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         Some(_) => (&side.app.beyond.steps, |app| &mut app.beyond.steps),
     };
     let open = state.is_open();
+    let trigger = if beside {
+        small(quiet(&icons::DOTS, look), texts.git_options, look).expanded(open)
+    } else {
+        more(texts.git_options, open, look)
+    };
     let menu = Menu::new("git-actions")
         .label(texts.git_options)
-        .trigger(more(texts.git_options, open, look))
+        .trigger(trigger)
         .open_state(state, change)
         .placement(Placement::BottomEnd)
         .gutter(4.0)
@@ -306,7 +347,12 @@ pub fn actions(side: Side<'_>, look: &Look, layer: &mut Vec<El>) -> Option<El> {
             .min_w(0.0);
         menu.custom(row().key("note").w_full().px(8.0).py(6.0).child(said))
     });
-    Some(split("git", main, menu.build(&look.theme.kit, layer), open, look))
+    let menu = menu.build(&look.theme.kit, layer);
+    Some(if beside {
+        row().key("git").center_y().child(main).child(menu)
+    } else {
+        split("git", main, menu, open, look)
+    })
 }
 
 /// How much was changed, and against what, leading to the changes.
@@ -329,11 +375,8 @@ fn changes(app: &App, look: &Look) -> Option<El> {
         Some(base) => face.help(base.clone()),
         None => face,
     };
-    let said =
-        row().key("about").w(0.0).min_w(0.0).grow(1.0).gap(6.0).center_y().child(title(texts.changes, look));
-    let said = said.children(
-        base.map(|it| text(it).key("base").font(NOTE).color(theme.t.muted_foreground).truncate().shrink()),
-    );
+    // What they are compared with is said under the pointer.
+    let said = row().key("about").w(0.0).min_w(0.0).grow(1.0).center_y().child(title(texts.changes, look));
     Some(
         face.key("changes")
             .on_press(|app: &mut App| {

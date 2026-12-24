@@ -181,6 +181,10 @@ priv fn Terminals.environment(t: Terminals, more: Vec<str>) -> Vec<(str, str)> n
     found
 }
 
+/// Lets PowerShell move in the line and cut it with the keys of other shells, unless the user has given these a meaning,
+/// or all keys. Of those that have one from the start, only the one that selects the line gives way.
+const KEYS: str = r"if((Get-PSReadLineOption).EditMode -eq 'Windows'){$b=@{};Get-PSReadLineKeyHandler -Bound|%{$b[$_.Key]=$_.Function};@{'Ctrl+a'='BeginningOfLine';'Ctrl+e'='EndOfLine';'Ctrl+k'='ForwardDeleteLine';'Ctrl+u'='BackwardDeleteLine';'Ctrl+b'='BackwardChar';'Ctrl+f'='ForwardChar';'Ctrl+p'='PreviousHistory';'Ctrl+n'='NextHistory';'Ctrl+d'='DeleteCharOrExit';'Alt+b'='BackwardWord';'Alt+f'='ForwardWord'}.GetEnumerator()|%{if(!$b[$_.Key]-or$b[$_.Key]-eq'SelectAll'){Set-PSReadLineKeyHandler $_.Key $_.Value}}}"
+
 /// The shells first, then the agents' own interfaces.
 pub fn Terminals.programs(t: Terminals) -> Vec<Found> needs { std.sys.Fs } {
     let all: Vec<Found> = []
@@ -191,7 +195,7 @@ pub fn Terminals.programs(t: Terminals) -> Vec<Found> needs { std.sys.Fs } {
     ] {
         let found = if id == "git-bash" { t.git_bash() } else { t.find(id) }
         let .Some(path) = found else { continue }
-        let arguments: Vec<str> = match id { "pwsh" | "powershell" => ["-NoLogo"], "git-bash" => ["--login", "-i"], _ => [] }
+        let arguments: Vec<str> = match id { "pwsh" | "powershell" => ["-NoLogo", "-NoExit", "-Command", KEYS], "git-bash" => ["--login", "-i"], _ => [] }
         all.push(Found { id: id.clone(), name: name.clone(), agent, path, arguments })
     }
     all

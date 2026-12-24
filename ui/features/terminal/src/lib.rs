@@ -2,6 +2,7 @@
 
 mod draw;
 mod find;
+mod glide;
 mod keys;
 mod lines;
 mod menu;
@@ -53,7 +54,14 @@ pub struct Pane {
     finding: Option<TextEdit>,
     /// Where the menu is open.
     menu: Option<PointerPress>,
+    /// Where the button was last that is held down to select.
+    held: Option<(u16, u16, bool)>,
+    /// Beyond which edge that is, and how far, in lines. Down if positive.
+    pulling: f32,
+    /// When the next line comes in for it.
+    pulled: f64,
     drawn: RefCell<draw::Drawn>,
+    glide: RefCell<glide::Glide>,
 }
 
 #[derive(Default)]

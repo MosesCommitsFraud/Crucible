@@ -84,6 +84,21 @@ fn a_shell_listens_and_ends_when_its_terminal_is_closed() {
     window.end();
 }
 
+/// The keys that a terminal in the window sends it for those of other shells.
+#[cfg(windows)]
+#[test]
+fn the_old_shell_edits_its_line_with_its_own_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut window = Window::open("cmd.exe", &["/d"], dir.path());
+    window.until(">");
+    let (home, end, cut_before, cut_after) = ("\x1b[H", "\x1b[F", "\x1b[1;5H", "\x1b[1;5F");
+    let typed = format!("junk{cut_before}ho a-%OS%-{home}ec{end}z b\x1b[D{cut_after}\r");
+    window.terminal.as_ref().unwrap().write(typed.as_bytes());
+    window.until("a-Windows_NT-z ");
+    drop(window.terminal.take());
+    window.end();
+}
+
 #[cfg(unix)]
 #[test]
 fn a_program_has_a_real_terminal_in_its_folder() {

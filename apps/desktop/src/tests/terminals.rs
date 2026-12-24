@@ -275,14 +275,17 @@ fn the_shown_tab_stays_in_view_also_when_its_title_grows() {
 fn selected_text_of_a_terminal_goes_into_the_message() {
     let mut window = Window::new(|app| *app = scene("terminal"));
     window.settle();
-    let [x, y, ..] = window.rect("the screen", |it| it.path.ends_with("/screen"));
+    let [x, y, _, high] = window.rect("the screen", |it| it.path.ends_with("/screen"));
     // The second line, up to its start, where the edge of the list lies above it.
     window.rt.pointer_move(x + 400.0, y + 25.0);
     window.rt.pointer_down(x + 400.0, y + 25.0);
     window.rt.pointer_move(x - 100.0, y + 25.0);
     window.rt.pointer_up(x - 100.0, y + 25.0);
     window.settle();
-    window.click("/foot/quote");
+    // The program keeps its size, or it would draw anew and drop what is selected.
+    let [_, _, _, after] = window.rect("the screen", |it| it.path.ends_with("/screen"));
+    assert_eq!(after, high);
+    window.click("/float/acts/quote");
     window.settle();
     window.press(Key::Text("Why?".into()));
     assert_eq!(window.rt.state.draft().text, "```\n   Compiling logger v0.3.1\n```\n\nWhy?");
@@ -321,8 +324,9 @@ fn files_and_addresses_in_a_terminal_open_with_a_click() {
     });
     window.settle();
     let [x, y, ..] = window.rect("the screen", |it| it.path.ends_with("/screen"));
-    let lines =
-        |window: &Window| window.rt.elements().iter().filter(|it| it.path.contains("/screen/link-")).count();
+    let lines = |window: &Window| {
+        window.rt.elements().iter().filter(|it| it.path.contains("/screen/page/link-")).count()
+    };
     window.rt.physical_input(rune::PhysicalInput::Modifiers(Mods { cmd: true, ..Mods::default() }));
     window.rt.pointer_move(x + 60.0, y + 8.0);
     window.frame();

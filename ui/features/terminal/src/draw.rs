@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -8,15 +9,20 @@ use rune::{Color, GridRow, Shape, TextStyle};
 
 use crate::lines;
 
-/// Rows as they were drawn last. One that did not change keeps what it was shaped to.
+/// Rows as they were drawn last, by their line of the page. One that did not change keeps what it was shaped to.
 #[derive(Default)]
 pub struct Drawn {
     paint: Option<Paint>,
-    rows: Vec<(Row, Marks, Rc<GridRow>)>,
+    rows: BTreeMap<i64, (Row, Marks, Rc<GridRow>)>,
 }
 
-/// Columns that are marked, and with which colour.
-pub type Marks = Vec<(Range<u16>, Color)>;
+#[derive(Clone, Default, PartialEq)]
+pub struct Marks {
+    /// Columns that are marked, and with which colour.
+    pub found: Vec<(Range<u16>, Color)>,
+    /// Columns where nothing may be behind the text, because the selection is.
+    pub selected: Option<Range<u16>>,
+}
 
 #[derive(Clone, Copy, PartialEq)]
 struct Paint {
@@ -34,6 +40,7 @@ impl Drawn {
         theme: &Theme,
         font: TextStyle,
         cell: (f32, f32),
+        first: i64,
         rows: Vec<(Row, Marks)>,
     ) -> Vec<Rc<GridRow>> {
         let paint = Paint {
@@ -47,22 +54,24 @@ impl Drawn {
             self.paint = Some(paint);
             self.rows.clear();
         }
-        self.rows.truncate(rows.len());
-        for (at, (row, marked)) in rows.into_iter().enumerate() {
-            match self.rows.get(at) {
-                Some(it) if it.0 == row && it.1 == marked => {}
-                known => {
-                    let is_new = known.is_none();
-                    let drawn = Rc::new(paint.row(&row, &marked, font));
-                    if is_new {
-                        self.rows.push((row, marked, drawn));
-                    } else {
-                        self.rows[at] = (row, marked, drawn);
-                    }
-                }
+        let shown = first..first + rows.len() as i64;
+        self.rows.retain(|it, _| shown.contains(it));
+        for (line, (row, mut marks)) in shown.zip(rows) {
+            // Most rows have nothing behind their text, and look the same with a selection.
+            marks
+                .selected
+                .take_if(|_| marks.found.is_empty() && row.runs.iter().all(|it| it.style.is_bare()));
+            if !self.rows.get(&line).is_some_and(|it| it.0 == row && it.1 == marks) {
+                let drawn = Rc::new(paint.row(&row, &marks, font));
+                self.rows.insert(line, (row, marks, drawn));
             }
         }
-        self.rows.iter().map(|it| it.2.clone()).collect()
+        self.rows.values().map(|it| it.2.clone()).collect()
+    }
+
+    /// Whether this is what was drawn in this line of the page.
+    pub fn shows(&self, line: i64, row: &Row) -> bool {
+        self.rows.get(&line).is_some_and(|it| it.0 == *row)
     }
 }
 
@@ -129,10 +138,15 @@ impl Paint {
         for (column, columns, text, style, ink) in alone {
             drawn = drawn.cell(column, columns, text, style, ink);
         }
+        fills.extend(marks.found.iter().map(|(columns, color)| (columns.start, columns.end, *color)));
+        let hole = marks.selected.clone().unwrap_or_default();
         for (start, end, color) in fills {
-            drawn = drawn.fill(start, end, color);
+            let around = if hole.is_empty() { [start..end, 0..0] } else { around(start..end, &hole) };
+            for part in around.into_iter().filter(|it| !it.is_empty()) {
+                drawn = drawn.fill(part.start, part.end, color);
+            }
         }
-        marks.iter().fold(drawn, |drawn, (columns, color)| drawn.fill(columns.start, columns.end, *color))
+        drawn
     }
 
     /// Of the text and of what is behind it, unless that is the window's own.
@@ -159,6 +173,11 @@ impl Paint {
             Asked::Rgb(r, g, b) => rgb(r, g, b),
         })
     }
+}
+
+/// What is left of the columns before and after the hole.
+fn around(columns: Range<u16>, hole: &Range<u16>) -> [Range<u16>; 2] {
+    [columns.start..columns.end.min(hole.start), columns.start.max(hole.end)..columns.end]
 }
 
 /// The colours after the first 16 are the same everywhere: a cube of six steps, then greys.
@@ -199,7 +218,8 @@ mod tests {
             &theme,
             font::CODE,
             CELL,
-            vec![(screen.row(0), vec![(0..2, rgb(1, 2, 3))])],
+            0,
+            vec![(screen.row(0), Marks { found: vec![(0..2, rgb(1, 2, 3))], selected: None })],
         );
         // A space for each column of what is drawn on its own.
         assert_eq!(rows[0].text(), "a  b  c");
@@ -211,7 +231,8 @@ mod tests {
         let mut screen = Screen::new(6, 1);
         screen.feed("│a┼▄日".as_bytes());
         let theme = Theme::new(&Named::default().tokens(true), true, Wishes::default());
-        let rows = Drawn::default().rows(&theme, font::CODE, CELL, vec![(screen.row(0), Vec::new())]);
+        let rows =
+            Drawn::default().rows(&theme, font::CODE, CELL, 0, vec![(screen.row(0), Marks::default())]);
         assert_eq!(rows[0].text(), " a    ");
         assert_eq!(rows[0].reading().0, "│a┼▄日");
     }
@@ -222,13 +243,32 @@ mod tests {
         let (mut drawn, mut screen) = (Drawn::default(), Screen::new(10, 2));
         screen.feed(b"one\r\ntwo");
         let mut rows = |screen: &Screen, theme: &Theme| {
-            drawn.rows(theme, font::CODE, CELL, (0..2).map(|it| (screen.row(it), Vec::new())).collect())
+            drawn.rows(
+                theme,
+                font::CODE,
+                CELL,
+                0,
+                (0..2).map(|it| (screen.row(it), Marks::default())).collect(),
+            )
         };
         let before = rows(&screen, &theme(true));
         screen.feed(b"!");
         let after = rows(&screen, &theme(true));
         assert!(Rc::ptr_eq(&before[0], &after[0]) && !Rc::ptr_eq(&before[1], &after[1]));
         assert!(!Rc::ptr_eq(&after[0], &rows(&screen, &theme(false))[0]));
+    }
+
+    #[test]
+    fn nothing_covers_the_selection() {
+        let mut screen = Screen::new(10, 1);
+        screen.feed(b"ab\x1b[41mcdef");
+        let theme = Theme::new(&Named::default().tokens(true), true, Wishes::default());
+        let mut drawn = Drawn::default();
+        let mut fills = |selected| {
+            let marks = Marks { found: Vec::new(), selected };
+            drawn.rows(&theme, font::CODE, CELL, 0, vec![(screen.row(0), marks)])[0].fill_count()
+        };
+        assert_eq!((fills(None), fills(Some(3..5)), fills(Some(0..6)), fills(Some(0..2))), (1, 2, 0, 1));
     }
 
     #[test]

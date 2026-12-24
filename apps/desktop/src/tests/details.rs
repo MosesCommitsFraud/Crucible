@@ -478,6 +478,18 @@ fn what_git_does_stands_at_the_end_of_the_branch_until_it_does_it() {
 }
 
 #[test]
+fn the_ring_of_a_thread_that_works_turns() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-details"));
+    window.settle();
+    let elements = window.rt.elements();
+    let signs = elements.iter().filter(|it| it.path.ends_with("/state/glyph"));
+    let (turning, still): (Vec<_>, Vec<_>) = signs.partition(|it| it.loop_phase.is_some());
+    // One thread works there. The signs of the others stay as they are.
+    assert_eq!(turning.len(), 1);
+    assert!(!still.is_empty());
+}
+
+#[test]
 fn the_card_says_what_is_left_and_sums_up_the_conversation() {
     let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-details"));
     window.settle();

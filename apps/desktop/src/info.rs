@@ -1,6 +1,6 @@
 //! What there is to know about the open thread, or the one that is being written: where it works, its branch and what
 //! else the user wants to see. A card beside the chat, or a menu where there is no room for one. It is that of
-//! DevBench, see THIRD_PARTY_NOTICES.md.
+//! DevBench, see tools/licenses.toml.
 
 mod blocks;
 pub mod face;

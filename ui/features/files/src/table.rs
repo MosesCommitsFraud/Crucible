@@ -1,5 +1,5 @@
 //! Files with one record per line as a table. The rules and measures are those of DevBench, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use std::cell::RefCell;
 use std::ops::Range;

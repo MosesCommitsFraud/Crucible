@@ -1,4 +1,4 @@
-//! How large the page is drawn, said for a moment after it changed. After T3 Code, see THIRD_PARTY_NOTICES.md.
+//! How large the page is drawn, said for a moment after it changed. After T3 Code, see tools/licenses.toml.
 
 use std::time::Duration;
 

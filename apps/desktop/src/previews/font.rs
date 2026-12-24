@@ -1,4 +1,4 @@
-//! What is written in a font looks like this. The page is the one of DevBench, see THIRD_PARTY_NOTICES.md.
+//! What is written in a font looks like this. The page is the one of DevBench, see tools/licenses.toml.
 
 use std::path::Path;
 use std::sync::Arc;

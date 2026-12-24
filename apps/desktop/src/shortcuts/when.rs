@@ -1,5 +1,5 @@
 //! When a shortcut works: an expression over what is going on, such as `!terminalFocus && turnRunning`. Written as
-//! T3 Code writes them, see THIRD_PARTY_NOTICES.md.
+//! T3 Code writes them, see tools/licenses.toml.
 
 use std::fmt::{Display, Formatter};
 use std::str::FromStr;

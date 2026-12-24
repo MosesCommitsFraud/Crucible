@@ -1,5 +1,5 @@
 //! Completes `@name` and `#12` in what the user writes about a pull request. What counts as one of them follows
-//! DevBench, see THIRD_PARTY_NOTICES.md.
+//! DevBench, see tools/licenses.toml.
 
 use crucible_proto::{Person, ProjectId, PullState, Reason, Reference, Suggest};
 use rune::{Key, KeyEvent, TextEdit};

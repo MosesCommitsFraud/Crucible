@@ -1,5 +1,5 @@
 //! What was done last, at the foot of the list, and the keys that take it back. When these mean the notice and not
-//! the text of a field follows DevBench, see THIRD_PARTY_NOTICES.md.
+//! the text of a field follows DevBench, see tools/licenses.toml.
 
 use crucible_kit::Look;
 use crucible_theme::{font, icons, size};

@@ -1,5 +1,5 @@
 //! Projects that are the same repository, on one computer or on several. For the user they are one, unless they want
-//! them apart. How they are put together and what they are called then follows DevBench, see THIRD_PARTY_NOTICES.md.
+//! them apart. How they are put together and what they are called then follows DevBench, see tools/licenses.toml.
 
 use std::collections::BTreeSet;
 

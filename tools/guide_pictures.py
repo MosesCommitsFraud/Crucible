@@ -48,6 +48,7 @@ PICTURES = {
     "darstellung": ("harbor-settings", "crucible"),
     "tastenkuerzel": ("harbor-keys", "crucible"),
     "befehle": ("harbor-palette", "crucible"),
+    "lizenzen": ("licenses", "crucible"),
 }
 
 # One window in four themes, on one picture.

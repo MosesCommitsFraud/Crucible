@@ -1,5 +1,5 @@
 //! Rules for dependencies: versions live in one place, Git pins are complete and agree, downloads have
-//! hashes, actions are pinned, and nothing outside the interface reaches Rune.
+//! hashes, actions are pinned, nothing outside the interface reaches Rune, and every library has a license to show.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -27,6 +27,7 @@ pub fn verify() -> Result<()> {
         problems.extend(own_versions(&package.name, &manifest));
     }
     problems.extend(metadata.interface_leaks(&root));
+    problems.extend(licenses(&root, &fs::read_to_string(root.join("deny.toml"))?.parse()?)?);
     problems.extend(tools(&fs::read_to_string(root.join("tools/versions.toml"))?.parse()?));
     if let Ok(workflows) = fs::read_dir(root.join(".github/workflows")) {
         for file in workflows.flatten() {
@@ -35,6 +36,25 @@ pub fn verify() -> Result<()> {
         }
     }
     report("dependencies", &problems)
+}
+
+/// The build only sees those of its own system.
+fn licenses(root: &Path, deny: &Table) -> Result<Vec<String>> {
+    let systems = deny.get("graph").and_then(|it| it.get("targets")).and_then(Value::as_array);
+    let (mut problems, mut helped) = (Vec::new(), BTreeSet::new());
+    for system in systems.into_iter().flatten().filter_map(Value::as_str) {
+        match crucible_licenses::gather(root, Path::new("cargo"), system) {
+            Ok(it) => helped.extend(it.helped),
+            Err(error) => problems.push(format!("{system}: {error:#}")),
+        }
+    }
+    if problems.is_empty() {
+        let config = crucible_licenses::Config::read(root)?;
+        let idle = config.repositories().filter(|it| !helped.contains(*it));
+        problems
+            .extend(idle.map(|it| format!("{}: no library needs {it} any more", crucible_licenses::CONFIG)));
+    }
+    Ok(problems)
 }
 
 fn is_hex(text: &str, length: usize) -> bool {

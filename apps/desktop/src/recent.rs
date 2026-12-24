@@ -1,5 +1,5 @@
 //! The threads one was in last. A tap of the keys goes to the one before, and while Control is held they are a list
-//! to go through. It follows T3 Code, see THIRD_PARTY_NOTICES.md.
+//! to go through. It follows T3 Code, see tools/licenses.toml.
 
 use std::time::Duration;
 

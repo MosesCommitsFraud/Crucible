@@ -3958,6 +3958,13 @@ texts! {
     track_stable: "Stable", "Stable";
     track_preview: "Vorschau", "Preview";
     work_of_others: "Arbeit anderer", "Work of others";
+    open_licenses: "Open-Source-Lizenzen", "Open source licenses";
+    open_licenses_detail: "Hinweise zu allen Bibliotheken, Schriften und Bildern in Crucible.", "Notices for all libraries, fonts and pictures in Crucible.";
+    open_licenses_view: "Ansehen", "View";
+    licenses_search: "Lizenzen durchsuchen", "Search licenses";
+    licenses_none: "Keine Lizenz gefunden", "No licenses found";
+    licenses_none_detail: "Suche nach einem Namen, einer Version oder einer Lizenz.", "Search for a name, a version or a license.";
+    license_source: "Quelle von {}", "Source of {}";
     browser_videos: "Aufnahmen", "Recordings";
     browser_video_rate: "Bildrate für Browser-Aufnahmen", "Browser recording frame rate";
     browser_video_rate_detail: "Maximale Aufnahmerate. 30 fps spart CPU und Speicher, 60 fps ist flüssiger.", "Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.";
@@ -4610,6 +4617,7 @@ texts! {
     settled_talks: ("Erledigtes Gespräch", "{n} erledigte Gespräche"), ("Resolved conversation", "{n} resolved conversations");
     discussion_size: ("1 Kommentar", "{n} Kommentare"), ("1 comment", "{n} comments");
     linked_from: ("Mit 1 Thread verknüpft", "Mit {n} Threads verknüpft"), ("Linked from 1 thread", "Linked from {n} threads");
+    licenses_count: ("1 Hinweis", "{n} Hinweise"), ("1 notice", "{n} notices");
     linked_count: ("1 verknüpft", "{n} verknüpft"), ("1 linked", "{n} linked");
     pulls_open_count: ("1 offen", "{n} offen"), ("1 open", "{n} open");
     shortcuts_set: ("1 Kürzel", "{n} Kürzel"), ("1 shortcut", "{n} shortcuts");

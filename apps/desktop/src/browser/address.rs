@@ -1,5 +1,5 @@
 //! What is written into the address bar: an address, or words to search the web for. After DevBench, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 /// Schemes without a host behind them that a page may still have.
 const PAGES: [&str; 3] = ["about", "data", "blob"];

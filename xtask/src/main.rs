@@ -14,7 +14,7 @@ use anyhow::{Context, Result, bail};
 
 const HELP: &str = "\
 cargo xtask platz [--loeschen]     show (or delete) the build directories of all worktrees
-cargo xtask deps verify            check central versions, pins, hashes and build boundaries
+cargo xtask deps verify            check central versions, pins, hashes, licenses and build boundaries
 cargo xtask pakete [<formats>]     build the packages of this system, without publishing them
 cargo xtask manifest <track>       write the signed latest.json for the packages, track stable or preview
 cargo xtask beitraege [<range>]    check commits and files for agent authors and personal paths

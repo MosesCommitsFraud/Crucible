@@ -1,5 +1,5 @@
 //! How well something fits the words that are looked for. The rules and their weights follow the search of the
-//! command palette of T3 Code, see THIRD_PARTY_NOTICES.md.
+//! command palette of T3 Code, see tools/licenses.toml.
 
 /// A word that is a whole name of its own, or the beginning of one.
 const PREFIX: f32 = 0.7;

@@ -1,5 +1,5 @@
 //! The keys that quit the program, and what keeps a slip from doing so. The rules and times are those of T3 Code,
-//! see THIRD_PARTY_NOTICES.md.
+//! see tools/licenses.toml.
 
 use std::time::Duration;
 

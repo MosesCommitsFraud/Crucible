@@ -1,5 +1,5 @@
 //! The found projects as the page lists them: the folders of one repository together, the latest first, and the
-//! folders without one below. The rules are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! folders without one below. The rules are those of DevBench, see tools/licenses.toml.
 
 use std::collections::BTreeSet;
 use std::path::Path;

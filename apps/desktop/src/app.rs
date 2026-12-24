@@ -355,6 +355,7 @@ pub struct App {
     pub scenes: crate::scene::Scenes,
     /// Which work of others is unfolded on the page about the program.
     pub notice: Option<usize>,
+    pub licenses: crate::licenses::Licenses,
     pub agents: Agents,
     pub chat: Chat,
     pub review: Review,
@@ -808,6 +809,7 @@ impl App {
             others: Others::default(),
             scenes: Default::default(),
             notice: None,
+            licenses: Default::default(),
             agents: Agents::default(),
             chat: Chat::default(),
             review: Review::new(Settings::default().wrap),

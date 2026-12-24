@@ -1,4 +1,4 @@
-//! Buttons, toggles and badges in the kinds and sizes of T3 Code's own, see THIRD_PARTY_NOTICES.md. They are flat: what
+//! Buttons, toggles and badges in the kinds and sizes of T3 Code's own, see tools/licenses.toml. They are flat: what
 //! tells them apart is a little of the colour of the text, not an edge or a shadow.
 
 use crucible_theme::{Theme, font, icons, size};

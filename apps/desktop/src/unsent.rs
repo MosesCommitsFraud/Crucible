@@ -1,5 +1,5 @@
 //! New threads that were begun and not sent. Each has a row above the threads, until it is sent or discarded.
-//! After DevBench, see THIRD_PARTY_NOTICES.md.
+//! After DevBench, see tools/licenses.toml.
 
 use crucible_proto::{Attachment, Chosen, Origin, ProjectId, ThreadId, Time, WorkOn};
 use rune::{TextEdit, Tx};

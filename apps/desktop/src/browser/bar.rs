@@ -1,4 +1,4 @@
-//! The bar above a page: where it is, and what can be done with it. After DevBench, see THIRD_PARTY_NOTICES.md.
+//! The bar above a page: where it is, and what can be done with it. After DevBench, see tools/licenses.toml.
 
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, Tone, badge, icon_button};
 use crucible_proto::{BrowserInput, BrowserPage, BrowserSaid};

@@ -1,4 +1,4 @@
-//! What listens on the computer of the thread, as an empty tab offers it. After DevBench, see THIRD_PARTY_NOTICES.md.
+//! What listens on the computer of the thread, as an empty tab offers it. After DevBench, see tools/licenses.toml.
 
 use crucible_kit::Texts;
 

@@ -62,4 +62,6 @@ Einzelne zeichnest du mit ihrem Namen, etwa `python tools/guide_pictures.py nutz
 
 ## Neue Abhängigkeiten und fremde Arbeit
 
-`deny.toml` legt fest, welche Lizenzen Bibliotheken haben dürfen. Übernimmst du Code, Icons, Schriften oder Bilder, kommen Herkunft und Lizenz in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). Der erste Teil dieser Datei steht auch in der App unter Einstellungen › Über.
+`deny.toml` legt fest, welche Lizenzen Bibliotheken haben dürfen. Übernimmst du Code, Icons, Schriften oder Bilder, kommen Herkunft und Lizenz in [tools/licenses.toml](../tools/licenses.toml).
+
+Beim Bauen sammelt `crates/licenses` daraus und aus den Bibliotheken in `Cargo.lock` alle Lizenztexte. Die App zeigt sie unter Einstellungen › Über › Open-Source-Lizenzen. Eine eigene Datei mit Hinweisen gibt es nicht. Bringt eine Bibliothek keinen Lizenztext mit, bricht der Bau ab und nennt sie. Dann kommt für ihr Repository ein `[[library]]` in dieselbe Datei. `cargo xtask deps verify` prüft das für alle drei Systeme.

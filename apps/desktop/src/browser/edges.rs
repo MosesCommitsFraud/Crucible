@@ -1,5 +1,5 @@
 //! What a page of its own size is dragged larger or smaller by, at its edges and lower corners. After T3 Code, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use crucible_kit::{Look, Texts};
 use rune::{Cursor, Drag, El, Icon, Key, KeyEvent, Phase, Tx, col, el, icon, row};

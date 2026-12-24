@@ -1,4 +1,4 @@
-//! Where an agent points in the page, drawn like a pointer of its own. After DevBench, see THIRD_PARTY_NOTICES.md.
+//! Where an agent points in the page, drawn like a pointer of its own. After DevBench, see tools/licenses.toml.
 
 use std::time::{Duration, Instant};
 

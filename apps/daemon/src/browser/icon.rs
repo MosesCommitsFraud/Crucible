@@ -1,5 +1,5 @@
 //! The icon of a page. Chromium loads it as the page would and draws it, so that nothing from the web is read here.
-//! After T3 Code, see THIRD_PARTY_NOTICES.md.
+//! After T3 Code, see tools/licenses.toml.
 
 use std::time::Duration;
 

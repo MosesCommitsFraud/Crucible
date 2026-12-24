@@ -1,5 +1,5 @@
 //! What the keyboard does. The commands, their usual keys and when these work follow T3 Code, see
-//! THIRD_PARTY_NOTICES.md; the user changes them on a page of the settings or in a file.
+//! tools/licenses.toml; the user changes them on a page of the settings or in a file.
 
 mod condition;
 mod page;

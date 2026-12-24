@@ -1,5 +1,5 @@
 //! The colours of changes, mixed from the theme's ground and writing the way DevBench's stylesheet mixes them. See
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use rune::Color;
 

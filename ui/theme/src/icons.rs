@@ -53,14 +53,14 @@ filled! {
     STAR_FILLED "star-filled" r#"<path fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>"#;
 }
 
-/// At a corner that something is made larger with. After DevBench, see THIRD_PARTY_NOTICES.md.
+/// At a corner that something is made larger with. After DevBench, see tools/licenses.toml.
 pub static CORNER: Icon = Icon {
     name: "corner",
     view: 8.0,
     body: r#"<path fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" d="M7 1 1 7M7 4.5 4.5 7"/>"#,
 };
 
-/// Turns a screen the other way. After DevBench, see THIRD_PARTY_NOTICES.md.
+/// Turns a screen the other way. After DevBench, see tools/licenses.toml.
 pub static SCREEN_ROTATION: Icon = Icon {
     name: "screen-rotation",
     view: 24.0,
@@ -82,7 +82,7 @@ macro_rules! cut {
     )*};
 }
 
-// The states of a thread, after T3 Code, see THIRD_PARTY_NOTICES.md.
+// The states of a thread, after T3 Code, see tools/licenses.toml.
 #[rustfmt::skip]
 cut! {
     CIRCLE_CHECK_FILLED "circle-check-filled" "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z" "M6.62 12.88L9.62 15.88A1.25 1.25 0 0 0 11.38 15.88L17.38 9.88A1.25 1.25 0 0 0 15.62 8.12L10.5 13.23L8.38 11.12A1.25 1.25 0 0 0 6.62 12.88Z" "";

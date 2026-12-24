@@ -1,5 +1,5 @@
 //! What a user writes to name a pull request: its number, its address, or the command that checks it out. The forms
-//! are those of T3 Code, see THIRD_PARTY_NOTICES.md.
+//! are those of T3 Code, see tools/licenses.toml.
 
 /// A pull request the way it was named.
 #[derive(Clone, Debug, PartialEq, Eq)]

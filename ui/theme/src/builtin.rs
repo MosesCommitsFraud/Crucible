@@ -118,7 +118,7 @@ impl Named {
     }
 }
 
-// The values come from T3 Code and DevBench, see THIRD_PARTY_NOTICES.md. They stand in the order of the roles.
+// The values come from T3 Code and DevBench, see tools/licenses.toml. They stand in the order of the roles.
 
 static CRUCIBLE: Both<Colors> = Both {
     dark: Colors::opaque([

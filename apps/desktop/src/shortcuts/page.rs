@@ -1,4 +1,4 @@
-//! The page of the settings that says which keys do what, after T3 Code's own, see THIRD_PARTY_NOTICES.md.
+//! The page of the settings that says which keys do what, after T3 Code's own, see tools/licenses.toml.
 
 use std::collections::HashMap;
 

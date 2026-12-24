@@ -35,7 +35,7 @@ impl App {
     }
 }
 
-/// Above the field of the message, in the look of DevBench, see THIRD_PARTY_NOTICES.md.
+/// Above the field of the message, in the look of DevBench, see tools/licenses.toml.
 pub fn note(app: &App, look: &Look) -> Option<Note> {
     let (texts, now) = (look.texts, (app.clock)());
     let Stop { thread, turn, again, away } = app.stopped()?;

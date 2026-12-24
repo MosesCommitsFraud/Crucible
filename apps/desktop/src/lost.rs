@@ -1,4 +1,4 @@
-//! What a thread can do whose folder is gone. How it is asked for follows DevBench, see THIRD_PARTY_NOTICES.md.
+//! What a thread can do whose folder is gone. How it is asked for follows DevBench, see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{Failure, Folder, ProjectId, Reason, ThreadId};

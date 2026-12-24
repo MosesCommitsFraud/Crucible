@@ -1,5 +1,5 @@
 //! What fills the model's memory of a conversation, part by part. Follows the context view of OpenCode Desktop
-//! (MIT, see `THIRD_PARTY_NOTICES.md`): what the provider says about itself is taken as it is, and the conversation
+//! (MIT, see `tools/licenses.toml`): what the provider says about itself is taken as it is, and the conversation
 //! is estimated from its items and fitted into what is left.
 
 use crucible_proto::{

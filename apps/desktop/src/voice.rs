@@ -1,5 +1,5 @@
 //! Dictation: what is said into the microphone becomes text in the message that is written. How it behaves is taken
-//! from T3 Code, see THIRD_PARTY_NOTICES.md.
+//! from T3 Code, see tools/licenses.toml.
 //!
 //! This keeps where a dictation stands. What it takes to record, to download the model and to run it lies behind
 //! [`Works`], so that pictures and tests get by without any of it.

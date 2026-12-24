@@ -1,4 +1,4 @@
-//! The signs of programs that a folder is opened in, and of GitHub. After DevBench, see THIRD_PARTY_NOTICES.md.
+//! The signs of programs that a folder is opened in, and of GitHub. After DevBench, see tools/licenses.toml.
 
 use rune::{Color, El, Icon, el, icon};
 

@@ -1,5 +1,5 @@
 //! Pictures and recordings of a page that the user takes: the button for them, and where they go once they are
-//! there. After T3 Code, see THIRD_PARTY_NOTICES.md.
+//! there. After T3 Code, see tools/licenses.toml.
 
 use std::path::PathBuf;
 

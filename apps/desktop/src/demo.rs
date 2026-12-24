@@ -1411,10 +1411,19 @@ const OWN: &[Scene] = &[
         overview(app);
         app.page = Some(Page::About);
     }),
-    ("licenses", |app| {
+    ("about-open", |app| {
         overview(app);
         app.notice = Some(3);
         app.page = Some(Page::About);
+    }),
+    ("licenses", |app| {
+        overview(app);
+        app.page = Some(Page::Licenses);
+    }),
+    ("licenses-open", |app| {
+        overview(app);
+        app.page = Some(Page::Licenses);
+        app.licenses = crate::licenses::Licenses::searching("serde", "serde");
     }),
     ("updates", |app| {
         overview(app);

@@ -50,6 +50,54 @@ fn escape_goes_from_a_page_to_the_list_and_from_there_to_the_chat() {
 }
 
 #[test]
+fn the_licenses_lead_back_to_the_page_about_the_program() {
+    for size in [NARROW, (1600.0, 1000.0)] {
+        let mut window = Window::sized(size, |app| {
+            *app = scene("conversation");
+            app.show_page(Page::About);
+        });
+        window.settle();
+        let back = if size == NARROW { "/settings/bar/back" } else { "/slot/above/back" };
+        for by_key in [true, false] {
+            window.click("/rows/licenses/view");
+            window.settle();
+            assert_eq!(window.rt.state.page, Some(Page::Licenses));
+            assert!(has(&window, "/licenses/rows/work-0/line/head"));
+            if by_key {
+                window.press(Key::Escape)
+            } else {
+                window.click(back)
+            }
+            window.settle();
+            assert_eq!((window.rt.state.page, window.rt.state.page_list), (Some(Page::About), false));
+        }
+    }
+}
+
+#[test]
+fn a_license_unfolds_and_the_search_finds_it() {
+    let mut window = Window::sized((1280.0, 2000.0), |app| {
+        *app = scene("conversation");
+        app.show_page(Page::Licenses);
+    });
+    window.settle();
+    let search = |window: &mut Window, words: &str| {
+        window.rt.update(|_, tx| tx.focus("licenses-search", true));
+        window.settle();
+        window.command('a');
+        window.press(Key::Text(words.into()));
+        window.settle();
+    };
+    search(&mut window, "openmono");
+    assert!(window.shows("OpenMono") && !window.shows("serde"));
+    window.click("/line/head");
+    window.settle();
+    assert!(has(&window, "/body/part-1"), "what it is about, and its license");
+    search(&mut window, "nowhere");
+    assert!(window.shows(texts().licenses_none));
+}
+
+#[test]
 fn the_list_and_a_page_make_way_for_each_other() {
     let mut window = Window::sized(NARROW, |app| *app = scene("conversation"));
     window.settle();

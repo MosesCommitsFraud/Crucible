@@ -1,5 +1,5 @@
 //! Where the floating browser stands above the chat and how large it is: it keeps the shape of the page, and out of
-//! the way of the composer and of the infos. After DevBench, see THIRD_PARTY_NOTICES.md.
+//! the way of the composer and of the infos. After DevBench, see tools/licenses.toml.
 
 /// What it keeps away from the edges and from what it must not cover.
 pub const GAP: f32 = 12.0;

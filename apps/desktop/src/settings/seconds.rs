@@ -1,5 +1,5 @@
 //! A field for how often something is done, with a button for less and one for more. The measures are those of
-//! T3 Code, see THIRD_PARTY_NOTICES.md.
+//! T3 Code, see tools/licenses.toml.
 
 use crucible_kit::{Look, well};
 use crucible_theme::{font, icons};

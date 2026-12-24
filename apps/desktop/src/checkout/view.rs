@@ -1,4 +1,4 @@
-//! The dialog for it. Its looks are those of T3 Code, see THIRD_PARTY_NOTICES.md.
+//! The dialog for it. Its looks are those of T3 Code, see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look, Size, Sunk, working};
 use crucible_proto::{HostKind, ProjectId, Pull, PullState};

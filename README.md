@@ -100,6 +100,6 @@ Fehler und Wünsche gehören in die [Issues](https://github.com/MosesCommitsFrau
 
 ## Lizenz
 
-Crucible steht unter der [MIT-Lizenz](LICENSE). Auf wessen Arbeit es aufbaut und woher Schriften, Icons und Bilder kommen, steht in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Crucible steht unter der [MIT-Lizenz](LICENSE). Auf wessen Arbeit es aufbaut, steht in der App unter **Einstellungen → Über → Open-Source-Lizenzen**.
 
 Die Namen und Logos der Agenten gehören ihren Inhabern. Crucible gehört zu keinem von ihnen.

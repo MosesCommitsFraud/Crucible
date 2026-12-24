@@ -1,4 +1,4 @@
-//! Leaves out what is only said while thinking. The words are those of T3 Code, see THIRD_PARTY_NOTICES.md.
+//! Leaves out what is only said while thinking. The words are those of T3 Code, see tools/licenses.toml.
 
 const ALWAYS: [&str; 13] =
     ["uh", "uhm", "umm", "uhh", "uhhh", "ehh", "ehm", "ahm", "hmm", "hm", "mmm", "хм", "ммм"];

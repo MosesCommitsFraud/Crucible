@@ -1,5 +1,5 @@
 //! One update of everything: the programs of the agents, this app, and the daemons of the other computers. Each part is
-//! updated the same way as alone. When what is said, and how it looks, follows DevBench, see THIRD_PARTY_NOTICES.md.
+//! updated the same way as alone. When what is said, and how it looks, follows DevBench, see tools/licenses.toml.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;

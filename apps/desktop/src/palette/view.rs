@@ -1,4 +1,4 @@
-//! How the palette looks. Its measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
+//! How the palette looks. Its measures are those of T3 Code, see tools/licenses.toml.
 
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, keycaps, spinner};
 use crucible_proto::{Command, Thread, ThreadId};

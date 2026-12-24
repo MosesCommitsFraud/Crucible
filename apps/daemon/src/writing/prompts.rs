@@ -1,4 +1,4 @@
-//! What the model is asked. The words come from DevBench, see THIRD_PARTY_NOTICES.md.
+//! What the model is asked. The words come from DevBench, see tools/licenses.toml.
 
 use crucible_proto::{Naming, Writing};
 

@@ -1,4 +1,4 @@
-//! What pages are recognised by, for as long as Crucible runs. After T3 Code, see THIRD_PARTY_NOTICES.md.
+//! What pages are recognised by, for as long as Crucible runs. After T3 Code, see tools/licenses.toml.
 
 use std::collections::HashMap;
 

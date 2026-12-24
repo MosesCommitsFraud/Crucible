@@ -1,6 +1,6 @@
 //! The colour maths behind the themes a user makes: OKLCH, what a screen can show of it, and contrast. It is done the
 //! way DevBench does it, down to the steps of its searches, so that the same colours give the same theme. See
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use crate::palette::Rgb;
 

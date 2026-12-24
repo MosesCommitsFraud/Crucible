@@ -1,5 +1,5 @@
 //! The computers the list shows, chosen at the foot of the menu of projects. After T3 Code, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use crucible_kit::{Look, Texts};
 use crucible_proto::ProjectId;

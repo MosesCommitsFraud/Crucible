@@ -1,4 +1,4 @@
-//! The repositories of a project in its settings. The measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! The repositories of a project in its settings. The measures are those of DevBench, see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look, Size, Sunk, Tone, badge};
 use crucible_proto::{FolderState, Project, ProjectFolder, TrackedFolder};

@@ -1,5 +1,5 @@
 //! Signing in to MCP servers with OAuth. Crucible does it once and keeps what it got to itself, and every agent gets
-//! what the server wants to see. After T3 Code, see THIRD_PARTY_NOTICES.md.
+//! what the server wants to see. After T3 Code, see tools/licenses.toml.
 
 mod discovery;
 

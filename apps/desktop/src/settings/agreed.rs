@@ -1,5 +1,5 @@
 //! What the file of a project wants to run for its worktrees, and whether the user agreed to it. The looks are those of
-//! T3 Code, see THIRD_PARTY_NOTICES.md.
+//! T3 Code, see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look, Size, Tone, badge};
 use crucible_proto::{Command, Project, WorktreeSetup};

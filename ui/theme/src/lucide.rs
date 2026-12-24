@@ -1,4 +1,4 @@
-//! [Lucide](https://lucide.dev) 0.564.0 (ISC, see THIRD_PARTY_NOTICES.md): the icons that the interface uses, 1.75 wide in
+//! [Lucide](https://lucide.dev) 0.564.0 (ISC, see tools/licenses.toml): the icons that the interface uses, 1.75 wide in
 //! their 24-unit box. Written by a script from the published package; the names are those of the set.
 
 use rune::Icon;

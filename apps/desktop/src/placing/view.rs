@@ -1,4 +1,4 @@
-//! The question where a project goes and what goes with it. Its looks are those of T3 Code, see THIRD_PARTY_NOTICES.md.
+//! The question where a project goes and what goes with it. Its looks are those of T3 Code, see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look, Segments, Size, Sunk, Texts};
 use crucible_proto::IgnoredFile;

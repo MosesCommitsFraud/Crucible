@@ -1,5 +1,5 @@
 //! What fills the model's memory of the open thread: in all, as a map, over time and part by part. Follows the
-//! context view of OpenCode Desktop (MIT, see `THIRD_PARTY_NOTICES.md`).
+//! context view of OpenCode Desktop (MIT, see `tools/licenses.toml`).
 
 use crucible_chat::{Bucket, Filling, Part, Piece};
 use crucible_kit::{KeepsFocus, Look, Texts, panel};

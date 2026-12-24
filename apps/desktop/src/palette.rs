@@ -1,5 +1,5 @@
 //! One list for every thread and everything the window can do, searched by typing. Its looks, its order and what it
-//! finds first are those of T3 Code and DevBench, see THIRD_PARTY_NOTICES.md.
+//! finds first are those of T3 Code and DevBench, see tools/licenses.toml.
 
 mod actions;
 pub mod adding;

@@ -1,5 +1,5 @@
 //! What each colour of the interface is for. The names and the values of the default theme are those of T3 Code and
-//! DevBench, see THIRD_PARTY_NOTICES.md. Some are translucent and have to stay so: they lie on more than one ground.
+//! DevBench, see tools/licenses.toml. Some are translucent and have to stay so: they lie on more than one ground.
 
 use rune::Color;
 

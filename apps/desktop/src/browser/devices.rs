@@ -1,5 +1,5 @@
 //! The bar that a page of its own size has above it: which device it is, its sides and how it is held. After DevBench,
-//! see THIRD_PARTY_NOTICES.md.
+//! see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look, Size as High, well};
 use crucible_theme::{font, icons};

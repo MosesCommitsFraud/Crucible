@@ -1,5 +1,5 @@
 //! Looks for themes other people have shared as extensions on Open VSX, and installs them. Nothing is asked for before
-//! the user writes something. How a search follows what is written is that of DevBench, see THIRD_PARTY_NOTICES.md.
+//! the user writes something. How a search follows what is written is that of DevBench, see tools/licenses.toml.
 
 use std::collections::HashMap;
 use std::sync::Arc;

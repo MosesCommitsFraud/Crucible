@@ -1,5 +1,5 @@
 //! The page about projects: all of them in a list, or what one is called, how it looks and what belongs to it. The
-//! measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! measures are those of DevBench, see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look, Size, Sunk, empty_page};
 use crucible_proto::{Command, Project, ProjectAction, ProjectIcon, ProjectId};

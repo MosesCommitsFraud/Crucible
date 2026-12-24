@@ -2,7 +2,7 @@
 
     python tools/scenes.py <folder with the photographs> [<name> ...]
 
-A photograph is called like its picture, such as `iris.jpg`. THIRD_PARTY_NOTICES.md says where each comes from. The
+A photograph is called like its picture, such as `iris.jpg`. tools/licenses.toml says where each comes from. The
 small versions are drawn for every picture there is."""
 
 import sys

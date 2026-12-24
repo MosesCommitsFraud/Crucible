@@ -1,4 +1,4 @@
-//! Moving a thread to another project, or to none. How it is asked for follows DevBench, see THIRD_PARTY_NOTICES.md.
+//! Moving a thread to another project, or to none. How it is asked for follows DevBench, see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look};
 use crucible_proto::{Command, Failure, Project, ProjectId, Reason, ThreadId};

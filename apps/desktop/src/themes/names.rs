@@ -1,5 +1,5 @@
 //! What themes from files are called: names a person can read, one of its own for each, and one for a light and a dark
-//! theme that belong together. The rules are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! theme that belong together. The rules are those of DevBench, see tools/licenses.toml.
 
 use crucible_theme::Both;
 

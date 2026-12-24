@@ -1,4 +1,4 @@
-//! What Open VSX says about extensions with themes. The rules are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! What Open VSX says about extensions with themes. The rules are those of DevBench, see tools/licenses.toml.
 
 use std::thread;
 

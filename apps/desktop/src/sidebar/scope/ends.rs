@@ -1,5 +1,5 @@
 //! What stands at the end of a project in the menu of projects: on which other computers it is, its settings and its
-//! pin. After T3 Code, see THIRD_PARTY_NOTICES.md.
+//! pin. After T3 Code, see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{Command, Project, ProjectId};

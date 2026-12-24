@@ -50,7 +50,7 @@ Wie die einzelnen Ansichten aussehen, steht in [0002](0002-ansichten.md).
 
 **Lizenz:** SIL OFL 1.1, Copyright Renzhi Li, Ahmed Hatem und Anomaly. Geprüfter Stand: [v1.002](https://github.com/anomalyco/openmono). Ligaturen steuert das OpenType-Merkmal `calt`. Sie gelten für Codeblöcke, Diffs und Dateien. Befehle, Freigaben und Terminals zeigen immer jedes Zeichen einzeln, damit niemand einen Befehl falsch liest.
 
-Beide Lizenztexte werden mit der App ausgeliefert und in `THIRD_PARTY_NOTICES.md` genannt.
+Beide Lizenztexte werden mit der App ausgeliefert und in `tools/licenses.toml` genannt.
 
 ### Größen
 
@@ -230,7 +230,7 @@ Damit gibt es fünf Themes: Monochrom (Standard), Grove, Ocean, Ember und Iris. 
 | Iris | dunkel | `#272139` | `#1D1929` | `#FFFAFF` | `#8E8A95` | `#4D4366` | `#9D7DF2` | `#241523` |
 | Iris | hell | `#EDEAF4` | `#F8F7F9` | `#241523` | `#766C76` | `#D6D1DE` | `#7253B9` | `#FFFAFF` |
 
-Quelle: [T3 Code](https://github.com/pingdotgg/t3code), `packages/shared/src/themePalettes.ts`, Commit `36d4d711b79c73eb33131944f73ea4a8c6156484`, MIT, `Copyright (c) 2026 T3 Tools Inc.` Die Werte sind von OKLCH nach sRGB umgerechnet. Die übrigen Rollen stehen in derselben Datei. Der Lizenzhinweis kommt in `THIRD_PARTY_NOTICES.md`.
+Quelle: [T3 Code](https://github.com/pingdotgg/t3code), `packages/shared/src/themePalettes.ts`, Commit `36d4d711b79c73eb33131944f73ea4a8c6156484`, MIT, `Copyright (c) 2026 T3 Tools Inc.` Die Werte sind von OKLCH nach sRGB umgerechnet. Die übrigen Rollen stehen in derselben Datei. Der Lizenzhinweis kommt in `tools/licenses.toml`.
 
 Text, Nebentext und Hauptaktion dieser vier Themes erreichen auf ihrer Karte mindestens 4,5:1. Nebentext steht aber auch in Feldern und in dem, was sich öffnet, und dort kommt der Wert aus T3 Code dunkel nur auf 3,5:1 und hell auf 4,3:1. Crucible verschiebt ihn deshalb so weit zur Textfarbe, dass er auch auf einem Feld 4,5:1 erreicht (abgeleitet):
 

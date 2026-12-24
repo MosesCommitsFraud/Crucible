@@ -1,5 +1,5 @@
 //! A sign for each kind of file, by its name. The shapes and colours are those of Pierre's file tree and of T3 Code,
-//! see THIRD_PARTY_NOTICES.md.
+//! see tools/licenses.toml.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

@@ -111,7 +111,7 @@ Vergleichsstand `598c9edb10fd075967083be3022cdda55b6b7553`. Als Vorlage für Ver
 
 ## Lizenz
 
-- RuneBench steht unter MIT mit `Copyright (c) 2026 Anomaly`. Bei übernommenem Code muss dieser Hinweis in `LICENSE` oder `THIRD_PARTY_NOTICES.md` bleiben.
+- RuneBench steht unter MIT mit `Copyright (c) 2026 Anomaly`. Bei übernommenem Code muss dieser Hinweis in `LICENSE` oder `tools/licenses.toml` bleiben.
 - Der historische DevBench-Workspace nennt `MIT OR Apache-2.0`. Vor Übernahme je Datei Quelle, gewählte Lizenz, Hinweise und mitgelieferte Fremdbestandteile prüfen. Bei RuneBench auch die tatsächlich benötigten Einträge aus `THIRD_PARTY_NOTICES.md`, native Bibliotheken und Assets berücksichtigen.
 - Öffentliche Lizenzhinweise ohne lokale Pfade mitliefern. Private Pfade und Zugangsdaten bleiben lokal.
 

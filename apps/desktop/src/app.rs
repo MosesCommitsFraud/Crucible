@@ -531,6 +531,7 @@ pub struct App {
     /// Whether to ask before the settings go back to what they were at first.
     pub restoring_settings: bool,
     pub arranging: crate::settings::Arranging,
+    pub shaping: crate::settings::Shaping,
     /// Which lists of choices in the settings are open.
     /// What a screen reader heard already.
     pub heard: Option<crate::aloud::Heard>,
@@ -898,6 +899,7 @@ impl App {
             page_searching: false,
             restoring_settings: false,
             arranging: crate::settings::Arranging::default(),
+            shaping: Default::default(),
             heard: None,
             title: String::new(),
             language: None,
@@ -1099,6 +1101,7 @@ impl App {
         self.settings = kept.settings;
         self.list.layout = kept.rows;
         self.details.order = kept.details;
+        self.details.programs = kept.programs;
         if let Some(below) = self.settings.below.take() {
             self.settings.two_lines = below != Below::Nothing;
             self.list.layout = Layout::after(below);
@@ -1180,6 +1183,7 @@ impl App {
             settings: self.settings,
             rows: self.list.layout.clone(),
             details: self.details.order.clone(),
+            programs: self.details.programs.clone(),
             usage: self.spending.shown.clone(),
             pulls: self.pull_list.wanted.clone(),
             pull_views: self.pull_list.views.kept.clone(),

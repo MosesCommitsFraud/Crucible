@@ -8,8 +8,8 @@ use rune_kit::{Menu, MenuState, Placement};
 
 use super::items::Item;
 use super::lines::{
-    NOTE, WIDE, bare, closed_more, faint, item, line, more, pressed, select, sign, signed, split, title,
-    waiting,
+    NOTE, bare, closed_more, faint, item, line, more, pressed, select, sign, signed, split, title, waiting,
+    wide,
 };
 use crate::app::App;
 use crate::beyond::Side;
@@ -280,8 +280,8 @@ pub fn actions(side: Side<'_>, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .open_state(state, change)
         .placement(Placement::BottomEnd)
         .gutter(4.0)
-        .min_width(WIDE)
-        .max_width(WIDE);
+        .min_width(wide(look))
+        .max_width(wide(look));
     let menu = steps.into_iter().filter(|it| it.3).fold(menu, |menu, (key, act, why, _)| {
         let name = if act == Act::Publish { texts.publish_repository_more } else { act.name(texts) };
         let item = item(name, sign(act.sign(github), look)).key(key);

@@ -451,14 +451,6 @@ impl App {
         .map(PathBuf::from)
     }
 
-    pub fn open_folder(&mut self, tx: &mut Tx) {
-        let Some(folder) = self.own_folder() else { return };
-        let _ = match self.editor() {
-            Some(it) => tx.open_paths_with(&it.path, [folder]),
-            None => tx.open_path(folder),
-        };
-    }
-
     /// Opens a file in the program that opens the folder too.
     pub fn open_in_usual(&mut self, path: &str, tx: &mut Tx) {
         let kind = self.opens_in();

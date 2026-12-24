@@ -14,8 +14,6 @@ use super::lines::{LABEL, divider, ink, section};
 use super::order::{Block, Group};
 use crate::app::App;
 
-/// What is in the card is this wide, as its edge is drawn on it.
-const INSIDE: f32 = size::INFO - 2.0;
 const GRIP: f32 = 10.0;
 /// What a section keeps free above its first line.
 const ABOVE: f32 = 8.0;
@@ -46,7 +44,7 @@ pub fn sections(app: &App, blocks: Vec<(Block, Vec<El>)>, density: Density, look
     let mut parts = Vec::new();
     for (at, (group, first, mut run)) in runs.into_iter().enumerate() {
         // Where there is little room, nothing stands between the place and Git.
-        let apart = density == Density::Full || group != Some(Group::Git);
+        let apart = (density == Density::Full || group != Some(Group::Git)) && !app.settings.face.unruled;
         parts.extend((at > 0 && apart).then(|| line(at)));
         let Some(group) = group else {
             parts.append(&mut run);
@@ -87,7 +85,7 @@ fn held(app: &App, block: Block, content: Vec<El>, shown: &[Block], look: &Look)
     let place = |it: Block| shown.iter().position(|other| *other == it);
     // One that moves down lands after its target, and one that moves up before it.
     let mark = moving.block.filter(|it| moving.over == Some(block) && *it != block).map(|it| {
-        let line = el().key("goes-here").w(INSIDE - 16.0).h(2.0).radius(1.0).fill(t.primary);
+        let line = el().key("goes-here").w(look.info - 18.0).h(2.0).radius(1.0).fill(t.primary);
         let high = moving.places.get(&block).map_or(0.0, |it| it[3]);
         line.absolute(8.0, if place(it) < place(block) { high - 1.0 } else { -1.0 }).a11y_hidden()
     });

@@ -6,7 +6,8 @@ use crucible_theme::{font, icons, programs, size};
 use rune::{El, Icon, Key, KeyEvent, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Menu, MenuEntry, MenuItem, Placement, Popover};
 
-use super::lines::{LABEL, WIDE, bare, item, line, more, pressed, select, sign, signed, split, title};
+use super::face::Program;
+use super::lines::{LABEL, bare, item, line, more, pressed, select, sign, signed, split, title, wide};
 use crate::actions::{said_keys, view::glyph};
 use crate::app::App;
 use crate::files::EditorKind;
@@ -64,7 +65,7 @@ pub fn environment(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .boundary(crate::view::BELOW_BAR)
         .gutter(4.0)
         .padding(4.0)
-        .width(WIDE)
+        .width(wide(look))
         .on_key(|app: &mut App, key: &KeyEvent, _: &mut Tx| {
             key.key == Key::Escape && std::mem::take(&mut app.details.folders)
         })
@@ -109,12 +110,43 @@ pub fn program(kind: EditorKind, side: f32, look: &Look) -> El {
     sign.key("sign")
 }
 
-/// Opens the folder in the program that was chosen last.
+fn face(it: &Program, look: &Look) -> El {
+    match it {
+        Program::Known(kind) => program(*kind, size::ICON, look),
+        Program::Own(_) => sign(&icons::TERMINAL, look),
+    }
+}
+
+fn name(it: &Program, look: &Look) -> String {
+    match it {
+        Program::Known(kind) => kind.name(look.texts).to_owned(),
+        Program::Own(own) => own.name.clone(),
+    }
+}
+
+/// Opens the folder in the program that was chosen last, or in any of them.
 pub fn open_in(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
+    if app.settings.face.signs { signs(app, look) } else { button(app, look, layer) }
+}
+
+fn signs(app: &App, look: &Look) -> El {
+    let signs = app.programs().into_iter().map(|it| {
+        let said = look.texts.open_with.replacen("{}", &name(&it, look), 1);
+        let sign = row().size(size::DETAIL, size::DETAIL).center().radius(size::CONTROL_RADIUS);
+        pressed(sign.child(face(&it, look)), said.clone(), look)
+            .key(format!("in-{}", name(&it, look)).to_lowercase())
+            .help(said)
+            .on_press(move |app: &mut App, tx: &mut Tx| app.open_folder_in(&it, tx))
+    });
+    // The sign of the first stands where those of the lines do.
+    row().key("open").w_full().px(3.0).gap(2.0).flex_wrap().children(signs)
+}
+
+fn button(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
-    let now = app.opens_in();
-    let said = texts.open_with.replacen("{}", now.name(texts), 1);
-    let main = pressed(signed(program(now, size::ICON, look), &said, look), said, look)
+    let now = app.usual_program();
+    let said = texts.open_with.replacen("{}", &name(&now, look), 1);
+    let main = pressed(signed(face(&now, look), &said, look), said, look)
         .on_press(|app: &mut App, tx: &mut Tx| app.open_folder(tx));
     let open = app.editor_menu.is_open();
     let menu = Menu::new("open-with")
@@ -123,19 +155,24 @@ pub fn open_in(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .open_state(&app.editor_menu, |app: &mut App| &mut app.editor_menu)
         .placement(Placement::BottomEnd)
         .gutter(4.0)
-        .min_width(WIDE)
-        .max_width(WIDE);
-    let kinds = app.editors.iter().map(|it| it.kind).chain([EditorKind::Folder]);
+        .min_width(wide(look))
+        .max_width(wide(look));
     let keys = app.shortcuts.said(Shortcut::OpenEditor, texts);
-    let menu = kinds.fold(menu, |menu, kind| {
-        let item = item(kind.name(texts), program(kind, size::ICON, look));
-        let item = item.key(format!("{kind:?}").to_lowercase());
-        let item = match keys.clone().filter(|_| kind == now) {
+    let menu = app.programs().into_iter().fold(menu, |menu, it| {
+        let key = match &it {
+            Program::Known(kind) => format!("{kind:?}").to_lowercase(),
+            Program::Own(own) => format!("own-{}", own.name),
+        };
+        let item = item(&name(&it, look), face(&it, look)).key(key);
+        let item = match keys.clone().filter(|_| it == now) {
             Some(keys) => item.shortcut(keys),
             None => item,
         };
-        menu.item(item.on_select(move |app: &mut App| app.settings.editor = Some(kind)))
+        menu.item(item.on_select(move |app: &mut App| app.take_program(&it)))
     });
+    let shape =
+        item(texts.customize, sign(&icons::SETTINGS, look)).key("shape").on_select(App::shape_details);
+    let menu = menu.separator().item(shape);
     split("open", main, menu.build(&look.theme.kit, layer), open, look)
 }
 
@@ -166,8 +203,8 @@ pub fn scripts(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .open_state(&app.action_menu, |app: &mut App| &mut app.action_menu)
         .placement(Placement::BottomEnd)
         .gutter(4.0)
-        .min_width(WIDE)
-        .max_width(WIDE);
+        .min_width(wide(look))
+        .max_width(wide(look));
     let menu = app.actions().iter().enumerate().fold(menu, |menu, (at, it)| {
         let run = move |app: &mut App, tx: &mut Tx| app.run_action(at, tx);
         let item = item(&it.name, sign(glyph(it.sign), look)).key(format!("action-{at}"));

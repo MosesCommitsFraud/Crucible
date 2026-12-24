@@ -90,6 +90,8 @@ pub struct Kept {
     pub rows: crate::sidebar::Layout,
     /// In which order the card with the details of a thread shows what it does.
     pub details: crate::info::order::Order,
+    /// The programs it opens the folder in.
+    pub programs: crate::info::face::Programs,
     /// The pages looked at last in the browser.
     pub visits: crate::browser::visits::Visits,
     /// What was looked for last in the list of threads, the newest first.

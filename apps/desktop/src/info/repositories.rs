@@ -8,7 +8,7 @@ use rune::{El, TextStyle, col, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, Placement};
 
 use super::git;
-use super::lines::{LABEL, NOTE, WIDE, bare, ink, pressed, sign};
+use super::lines::{LABEL, NOTE, bare, ink, pressed, sign, wide};
 use crate::app::App;
 use crate::beyond::{SHOWN, Shown};
 
@@ -69,7 +69,7 @@ fn repository(app: &App, shown: &Shown, look: &Look, layer: &mut Vec<El>) -> El 
         .min_w(0.0)
         .gap(6.0)
         .center_y()
-        .child(row().key("name").max_w(WIDE * 0.5).child(name.truncate()))
+        .child(row().key("name").max_w(wide(look) * 0.5).child(name.truncate()))
         .children(branch.map(|it| {
             text(it.to_owned()).key("branch").font(NOTE).color(muted).truncate().shrink().min_w(0.0)
         }))

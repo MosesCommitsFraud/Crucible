@@ -50,5 +50,8 @@ jobs:
         with:
           # All caches share 10 GB. Those of the branches would push out the one of main, which every branch reads.
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # What the microphone is reached through.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -q -y libasound2-dev
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked

@@ -35,7 +35,7 @@ Das Setup und das AppImage aktualisieren sich danach auf Knopfdruck selbst. Bei 
 
 ## Selbst bauen
 
-Du brauchst [Rust über rustup](https://rustup.rs) und mindestens einen der drei Agenten, installiert und angemeldet. Die passende Rust-Version wählt das Repository selbst.
+Du brauchst [Rust über rustup](https://rustup.rs) und mindestens einen der drei Agenten, installiert und angemeldet. Die passende Rust-Version wählt das Repository selbst. Unter Linux kommt `libasound2-dev` dazu.
 
 ```sh
 git clone https://github.com/MosesCommitsFraud/Crucible.git

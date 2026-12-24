@@ -100,6 +100,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+Dictation in `crates/voice` and `apps/desktop/src/voice` follows T3 Code at commit `98572a51e2c57def5a9b329b57708fa5c1d23600`: how it behaves (`apps/web/src/speech`), the line of the loudness (`VoiceLevelLine.tsx`), the resampler (`pcmResampler.ts`) and the words that are left out (`apps/server/src/speech/fillerWords.ts`). The code is new.
+
 When a newer program of an agent is installed by itself, in `apps/daemon/src/renewing.rs`, follows `apps/server/src/provider/ProviderAutoUpdate.ts` at the same commit. The code is new.
 
 ## OpenCode
@@ -158,3 +160,61 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Hex
+
+Cutting long recordings where it is quietest, and never giving silence to the model, in `crates/voice/src/speech.rs`, follow [Hex](https://github.com/anomalyco/hex) at commit `b39767204ab35f83eedd8cc7ea58f3f65ef8c56e`. The code is new.
+
+```text
+MIT License
+
+Copyright (c) 2026 Christopher Langton
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## transcribe.cpp
+
+`crates/voice/src/native.rs` declares the C interface of [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) 0.6.0 after its `transcribe.h`. The engine itself does not come with Crucible. It is downloaded for dictation when somebody first uses that, and brings the licences of what is in it in its folder `licenses`.
+
+```text
+MIT License
+
+Copyright (c) 2026 The transcribe.cpp authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+The model that is downloaded with it, Cohere Transcribe 2 in the form of [`handy-computer/cohere-transcribe-2.0-gguf`](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf), is under the [Apache License 2.0](ui/theme/assets/licenses/Apache-2.0.txt).

@@ -129,10 +129,10 @@ fn fetch(versions: &Table, name: &str, folder: &Path) -> Result<PathBuf> {
     Ok(file)
 }
 
-/// What the window loads once it runs, so that nothing in the program itself names it. glibc is the one of the system
-/// it is built on.
-const NEEDS: &str = "Depends: libc6 (>= 2.35), libfontconfig1, libfreetype6, libwayland-client0, libx11-6, libxcb1, \
-                     libxkbcommon-x11-0, libxkbcommon0\n\
+/// What the window loads once it runs, so that nothing in the program itself names it, and what the microphone is
+/// reached through. glibc is the one of the system it is built on.
+const NEEDS: &str = "Depends: libasound2 | libasound2t64, libc6 (>= 2.35), libfontconfig1, libfreetype6, \
+                     libwayland-client0, libx11-6, libxcb1, libxkbcommon-x11-0, libxkbcommon0\n\
                      Recommends: git, libvulkan1, mesa-vulkan-drivers\n";
 
 /// Rune leaves out the folders themselves, and dpkg refuses files in a folder that neither it nor the system has.

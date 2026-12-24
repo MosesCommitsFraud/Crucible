@@ -176,6 +176,8 @@ def story(d, at):
         for it in answer["ok"]["installs"]:
             it.pop("running", None)
         d.heard.append(("the end of %d" % answer.pop("id"), answer))
+    # Which one ends first, too.
+    d.heard[-2:] = sorted(d.heard[-2:], key=lambda it: it[0])
     d.ask("installs")
     d.ask("check_accounts")
     d.end()

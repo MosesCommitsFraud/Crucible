@@ -4,8 +4,8 @@
 
 Windows only, needs Git, Pillow and `rustc`, takes about a quarter of an hour, and ends with 1 if something differs. Both
 folders hold crucibled.exe and crucible.exe. The folder of its own must be empty or not there. The names are those of the
-scripts, or `acp-<agent>`, and `2/4` stands for the second quarter of all. One that fails gets a second try, since some depend
-on how busy the computer is, and is named then.
+scripts, or `acp-<agent>`, and `2/4` stands for the second quarter of all. One that fails gets a second try with the computer
+for itself, since some depend on how busy it is, and is named then.
 """
 import difflib
 import os
@@ -58,10 +58,11 @@ def call(name, folder):
 
 def differences(folder):
     """Many of them write down all that each daemon said."""
+    folder = next((at for at, _, files in os.walk(folder) if "rust.txt" in files and "blood.txt" in files), None)
+    if not folder:
+        return []
     told = []
     for it in ("rust.txt", "blood.txt"):
-        if not os.path.exists(os.path.join(folder, it)):
-            return []
         with open(os.path.join(folder, it), encoding="utf-8", errors="replace") as file:
             told.append(file.read().splitlines())
     return list(difflib.unified_diff(*told, "rust", "blood", lineterm="", n=2))[:40]
@@ -86,18 +87,22 @@ def attempt(name, number):
     return code, time.perf_counter() - began, lines
 
 
-def one(name):
+def first(name):
     code, took, lines = attempt(name, 1)
     if code == 0:
         print("ok     %-16s %4d s  %s" % (name, took, lines[-1][:200] if lines else ""), flush=True)
-        return "ok"
-    first = "\n".join("    " + it[:600] for it in lines[-45:])
-    again, took, lines = attempt(name, 2)
-    if again == 0:
-        print("SECOND %-16s %4d s  ended with %s the first time:\n%s" % (name, took, code, first), flush=True)
-        return "second"
-    print("WRONG  %-16s %4d s  exit %s\n%s" % (name, took, again, "\n".join("    " + it[:600] for it in lines[-45:])), flush=True)
-    return "wrong"
+    return code, lines
+
+
+def second(name, before, said):
+    code, took, lines = attempt(name, 2)
+    if code == 0:
+        print("SECOND %-16s %4d s  ended with %s the first time:" % (name, took, before))
+        lines = said
+    else:
+        print("WRONG  %-16s %4d s  exit %s" % (name, took, code))
+    print("\n".join("    " + it[:600] for it in lines[-45:]), flush=True)
+    return code == 0
 
 
 if __name__ == "__main__":
@@ -118,10 +123,12 @@ if __name__ == "__main__":
             shutil.copy(program, os.path.join(stand(folder), it + ".exe"))
     os.environ["PYTHONUTF8"] = "1"
     with ThreadPoolExecutor(AT_ONCE) as pool:
-        ends = dict(zip(names, pool.map(one, names)))
-    for end, words in (("second", "Needed a second try"), ("wrong", "Differ")):
-        found = [name for name, it in ends.items() if it == end]
-        if found:
-            print("%s: %s" % (words, ", ".join(found)))
-    print("%d of %d are fine" % (sum(it != "wrong" for it in ends.values()), len(ends)))
-    sys.exit("wrong" in ends.values())
+        failed = [(name, *it) for name, it in zip(names, pool.map(first, names)) if it[0] != 0]
+    wrong = [name for name, code, lines in failed if not second(name, code, lines)]
+    late = [name for name, *_ in failed if name not in wrong]
+    if late:
+        print("Needed a second try: " + ", ".join(late))
+    if wrong:
+        print("Differ: " + ", ".join(wrong))
+    print("%d of %d are fine" % (len(names) - len(wrong), len(names)))
+    sys.exit(bool(wrong))

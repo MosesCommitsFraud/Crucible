@@ -247,21 +247,9 @@ pub fn icon_button(look: &Look, glyph: &'static Icon, label: &str) -> El {
     Button::sign(glyph, label).kind(Kind::GhostMuted).face(look)
 }
 
-/// A field of sparks that light up one after another, for work under way. They stand still under reduced motion.
+/// A ring that turns, for work under way.
 pub fn working(look: &Look, color: Color) -> El {
-    const SPARK: f32 = 3.0;
-    let spark = |line: usize, column: usize| {
-        let delay = (line + column) as f64 * 0.14;
-        el().key(column.to_string())
-            .size(SPARK, SPARK)
-            .radius(1.0)
-            .fill(color)
-            .looping(LoopSpec::opacity(1.2, delay, 0.35, 1.0))
-    };
-    let lines = (0..3).map(|line| {
-        row().key(line.to_string()).gap(1.5).children((0..3).map(move |column| spark(line, column)))
-    });
-    col().gap(1.5).role("progressbar").label(look.texts.thinking).children(lines)
+    spinner(look, 14.0, color).label(look.texts.thinking)
 }
 
 /// How much of something there is, as a bar that fills up.

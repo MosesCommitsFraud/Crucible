@@ -52,7 +52,7 @@ Stand 19.12.2026. Anlass ist die Rückmeldung nach dem ersten Ausprobieren: zu b
 
 - Ohne Icon bekommt ein Projekt ein Linienzeichen für seine Art (Web, Paket, App, Ordner) in einer Farbe, die zum Namen gehört.
 - Die Einstellungen haben dieselben Linienzeichen wie der Rest, in der Navigation jedes in einer eigenen Farbe.
-- Laufende Arbeit zeigt ein Feld aus neun Funken, die nacheinander aufleuchten. Bei „Bewegung reduzieren“ stehen sie still.
+- Laufende Arbeit zeigt überall ein drehender Ring. Bei „Bewegung reduzieren“ steht er still. Das Feld aus neun Funken, das hier zuerst stand, wollte der Nutzer am 24.12.2026 nicht mehr.
 
 ## Ansichten
 

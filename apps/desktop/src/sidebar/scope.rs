@@ -1,6 +1,6 @@
-//! The row above the list: what searches it, what limits it to some projects, and what starts a thread.
+//! What stands at the top of the list: what searches it, what limits it to some projects, and what starts a thread.
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::{Button, KeepsFocus, Kind, Look, Size};
 use crucible_proto::ProjectId;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
@@ -44,51 +44,25 @@ enum Entry {
     Project(ProjectId),
 }
 
+/// How many buttons [`tools`] has at rest.
+pub fn count(app: &App) -> usize {
+    2 + usize::from(adds(app)) + usize::from(asks_where(app))
+}
+
+/// The bar with the projects has a button for another one itself.
+fn adds(app: &App) -> bool {
+    !app.settings.rail
+}
+
+/// Whether the field takes the place of the other buttons.
+pub fn searches_now(app: &App) -> bool {
+    app.list.searching || !app.list.search.text.is_empty() || app.list.searches.is_open()
+}
+
 pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let t = &look.theme.t;
-    let mut kit = look.theme.kit.clone();
-    kit.c.text_faint = t.sidebar_muted;
-    let field = TextInput::new(&app.list.search)
-        .plain()
-        .label(look.texts.search_threads)
-        .placeholder(look.texts.search)
-        .text_style(font::UI_MEDIUM)
-        .width(None)
-        .on_edit(|app: &mut App| &mut app.list.search)
-        .on_change(|app: &mut App, _| {
-            app.list.picked = None;
-            app.search_said();
-        })
-        .on_key_preview(App::hit_key)
-        .on_submit(|app: &mut App, _| app.note_search())
-        .build(&kit)
-        .key(SEARCH);
-    let search = row()
-        .key("search")
-        .grow(1.0)
-        .min_w(0.0)
-        .h(32.0)
-        .pl(8.0)
-        .pr(4.0)
-        .center_y()
-        .radius(6.0)
-        .hover(t.row_hover)
-        .focus_within_ring(1.0, -1.0, t.ring.alpha(t.ring.a * 0.7))
-        .child(icon(&icons::SEARCH, size::ICON).color(quiet(look)).a11y_hidden())
-        .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(field))
-        .children((!app.list.searched.is_empty()).then(|| searches(app, look, layer)));
-    // It is always there, and takes the key only for what is written in it.
-    let search = if app.list.search.text.is_empty() {
-        search
-    } else {
-        let clear = Button::sign(&icons::X, look.texts.clear_thread_search).kind(Kind::GhostMuted);
-        let clear = clear.size(Size::Xs).sign_size(12.0).build(look, |app: &mut App, tx: &mut Tx| {
-            app.stop_search();
-            tx.focus(SEARCH, tx.focus_visible());
-        });
-        search.child(clear.key("clear"))
-    };
-    let any = !app.state.projects.is_empty();
+    let (open, any) = (searches_now(app), !app.state.projects.is_empty());
+    let add = button(&icons::FOLDER_PLUS, look.texts.add_project, look, SIDE, size::ICON).key("add");
+    let add = add.on_press(|app: &mut App, tx: &mut Tx| app.add_project_from(tx));
     let new = button(&icons::SQUARE_PEN, look.texts.new_thread, look, SIDE, size::ICON).key("new");
     let new = new.help(new_said(app, look));
     let new = if any || !app.state.threads.is_empty() {
@@ -105,18 +79,72 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     };
     row()
         .key("tools")
-        .w_full()
-        .h(48.0)
-        .px(size::INSET)
+        .grow(1.0)
+        .min_w(0.0)
+        .justify_end()
         .center_y()
-        .child(search)
-        .children((any && asks_where(app)).then(|| menu(app, look, layer)))
+        .child(search(app, open, look, layer))
+        .children(asks_where(app).then(|| menu(app, look, layer)))
+        .children((adds(app) && !open).then_some(add))
         .child(new)
+}
+
+/// A button that becomes a field, until the keyboard leaves that without words in it.
+fn search(app: &App, open: bool, look: &Look, layer: &mut Vec<El>) -> El {
+    let t = &look.theme.t;
+    if !open {
+        let sign = button(&icons::SEARCH, look.texts.search_threads, look, SIDE, size::ICON).key("open");
+        return row().key("search").child(sign.on_press(App::search_list));
+    }
+    let mut kit = look.theme.kit.clone();
+    kit.c.text_faint = t.sidebar_muted;
+    let field = TextInput::new(&app.list.search)
+        .plain()
+        .label(look.texts.search_threads)
+        .placeholder(look.texts.search)
+        .text_style(font::UI)
+        .height(SIDE)
+        .width(None)
+        .on_edit(|app: &mut App| &mut app.list.search)
+        .on_change(|app: &mut App, _| {
+            app.list.picked = None;
+            app.search_said();
+        })
+        .on_focus_change(|app: &mut App, inside, _| app.list.searching = inside)
+        .on_key_preview(App::hit_key)
+        .on_submit(|app: &mut App, _| app.note_search())
+        .build(&kit)
+        .key(SEARCH);
+    let words = row().key("text").child(field);
+    let clear = (!app.list.search.text.is_empty()).then(|| {
+        let clear = Button::sign(&icons::X, look.texts.clear_thread_search).kind(Kind::GhostMuted);
+        let clear = clear.size(Size::Xs).sign_size(12.0).build(look, |app: &mut App, tx: &mut Tx| {
+            app.stop_search();
+            app.search_list(tx);
+        });
+        clear.key("clear")
+    });
+    row()
+        .key("search")
+        .grow(1.0)
+        .min_w(0.0)
+        .h(SIDE)
+        .pl(6.0)
+        .pr(2.0)
+        .center_y()
+        .radius(size::SMALL_ROW_RADIUS)
+        .fill(t.row_hover)
+        .focus_within_ring(1.0, -1.0, t.ring.alpha(t.ring.a * 0.7))
+        .child(icon(&icons::SEARCH, 14.0).color(quiet(look)).a11y_hidden())
+        .child(words.ml(-3.0).grow(1.0).min_w(0.0))
+        .children((!app.list.searched.is_empty()).then(|| searches(app, look, layer)))
+        .children(clear)
 }
 
 /// Whether the menu of the projects has something to say that the bar of the projects does not.
 fn asks_where(app: &App) -> bool {
-    !app.settings.rail || app.scoped().len() > 1 || app.homes().len() > 1
+    let any = !app.state.projects.is_empty();
+    any && (!app.settings.rail || app.scoped().len() > 1 || app.homes().len() > 1)
 }
 
 /// What the button does, and what it does with Shift where that is something else.
@@ -140,7 +168,8 @@ fn searches(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let menu = Menu::new("searches")
         .label(said)
         .placement(Placement::BottomEnd)
-        .trigger(sign.on(app.list.searches.is_open()).face(look))
+        // Without the keyboard the field closes, and this with it.
+        .trigger(sign.on(app.list.searches.is_open()).face(look).keeps_focus())
         .open_state(&app.list.searches, |app: &mut App| &mut app.list.searches);
     let menu = app.list.searched.iter().fold(menu, |menu, it| {
         let words = it.clone();
@@ -445,6 +474,11 @@ impl App {
             Entry::Project(project) => self.limit_to(vec![project]),
         }
         self.list.scope = None;
+    }
+
+    fn search_list(&mut self, tx: &mut Tx) {
+        self.list.searching = true;
+        tx.focus(SEARCH, tx.focus_visible());
     }
 
     /// Keeps the words that are looked for now.

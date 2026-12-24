@@ -12,23 +12,22 @@ fn the_card_shows_what_was_chosen_and_goes_back_to_the_usual() {
     let there = |window: &Window, part: &str| {
         window.rt.elements().iter().any(|it| it.path.ends_with(&format!("/sections/{part}")))
     };
-    let context = "block-context";
-    assert!(there(&window, "place") && there(&window, "git") && !there(&window, context));
+    assert!(there(&window, "machine") && there(&window, "work") && there(&window, "meters"));
     window.rt.update(|app, _| app.details.choose(PointerPress { x: 1200.0, y: 100.0 }));
     window.settle();
     window.click("/group0/context");
     window.settle();
     // The menu stays open for more.
-    assert!(there(&window, context));
-    for part in ["environment", "openin", "scripts"] {
+    assert!(!there(&window, "meters"));
+    for part in ["environment", "openin"] {
         window.click(&format!("/group0/{part}"));
         window.settle();
     }
-    assert!(!there(&window, "place") && there(&window, "git"));
+    assert!(!there(&window, "machine") && there(&window, "work"));
     window.click("/rows/usual");
     window.settle();
     assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/rows/usual")));
-    assert!(there(&window, "place") && !there(&window, context));
+    assert!(there(&window, "machine") && there(&window, "meters"));
     assert!(window.rt.state.settings.details.is_usual());
 }
 
@@ -39,7 +38,7 @@ fn the_card_is_made_to_measure() {
         window.rt.elements().iter().find(|it| it.path.ends_with("/info")).map(|it| it.rect[2])
     };
     let usual = wide(&window).unwrap();
-    window.click_secondary("/block-git");
+    window.click_secondary("/block-branch");
     window.click("/rows/shape");
     window.settle();
     window.rt.update(|app, _| app.settings.face.width = crate::info::face::Width::Wide);
@@ -58,7 +57,8 @@ fn the_card_is_made_to_measure() {
     window.press_on("the way back", |it| it.path.ends_with("/reset") && !it.path.contains("/rows/"));
     window.settle();
     assert_eq!(wide(&window), Some(usual));
-    assert_eq!(blocks(&window)[..2], ["environment", "openin"]);
+    // The program is a sign at the end of the line of the place again.
+    assert_eq!(blocks(&window)[..2], ["environment", "branch"]);
 }
 
 #[test]
@@ -95,22 +95,23 @@ fn blocks(window: &Window) -> Vec<String> {
 fn the_blocks_of_the_card_go_where_they_are_dragged() {
     let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor"));
     window.settle();
-    assert_eq!(blocks(&window)[..5], ["environment", "openin", "scripts", "branch", "git"]);
+    assert_eq!(blocks(&window)[..4], ["environment", "branch", "scripts", "context"]);
     let there = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
-    window.drag_and("/move-git", "/block-environment", 0.1, |window| {
+    window.drag_and("/move-branch", "/block-environment", 0.1, |window| {
         assert!(there(window, "/block-environment/goes-here"));
         assert_eq!(blocks(window)[0], "environment", "nothing moves before it is let go");
     });
     assert!(!there(&window, "/goes-here"));
-    assert_eq!(blocks(&window)[..5], ["git", "environment", "openin", "scripts", "branch"]);
-    // It has a section of its own now, apart from the branch.
-    assert!(there(&window, "/sections/git/block-git") && there(&window, "/sections/git-branch/block-branch"));
+    assert_eq!(blocks(&window)[..4], ["branch", "environment", "scripts", "context"]);
+    // What stands at the end of its line went along, and it has a section of its own now.
+    assert!(there(&window, "/block-branch/shown/about-branch/git/main"));
+    assert!(there(&window, "/sections/work/block-branch") && there(&window, "/work-scripts/block-scripts"));
 
     // That is there again after a restart, and goes with the way back to the usual.
     let kept = window.rt.state.kept().details;
     assert_eq!(kept, window.rt.state.details.order);
     assert!(!kept.is_usual());
-    window.click_secondary("/block-git");
+    window.click_secondary("/block-branch");
     window.click("/rows/usual");
     window.settle();
     assert_eq!(blocks(&window)[0], "environment");
@@ -127,14 +128,14 @@ fn the_keyboard_moves_a_block_of_the_card() {
     window.press(Key::Down);
     window.press(Key::Escape);
     window.settle();
-    assert_eq!(blocks(&window)[..2], ["environment", "openin"]);
+    assert_eq!(blocks(&window)[..2], ["environment", "branch"]);
     window.press(Key::Text(" ".into()));
     window.press(Key::Down);
     window.press(Key::Down);
     window.press(Key::Up);
     window.press(Key::Enter);
     window.settle();
-    assert_eq!(blocks(&window)[..3], ["openin", "environment", "scripts"]);
+    assert_eq!(blocks(&window)[..3], ["branch", "environment", "scripts"]);
     // The focus went along.
     window.press(Key::Enter);
     window.press(Key::Up);
@@ -157,16 +158,15 @@ fn the_settings_say_how_much_the_card_shows() {
         )
     };
     window.settle();
-    assert!(window.shows(&count(8)));
-    window.click_text(&count(8));
+    assert!(window.shows(&count(10)));
+    window.click_text(&count(10));
     window.settle();
     window.click("/group0/usage");
-    window.click("/group0/tasks");
     window.settle();
-    assert!(window.shows(&count(10)) && window.rt.state.settings.details.has(Detail::Usage));
+    assert!(window.shows(&count(9)) && !window.rt.state.settings.details.has(Detail::Usage));
     window.click("/rows/usual");
     window.settle();
-    assert!(window.shows(&count(8)) && window.rt.state.has_usual_details());
+    assert!(window.shows(&count(10)) && window.rt.state.has_usual_details());
 }
 
 #[test]
@@ -432,10 +432,7 @@ fn a_computer_that_is_short_of_something_says_so_until_that_is_put_away() {
 
 #[test]
 fn the_context_says_exactly_how_full_it_is_and_when_it_is_compacted() {
-    let mut window = Window::sized((1440.0, 900.0), |app| {
-        *app = scene("harbor");
-        app.settings.details.set(crate::info::items::Item::Context, true);
-    });
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor"));
     window.settle();
     let said = window.rt.elements().iter().find_map(|it| {
         it.path.ends_with("/context").then(|| it.label.clone()).flatten().map(|it| it.to_string())
@@ -445,4 +442,72 @@ fn the_context_says_exactly_how_full_it_is_and_when_it_is_compacted() {
     let of = texts.tokens_of.replacen("{}", &texts.grouped(48_000), 1);
     assert!(said.contains(&of.replacen("{}", &texts.grouped(200_000), 1)), "{said}");
     assert!(said.contains(&texts.compacts_at.replacen("{}", &texts.grouped(167_000), 1)), "{said}");
+}
+
+#[test]
+fn what_git_does_stands_at_the_end_of_the_branch_until_it_does_it() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor"));
+    window.settle();
+    let there = |window: &Window, end: &str| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(end))
+    };
+    let named = |window: &Window, end: &str| {
+        let it = window.rt.elements().into_iter().find(|it| it.path.ends_with(end));
+        it.and_then(|it| it.label).map(|it| it.to_string()).unwrap_or_default()
+    };
+    assert_eq!(named(&window, "/about-branch/git/main"), texts().commit_push_pull);
+    let program = window.rt.state.opens_in().name(texts());
+    assert_eq!(named(&window, "/where/open/main"), texts().open_with.replacen("{}", program, 1));
+    window.click("/git-actions-trigger");
+    window.settle();
+    assert!(window.shows(texts().commit));
+    window.press(Key::Escape);
+    window.rt.update(|app, _| {
+        app.leaving.as_mut().unwrap().doing = Some(Doing { step: Step::Push, since: (app.clock)() });
+    });
+    window.settle();
+    assert!(window.shows(texts().doing_push) && !there(&window, "/about-branch/git/main"));
+
+    // Apart from the branch it has a line of its own.
+    window.rt.update(|app, _| {
+        app.leaving.as_mut().unwrap().doing = None;
+        app.settings.details.set(Detail::Branch, false);
+    });
+    window.settle();
+    assert!(window.shows(texts().commit_push_pull) && there(&window, "/block-git/shown/git/main"));
+}
+
+#[test]
+fn the_card_says_what_is_left_and_sums_up_the_conversation() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-details"));
+    window.settle();
+    let label = |window: &Window, end: &str| {
+        let it = window.rt.elements().into_iter().find(|it| it.path.ends_with(end));
+        it.and_then(|it| it.label).map(|it| it.to_string())
+    };
+    assert!(label(&window, "/five_hour").unwrap().contains("62"));
+    // Used up faster than its time goes by.
+    let week = label(&window, "/seven_day").unwrap();
+    assert!(week.contains("39") && week.contains(texts().ahead_of_pace), "{week}");
+    assert_eq!(label(&window, "/about-context/compact").as_deref(), Some(texts().slash_compact));
+
+    // While its agent works that has to wait.
+    let waits = |window: &Window| {
+        let elements = window.rt.elements();
+        elements.iter().find(|it| it.path.ends_with("/about-context/compact")).unwrap().disabled
+    };
+    assert!(!waits(&window));
+    window.rt.update(|app, _| {
+        let open = app.open.unwrap();
+        app.state.turns.get_mut(&open).unwrap().state = TurnState::Running;
+    });
+    window.settle();
+    assert!(waits(&window));
+
+    // Where nothing is known, nothing is said.
+    window.rt.update(|app, _| {
+        app.accounts.iter_mut().for_each(|it| it.limits.clear());
+    });
+    window.settle();
+    assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.contains("/block-usage")));
 }

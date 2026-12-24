@@ -284,6 +284,10 @@ texts! {
     rests: "Ruht", "Idle";
     unread: "Fertig, noch nicht gelesen", "Done, not read yet";
     in_work: "In Arbeit", "Working";
+    idle: "Ruhend", "Idle";
+    drafts: "Entwürfe", "Drafts";
+    more_notices: "Weitere Hinweise zeigen", "Show more notices";
+    fewer_notices: "Weniger Hinweise zeigen", "Show fewer notices";
     rail: "Projektleiste", "Project bar";
     rail_detail: "Zeigt die Projekte links in einer eigenen Leiste. Daneben stehen nur die Threads des gewählten Projekts.", "Shows the projects in a bar of their own at the left. Beside it are only the threads of the chosen one.";
     ways_shown: "Navigationseinträge", "Navigation entries";
@@ -356,7 +360,7 @@ texts! {
     created_at: "Erstellungsdatum", "Created at";
     manual: "Manuell", "Manual";
     working_section: "Bereich „In Arbeit“", "Working section";
-    working_section_detail: "Laufende und überwachende Threads im Bereich „In Arbeit“ bündeln. Sie rücken im Posteingang wieder nach oben, sobald sie dich brauchen. Projektordner haben keinen Bereich „In Arbeit“.", "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. Project folders have no Working section.";
+    working_section_detail: "Laufende und überwachende Threads stehen in einem eigenen Bereich. Sobald sie dich brauchen, stehen sie unter „Braucht dich“. Projektordner haben keinen Bereich „In Arbeit“.", "Working and monitoring threads have a section of their own. They move to Needs you as soon as they need you. Project folders have no Working section.";
     branch_below: "Branch", "Branch";
     last_step: "Letzter Schritt", "Last step";
     snoozed: "Zurückgestellt", "Snoozed";

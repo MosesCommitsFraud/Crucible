@@ -317,7 +317,7 @@ fn the_page_sets_what_is_used() {
 #[test]
 fn its_keys_begin_and_end_it() {
     let (mut window, fake) = begin("harbor");
-    let mods = Mods { cmd: true, ctrl: true, shift: true, ..Default::default() };
+    let mods = Mods { cmd: true, ctrl: !cfg!(target_os = "macos"), shift: true, ..Default::default() };
     let press = |window: &mut Window| {
         window.rt.key(KeyEvent { mods, key: Key::Text("d".into()) });
         window.settle();

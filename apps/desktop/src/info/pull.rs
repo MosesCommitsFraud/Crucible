@@ -6,7 +6,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, ScrollSpec, Tx, col, icon, row, spacer, text};
 use rune_kit::{Placement, Popover};
 
-use super::lines::{LABEL, faint, ink};
+use super::lines::{LABEL, faint, ink, wide};
 use crate::app::App;
 use crate::beyond::Side;
 use crate::pull;
@@ -128,7 +128,8 @@ fn small(key: &str, face: El) -> El {
         .child(face)
 }
 
-fn next(side: Side<'_>, pull: &Pull, look: &Look) -> Option<El> {
+/// What comes next, and how wide that is.
+fn next(side: Side<'_>, pull: &Pull, look: &Look) -> Option<(El, f32)> {
     let texts = look.texts;
     let next = Next::of(pull)?;
     let hands_over = matches!(next, Next::Resolve | Next::Fix);
@@ -153,13 +154,14 @@ fn next(side: Side<'_>, pull: &Pull, look: &Look) -> Option<El> {
     let pill = pill.label(format!("{said}: #{}", pull.number));
     let pill = if help.is_empty() { pill } else { pill.help(help) };
     let within = side.within.map(str::to_owned);
-    Some(pill.on_press(move |app: &mut App, tx: &mut Tx| {
+    let pill = pill.on_press(move |app: &mut App, tx: &mut Tx| {
         app.at(within.as_deref(), |app| match next {
             Next::Resolve | Next::Fix => app.hand_own_pull_over(next, tx),
             Next::Ready => app.ready_pull(),
             Next::Merge => app.start_merge(),
         });
-    }))
+    });
+    Some((pill, 2.0 * 6.0 + long(said)))
 }
 
 fn standing(checks: Checks, look: &Look) -> Option<(&'static Icon, Color, &'static str)> {
@@ -174,11 +176,16 @@ fn standing(checks: Checks, look: &Look) -> Option<(&'static Icon, Color, &'stat
     }
 }
 
-/// How the checks went, which lists them where they are known by name.
-fn checks(side: Side<'_>, pull: &Pull, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+/// How the checks went, which lists them where they are known by name. In less `room` than their words need only their
+/// number is there.
+fn checks(side: Side<'_>, pull: &Pull, room: f32, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let (t, texts, own) = (&look.theme.t, look.texts, &side.app.details.own);
     let (glyph, color, said) = standing(pull.checks, look)?;
-    let some = |words: &str, count: u32| (count > 0).then(|| words.replacen("{}", &count.to_string(), 1));
+    let some = |words: &str, count: u32| {
+        let said = words.replacen("{}", &count.to_string(), 1);
+        let fits = 2.0 * 6.0 + 14.0 + 4.0 + long(&said) <= room;
+        (count > 0).then(|| if fits { said } else { count.to_string() })
+    };
     let count = some(texts.checks_out, pull.checks.failed).or(some(texts.checks_run, pull.checks.pending));
     let count = count.map(|it| text(it).font(font::SMALL_MEDIUM).color(t.muted_foreground));
     let face = row()
@@ -218,6 +225,10 @@ fn checks(side: Side<'_>, pull: &Pull, look: &Look, layer: &mut Vec<El>) -> Opti
         popover = popover.child(col().key("own-checks").w_full().gap(8.0).child(heading).children(list));
     }
     Some(popover.build(&look.theme.kit, layer))
+}
+
+fn long(said: &str) -> f32 {
+    rune::text::measure(said, &[], font::SMALL_MEDIUM, None).0.ceil()
 }
 
 fn note(said: &str, look: &Look) -> El {
@@ -318,8 +329,8 @@ pub fn row_of(side: Side<'_>, pull: &Pull, look: &Look, layer: &mut Vec<El>) -> 
         .key("head")
         .w_full()
         .min_h(size::DETAIL)
-        .px(11.0)
-        .pt(7.0)
+        .px(10.0)
+        .pt(5.0)
         .pb(1.0)
         .gap(10.0)
         .items_start()
@@ -337,6 +348,10 @@ pub fn row_of(side: Side<'_>, pull: &Pull, look: &Look, layer: &mut Vec<El>) -> 
             if own { app.follow_own_pull(tx) } else { drop(tx.open_url(&url)) }
         });
     let number = text(format!("#{}", pull.number)).key("number").font(font::SMALL).color(t.muted_foreground);
+    let next = next(side, pull, look);
+    let eye = own.then(|| watched(side.app, pull, look)).flatten();
+    let room = wide(look) - 36.0 - 10.0 - long(&format!("#{}", pull.number)) - 2.0 * 6.0;
+    let room = room - next.as_ref().map_or(0.0, |it| it.1 + 6.0) - eye.as_ref().map_or(0.0, |_| 20.0 + 6.0);
     let tells = pull.state == PullState::Open && !pull.conflicts;
     let state = row()
         .key("state")
@@ -347,10 +362,10 @@ pub fn row_of(side: Side<'_>, pull: &Pull, look: &Look, layer: &mut Vec<El>) -> 
         .gap(6.0)
         .center_y()
         .child(number.a11y_hidden())
-        .children(tells.then(|| checks(side, pull, look, layer)).flatten())
-        .children(own.then(|| watched(side.app, pull, look)).flatten())
+        .children(tells.then(|| checks(side, pull, room, look, layer)).flatten())
+        .children(eye)
         .child(spacer())
-        .children(next(side, pull, look));
+        .children(next.map(|it| it.0));
     col().key("pull").w_full().pb(6.0).child(head).child(state)
 }
 

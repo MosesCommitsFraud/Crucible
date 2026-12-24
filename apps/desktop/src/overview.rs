@@ -13,6 +13,11 @@ use crate::app::App;
 use crate::handing::Home;
 use crate::others::Thing;
 
+/// After so long without the user what was new before is new no longer.
+const PAUSE: Time = 6 * 3_600_000;
+/// How exactly it is known when they did something last.
+const EXACT: Time = 60_000;
+
 /// The one state a thread is shown with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -40,9 +45,49 @@ impl Status {
 pub enum Grouping {
     #[default]
     Project,
-    /// One list for all projects. It took the place of groups by state.
-    #[serde(alias = "status")]
-    Flat,
+    /// By what a thread needs of the user, see [`Section`].
+    #[serde(rename = "flat", alias = "status")]
+    State,
+}
+
+/// The parts of the list, from above. What was put away comes below them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Section {
+    Pinned,
+    /// What waits for the user or has news for them.
+    Needs,
+    Working,
+    /// New threads that were not sent.
+    Drafts,
+    Idle,
+}
+
+impl Section {
+    /// Those with threads.
+    const FILLED: [Self; 4] = [Self::Pinned, Self::Needs, Self::Working, Self::Idle];
+}
+
+/// What a thread wants of the user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wants {
+    /// It goes on once the user did something.
+    Answer,
+    Failed,
+    /// There is something new to see.
+    Look,
+    Nothing,
+}
+
+impl Wants {
+    pub fn of(status: Status, news: bool) -> Self {
+        match status {
+            Status::Permission | Status::Question | Status::Plan | Status::Limited => Self::Answer,
+            Status::Failed => Self::Failed,
+            Status::Idle(_) if news => Self::Look,
+            Status::Idle(_) | Status::Working(_) => Self::Nothing,
+        }
+    }
 }
 
 /// What the projects go by.
@@ -136,6 +181,49 @@ pub fn woke(app: &App, thread: &Thread) -> bool {
     thread.state == ThreadState::Active && thread.snoozed_until.is_some_and(|it| it <= app.now)
 }
 
+impl App {
+    /// The user did something. After a long pause the threads that finished before it no longer ask for them. They
+    /// stay unread, and are listed by when they finished.
+    pub fn note_use(&mut self) {
+        let now = (self.clock)();
+        let list = &mut self.list;
+        if list.used > 0 && now >= list.used + PAUSE {
+            list.stale = now;
+        }
+        if now >= list.used + EXACT {
+            list.used = now;
+        }
+    }
+}
+
+/// Since when nobody looked at what is new in it, or that it is back. After a long pause of the user what came before
+/// it counts no longer, unless they marked it themself. See [`App::note_use`].
+pub fn news(app: &App, thread: &Thread) -> Option<Time> {
+    let back = thread.snoozed_until.filter(|_| woke(app, thread));
+    let since = back.or_else(|| thread.unread.then(|| ended(app, thread)))?;
+    (since > app.list.stale || app.list.reminders.contains(&thread.id)).then_some(since)
+}
+
+pub fn wants(app: &App, thread: &Thread) -> Wants {
+    Wants::of(status(app, thread), news(app, thread).is_some())
+}
+
+/// When its last turn was over.
+fn ended(app: &App, thread: &Thread) -> Time {
+    app.state.turns.get(&thread.id).and_then(|it| it.ended).unwrap_or(thread.updated)
+}
+
+/// Since when it is as it is: when it asked, when it began to work or when it was done.
+pub fn since(app: &App, thread: &Thread) -> Time {
+    if let Some(asked) = app.state.requests_of(thread.id).next().and_then(|it| it.id.made()) {
+        return asked;
+    }
+    match status(app, thread) {
+        Status::Working(since) | Status::Idle(since) => since,
+        _ => ended(app, thread),
+    }
+}
+
 /// When the user last wrote in it.
 fn written(app: &App, thread: &Thread) -> Time {
     app.state.turns.get(&thread.id).map(|it| it.started).or(thread.id.made()).unwrap_or(thread.updated)
@@ -158,13 +246,6 @@ pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {
         Shelf::Settled => sorted_by(app, all, |it| Reverse(it.settled.unwrap_or(it.updated))),
         Shelf::Archived => sorted(app, all),
     }
-}
-
-/// Those that stand above all others where the list has no projects.
-pub fn pinned_active(app: &App) -> Vec<&Thread> {
-    let mut threads = threads(app, Shelf::Active);
-    threads.retain(|it| it.pinned);
-    threads
 }
 
 /// Those in the folder of a project and of all that are one with it, the pinned ones first.
@@ -226,14 +307,50 @@ pub fn all_of(app: &App, project: Option<ProjectId>, shelf_: Shelf) -> Vec<&Thre
     sorted(app, app.state.threads.values().filter(of).collect())
 }
 
-/// All that is not pinned, whatever its project: what the user can go on with, the newest first, and what works on
-/// its own and is folded away until it needs the user.
-pub fn inbox(app: &App) -> (Vec<&Thread>, Vec<&Thread>) {
-    let mut threads = threads(app, Shelf::Active);
-    threads.retain(|it| !it.pinned);
-    let works = |it: &&Thread| app.settings.folds_working && matches!(status(app, it), Status::Working(_));
-    let (working, waiting): (Vec<_>, Vec<_>) = threads.into_iter().partition(works);
-    (sorted(app, waiting), working)
+pub fn section(app: &App, thread: &Thread) -> Section {
+    match status(app, thread) {
+        _ if thread.pinned => Section::Pinned,
+        Status::Working(_) if app.settings.folds_working => Section::Working,
+        _ if wants(app, thread) != Wants::Nothing => Section::Needs,
+        _ => Section::Idle,
+    }
+}
+
+/// The active threads by what they need: first those that wait, the latest question on top, then those with news.
+/// What works goes by when the user wrote in it, so that it stays where it is, and the rest by its last work.
+pub fn sections(app: &App) -> [(Section, Vec<&Thread>); 4] {
+    let mut sections = Section::FILLED.map(|it| (it, Vec::new()));
+    for thread in threads(app, Shelf::Active) {
+        let own = section(app, thread);
+        sections.iter_mut().filter(|it| it.0 == own).for_each(|it| it.1.push(thread));
+    }
+    for (section, threads) in &mut sections {
+        match section {
+            Section::Needs => threads.sort_by_cached_key(|it| {
+                (wants(app, it) == Wants::Look, Reverse(news(app, it).unwrap_or_else(|| since(app, it))))
+            }),
+            Section::Idle => threads.sort_by_key(|it| Reverse(it.updated)),
+            _ => {}
+        }
+    }
+    sections
+}
+
+/// What a section shows. In a folded one that is only the open thread, so that one sees where one is.
+pub fn unfolded<'a>(app: &App, section: Section, mut threads: Vec<&'a Thread>) -> Vec<&'a Thread> {
+    if app.list.folded.contains(&section) {
+        threads.retain(|it| app.open == Some(it.id));
+    }
+    threads
+}
+
+/// How many threads are listed above the new ones that were not sent.
+pub fn above_drafts(app: &App) -> usize {
+    if grouping(app) == Grouping::Project || !app.list.search.text.trim().is_empty() {
+        return 0;
+    }
+    let above = sections(app).into_iter().filter(|it| it.0 < Section::Drafts);
+    above.map(|(section, threads)| unfolded(app, section, threads).len()).sum()
 }
 
 /// Everything, also archived threads, whose title, project or branch has all of the words.
@@ -343,9 +460,9 @@ pub fn pinned(app: &App) -> Vec<&Thread> {
     sorted(app, app.state.threads.values().filter(|it| it.pinned).collect())
 }
 
-/// One project alone needs no name on each of its threads, so they stand as in its folder.
+/// One project alone needs no folder, so its threads go by what they need.
 pub fn grouping(app: &App) -> Grouping {
-    if app.railed().is_some() { Grouping::Project } else { app.list.grouping }
+    if app.railed().is_some() { Grouping::State } else { app.list.grouping }
 }
 
 /// The threads the sidebar lists right now, from top to bottom.
@@ -355,10 +472,8 @@ pub fn listed(app: &App) -> Vec<&Thread> {
         return matching(app, search);
     }
     let mut list: Vec<_> = match grouping(app) {
-        Grouping::Flat => {
-            let (waiting, working) = inbox(app);
-            let working = working.into_iter().filter(|it| app.list.working || app.open == Some(it.id));
-            pinned_active(app).into_iter().chain(waiting).chain(working).collect()
+        Grouping::State => {
+            sections(app).into_iter().flat_map(|(section, threads)| unfolded(app, section, threads)).collect()
         }
         Grouping::Project => {
             let folders = shown_projects(app).into_iter().flat_map(|it| folder(app, it.id).shown);

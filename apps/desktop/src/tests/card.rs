@@ -90,19 +90,20 @@ fn the_checks_are_listed_where_the_card_counts_them() {
 
 #[test]
 fn a_low_window_leaves_out_of_the_card_what_matters_least() {
+    const MIDDLE: f32 = 320.0;
     let block = |window: &Window, name: &str| there(window, &format!("/block-{name}"));
     let of = |high| {
-        let mut window = Window::sized((1440.0, high), |app| *app = scene("harbor-details"));
+        let mut window = Window::sized((1440.0, high), |app| *app = scene("info"));
         window.settle();
         window
     };
     let high = of(1400.0);
-    assert!(["environment", "openin", "branch", "git"].iter().all(|it| block(&high, it)));
-    let middle = of(490.0);
-    assert!(block(&middle, "openin"));
-    assert!(!block(&middle, "environment") && !block(&middle, "git/shown/git"));
-    let low = of(300.0);
-    assert!(!block(&low, "openin") && block(&low, "branch"));
+    assert!(["environment", "branch", "scripts", "servers", "lineage"].iter().all(|it| block(&high, it)));
+    let middle = of(MIDDLE);
+    assert!(block(&middle, "environment") && there(&middle, "/where/open/main"));
+    assert!(!block(&middle, "servers") && !block(&middle, "lineage"));
+    let low = of(240.0);
+    assert!(!block(&low, "environment") && block(&low, "branch"));
     // There is no card at all in so little, but a menu.
     let mut least = of(200.0);
     assert!(!there(&least, "/info-side"));
@@ -111,8 +112,14 @@ fn a_low_window_leaves_out_of_the_card_what_matters_least() {
     assert!(block(&least, "branch"));
 
     // It is measured anew once there is room again.
-    let mut window = of(490.0);
+    let mut window = of(MIDDLE);
     window.rt.set_viewport((1440.0, 1400.0), 1.0);
     window.settle();
-    assert!(block(&window, "environment"));
+    assert!(block(&window, "servers"));
+
+    // The user may want all of it in any case.
+    let mut window = of(MIDDLE);
+    window.rt.update(|app, _| app.settings.face.extent = crate::info::face::Extent::Full);
+    window.settle();
+    assert!(block(&window, "servers") && block(&window, "lineage"));
 }

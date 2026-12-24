@@ -106,16 +106,27 @@ impl App {
             && self.open.is_some_and(|it| self.state.active_turn(it).is_some())
     }
 
+    pub fn can_compact(&self) -> bool {
+        self.has(Own::Compact)
+    }
+
+    pub fn compacts_later(&self) -> bool {
+        self.waits(Own::Compact)
+    }
+
+    pub fn compact_now(&mut self) {
+        let Some(thread) = self.open else { return };
+        let (text, attachments) = (COMPACT.to_owned(), Vec::new());
+        self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
+    }
+
     pub(super) fn do_own(&mut self, own: Own, tx: &mut Tx) {
         match (own, self.open) {
             (Own::Model, _) => self.pick(tx),
             (Own::Effort, _) => self.pick_effort(tx),
             (Own::Mode, _) => self.open_modes(tx),
             (Own::Worktree, Some(thread)) => self.ask_to_move(thread),
-            (Own::Compact, Some(thread)) => {
-                let (text, attachments) = (COMPACT.to_owned(), Vec::new());
-                self.run(Command::Send { thread, text, attachments, delivery: Delivery::Queue });
-            }
+            (Own::Compact, Some(_)) => self.compact_now(),
             (Own::Undo, _) => {
                 if let Some(turn) = self.takes_back() {
                     self.rewind(turn, tx);

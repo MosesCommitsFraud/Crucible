@@ -61,7 +61,8 @@ fn a_thread_is_renamed_by_two_clicks_or_a_key_on_its_row() {
 #[test]
 fn the_arrows_go_through_the_hits_from_the_field() {
     let mut window = shown();
-    window.click("/search/text/sidebar-search");
+    window.click("/tools/search/open");
+    window.settle();
     window.press(Key::Text("e".into()));
     window.settle();
     let found: Vec<_> = overview::matching(&window.rt.state, "e").iter().map(|it| it.id).collect();
@@ -88,7 +89,10 @@ fn the_arrows_go_through_the_hits_from_the_field() {
     window.press(Key::Escape);
     window.settle();
     window.press(Key::Text("x".into()));
+    window.settle();
     assert!(window.rt.state.list.search.text.is_empty(), "the field was left");
+    let there = |end: &str| window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(end));
+    assert!(there("/tools/search/open") && !there("/search/text/sidebar-search"), "it is a sign again");
 }
 
 #[test]

@@ -1,15 +1,20 @@
 //! What there is to show about a thread in its row.
 
+use std::borrow::Cow;
+
 use crucible_proto::{
-    Account, Checks, Issue, LinkKey, LinkedItem, Project, PullState, Terminal, TerminalPlace, Thread,
-    ThreadId, Time,
+    Account, Checks, Issue, LinkKey, LinkedItem, Project, PullState, RequestKind, Terminal, TerminalPlace,
+    Thread, ThreadId, Time,
 };
 use rune::Icon;
 
 use super::layout::Part;
 use crate::app::App;
 use crate::others::{Reach, Thing};
-use crate::overview::{self, Status};
+use crate::overview::{self, Status, Wants};
+
+/// So much of what a thread waits for is worth drawing.
+const LINE: usize = 160;
 
 pub struct Facts<'a> {
     /// Empty for a new one.
@@ -18,6 +23,9 @@ pub struct Facts<'a> {
     pub thread: Option<ThreadId>,
     pub pinned: bool,
     pub unread: bool,
+    /// What it wants of the user, and in which words it says so.
+    pub wants: Wants,
+    pub asks: Option<Cow<'a, str>>,
     pub branch: Option<&'a str>,
     pub project: Option<&'a Project>,
     pub status: Status,
@@ -32,6 +40,10 @@ pub struct Facts<'a> {
     /// It is the open one, or chosen together with others.
     pub lit: bool,
     pub machine: (&'static Icon, String),
+    /// That is another one than this.
+    pub far: bool,
+    /// Since when it is as it is.
+    pub since: Time,
     /// What its agent did last.
     pub step: Option<&'a str>,
     /// A program runs in a terminal of its own.
@@ -61,6 +73,8 @@ impl<'a> Facts<'a> {
             thread: Some(id),
             pinned: thread.pinned,
             unread: thread.unread,
+            wants: overview::wants(app, thread),
+            asks: asks(app, thread),
             branch: thread.branch.as_deref(),
             project: overview::project(app, thread),
             status: overview::status(app, thread),
@@ -74,6 +88,8 @@ impl<'a> Facts<'a> {
             woke: app.open != Some(id) && overview::woke(app, thread),
             lit: app.open == Some(id) || app.list.marks.has(id) || app.is_swept(id),
             machine: (app.picture_of(&home), app.name_of(&home)),
+            far: home.is_some(),
+            since: overview::since(app, thread),
             step: app.list.steps.get(&id).map(String::as_str),
             terminals: app.terminals.iter().any(|it| of_thread(it, id)),
             helpers: app.tasks.iter().filter(helps).count(),
@@ -110,9 +126,56 @@ impl<'a> Facts<'a> {
     }
 }
 
+/// The command that waits for a yes, the question, the secret that is missing, or why the last turn failed.
+fn asks<'a>(app: &'a App, thread: &Thread) -> Option<Cow<'a, str>> {
+    if let Some(request) = app.state.requests_of(thread.id).next() {
+        return match &request.kind {
+            RequestKind::Permission { tool, title, .. } => first(title).or_else(|| first(tool)),
+            RequestKind::Question { questions } => line_of(&questions.first()?.text),
+            RequestKind::Secret(wish) => line_of(&wish.label),
+            RequestKind::Plan { plan } => line_of(plan),
+        };
+    }
+    line_of(app.state.turns.get(&thread.id)?.error.as_deref()?)
+}
+
+/// The first line of a command that says something.
+fn first(text: &str) -> Option<Cow<'_, str>> {
+    let line = text.lines().map(str::trim).find(|it| !it.is_empty())?;
+    Some(cut(line).into())
+}
+
+/// The same of what an agent wrote, without the marks of Markdown in it.
+fn line_of(text: &str) -> Option<Cow<'_, str>> {
+    let mut lines = text.lines().filter(|it| !it.trim_start().starts_with("```"));
+    let line = lines.find_map(|it| {
+        let bare = it.trim_start_matches(|it: char| it.is_whitespace() || "#>*+|`-".contains(it)).trim_end();
+        (!bare.is_empty()).then_some(bare)
+    })?;
+    let (line, marked) = (cut(line), line.contains("**") || line.contains('`'));
+    Some(if marked { line.replace("**", "").replace('`', "").into() } else { line.into() })
+}
+
+fn cut(line: &str) -> &str {
+    &line[..line.char_indices().nth(LINE).map_or(line.len(), |it| it.0)]
+}
+
 fn issue(app: &App, key: LinkKey) -> Option<Issue> {
     match app.linked_item(key).filter(|_| key.issue)? {
         LinkedItem::Issue(it) => Some(*it),
         LinkedItem::Pull(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{first, line_of};
+
+    #[test]
+    fn a_long_text_is_said_in_its_first_line() {
+        assert_eq!(line_of("\n```sh\n## Move **all** of `src`  \nand more").unwrap(), "Move all of src");
+        assert_eq!(line_of("--- \n\n"), None);
+        assert_eq!(first("\n  `date` > now.txt\nls").unwrap(), "`date` > now.txt");
+        assert_eq!(line_of(&"ä".repeat(500)).unwrap().chars().count(), super::LINE);
     }
 }

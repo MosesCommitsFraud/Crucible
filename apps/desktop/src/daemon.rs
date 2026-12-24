@@ -8,7 +8,7 @@ use rune::El;
 
 use crate::app::{App, Connection};
 use crate::overview;
-use crate::sidebar::sentence;
+use crate::sidebar::{Tone, asks, sentence};
 
 /// The one this window talks to.
 #[derive(Default)]
@@ -90,7 +90,7 @@ fn change(app: &mut App) {
 
 pub fn outdated(app: &App, look: &Look) -> Option<El> {
     let said = offer(app, look.texts)?;
-    let sentence = sentence(&icons::REFRESH, said, look).key("outdated");
+    let sentence = asks(sentence(&icons::REFRESH, said, Tone::Warning, look), look).key("outdated");
     Some(sentence.help(look.texts.start_new_why).on_press(change))
 }
 

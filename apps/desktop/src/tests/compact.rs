@@ -4,6 +4,7 @@ use crucible_proto::{AccountSetup, COMPACT, Context, Idle, ItemKind, TurnState, 
 use rune::TextEdit;
 
 use super::{Window, scene, texts, with_daemon};
+use crate::app::App;
 use crate::settings::Page;
 
 fn there(window: &Window, path: &str) -> bool {
@@ -42,6 +43,23 @@ fn a_conversation_the_provider_forgot_is_summed_up_before_the_next_message() {
         assert!(window.shows(texts().compacted_first));
         assert_eq!(window.rt.state.chat.asked().len(), 2);
         assert!(!there(&window, "/controls/compact"));
+    });
+}
+
+#[test]
+fn the_card_sums_a_conversation_up_at_once() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say one");
+        window.until(|app| app.chat.last_turn().is_some_and(|it| it.state == TurnState::Finished));
+        window.until(App::can_compact);
+        window.rt.update(|app, _| app.compact_now());
+        window.until(|app| {
+            let turns = app.chat.turns();
+            turns.len() == 2 && turns.iter().all(|it| it.state == TurnState::Finished)
+        });
+        assert!(window.rt.state.chat.turns()[1].compacts);
     });
 }
 

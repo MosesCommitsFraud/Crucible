@@ -53,7 +53,7 @@ use crate::memory::{self, Memory};
 use crate::menus::Menus;
 use crate::notices::Teller;
 use crate::others::{Others, Thing};
-use crate::overview::{self, Grouping, Only, Order, Shelf};
+use crate::overview::{self, Grouping, Only, Order, Section, Shelf};
 use crate::palette::Palette;
 use crate::picker::Picker;
 use crate::preparing::{Known, Preparing};
@@ -233,6 +233,8 @@ impl Notice {
 #[derive(Default)]
 pub struct Sidebar {
     pub search: TextEdit,
+    /// The field for that is open, also while nothing is in it.
+    pub searching: bool,
     /// What was looked for last, the newest first, and its menu.
     pub searched: Vec<String>,
     pub searches: MenuState,
@@ -268,8 +270,14 @@ pub struct Sidebar {
     /// A thread was opened and the list has not gone to it yet.
     pub reveal: bool,
     pub edge: Edge,
+    /// The parts of the list that show only how many threads they have.
+    pub folded: BTreeSet<Section>,
+    /// When the user did something last, and since when news count. See [`App::note_use`].
+    pub used: Time,
+    pub stale: Time,
+    /// The threads the user marked as not read, which count until they are read.
+    pub reminders: BTreeSet<ThreadId>,
     /// Which of the shelves at the bottom are open.
-    pub working: bool,
     pub snoozed: bool,
     pub settled: bool,
     /// The thread whose menu is open, and where.
@@ -285,8 +293,9 @@ pub struct Sidebar {
     /// The open thread, once its row was pressed and nothing was done since.
     pub pressed: Option<ThreadId>,
     pub marks: Marks,
-    /// Where the menu with the ways to a project is open.
     pub notice: Option<Notice>,
+    /// All that is said at the foot is there, and not only the first of it.
+    pub tells_all: bool,
     /// Since when it says that threads were put away.
     pub noticed: Option<Time>,
     /// The keys to take that back mean it even in a field, until another key is pressed.
@@ -1075,6 +1084,9 @@ impl App {
         self.remember_unsent(kept.unsent, kept.writing);
         self.window_place = self.window_place.or(kept.window);
         self.list.grouping = kept.grouping;
+        self.list.folded = kept.folded;
+        (self.list.used, self.list.stale) = (kept.used, kept.stale);
+        self.list.reminders = kept.reminders;
         self.list.closed = kept.closed.into_iter().collect();
         // Whoever had dragged them before there was a choice keeps that order.
         let dragged = if kept.projects.is_empty() { Order::default() } else { Order::Own };
@@ -1082,7 +1094,6 @@ impl App {
         self.list.projects = kept.projects;
         self.list.pins = kept.pins;
         (self.list.snoozed, self.list.settled) = (kept.snoozed, kept.settled);
-        self.list.working = kept.working;
         self.list.pulls.extend(kept.seen_pulls);
         self.list.only.projects = kept.scope;
         self.list.only.without = kept.without.into_iter().map(|it| it.map(Into::into)).collect();
@@ -1153,12 +1164,15 @@ impl App {
             attached_to: attached.filter(|it| !it.1.is_empty()).collect(),
             stash: self.stash.kept.clone(),
             grouping: self.list.grouping,
+            folded: self.list.folded.clone(),
+            used: self.list.used,
+            stale: self.list.stale,
+            reminders: self.list.reminders.clone(),
             closed: self.list.closed.iter().copied().collect(),
             order: Some(self.list.order),
             window: self.window_place,
             projects: self.list.projects.clone(),
             pins: self.list.pins.clone(),
-            working: self.list.working,
             snoozed: self.list.snoozed,
             settled: self.list.settled,
             seen_pulls: self.seen_pulls(),
@@ -2036,6 +2050,7 @@ impl App {
         self.focused = focused;
         self.hold_toasts(focused);
         if focused {
+            self.note_use();
             self.forget_unseen();
         } else {
             self.stop_quitting();
@@ -2107,6 +2122,7 @@ impl App {
 
     /// As a reminder. An open thread is read, so this is for the others.
     pub fn mark_unread(&mut self, thread: ThreadId) {
+        self.list.reminders.insert(thread);
         self.run(Command::MarkUnread { thread });
     }
 
@@ -2144,6 +2160,7 @@ impl App {
     /// Whether it counts as read. It says so only once it is at rest.
     pub fn turn_read(&mut self, thread: ThreadId) {
         if self.state.threads.get(&thread).is_some_and(|it| it.unread) {
+            self.list.reminders.remove(&thread);
             self.run(Command::MarkRead { thread });
         } else {
             self.mark_unread(thread);
@@ -2242,6 +2259,8 @@ impl App {
         }
         self.leave();
         self.note_search();
+        self.note_use();
+        self.list.reminders.remove(&thread);
         self.board = None;
         self.open = Some(thread);
         self.follow_thread_in_rail(thread);

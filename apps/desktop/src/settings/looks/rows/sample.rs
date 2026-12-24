@@ -5,7 +5,7 @@ use crucible_proto::{Checks, Project, ProjectIcon, ProjectId, PullState, Time};
 use crucible_theme::icons;
 
 use crate::app::App;
-use crate::overview::Status;
+use crate::overview::{Status, Wants};
 use crate::sidebar::facts::Facts;
 
 const MINUTE: Time = 60_000;
@@ -204,26 +204,31 @@ impl Sample {
         } else {
             (app.picture_of(&None), app.name_of(&None))
         };
+        let status = match self.state {
+            State::Works | State::Waits => Status::Working(since),
+            State::Asks => Status::Question,
+            State::Approval => Status::Permission,
+            State::Failed => Status::Failed,
+            State::Done | State::Woke | State::Rests => Status::Idle(since),
+        };
         Facts {
             title: title(self.title, texts),
             thread: None,
             pinned: self.pinned,
             unread: matches!(self.state, State::Done),
+            wants: Wants::of(status, matches!(self.state, State::Done | State::Woke)),
+            asks: matches!(self.state, State::Approval).then_some("cargo publish".into()),
             branch: self.branch,
             project: Some(&projects[usize::from(self.site)]),
             away: None,
             goal: false,
-            status: match self.state {
-                State::Works | State::Waits => Status::Working(since),
-                State::Asks => Status::Question,
-                State::Approval => Status::Permission,
-                State::Failed => Status::Failed,
-                State::Done | State::Woke | State::Rests => Status::Idle(since),
-            },
+            status,
             unsent: false,
             woke: matches!(self.state, State::Woke),
             lit: chosen,
             machine,
+            far: several && self.away,
+            since,
             step: matches!(self.state, State::Works).then_some("cargo test"),
             terminals: false,
             helpers: self.helpers,

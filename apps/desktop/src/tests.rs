@@ -46,6 +46,8 @@ mod lists;
 mod long;
 mod lost;
 mod named;
+mod narrow;
+mod needs;
 mod notices;
 mod panel;
 mod panes;
@@ -231,6 +233,12 @@ impl Window {
             .elements()
             .iter()
             .any(|it| !it.exiting && it.text.as_deref().is_some_and(|it| it.contains(text)))
+    }
+
+    /// Whether there is something with this name. A sign has no other words.
+    fn names(&self, label: &str) -> bool {
+        let names = |it: &ElementInfo| it.label.as_deref().is_some_and(|it| it.contains(label));
+        self.rt.elements().iter().any(|it| !it.exiting && names(it))
     }
 
     fn rect(&self, what: &str, found: impl Fn(&ElementInfo) -> bool) -> [f32; 4] {
@@ -2105,13 +2113,15 @@ fn a_thread_has_one_state() {
     assert_eq!(status("Kontaktformular"), Status::Failed);
     assert!(matches!(status("Startseite"), Status::Working(_)));
     assert!(matches!(status("Abhängigkeiten"), Status::Idle(_)));
-    // Without what is pinned, only what the user can go on with stands in the list, what works on its own is folded away.
-    let (waiting, working) = overview::inbox(&app);
+    // What asks for the user, what works on its own, and the rest, all without what is pinned.
+    let [_, (_, waiting), (_, working), (_, idle)] = overview::sections(&app);
     let titles = |it: Vec<&Thread>| {
         it.into_iter().map(|it| it.title.split(' ').next().unwrap().to_owned()).collect::<Vec<_>>()
     };
-    assert_eq!(titles(waiting), ["Seitenleiste", "Abhängigkeiten", "Kontaktformular"]);
+    // The last one has news.
+    assert_eq!(titles(waiting), ["Kontaktformular", "Seitenleiste"]);
     assert_eq!(titles(working), ["Startseite"]);
+    assert_eq!(titles(idle), ["Abhängigkeiten"]);
 }
 
 #[test]
@@ -2373,8 +2383,8 @@ fn threads_are_shown_in_one_list_from_the_palette() {
         window.settle();
     };
     choose(&mut window, texts().boring_off);
-    assert_eq!(window.rt.state.list.grouping, Grouping::Flat);
-    assert!(has(&window, "/threads/inbox/rows") && has(&window, "/working/heading"));
+    assert_eq!(window.rt.state.list.grouping, Grouping::State);
+    assert!(has(&window, "/needs/rows") && has(&window, "/working/heading"));
     choose(&mut window, texts().boring_on);
     assert_eq!(window.rt.state.list.grouping, Grouping::Project);
 
@@ -2887,7 +2897,7 @@ fn what_was_typed_is_there_again_after_a_restart() {
     window.rt.state.open(thread);
     *window.rt.state.draft_mut() = TextEdit::new("for this one");
     window.rt.state.list.closed.insert(project);
-    window.rt.state.list.grouping = Grouping::Flat;
+    window.rt.state.list.grouping = Grouping::State;
     window.rt.state.list.only.projects = vec![project];
     window.rt.state.sidebar = false;
     window.rt.state.list.edge.wide = Some(300.0);
@@ -2905,7 +2915,7 @@ fn what_was_typed_is_there_again_after_a_restart() {
     let mut window = remembering();
     assert_eq!(window.rt.state.kept_unsent()[0].text, "for a new thread");
     assert!(window.rt.state.list.closed.contains(&project));
-    assert_eq!(window.rt.state.list.grouping, Grouping::Flat);
+    assert_eq!(window.rt.state.list.grouping, Grouping::State);
     // The scene makes its projects anew, so this one is no place to be in any more.
     assert_eq!(window.rt.state.list.only.projects, [project]);
     assert_eq!(window.rt.state.place(), None);
@@ -3721,7 +3731,7 @@ fn settings_take_effect_at_once_and_are_kept() {
         }
     );
     assert!(settings.dark(false));
-    assert_eq!(window.rt.state.list.grouping, Grouping::Flat);
+    assert_eq!(window.rt.state.list.grouping, Grouping::State);
 
     // What lies on top closes first.
     window.command('k');
@@ -3745,7 +3755,7 @@ fn settings_take_effect_at_once_and_are_kept() {
     let mut next = App::new();
     next.remember(dir.path()).unwrap();
     assert_eq!(next.settings, window.rt.state.settings);
-    assert_eq!(next.list.grouping, Grouping::Flat);
+    assert_eq!(next.list.grouping, Grouping::State);
 }
 
 #[test]
@@ -4307,7 +4317,7 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
     let column = wide.rect("the column", |it| it.path.ends_with("/info-side/info"));
     assert_eq!(column[2], 280.0);
     assert!(wide.shows("fix/logger-flush") && wide.shows("2/4") && wide.shows("src/log/tests.rs"));
-    assert!(wide.shows("123k / 200k"));
+    assert!(wide.names(&texts().grouped(200_000)));
     assert!(wide.shows("cargo watch -x test") && wide.shows("npm run dev"));
     // A server says where it listens. The other one was not started as a task.
     assert!(wide.shows(":5173") && wide.shows("postgres") && wide.shows(":5432") && !wide.shows("node"));
@@ -4315,7 +4325,7 @@ fn what_is_known_about_a_thread_stands_beside_the_chat_or_in_a_menu() {
         ["/context/bar", "/context/bar/full"].map(|path| wide.rect(path, |it| it.path.ends_with(path)));
     assert!((used[2] / bar[2] - 0.617).abs() < 0.01, "{used:?} of {bar:?}");
     // The changes take its place, and it moves into the menu.
-    wide.click("/block-git/shown/changes");
+    wide.click("/block-branch/shown/changes");
     wide.settle();
     let lists =
         |window: &Window| window.rt.elements().iter().any(|it| it.path.contains("/sections/block-tasks"));
@@ -4420,7 +4430,7 @@ fn a_provider_shows_its_mcp_servers_and_skills() {
 
 #[test]
 fn what_only_this_computer_can_do_is_not_offered_elsewhere() {
-    let there = |it: &Window| it.rt.elements().iter().any(|it| it.path.ends_with("/block-openin/shown/open"));
+    let there = |it: &Window| it.rt.elements().iter().any(|it| it.path.ends_with("/where/open"));
     let mut window = Window::new(|app| {
         *app = scene("elsewhere");
         app.open = app.state.threads.values().find(|it| it.workdir.starts_with("/srv")).map(|it| it.id);
@@ -4917,7 +4927,7 @@ fn what_was_said_is_found_and_shown_where_it_was() {
         say(&mut window, "say something else");
         assert_ne!(window.rt.state.open, Some(first));
 
-        window.click("/search/text/sidebar-search");
+        window.click("/tools/search/open");
         window.settle();
         window.press(Key::Text("needle".into()));
         let hit = |it: &ElementInfo| it.path.contains("/said-") && it.path.ends_with("/said");
@@ -4935,6 +4945,8 @@ fn what_was_said_is_found_and_shown_where_it_was() {
 
         // What was looked for is offered again, until it is forgotten.
         assert_eq!(window.rt.state.list.searched, ["needle"]);
+        window.click("/tools/search/open");
+        window.settle();
         window.click("/searches-trigger");
         window.settle();
         window.press(Key::Down);
@@ -6811,7 +6823,7 @@ fn the_infos_lead_to_what_fills_the_context_and_from_there_to_the_chat() {
         app.settings.details.set(Detail::Context, true);
     });
     assert!(!window.rt.state.panel.open);
-    window.click("/context/context");
+    window.click("/about-context/context");
     assert!(window.rt.state.panel.open && window.rt.state.panel.shown == Tab::Context);
     assert!(window.shows(texts().outside_conversation));
     assert!(!window.shows("release-notes"));
@@ -6955,11 +6967,11 @@ fn the_row_for_git_says_what_is_in_the_way() {
         window
     };
     let mut window = sized("git-behind");
-    assert!(window.shows(texts.git_pull));
+    assert!(window.names(texts.git_pull));
     window.click("/git-actions-trigger");
     window.settle();
     assert!(window.shows(texts.git_behind));
-    assert!(sized("git-apart").shows(texts.git_sync));
+    assert!(sized("git-apart").names(texts.git_sync));
     assert!(sized("git-detached").shows(texts.git_detached));
 }
 
@@ -6979,7 +6991,7 @@ fn the_box_beside_the_chat_leads_to_editor_action_and_commit() {
     for (last, shown) in
         [(None, "Zed"), (Some(EditorKind::Code), "Visual Studio Code"), (Some(EditorKind::Sublime), "Zed")]
     {
-        assert!(open(last).shows(&texts.open_with.replace("{}", shown)));
+        assert!(open(last).names(&texts.open_with.replace("{}", shown)));
     }
 
     let mut window = open(None);
@@ -7188,7 +7200,7 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
     let has = |window: &Window, end: &str| window.rt.elements().iter().any(|it| it.path.ends_with(end));
     let mut window = Window::new(|app| *app = scene("pull-next"));
     window.settle();
-    assert!(window.shows(texts.create_pull));
+    assert!(window.names(texts.create_pull));
     window.rt.update(App::start_pull);
     window.settle();
     let title = |app: &App| app.leaving.as_ref()?.pull.as_ref().map(|it| it.title.text.clone());

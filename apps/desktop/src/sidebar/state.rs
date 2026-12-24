@@ -3,11 +3,14 @@
 use crucible_kit::Look;
 use crucible_proto::Thread;
 use crucible_theme::{font, icons};
-use rune::{Color, El, Icon, icon, row, text};
+use rune::{Color, El, Icon, TextStyle, icon, row, text};
 
 use super::facts::Facts;
 use crate::app::App;
 use crate::overview::{self, Status};
+
+/// Between a picture and its word.
+const APART: f32 = 4.0;
 
 /// The one state of a thread, unless nothing happens in it. Each has a shape of its own, so that the colour is never
 /// needed to tell them apart.
@@ -25,7 +28,7 @@ pub fn sign(
         Status::Limited => (&icons::CIRCLE_ALERT_FILLED, texts.limited, t.warning_foreground),
         Status::Failed => (&icons::CIRCLE_ALERT_FILLED, texts.status_failed, t.destructive_foreground),
         Status::Working(_) => {
-            (&icons::CIRCLE_DASHED, if goal { texts.works_on_goal } else { texts.works }, t.info_foreground)
+            (&icons::SPINNER, if goal { texts.works_on_goal } else { texts.works }, t.info_foreground)
         }
         Status::Idle(_) if unread => (&icons::CIRCLE_CHECK_FILLED, texts.status_done, t.success_foreground),
         Status::Idle(_) => return None,
@@ -38,15 +41,50 @@ pub fn word(app: &App, thread: &Thread, look: &Look) -> Option<(&'static str, Co
         .map(|(_, said, color)| (said, color))
 }
 
-/// Its state, or when something happened last. `lasts` says how long it works already.
-pub fn slot(facts: &Facts, side: f32, lasts: bool, look: &Look) -> El {
-    let place = place();
-    if let Some(signs) = signs(facts, side, lasts, look) {
-        return place.children(signs);
+/// How much of a line is left for its state together with the title or the name before it, and how much of that the
+/// name wants.
+#[derive(Clone, Copy)]
+pub struct Room {
+    pub left: f32,
+    pub name: f32,
+}
+
+impl Room {
+    /// Where there is always enough for both.
+    pub const PLENTY: Self = Self { left: f32::MAX, name: 0.0 };
+    /// So much of a name is always worth more than a word for a state that has a picture as well.
+    const NAME: f32 = 96.0;
+
+    pub fn beside(name: &str, font: TextStyle, left: f32) -> Self {
+        Self { left, name: wide(name, font).min(Self::NAME) }
     }
-    let Status::Idle(since) = facts.status else { return place };
-    let said = overview::short(since, facts.now).unwrap_or_else(|| look.texts.just_now.to_owned());
-    place.child(text(said).key("time").font(font::SMALL).color(look.theme.t.secondary_label))
+}
+
+/// How wide these words are in one line.
+pub fn wide(said: &str, font: TextStyle) -> f32 {
+    rune::text::measure(said, &[], font, None).0.ceil()
+}
+
+/// What stands for the state of a thread, and the word for it if there was no room for that.
+pub struct Slot {
+    pub shown: El,
+    pub unsaid: Option<&'static str>,
+}
+
+/// Its state, or when something happened last. `lasts` says how long it works already.
+pub fn slot(facts: &Facts, side: f32, lasts: bool, room: Room, look: &Look) -> Slot {
+    if let Some(signs) = signs(facts, lasts, look) {
+        return signs.within(room, side);
+    }
+    let said = match facts.status {
+        Status::Idle(since) => {
+            Some(overview::short(since, facts.now).unwrap_or_else(|| look.texts.just_now.to_owned()))
+        }
+        _ => None,
+    };
+    let ink = look.theme.t.secondary_label;
+    let said = said.map(|it| text(it).key("time").font(font::SMALL).color(ink));
+    Slot { shown: place().children(said), unsaid: None }
 }
 
 /// Whether it says that the thread woke up, and nothing more important.
@@ -55,35 +93,57 @@ pub fn says_woke(facts: &Facts, look: &Look) -> bool {
 }
 
 /// Only its state, if there is one.
-pub fn only(facts: &Facts, side: f32, look: &Look) -> El {
-    place().children(signs(facts, side, true, look).into_iter().flatten())
+pub fn only(facts: &Facts, side: f32, room: Room, look: &Look) -> Slot {
+    let signs = signs(facts, true, look);
+    signs.map_or_else(|| Slot { shown: place(), unsaid: None }, |it| it.within(room, side))
 }
 
 fn place() -> El {
-    row().key("state").gap(4.0).center_y().a11y_hidden()
+    row().key("state").gap(APART).center_y().a11y_hidden()
 }
 
 /// A picture of its state, a word for it, and how long that lasts already.
-fn signs(facts: &Facts, side: f32, lasts: bool, look: &Look) -> Option<Vec<El>> {
-    let word = |said: String, color: Color| text(said).font(font::SMALL_MEDIUM).color(color);
-    let glyph = |it, color: Color| icon(it, side).key("glyph").color(color);
-    if let Some(said) = away(facts, look) {
-        let color = look.theme.t.muted_foreground;
-        return Some(vec![glyph(&icons::UNPLUG, color), word(said.to_owned(), color).key("word")]);
-    }
-    if let Some((sign, said, color)) = sign(facts.status, facts.unread, facts.goal, look) {
-        let mut signs = vec![glyph(sign, color), word(said.to_owned(), color).key("word")];
-        if let Status::Working(since) = facts.status
-            && lasts
-        {
-            signs.push(word(overview::lasting(since, facts.now), color).key("time"));
+struct Signs {
+    glyph: &'static Icon,
+    said: &'static str,
+    time: Option<String>,
+    color: Color,
+}
+
+impl Signs {
+    /// The word is there only if the name before it keeps what it wants. The row itself says it to a screen reader.
+    fn within(self, room: Room, side: f32) -> Slot {
+        let Self { glyph, said, time, color } = self;
+        let long = |it: &str| APART + wide(it, font::SMALL_MEDIUM);
+        let needs = side + long(said) + time.as_deref().map_or(0.0, long);
+        let fits = room.left - needs >= room.name;
+        let word = |it: String| text(it).font(font::SMALL_MEDIUM).color(color);
+        let shown = place()
+            .child(icon(glyph, side).key("glyph").color(color))
+            .children(fits.then(|| word(said.to_owned()).key("word")))
+            .children(time.map(|it| word(it).key("time")));
+        if fits {
+            return Slot { shown, unsaid: None };
         }
-        return Some(signs);
+        Slot { shown: shown.help(said), unsaid: Some(said) }
     }
-    let color = look.theme.t.warning_foreground;
-    facts
-        .woke
-        .then(|| vec![glyph(&icons::ALARM_CLOCK, color), word(look.texts.woke.to_owned(), color).key("word")])
+}
+
+fn signs(facts: &Facts, lasts: bool, look: &Look) -> Option<Signs> {
+    let t = &look.theme.t;
+    if let Some(said) = away(facts, look) {
+        return Some(Signs { glyph: &icons::UNPLUG, said, time: None, color: t.muted_foreground });
+    }
+    if let Some((glyph, said, color)) = sign(facts.status, facts.unread, facts.goal, look) {
+        let time = match facts.status {
+            Status::Working(since) if lasts => Some(overview::lasting(since, facts.now)),
+            _ => None,
+        };
+        return Some(Signs { glyph, said, time, color });
+    }
+    let woke =
+        Signs { glyph: &icons::ALARM_CLOCK, said: look.texts.woke, time: None, color: t.warning_foreground };
+    facts.woke.then_some(woke)
 }
 
 /// The threads a folder holds back, as one dot: what needs the user first, then news, then who works.
@@ -104,7 +164,7 @@ pub fn dot(app: &App, threads: &[&Thread], look: &Look) -> Option<(Color, &'stat
 }
 
 /// Whether it still works is not known while its computer is away.
-fn away(facts: &Facts, look: &Look) -> Option<&'static str> {
+pub fn away(facts: &Facts, look: &Look) -> Option<&'static str> {
     let lost = facts.away.filter(|_| matches!(facts.status, Status::Working(_)))?;
     Some(if lost { look.texts.host_offline } else { look.texts.connects_again })
 }

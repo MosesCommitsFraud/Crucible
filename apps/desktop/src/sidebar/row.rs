@@ -10,7 +10,8 @@ use rune_kit::TextInput;
 
 use super::facts::Facts;
 use super::layout::{Layout, Part};
-use super::{RING, menu, parts, state, unsent};
+use super::state::{Room, Slot};
+use super::{RING, entry, menu, parts, state, unsent};
 use crate::app::App;
 use crate::overview::{self, Shelf};
 use crate::snooze;
@@ -34,12 +35,22 @@ pub fn high(app: &App) -> f32 {
     if app.settings.two_lines { size::THREAD } else { size::THREAD_LOW }
 }
 
-/// The surface of a row with all that a press on it does.
-fn surface(app: &App, thread: &Thread, facts: &Facts, face: El, look: &Look) -> El {
+/// How wide a row of the list is.
+fn wide(app: &App) -> f32 {
+    super::wide(app) - 2.0 * size::INSET
+}
+
+/// The surface of a row with all that a press on it does. A `tinted` one shows by its ground that something in it was
+/// not sent.
+pub fn surface(app: &App, thread: &Thread, facts: &Facts, face: El, tinted: bool, look: &Look) -> El {
     let (t, id) = (&look.theme.t, thread.id);
     let open = app.open == Some(id);
     let marked = app.list.marks.has(id);
-    let said = state::describe(facts, look);
+    let mut said = state::describe(facts, look);
+    // A row that says no word for its state says more on its second line.
+    if !tinted {
+        said = format!("{said}, {}", entry::told(app, facts, look));
+    }
     let face = face.key(id.to_string()).w_full().radius(size::SMALL_ROW_RADIUS);
     // A press belongs to the field now.
     if app.list.renaming.as_ref().is_some_and(|it| it.0 == id) {
@@ -71,7 +82,7 @@ fn surface(app: &App, thread: &Thread, facts: &Facts, face: El, look: &Look) -> 
         .on_pressing_change(move |app: &mut App, pressing, tx: &mut Tx| app.rest_on(id, pressing, tx))
         .on_drop_files(move |app: &mut App, files, _| app.hand_files(id, files))
         .on_secondary_press(move |app: &mut App, at, _| app.list.menu = Some((id, at)));
-    let face = lit(face, facts, open, look);
+    let face = lit(face, facts, open, tinted, look);
     face.child(el().key(anchor(id)).absolute(0.0, 0.0).w_full().h_full())
 }
 
@@ -85,12 +96,12 @@ pub fn titled<'a>(thread: &'a Thread, look: &Look) -> &'a str {
 }
 
 /// The ground of a row, by whether its thread is open or chosen.
-pub fn lit(face: El, facts: &Facts, open: bool, look: &Look) -> El {
+pub fn lit(face: El, facts: &Facts, open: bool, tinted: bool, look: &Look) -> El {
     let t = &look.theme.t;
     let face = match (open, facts.lit) {
         (true, _) => face.fill(t.row_active),
         (false, true) => face.fill(t.row_selected),
-        (false, false) if facts.unsent => unsent::ground(face, look),
+        (false, false) if tinted && facts.unsent => unsent::ground(face, look),
         (false, false) => face.hover(t.row_hover),
     };
     // White on almost white needs an edge.
@@ -99,12 +110,13 @@ pub fn lit(face: El, facts: &Facts, open: bool, look: &Look) -> El {
     } else {
         face
     };
-    if parts::faint(facts) { face.group_opacity(0.7, 1.0) } else { face }
+    if tinted && parts::faint(facts) { face.group_opacity(0.7, 1.0) } else { face }
 }
 
 /// What a row shows at its right end, unless that stands elsewhere, and what takes its place under the pointer.
-fn end(app: &App, thread: &Thread, shown: Option<El>, look: &Look) -> El {
+pub fn end(app: &App, thread: &Thread, shown: Option<Slot>, look: &Look) -> El {
     let id = thread.id;
+    let (shown, unsaid) = shown.map_or((None, None), |it| (Some(it.shown), it.unsaid));
     let number = app.list.numbered.iter().position(|it| *it == id);
     if let Some(at) = number {
         return self::number(at + 1, look);
@@ -115,7 +127,9 @@ fn end(app: &App, thread: &Thread, shown: Option<El>, look: &Look) -> El {
     let renamed = app.list.renaming.as_ref().is_some_and(|it| it.0 == id);
     let act = action(app, thread, look).filter(|_| !renamed);
     let button = act.map(|(glyph, side, label, act)| {
-        let button = aside(glyph, label).sign_size(side);
+        // It covers the picture of the state, whose word is told here then.
+        let help = unsaid.map_or_else(|| label.to_owned(), |it| format!("{it}\n{label}"));
+        let button = aside(glyph, label).sign_size(side).help(&help);
         sweep::starts(id, button.build(look, move |app: &mut App| act(app, id)))
     });
     let woke = shown.is_some() && state::says_woke(&Facts::of(app, thread), look);
@@ -188,21 +202,28 @@ fn action(app: &App, thread: &Thread, look: &Look) -> Option<Act> {
 pub fn nested(app: &App, thread: &Thread, look: &Look) -> El {
     let (facts, layout) = (Facts::of(app, thread), &app.list.layout);
     let title = rename(app, thread, look).unwrap_or_else(|| parts::title(&facts, false, look));
-    let end = end(app, thread, Some(state::slot(&facts, 12.0, false, look)), look);
-    let first = row().key("top").w_full().h(24.0).gap(10.0).center_y();
+    let first = row().key("top").w_full().h(24.0).gap(parts::APART).center_y();
     let pin = facts.pinned.then(|| parts::pin(look));
     let first = first.children(parts::unsent(&facts, look)).child(title).children(pin);
+    let marks = usize::from(facts.pinned) + usize::from(facts.unsent);
     // Without the name of the project above it there is nothing to stand below.
     let start = if app.railed().is_some() { 10.0 } else { NESTED };
     let face = col().pl(start).pr(10.0).justify_center().gap(2.0);
-    let face = if app.settings.two_lines {
-        let (beside, below) = parts::nested(app, &facts, layout, look);
-        let high = if below.is_some() { size::THREAD } else { size::THREAD_LOW };
-        face.h(high).child(first.children(beside).child(end)).children(below)
-    } else {
-        face.h(size::THREAD_LOW).child(first.children(programs(&facts, layout, look)).child(end))
+    let left = wide(app) - start - 10.0 - parts::APART - marks as f32 * (parts::MARK + parts::APART);
+    let end = |taken: f32| {
+        let room = Room::beside(parts::titled(&facts, look), font::UI_MEDIUM, left - taken);
+        end(app, thread, Some(state::slot(&facts, 12.0, false, room, look)), look)
     };
-    surface(app, thread, &facts, face, look)
+    let face = if app.settings.two_lines {
+        let (beside, taken, below) = parts::nested(app, &facts, left, look);
+        let high = if below.is_some() { size::THREAD } else { size::THREAD_LOW };
+        face.h(high).child(first.children(beside).child(end(taken))).children(below)
+    } else {
+        let programs = programs(&facts, layout, look);
+        let end = end(if programs.is_some() { 14.0 + parts::APART } else { 0.0 });
+        face.h(size::THREAD_LOW).child(first.children(programs).child(end))
+    };
+    surface(app, thread, &facts, face, true, look)
 }
 
 /// Where a row has only one line, it still says that something runs, unless the user hid that.
@@ -214,8 +235,8 @@ fn programs(facts: &Facts, layout: &Layout, look: &Look) -> Option<El> {
 pub fn card(app: &App, thread: &Thread, look: &Look) -> El {
     let facts = Facts::of(app, thread);
     let end = |shown| end(app, thread, shown, look);
-    let face = parts::card(app, &facts, &app.list.layout, rename(app, thread, look), end, look);
-    surface(app, thread, &facts, face, look)
+    let face = parts::card(app, &facts, wide(app), rename(app, thread, look), end, look);
+    surface(app, thread, &facts, face, true, look)
 }
 
 /// One line for what was put away or found.
@@ -235,15 +256,23 @@ pub fn slim(app: &App, thread: &Thread, look: &Look) -> El {
     let shown = match thread.snoozed_until.filter(|_| shelf == Shelf::Snoozed) {
         Some(until) => {
             let left = snooze::left(until, app.now);
-            row()
+            let shown = row()
                 .key("state")
                 .gap(4.0)
                 .center_y()
                 .a11y_hidden()
                 .child(icon(&icons::ALARM_CLOCK, 12.0).color(t.info_foreground))
-                .child(text(left).key("time").font(font::SMALL).color(t.info_foreground))
+                .child(text(left).key("time").font(font::SMALL).color(t.info_foreground));
+            Slot { shown, unsaid: None }
         }
-        None => state::slot(&facts, 12.0, false, look),
+        None => {
+            let programs = facts.terminals && app.list.layout.has(Part::Terminals);
+            let marks = [app.railed().is_none(), facts.unsent, thread.pinned, programs];
+            let marks = marks.into_iter().filter(|it| *it).count() as f32;
+            let left = wide(app) - 20.0 - parts::APART - marks * (16.0 + parts::APART);
+            let room = Room::beside(parts::titled(&facts, look), font::UI_MEDIUM, left);
+            state::slot(&facts, 12.0, false, room, look)
+        }
     };
     let face = row()
         .h(size::THREAD_LOW)
@@ -257,11 +286,11 @@ pub fn slim(app: &App, thread: &Thread, look: &Look) -> El {
         .children(thread.pinned.then(|| parts::pin(look)))
         .children(programs(&facts, &app.list.layout, look))
         .child(end(app, thread, Some(shown), look));
-    surface(app, thread, &facts, face, look)
+    surface(app, thread, &facts, face, true, look)
 }
 
 /// The field for another name, in the place of the title. The rest of the row stays as it was.
-fn rename(app: &App, thread: &Thread, look: &Look) -> Option<El> {
+pub fn rename(app: &App, thread: &Thread, look: &Look) -> Option<El> {
     let (_, title) = app.list.renaming.as_ref().filter(|it| it.0 == thread.id)?;
     let t = &look.theme.t;
     let field = TextInput::new(title)

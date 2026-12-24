@@ -46,7 +46,7 @@ impl App {
         let Some(at) = all.iter().position(|it| *it == block) else { return };
         let to = if up { at.checked_sub(1) } else { Some(at + 1) };
         if let Some(to) = to.and_then(|it| all.get(it)) {
-            self.details.order.put(block, *to);
+            self.details.order.put(block, *to, &[]);
         }
     }
 }

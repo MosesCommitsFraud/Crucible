@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::alike::{Kin, Rule};
 use crate::begun::Begun;
-use crate::overview::{Grouping, Order};
+use crate::overview::{Grouping, Order, Section};
 use crate::place::Place;
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
@@ -45,13 +45,19 @@ pub struct Kept {
     /// Drafts put aside.
     pub stash: Vec<Stashed>,
     pub grouping: Grouping,
+    /// The parts of it that show only how many threads they have.
+    pub folded: BTreeSet<Section>,
+    /// When the user did something last, and since when news count.
+    pub used: Time,
+    pub stale: Time,
+    /// The threads they marked as not read.
+    pub reminders: BTreeSet<ThreadId>,
     pub closed: BTreeSet<ProjectId>,
     pub order: Option<Order>,
     /// In the order the user dragged them to.
     pub projects: Vec<ProjectId>,
     pub pins: Vec<ThreadId>,
     /// Whether the snoozed and the settled threads are listed.
-    pub working: bool,
     pub snoozed: bool,
     pub settled: bool,
     /// The pull requests of threads as they were last seen, the newest first.

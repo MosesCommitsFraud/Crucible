@@ -12,8 +12,13 @@ pub const NOTE: TextStyle = TextStyle::new(13.0, 400.0).lh(20.0);
 const NAME: TextStyle = TextStyle::new(14.0, 500.0).lh(16.0);
 /// How wide a line is, and what opens below it.
 pub fn wide(look: &Look) -> f32 {
-    look.info - 18.0
+    look.info - 2.0 * (1.0 + SIDE)
 }
+/// What stays free beside the lines, and above and below those of a section.
+pub const SIDE: f32 = 7.0;
+pub const ENDS: f32 = 5.0;
+/// How wide a sign at the end of a line is that can be pressed.
+const SMALL: f32 = 26.0;
 
 /// What lies on a line under the pointer.
 pub fn faint(look: &Look) -> Color {
@@ -26,14 +31,14 @@ pub fn ink(look: &Look) -> Color {
 }
 
 pub fn section(key: &str, lines: Vec<El>) -> Option<El> {
-    let section = || col().key(key.to_owned()).w_full().px(8.0).pt(8.0).pb(10.0);
+    let section = || col().key(key.to_owned()).w_full().px(SIDE).py(ENDS);
     (!lines.is_empty()).then(|| section().children(lines))
 }
 
 /// Between two sections.
 pub fn divider(look: &Look) -> El {
-    let edge = look.theme.t.border;
-    rune::el().w_full().h(1.0).fill(edge.alpha(edge.a * 0.65))
+    let ink = look.theme.t.foreground;
+    rune::el().w_full().h(1.0).fill(ink.alpha(ink.a * 0.07))
 }
 
 /// What the lines below it are about, and at its end something to do with all of them.
@@ -43,7 +48,6 @@ pub fn heading(said: &str, end: Option<El>, look: &Look) -> El {
         .key("heading")
         .w_full()
         .h(size::DETAIL)
-        .mb(4.0)
         .px(10.0)
         .gap(8.0)
         .center_y()
@@ -54,7 +58,7 @@ pub fn heading(said: &str, end: Option<El>, look: &Look) -> El {
 
 /// A line with only its sign.
 pub fn bare(sign: El) -> El {
-    row().w_full().h(size::DETAIL).px(11.0).gap(10.0).center_y().radius(size::CONTROL_RADIUS).child(sign)
+    row().w_full().h(size::DETAIL).px(10.0).gap(10.0).center_y().radius(size::CONTROL_RADIUS).child(sign)
 }
 
 pub fn sign(glyph: &'static Icon, look: &Look) -> El {
@@ -114,6 +118,35 @@ fn between(open: bool, look: &Look) -> El {
     if open { line } else { line.group_opacity(0.0, 1.0) }
 }
 
+/// A sign at the end of a line that can be pressed itself.
+pub fn small(sign: El, label: &str, look: &Look) -> El {
+    row()
+        .size(SMALL, size::DETAIL)
+        .center()
+        .radius(size::SMALL_ROW_RADIUS)
+        .hover_group()
+        .hover_fill(faint(look))
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(label.to_owned())
+        .help(label.to_owned())
+        .focusable(true)
+        .focus_ring(2.0, -2.0, look.focus)
+        .child(sign.a11y_hidden())
+}
+
+/// The same where nothing can be done now, which it gives the reason for.
+pub fn small_waiting(sign: El, label: &str, why: &str) -> El {
+    let sign = row().size(SMALL, size::DETAIL).center().child(sign.a11y_hidden());
+    waiting(sign, label.to_owned(), why)
+}
+
+/// What such a sign looks like: quiet until the pointer is on it.
+pub fn quiet(glyph: &'static Icon, look: &Look) -> El {
+    let t = &look.theme.t;
+    icon(glyph, size::ICON).key("sign").color(t.muted_foreground).group_color(t.foreground)
+}
+
 fn chevron(look: &Look) -> El {
     icon(&icons::CHEVRON_DOWN, size::ICON).color(look.theme.t.muted_foreground).a11y_hidden()
 }
@@ -138,6 +171,12 @@ pub fn more(label: &str, open: bool, look: &Look) -> El {
 /// The same where the menu has nothing that can be done.
 pub fn closed_more(look: &Look) -> El {
     row().size(size::DETAIL, size::DETAIL).center().radius(size::CONTROL_RADIUS).child(chevron(look))
+}
+
+/// A line that opens a menu, with other things to press at its end.
+pub fn opens(line: El, label: String, open: bool, look: &Look) -> El {
+    let line = pressed(line, label, look).min_w(0.0);
+    if open { line.fill(faint(look)) } else { line }
 }
 
 /// A line that as a whole opens a menu.

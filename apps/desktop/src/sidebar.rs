@@ -2,13 +2,14 @@
 
 use crucible_kit::Look;
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Icon, LiveRegion, col, el, icon, row, text};
 
 use crate::app::App;
 pub use foot::{Way, Ways};
 
 mod card;
 mod edge;
+pub mod entry;
 pub mod facts;
 mod folder;
 mod foot;
@@ -21,7 +22,7 @@ pub mod parts;
 mod rail;
 pub mod row;
 mod scope;
-mod state;
+pub mod state;
 mod unsent;
 
 pub use edge::{Edge, edge, shown, taken, wide, width};
@@ -33,7 +34,7 @@ pub use rail::states as rail_states;
 pub use rail::{rail, width as rail_width};
 pub use row::titled as title_of;
 pub use scope::Scope;
-pub use state::{slot as state_slot, word as state_word};
+pub use state::{Room, slot as state_slot, word as state_word};
 
 /// How wide the ring of the keyboard is on a row of a list, and how far inside its edge. A list gives its rows
 /// none, and the look of a row under the pointer alone does not show on the row that is chosen. Inside, so that
@@ -54,7 +55,7 @@ pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Opti
         .min_w(0.0)
         .h_full()
         .clip_rounded(0.0)
-        .child(head::head(app, look, lights))
+        .child(head::head(app, look, lights, layer))
         .child(full(app, look, layer).key("full").w_full().grow(1.0).min_h(0.0))
         .children(app.dropping_folders.then(|| drop_here(look)));
     let edge = el().key("edge").w(1.0).h_full().fill(t.sidebar_border);
@@ -65,7 +66,7 @@ pub fn sidebar(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Opti
 fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     card::card(app, look, layer);
     col()
-        .child(scope::tools(app, look, layer))
+        .children(head::place(app, look))
         .children(menu::limits(app, look))
         .child(list::list(app, look))
         .child(foot::foot(app, look, layer))
@@ -118,25 +119,41 @@ pub fn button(glyph: &'static Icon, label: &str, look: &Look, side: f32, drawn: 
         .child(icon(glyph, drawn).color(quiet(look)).group_color(t.sidebar_foreground).a11y_hidden())
 }
 
-/// A row for a sentence. It goes on in a second line where a name would be cut.
-pub fn sentence(glyph: &'static Icon, said: &str, look: &Look) -> El {
+/// How much something at the foot of the list matters.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tone {
+    Plain,
+    Warning,
+    Broken,
+}
+
+/// A row for a sentence at the foot of the list. It goes on in a second line where a name would be cut.
+pub fn sentence(glyph: &'static Icon, said: &str, tone: Tone, look: &Look) -> El {
     let t = &look.theme.t;
-    let words = text(said.to_owned()).font(font::SMALL).color(t.sidebar_foreground).wrap().w(0.0).grow(1.0);
+    let (ink, ground) = match tone {
+        Tone::Plain => (quiet(look), t.row_hover),
+        Tone::Warning => (t.warning_foreground, t.warning.alpha(0.12)),
+        Tone::Broken => (t.destructive_foreground, t.destructive.alpha(0.12)),
+    };
+    let words = text(said.to_owned()).font(font::SMALL_MEDIUM).color(t.sidebar_foreground);
     row()
         .w_full()
-        .min_h(size::FOLDER)
-        .px(10.0)
+        .min_h(36.0)
+        .px(8.0)
         .py(6.0)
         .gap(8.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .cursor(Cursor::Pointer)
-        .hover(t.row_hover)
-        .role("button")
+        .fill(ground)
         .label(said)
-        .focusable(true)
-        .child(icon(glyph, 14.0).color(quiet(look)).a11y_hidden())
-        .child(words)
+        .live_region(LiveRegion::Polite)
+        .child(icon(glyph, size::ICON).color(ink).a11y_hidden())
+        .child(words.wrap().max_lines(2).w(0.0).grow(1.0))
+}
+
+/// The same where a press does something about it.
+pub fn asks(sentence: El, look: &Look) -> El {
+    sentence.cursor(Cursor::Pointer).role("button").focusable(true).focus_ring(RING.0, RING.1, look.focus)
 }
 
 fn hint(said: &str, look: &Look) -> El {

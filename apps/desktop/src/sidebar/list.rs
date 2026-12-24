@@ -1,6 +1,7 @@
-//! The list of the sidebar: the projects with their threads, and at the bottom what was put away.
+//! The list of the sidebar: the threads by what they need, or the projects with theirs, and below them what was put
+//! away.
 
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::PI;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -9,10 +10,10 @@ use crucible_proto::{Thread, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, Icon, ScrollSpec, Tx, col, el, icon, row, spacer, text};
 
-use super::{RING, folder, parts, row as thread, small, unsent};
+use super::{RING, entry, folder, parts, row as thread, small, unsent};
 use crate::app::{App, Connection};
 use crate::making;
-use crate::overview::{self, Grouping, Shelf};
+use crate::overview::{self, Grouping, Section, Shelf};
 use crate::prefetch;
 use crate::said;
 use crate::shifts;
@@ -34,7 +35,8 @@ pub fn list(app: &App, look: &Look) -> El {
         .min_h(0.0)
         .px(size::INSET)
         .pb(size::INSET)
-        .gap(9.0)
+        // Folders stand apart from each other. A heading is enough between the parts by state.
+        .gap(if overview::grouping(app) == Grouping::Project { 9.0 } else { 0.0 })
         .scroll(ScrollSpec::default())
         .role("tree")
         .label(look.texts.threads)
@@ -84,56 +86,74 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
         let known = app.connection == Connection::Connected;
         return known.then(|| no_projects(look)).into_iter().collect();
     }
-    let mut list = Vec::new();
-    match overview::grouping(app) {
-        Grouping::Flat => {
-            list.extend(pinned(app, look));
-            let (waiting, _) = overview::inbox(app);
-            if !waiting.is_empty() {
-                list.push(group("inbox", None, cards(app, waiting, look)));
-            }
-        }
-        Grouping::Project => {
-            if let Some(project) = app.railed() {
-                let threads = overview::folder(app, project).shown;
-                let here = pin_among(app, &threads, look);
-                let rows = folder::rows(app, threads, look);
-                list.extend(rows.map(|it| group("alone", here, Some(it))));
-                return finished(app, list, look);
-            }
-            list.extend(overview::shown_projects(app).into_iter().map(|it| folder::folder(app, it, look)));
-            let free = overview::without_project(app);
-            if !free.is_empty() {
-                let heading = heading(texts.without_project, free.len(), look);
-                let here = pin_among(app, &free, look);
-                let rows = col().key("those").w_full().children(here).children(cards(app, free, look));
-                list.push(group("free", Some(heading), Some(rows)));
-            }
-        }
+    if overview::grouping(app) == Grouping::State {
+        return by_state(app, look);
+    }
+    let folders = overview::shown_projects(app).into_iter().map(|it| folder::folder(app, it, look));
+    let mut list: Vec<El> = folders.collect();
+    let free = overview::without_project(app);
+    if !free.is_empty() {
+        let heading = heading(texts.without_project, free.len(), look);
+        let here = pin_among(app, &free, look);
+        let rows = col().key("those").w_full().children(here).children(cards(app, free, look));
+        list.push(group("free", Some(heading), Some(rows)));
     }
     finished(app, list, look)
 }
 
-/// The list with what stands above and below the threads that are active.
+/// The folders with what stands above and below them.
 fn finished(app: &App, mut list: Vec<El>, look: &Look) -> Vec<El> {
     if list.is_empty() {
         list.push(nobody(app, look));
     }
-    list.splice(..0, unsent::list(app, look));
-    // They rest at the bottom, as long as there is room above them.
-    list.push(spacer().key("rest"));
-    list.extend(working(app, look));
-    list.extend([Shelf::Snoozed, Shelf::Settled].map(|it| shelf(app, it, look)).into_iter().flatten());
+    list.splice(..0, unsent::cards(app, look));
+    list.extend(shelves(app, look));
     list
 }
 
-/// What stands above everything else where the list has no projects.
-fn pinned(app: &App, look: &Look) -> Option<El> {
-    let pinned = overview::pinned_active(app);
-    if pinned.is_empty() {
-        return app.drags_to(Row::Pins).then(|| pin_here(app, look));
+/// What was put away rests at the bottom, as long as there is room above it.
+fn shelves(app: &App, look: &Look) -> impl Iterator<Item = El> {
+    let shelves = [Shelf::Snoozed, Shelf::Settled].map(|it| shelf(app, it, look));
+    [spacer().key("rest")].into_iter().chain(shelves.into_iter().flatten())
+}
+
+/// The threads by what they need of the user. A part without any is not there.
+fn by_state(app: &App, look: &Look) -> Vec<El> {
+    let sections = overview::sections(app);
+    let any = sections.iter().any(|it| !it.1.is_empty());
+    let mut list = Vec::new();
+    for (section, threads) in sections {
+        if section == Section::Idle {
+            list.extend(unsent::section(app, look));
+        }
+        if threads.is_empty() {
+            let pins = section == Section::Pinned && app.drags_to(Row::Pins);
+            list.extend(pins.then(|| pin_here(app, look)));
+            continue;
+        }
+        let (key, name) = match section {
+            Section::Pinned => ("pinned", look.texts.pinned),
+            Section::Needs => ("needs", look.texts.needs_you),
+            Section::Working => ("working", look.texts.in_work),
+            Section::Drafts | Section::Idle => ("idle", look.texts.idle),
+        };
+        let heading = folds(section, name, threads.len(), app, look);
+        list.push(group(key, Some(heading), cards(app, overview::unfolded(app, section, threads), look)));
     }
-    Some(group("pinned", None, cards(app, pinned, look)))
+    if !any {
+        list.push(nobody(app, look));
+    }
+    list.extend(shelves(app, look));
+    list
+}
+
+/// The heading of a part, which shows and hides what is in it.
+pub fn folds(section: Section, name: &str, count: usize, app: &App, look: &Look) -> El {
+    folding(name, count, !app.list.folded.contains(&section), look).on_press(move |app: &mut App| {
+        if !app.list.folded.remove(&section) {
+            app.list.folded.insert(section);
+        }
+    })
 }
 
 /// The same above these threads, while one of them is dragged and none is pinned.
@@ -199,32 +219,19 @@ fn nothing(look: &Look, said: &str) -> El {
     col().w_full().px(8.0).py(24.0).gap(8.0).items_center().child(said.color(color.alpha(0.6)))
 }
 
-/// What works on its own where the list has no folders. The open thread is there either way, so that one sees where
-/// one is.
-fn working(app: &App, look: &Look) -> Option<El> {
-    if overview::grouping(app) != Grouping::Flat {
-        return None;
-    }
-    let (open, (_, mut threads)) = (app.list.working, overview::inbox(app));
-    let count = threads.len();
-    threads.retain(|it| open || app.open == Some(it.id));
-    let heading = folding(look.texts.in_work, count, open, look)
-        .on_press(|app: &mut App| app.list.working = !app.list.working);
-    (count > 0).then(|| group("working", Some(heading), cards(app, threads, look)))
-}
-
-/// A heading that shows and hides what is below it.
+/// A heading that shows and hides what is below it. It is fainter while that is hidden.
 fn folding(name: &str, count: usize, open: bool, look: &Look) -> El {
-    let turned = if open { 0.0 } else { -FRAC_PI_2 };
-    let sign = icon(&icons::CHEVRON_DOWN, 12.0).key("fold").color(look.theme.t.sidebar_muted);
-    heading(name, count, look)
+    let t = &look.theme.t;
+    let heading = heading(name, count, look)
+        .hover_group()
         .cursor(Cursor::Pointer)
         .role("button")
-        .label(name.to_owned())
+        .label(format!("{name}, {count}"))
         .expanded(open)
         .focusable(true)
         .focus_ring(RING.0, RING.1, look.focus)
-        .child(sign.rotate(turned).a11y_hidden())
+        .hover(t.row_hover);
+    if open { heading } else { heading.group_opacity(0.6, 1.0) }
 }
 
 /// What was put away, with a heading that shows and hides it.
@@ -263,22 +270,36 @@ fn shelf(app: &App, shelf: Shelf, look: &Look) -> Option<El> {
     Some(group.children(more).children(all))
 }
 
+impl App {
+    /// Whether a thread is an [`entry`]. That is only for a list without folders, and only while nobody arranged
+    /// the rows.
+    pub fn shows_entries(&self) -> bool {
+        overview::grouping(self) == Grouping::State && self.two_lined() && self.list.layout.is_usual()
+    }
+
+    /// The setting is about the rows of one project.
+    fn two_lined(&self) -> bool {
+        self.settings.two_lines || self.railed().is_none()
+    }
+}
+
 fn group(key: &str, heading: Option<El>, rows: Option<El>) -> El {
     col().key(key.to_owned()).w_full().gap(1.0).children(heading).children(rows)
 }
 
 pub fn heading(name: &str, count: usize, look: &Look) -> El {
     let muted = look.theme.t.sidebar_muted;
+    let count = text(count.to_string()).key("count").font(font::SMALL).color(muted.alpha(muted.a * 0.8));
     row()
         .key("heading")
         .w_full()
         .h(size::FOLDER)
         .px(10.0)
-        .gap(8.0)
+        .gap(6.0)
         .center_y()
         .radius(size::SMALL_ROW_RADIUS)
-        .child(text(name.to_owned()).font(font::SMALL_MEDIUM).color(muted).truncate().grow(1.0).shrink())
-        .child(text(count.to_string()).key("count").font(font::SMALL).color(muted))
+        .child(text(name.to_owned()).font(font::SMALL_MEDIUM).color(muted).truncate().shrink())
+        .child(count)
 }
 
 /// A line that shows more of a list, or less of it.
@@ -314,6 +335,14 @@ pub fn step(glyph: &'static Icon, turned: bool, said: &str, look: &Look) -> El {
 /// Threads that say themselves which project they belong to.
 fn cards(app: &App, threads: Vec<&Thread>, look: &Look) -> Option<El> {
     // What takes the press is what it is dragged by.
+    if app.shows_entries() {
+        return on_demand(threads, (entry::HIGH, 0.0), look, |app, it, look| {
+            movable(app, it, entry::entry(app, it, look), look)
+        });
+    }
+    if app.railed().is_some() {
+        return folder::rows(app, threads, look);
+    }
     on_demand(threads, (parts::high(&app.list.layout), 2.0), look, |app, it, look| {
         movable(app, it, thread::card(app, it, look), look)
     })

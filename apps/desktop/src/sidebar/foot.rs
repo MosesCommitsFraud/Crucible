@@ -6,7 +6,7 @@ use rune::{Cursor, El, Icon, Tx, col, el, icon, row, text};
 use serde::{Deserialize, Serialize};
 
 use super::notice::notice;
-use super::{button, hint, sentence};
+use super::{Tone, asks, button, sentence};
 use crate::app::{App, Connection};
 use crate::daemon;
 use crate::hosts;
@@ -86,16 +86,28 @@ impl Ways {
     }
 }
 
+/// What there is to say stands in one row above the ways. It comes and goes below the list, whose rows stay where they
+/// are. Of several only the first is there until the others are asked for.
 pub fn foot(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let warned = app.storage_warning(look.texts).map(|it| {
-        sentence(&icons::ALERT_TRIANGLE, &it, look).key("storage-warning").help(look.texts.storage).on_press(
-            |app: &mut App, tx: &mut Tx| {
-                app.show_scope(None);
-                app.show_page(Page::Storage);
-                app.folds.space = true;
-                tx.scroll_into_view("space");
-            },
-        )
+        let sentence = asks(sentence(&icons::ALERT_TRIANGLE, &it, Tone::Warning, look), look);
+        sentence.key("storage-warning").help(look.texts.storage).on_press(|app: &mut App, tx: &mut Tx| {
+            app.show_scope(None);
+            app.show_page(Page::Storage);
+            app.folds.space = true;
+            tx.scroll_into_view("space");
+        })
+    });
+    let said = [connection(app, look), daemon::outdated(app, look), warned, hosts::changing(app, look)];
+    let mut said = said.into_iter().flatten();
+    let first = said.next();
+    let others: Vec<El> = said.collect();
+    let count = others.len();
+    let more = (count > 0).then(|| more(count, app.list.tells_all, look));
+    let others = if app.list.tells_all { others } else { Vec::new() };
+    let first = first.map(|it| {
+        let it = col().key("said").w(0.0).grow(1.0).child(it);
+        row().key("notices").w_full().gap(4.0).center_y().child(it).children(more)
     });
     col()
         .key("foot")
@@ -103,12 +115,38 @@ pub fn foot(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .pt(4.0)
         .px(size::INSET)
         .pb(size::INSET)
-        .gap(size::INSET)
-        .children(connection(app, look))
-        .children(daemon::outdated(app, look))
-        .children(warned)
-        .children(hosts::changing(app, look))
+        .gap(4.0)
+        .children(others)
+        .children(first)
         .children(ways(app, look, layer))
+}
+
+/// Shows the others, or hides them again.
+fn more(count: usize, open: bool, look: &Look) -> El {
+    let t = &look.theme.t;
+    let label = if open { look.texts.fewer_notices } else { look.texts.more_notices };
+    let sign = if open {
+        icon(&icons::CHEVRON_DOWN, 14.0).color(t.sidebar_muted).group_color(t.sidebar_foreground)
+    } else {
+        let count = text(format!("+{count}")).font(font::SMALL_MEDIUM);
+        count.color(t.sidebar_muted).group_color(t.sidebar_foreground)
+    };
+    row()
+        .key("more-notices")
+        .size(SIDE, SIDE)
+        .center()
+        .radius(size::CONTROL_RADIUS)
+        .hover(t.row_hover)
+        .hover_group()
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(label)
+        .help(label)
+        .expanded(open)
+        .focusable(true)
+        .focus_ring(2.0, 0.0, look.focus)
+        .child(sign.a11y_hidden())
+        .on_press(|app: &mut App| app.list.tells_all = !app.list.tells_all)
 }
 
 fn ways(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
@@ -223,11 +261,11 @@ fn connection(app: &App, look: &Look) -> Option<El> {
     if app.steady_reach(&None) == Reach::Connected {
         return None;
     }
-    let said = match app.connection {
+    let (said, tone) = match app.connection {
         // The other says it where the chat is.
         Connection::Connected | Connection::Broken => return None,
-        Connection::Connecting => look.texts.connecting,
-        Connection::Lost => look.texts.disconnected,
+        Connection::Connecting => (look.texts.connecting, Tone::Plain),
+        Connection::Lost => (look.texts.disconnected, Tone::Broken),
     };
-    Some(hint(said, look).key("connection").live_region(rune::LiveRegion::Polite))
+    Some(sentence(&icons::UNPLUG, said, tone, look).key("connection"))
 }

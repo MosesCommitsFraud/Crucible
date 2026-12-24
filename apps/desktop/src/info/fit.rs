@@ -17,9 +17,9 @@ pub const LEAST: f32 = 160.0;
 pub enum Density {
     #[default]
     Full,
-    /// Without where the thread works and what goes on around it.
+    /// Without what goes on around the thread, and where it works unless the line that opens its folder says so.
     Compact,
-    /// Also without what opens its folder.
+    /// Also without that line.
     Essential,
 }
 

@@ -24,6 +24,8 @@ pub const WIDEST: f32 = 1164.0;
 /// Below this width the search has a line of its own, and how wide it gets with the buttons beside it.
 const NARROW: f32 = 672.0;
 const SEARCHES: f32 = 384.0;
+/// How high the line is that stands there while a list loads.
+const LOADING: f32 = 32.0;
 /// The field of the search on the page, and the one in the bar above it.
 pub const SEARCH: &str = "pulls-search";
 const ABOVE: &str = "pulls-search-above";
@@ -81,9 +83,9 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
     let list = if no_projects {
         empty(look, texts.no_projects_here, texts.no_projects_for_pulls, vec![add_project(look)])
     } else if nothing && shown.asking && !words.is_empty() {
-        ghosts(look, 5, &texts.searching_hosts.replacen("{}", &short(&words), 1))
+        loading(look, &texts.searching_hosts.replacen("{}", &short(&words), 1))
     } else if nothing && shown.asking {
-        ghosts(look, 7, texts.loading_pulls)
+        loading(look, texts.loading_pulls)
     } else if let Some(failed) = failed.as_deref().filter(|_| nothing) {
         unavailable(app, failed, look)
     } else if nothing {
@@ -355,35 +357,17 @@ fn short(words: &str) -> String {
     format!("{}…", words.chars().take(48).collect::<String>().trim_end())
 }
 
-pub fn ghosts(look: &Look, lines: usize, said: &str) -> El {
-    const TITLES: [f32; 7] = [0.6, 0.4, 0.5, 2.0 / 3.0, 0.4, 0.6, 0.5];
-    let muted = look.theme.t.muted_foreground;
-    let bar = |high: f32| el().h(high).radius(size::SMALL_RADIUS).fill(muted.alpha(muted.a * 0.15));
-    let line = |at: usize| {
-        // What is left of the line stays empty.
-        let title = row().w(0.0).grow(1.0).child(bar(12.0).w(0.0).grow(TITLES[at % 7]));
-        let title = title.child(el().w(0.0).grow(1.0 - TITLES[at % 7]));
-        row()
-            .key(format!("ghost-{at}"))
-            .w_full()
-            .h(36.0)
-            .px(12.0)
-            .gap(12.0)
-            .center_y()
-            .child(bar(16.0).w(16.0).radius(8.0))
-            .child(title)
-            .child(bar(12.0).w(48.0))
-    };
-    let said = text(said.to_owned()).key("said").font(font::SMALL).color(muted);
-    let pulse = LoopSpec::opacity(2.0, 0.0, 0.5, 1.0);
-    let lines = col().key("lines").w_full().looping(pulse).children((0..lines).map(line));
-    col()
-        .key("ghosts")
+/// One quiet line while the first answer is on its way.
+pub fn loading(look: &Look, said: &str) -> El {
+    let said = text(said.to_owned()).key("said").font(font::SMALL).color(look.theme.t.muted_foreground);
+    row()
+        .key("loading")
         .w_full()
-        .gap(2.0)
+        .h(LOADING)
+        .px(12.0)
+        .center_y()
         .live_region(rune::LiveRegion::Polite)
-        .child(row().px(12.0).pb(4.0).child(said))
-        .child(lines.a11y_hidden())
+        .child(said.truncate())
 }
 
 /// A branch that does not get back to where it came from.

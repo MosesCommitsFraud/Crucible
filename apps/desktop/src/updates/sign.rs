@@ -51,7 +51,7 @@ pub fn sign(app: &App, room: f32, look: &Look, layer: &mut Vec<El>) -> Option<El
     let looks = app.looks_for_programs() && matches!(updates.stage, Stage::Idle | Stage::Current);
     let turning = looks || updates.stage == Stage::Looking;
     let shown = match &updates.stage {
-        _ if turning => glyph(&icons::REFRESH).looping(LoopSpec::rotation(1.0)),
+        _ if turning => glyph(&icons::SPINNER).looping(LoopSpec::rotation(1.0)),
         Stage::Idle | Stage::Looking | Stage::Current => glyph(&icons::REFRESH),
         Stage::Offered(_) | Stage::Loading(..) => glyph(&icons::DOWNLOAD),
         Stage::Loaded(..) => glyph(&icons::ROTATE_CW),

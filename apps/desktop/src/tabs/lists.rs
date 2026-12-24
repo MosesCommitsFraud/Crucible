@@ -4,7 +4,7 @@
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{ThreadId, Time};
 use crucible_theme::{font, icons};
-use rune::{El, Icon, LoopSpec, ScrollSpec, TextEdit, Tx, col, row, text};
+use rune::{El, Icon, ScrollSpec, TextEdit, Tx, col, row, text};
 use rune_kit::{Menu, MenuItem, MenuState};
 
 use super::Tab;
@@ -115,9 +115,9 @@ impl Frame<'_> {
         let states = states(self.key, self.menu, self.states, look, layer);
         let button = |glyph, said| Button::sign(glyph, said).kind(Kind::GhostMuted).size(Size::Sm);
         let new = self.new.map(|new| button(&icons::PLUS, texts.issue_new).build(look, new).key("new"));
-        let again = button(&icons::REFRESH, self.again_said).sign_size(14.0).enabled(!self.busy);
+        let again =
+            button(&icons::REFRESH, self.again_said).sign_size(14.0).turns(self.busy).enabled(!self.busy);
         let again = again.build(look, self.again).key("again");
-        let again = if self.busy { again.looping(LoopSpec::rotation(1.0)) } else { again };
         let page = button(&icons::MAXIMIZE_2, self.page_said).sign_size(14.0);
         let tools = row()
             .key("tools")

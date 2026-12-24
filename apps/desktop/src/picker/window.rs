@@ -170,7 +170,7 @@ pub fn model_field(
         .label(format!("{label}: {said}"))
         .expanded(open)
         .focusable(true)
-        .focus_ring(2.0, 0.0, look.focus)
+        .focus_ring(1.0, -1.0, look.theme.calm.ring)
         .children(sign)
         .child(text(said.to_owned()).key("model").font(font::UI).color(t.foreground).truncate().shrink())
         .on_press(
@@ -178,7 +178,7 @@ pub fn model_field(
                 if open { app.close_picker() } else { app.pick_for(wish, tx) }
             },
         );
-    let face = if open { face } else { face.hover(t.accent) };
+    let face = if open { face } else { face.hover_fill(look.theme.calm.held) };
     let mut popover = Popover::new(format!("{key}-models"))
         .trigger(face)
         .label(texts.choose_model)

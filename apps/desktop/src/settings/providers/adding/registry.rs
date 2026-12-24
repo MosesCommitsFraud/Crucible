@@ -128,7 +128,6 @@ fn search(app: &App, draft: &Draft, look: &Look) -> El {
         .pl(9.0)
         .pr(4.0)
         .center_y()
-        .focus_within_ring(3.0, 0.0, t.ring.alpha(t.ring.a * 0.24))
         .child(sign)
         .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(edit));
     let edit = if free { edit } else { edit.opacity(0.64).inert() };

@@ -61,7 +61,10 @@ impl Seconds<'_> {
             if next == now {
                 return button.opacity(0.5);
             }
-            button.hover(t.accent).cursor(Cursor::Pointer).on_press(move |app: &mut App| set(app, next))
+            button
+                .hover_fill(look.theme.calm.rest)
+                .cursor(Cursor::Pointer)
+                .on_press(move |app: &mut App| set(app, next))
         };
         // The next one that the step leads to, whatever was typed before.
         let less = now.saturating_sub(1) / self.step * self.step;
@@ -70,7 +73,6 @@ impl Seconds<'_> {
             .key("field")
             .size(WIDE, HIGH)
             .justify_between()
-            .focus_within_ring(2.0, 0.0, look.focus)
             .focus_within_ring_except("less")
             .focus_within_ring_except("more")
             .child(step("less", &icons::MINUS, texts.later_less, less))

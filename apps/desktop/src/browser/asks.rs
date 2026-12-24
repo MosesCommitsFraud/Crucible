@@ -5,12 +5,12 @@ use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crucible_kit::{Button, Kind, Look, Size, Texts};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, Texts};
 use crucible_proto::{
     Asking, Blob, BrowserAnswer, BrowserAsk, BrowserDownload, BrowserInput, GivenFile, ThreadId,
 };
 use crucible_theme::{font, size};
-use rune::{Color, El, FileDialogOptions, Shadow, TextEdit, Tx, col, el, row, text};
+use rune::{El, FileDialogOptions, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Menu, MenuItem, Placement, TextInput};
 
 use super::pointer::CLEAR;
@@ -283,6 +283,7 @@ fn field(browsing: &Browsing, key: &'static str, name: &str, hint: &str, look: &
         })
         .on_submit(|app: &mut App, _| app.accept_page())
         .build(&look.theme.kit)
+        .sunk_line(look)
         .key(key)
 }
 
@@ -309,15 +310,8 @@ pub(super) fn shown(
 ) -> El {
     const INSET: f32 = 8.0;
     let t = &look.theme.t;
-    let shade = |y: f32, blur: f32, spread: f32| Shadow {
-        y,
-        blur,
-        spread,
-        color: Color::BLACK.alpha(0.1),
-        ..Shadow::default()
-    };
     let said = text(said).key("said").font(font::UI).color(t.foreground).wrap().wrap_anywhere().w_full();
-    col()
+    let card = col()
         .key("browser-asks")
         .role("dialog")
         .label(name.to_owned())
@@ -325,11 +319,9 @@ pub(super) fn shown(
         .w((browsing.place_wide() - 2.0 * INSET).max(0.0))
         .padding(12.0)
         .gap(8.0)
-        .radius(size::CONTROL_RADIUS)
+        .radius(size::POPUP_RADIUS)
         .fill(t.background)
         .border(1.0, t.border)
-        .box_shadow(shade(10.0, 15.0, -3.0))
-        .box_shadow(shade(4.0, 6.0, -4.0))
         .child(said)
         .children(fields)
         .child(
@@ -339,7 +331,8 @@ pub(super) fn shown(
                 .gap(8.0)
                 .justify_end()
                 .children(acts.into_iter().map(|(key, act)| act.key(key))),
-        )
+        );
+    look.theme.kit.elevate(card, &look.theme.kit.elevation.floating)
 }
 
 /// The options of a menu of the page, where that menu is.

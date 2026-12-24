@@ -147,8 +147,8 @@ fn line(key: &str, look: &Look) -> El {
         .px(8.0)
         .gap(8.0)
         .center_y()
-        .radius(size::SMALL_RADIUS)
-        .hover(look.theme.t.accent)
+        .radius(size::CONTROL_RADIUS)
+        .hover_fill(look.theme.calm.rest)
         .cursor(Cursor::Pointer)
 }
 

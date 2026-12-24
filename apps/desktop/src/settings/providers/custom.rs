@@ -1,6 +1,6 @@
 //! Models that the agent does not name itself: the field that adds one, and what can be changed about it.
 
-use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_proto::{Account, Extra, Model, Offer};
 use crucible_theme::{font, icons};
 use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Tx, col, row, text};
@@ -26,7 +26,7 @@ fn field(
 fn framed(look: &Look, field: TextInput) -> El {
     let mut kit = look.theme.kit.clone();
     kit.c.text_faint = look.theme.t.placeholder;
-    field.build(&kit).h(28.0).fill(ground(look)).border(1.0, look.theme.t.input)
+    field.build(&kit).sunk_line(look)
 }
 
 fn small(look: &Look, said: impl Into<String>) -> El {

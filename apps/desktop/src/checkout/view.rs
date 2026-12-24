@@ -1,6 +1,6 @@
 //! The dialog for it. Its looks are those of T3 Code, see THIRD_PARTY_NOTICES.md.
 
-use crucible_kit::{Button, Kind, Look, Size, ground, working};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, working};
 use crucible_proto::{HostKind, ProjectId, Pull, PullState};
 use crucible_theme::{font, icons, size};
 use rune::{Color, El, KeyEvent, LiveRegion, Tx, col, icon, row, text};
@@ -46,9 +46,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .build(&look.theme.kit)
         .key(FIELD)
         .w_full()
-        .h(32.0)
-        .fill(ground(look))
-        .border(1.0, t.input);
+        .sunk_line(look);
     let label = text(texts.pull_request).key("label").font(font::SMALL_MEDIUM).color(t.foreground);
     let known = open.known(texts);
     let waits = matches!(known, Known::Waits) && open.failed.is_none();

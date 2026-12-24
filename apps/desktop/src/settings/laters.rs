@@ -1,6 +1,6 @@
 //! The times a thread can be put off to, as the user sets them: how long from then on, or a day and a time.
 
-use crucible_kit::{Button, Kind, Look, Size, Texts, ground, well};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, Texts, well};
 use crucible_proto::{Day, Defaults, Later, Time};
 use crucible_theme::{font, icons};
 use rune::{El, col, icon, row, text};
@@ -321,7 +321,6 @@ fn lasting(app: &App, at: usize, minutes: u32, look: &Look, layer: &mut Vec<El>)
         .size(FIELD, HEIGHT)
         .px(5.0)
         .justify_between()
-        .focus_within_ring(2.0, 0.0, look.focus)
         .focus_within_ring_except("less")
         .focus_within_ring_except("more")
         .child(step("less", &icons::MINUS, texts.later_less, amount.saturating_sub(1).max(1)))
@@ -363,8 +362,7 @@ fn clock(line: &Line, look: &Look) -> El {
             });
         })
         .build(&look.theme.kit)
-        .fill(ground(look))
-        .border(1.0, t.input);
+        .sunk(look);
     let sign = icon(&icons::CLOCK, 14.0).color(t.foreground).a11y_hidden();
     let sign = row().key("sign").absolute(FIELD - 28.0, 0.0).h(HEIGHT).center_y().inert().child(sign);
     row().key("clock").child(field).child(sign)

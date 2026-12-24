@@ -88,7 +88,6 @@ texts! {
     action_command: "Befehl", "Command";
     new_action: "Aktion hinzufügen", "Add Action";
     edit_action: "Aktion bearbeiten", "Edit Action";
-    action_detail: "Aktionen sind projektbezogene Befehle, die du über die Details des Threads oder mit einem Tastenkürzel ausführst.", "Actions are project-scoped commands you can run from the thread details or keybindings.";
     save_action: "Aktion speichern", "Save action";
     delete_action: "Aktion löschen", "Delete action";
     delete_action_named: "Aktion „{}“ löschen?", "Delete action \"{}\"?";
@@ -403,7 +402,7 @@ texts! {
     indefinitely: "Unbegrenzt", "Indefinitely";
     custom: "Benutzerdefiniert…", "Custom…";
     custom_snooze: "Benutzerdefiniert zurückstellen", "Custom snooze";
-    edit_snooze_options: "Optionen zum Zurückstellen bearbeiten", "Edit snooze options";
+    edit_snooze_options: "Optionen bearbeiten", "Edit snooze options";
     custom_snooze_detail: "Wähle, wann zurückgestellte Threads in deinen Posteingang zurückkehren.", "Choose when snoozed threads return to your inbox.";
     snooze_kind: "Art der Planung", "Schedule type";
     date_and_time: "Datum und Uhrzeit", "Date and time";

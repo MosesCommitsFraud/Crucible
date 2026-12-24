@@ -1,7 +1,7 @@
 //! What stands below a message about the keys that wait: each by its name, with a card about it, and the button that
 //! has all of them kept.
 
-use crucible_kit::{Button, KeepsFocus, Kind, Look, Size};
+use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, Sunk};
 use crucible_theme::{font, icons, size};
 use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Placement, Popover, TextInput};
@@ -99,6 +99,7 @@ fn details(app: &App, key: &PastedKey, card: &Card, look: &Look, twice: bool) ->
         .on_edit(|app: &mut App| &mut app.pasted.card.as_mut().expect("its field is shown").name)
         .on_submit(|app: &mut App, _| app.rename_key())
         .build(&look.theme.kit)
+        .sunk_line(look)
         .key(NAME)
         .h(size::STEP)
         .grow(1.0)

@@ -1,6 +1,6 @@
 //! The question where a project goes and what goes with it. Its looks are those of T3 Code, see THIRD_PARTY_NOTICES.md.
 
-use crucible_kit::{Button, Kind, Look, Segments, Size, Texts, ground};
+use crucible_kit::{Button, Kind, Look, Segments, Size, Sunk, Texts};
 use crucible_proto::IgnoredFile;
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, ScrollSpec, TextStyle, col, el, icon, row, text};
@@ -77,9 +77,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .build(&look.theme.kit)
         .key(FOLDER)
         .w_full()
-        .h(32.0)
-        .fill(ground(look))
-        .border(1.0, t.input);
+        .sunk_line(look);
     let folder = col()
         .key("folder")
         .w_full()
@@ -246,9 +244,7 @@ fn files(placing: &Placing, look: &Look) -> El {
             .build(&look.theme.kit)
             .key("words")
             .w_full()
-            .h(28.0)
-            .fill(ground(look))
-            .border(1.0, t.input)
+            .sunk_line(look)
     });
     let searched = !placing.words.text.trim().is_empty();
     let list = match &shown {

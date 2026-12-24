@@ -1,6 +1,6 @@
 //! A colour of the theme that is being changed: what it is called, a dot that opens a picker, and its code.
 
-use crucible_kit::Look;
+use crucible_kit::{Look, Sunk};
 use crucible_theme::{Role, Tone, font, size};
 use rune::{Color, Cursor, El, Shadow, TextStyle, Tx, col, el, row, text};
 use rune_kit::headless::{ColorPicker, ColorPickerLabel};
@@ -69,6 +69,7 @@ pub fn line(draft: &Draft, role: Role, look: &Look, layer: &mut Vec<El>) -> El {
         })
         .height(30.0)
         .build(&low(look, 9.0, size::SMALL_RADIUS))
+        .sunk_line(look)
         .key("code");
     let (does, help) =
         if chosen { (texts.hide_uses, texts.hide_uses_why) } else { (texts.show_uses, texts.show_uses_why) };

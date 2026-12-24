@@ -1,6 +1,6 @@
 //! For which projects the settings on a page are: for all of them, or for one that does something differently.
 
-use crucible_kit::{Button, Kind, Look, Size, well};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, well};
 use crucible_proto::{ProjectId, Start};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, FocusGroupAxis, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
@@ -92,36 +92,38 @@ pub fn face(name: &str, label: &str, picture: Option<El>, open: bool, look: &Loo
         .label(format!("{label}: {name}"))
         .expanded(open)
         .focusable(true)
-        .focus_ring(2.0, 0.0, look.focus)
+        .focus_ring(1.0, -1.0, look.theme.calm.ring)
         .children(picture.map(|it| it.mr(2.0)))
         .child(
-            text(name.to_owned()).key("name").font(font::UI_MEDIUM).color(t.foreground).truncate().shrink(),
+            text(name.to_owned()).key("name").font(font::LINE_MEDIUM).color(t.foreground).truncate().shrink(),
         )
         .child(arrow.a11y_hidden());
-    if open { face } else { face.hover(t.accent) }
+    let held = look.theme.calm.held;
+    if open { face.fill(held) } else { face.hover_fill(held) }
 }
 
 /// A line of the list that such a button opens.
 pub fn choice(name: &str, picture: Option<El>, on: bool, look: &Look) -> El {
-    let t = &look.theme.t;
+    let (t, calm) = (&look.theme.t, &look.theme.calm);
+    let near = if on { calm.held } else { calm.rest };
     let check = on.then(|| icon(&icons::CHECK, 14.0).color(t.foreground).a11y_hidden());
-    let said = text(name.to_owned()).font(font::UI).color(t.foreground).truncate();
+    let said = text(name.to_owned()).font(font::LINE).color(t.foreground).truncate();
     row()
         .w_full()
         .h(28.0)
         .px(8.0)
         .gap(8.0)
         .center_y()
-        .radius(4.0)
-        .fill(if on { t.accent } else { Color::TRANSPARENT })
-        .hover(t.accent)
+        .radius(size::CONTROL_RADIUS)
+        .fill(if on { calm.rest } else { Color::TRANSPARENT })
+        .hover_fill(near)
         .cursor(Cursor::Pointer)
         .role("menuitemradio")
         .label(name.to_owned())
         .checked(on)
         .focusable(true)
         .no_focus_ring()
-        .focus_highlight(t.accent)
+        .focus_highlight(near)
         .children(picture)
         .child(row().grow(1.0).min_w(0.0).child(said))
         .children(check)
@@ -187,6 +189,7 @@ pub fn whole(app: &App, look: &Look, on: El, layer: &mut Vec<El>) -> El {
                 .width(None)
                 .on_edit(|app: &mut App| &mut app.scope_search)
                 .build(&look.theme.kit)
+                .sunk_line(look)
                 .key(SEARCH)
         });
         let list = col()

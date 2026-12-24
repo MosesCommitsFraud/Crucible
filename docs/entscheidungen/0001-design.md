@@ -121,6 +121,7 @@ Rune bietet dafür `WindowBackdrop`, `SystemMaterial` und die Abfrage der reduzi
 | Abstand zwischen Seitenleiste und Karte | 0 px, die Leiste hat innen 8 px | abgeleitet |
 | Rundung der Karte | 10 px | entschieden |
 | Rundung von Knöpfen, Listenzeilen und Feldern | 8 px | entschieden |
+| Rundung von Menüs, Auswahllisten und Meldungen | 12 px, siehe [0017](0017-ruhige-bedienelemente.md) | abgeleitet |
 | Seitenleiste offen | 260 px | entschieden |
 | Seitenleiste eingeklappt | 52 px | entschieden |
 | Rundung von Codeblöcken, Diffs und Befehlen | 8 px | abgeleitet |
@@ -128,7 +129,7 @@ Rune bietet dafür `WindowBackdrop`, `SystemMaterial` und die Abfrage der reduzi
 | Rundung von Code im Text | 4 px | abgeleitet |
 | Trennlinie in der Karte | 1 px | abgeleitet |
 | Kopfzeile in der Karte | 44 px | abgeleitet |
-| Knopf | 30 px hoch, 14 px Innenabstand | abgeleitet |
+| Knopf und Feld | 28 px hoch, 10 px Innenabstand, siehe [0017](0017-ruhige-bedienelemente.md) | abgeleitet |
 | Fläche in der Symbolleiste | 36 × 36 px | abgeleitet |
 | Abstände | 4, 8, 12, 16, 24 px | abgeleitet |
 

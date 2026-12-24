@@ -2,7 +2,7 @@
 
 pub mod overrides;
 
-use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_proto::{HostAccount, HostSeen};
 use crucible_theme::{font, icons, size};
 use rune::{El, Tx, col, row, text};
@@ -90,7 +90,7 @@ fn wrong(app: &App, form: &Form, look: &Look) -> Option<El> {
 
 /// A field with the measures of this page. It may not be changed while it is on its way.
 fn field(look: &Look, input: TextInput, busy: bool) -> El {
-    let field = input.build(&look.theme.kit).h(28.0).fill(ground(look)).border(1.0, look.theme.t.input);
+    let field = input.build(&look.theme.kit).sunk_line(look);
     if busy { field.inert() } else { field }
 }
 

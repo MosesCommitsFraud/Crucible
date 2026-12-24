@@ -3,7 +3,7 @@
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{Issue, IssueAct, IssueDetail, LinkKey, PullFacet};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, LoopSpec, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, Tx, col, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, Placement};
 
 use super::SIDE;
@@ -86,8 +86,7 @@ fn crumbs(
     let key = project.map(|project| LinkKey { project, issue: true, number: issue.number });
     let busy = app.issues.refreshing;
     let again = Button::sign(&icons::REFRESH, texts.refresh_issue).kind(Kind::Ghost).size(Size::Xs);
-    let again = again.sign_size(14.0).enabled(!busy).build(look, App::refresh_issue).key("again");
-    let again = if busy { again.looping(LoopSpec::rotation(1.0)) } else { again };
+    let again = again.sign_size(14.0).turns(busy).enabled(!busy).build(look, App::refresh_issue).key("again");
     row()
         .key("crumbs")
         .w_full()

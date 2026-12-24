@@ -99,7 +99,7 @@ pub const BELOW_BAR: &str = "below-bar";
 /// The theme of a window and the colour around what has the keyboard, with what the system asks of every program.
 /// `contrast` stands in for a contrast theme of the system.
 pub fn dressed<S>(
-    cx: &Cx<S>,
+    cx: &mut Cx<S>,
     (tokens, dark): (&Tokens, bool),
     contrast: Option<SystemContrast>,
     wishes: Wishes,
@@ -112,7 +112,10 @@ pub fn dressed<S>(
         Some(asks) => Theme::forced(asks, wishes),
         None => build(tokens, dark, wishes),
     };
-    (theme, asked.map_or(cx.focus_color(), |it| it.highlight))
+    // Whatever brings no ring of its own has the same one.
+    let focus = theme.calm.keys;
+    cx.focus_ring(2.0, 1.0, focus);
+    (theme, focus)
 }
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {

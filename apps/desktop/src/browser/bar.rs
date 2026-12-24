@@ -3,9 +3,7 @@
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, Tone, badge, icon_button};
 use crucible_proto::{BrowserInput, BrowserPage, BrowserSaid};
 use crucible_theme::{font, icons, size};
-use rune::{
-    Color, Cursor, Curve, Easing, El, Icon, Key, KeyEvent, LoopSpec, Shadow, Tx, col, el, icon, row, text,
-};
+use rune::{Color, Cursor, Curve, Easing, El, Icon, Key, KeyEvent, Shadow, Tx, col, el, icon, row, text};
 use rune_kit::{Menu, MenuEntry, MenuItem, Placement, TextInput};
 
 use super::{ADDRESS, Live, View, taken};
@@ -41,13 +39,7 @@ pub(super) fn bar(app: &App, live: &Live, shown: bool, look: &Look, layer: &mut 
     } else {
         (texts.browser_reload, BrowserInput::Reload)
     };
-    let reload = sign(&icons::REFRESH, name).enabled(shown);
-    let reload = if page.loading {
-        let turning = icon(&icons::REFRESH, 14.0).color(t.muted_foreground).looping(LoopSpec::rotation(1.0));
-        Button::sign(&icons::REFRESH, name).size(Size::Xs).enabled(shown).before(turning.a11y_hidden())
-    } else {
-        reload
-    };
+    let reload = sign(&icons::REFRESH, name).turns(page.loading).enabled(shown);
     let reload = reload.build(look, send(input)).key("reload");
     let steps = row().key("steps").gap(2.0).center_y().child(back).child(forward).child(reload);
     let row = row()

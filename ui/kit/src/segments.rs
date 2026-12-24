@@ -58,7 +58,7 @@ impl<'a> Segments<'a> {
             let face = match self.signs.get(at) {
                 Some(sign) => icon(sign, 14.0).color(ink.alpha(0.8 * ink.a)).a11y_hidden(),
                 None => {
-                    let font = if quiet { font::SMALL_MEDIUM } else { font::UI_MEDIUM };
+                    let font = if quiet { font::SMALL_MEDIUM } else { font::LINE_MEDIUM };
                     text((*name).to_owned()).font(font).color(ink)
                 }
             };

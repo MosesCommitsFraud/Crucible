@@ -14,7 +14,7 @@ use crate::emblem;
 const FIGURE: TextStyle = font::even(TextStyle::new(24.0, 500.0).lh(30.0));
 const LINE: TextStyle = font::even(font::LINE);
 /// The columns of a line behind its bar.
-const PART: f32 = 40.0;
+const PART: f32 = 50.0;
 const COST: f32 = 96.0;
 const TOKENS: f32 = 76.0;
 /// What stands for every agent together, which no agent is called.
@@ -133,7 +133,10 @@ pub fn stats(app: &App, used: &[Used], look: &Look) -> El {
     let cost = pick("cost", Measure::Cost, money(total.cost, texts), texts.cost, cost);
     let tokens = count(total.tokens(), texts);
     let tokens = pick("tokens", Measure::Tokens, tokens, texts.tokens, texts.tokens.to_owned());
-    let saved = figure(saved(&total, texts), texts.cache_savings.to_owned(), true);
+    let saved = saved(&total, texts).map(|it| {
+        let saved = figure(it, texts.cache_savings.to_owned(), true);
+        row().key("saved").py(2.0).items_end().gap(7.0).children(saved)
+    });
     row()
         .key("stats")
         .w_full()
@@ -142,7 +145,7 @@ pub fn stats(app: &App, used: &[Used], look: &Look) -> El {
         .items_end()
         .child(row().key("costs").items_end().gap(2.0).child(cost).children(without))
         .child(tokens)
-        .child(row().key("saved").py(2.0).items_end().gap(7.0).children(saved))
+        .children(saved)
 }
 
 /// The curves of the agents, over the hours or days of the period.
@@ -256,13 +259,13 @@ fn parts(sum: &Sum, own: &[Used], look: &Look, room: f32) -> El {
 }
 
 /// What the cache saved, as far as the prices are known.
-fn saved(sum: &Sum, texts: &Texts) -> String {
+/// `None` where nothing is known about it.
+fn saved(sum: &Sum, texts: &Texts) -> Option<String> {
     let amount = money(sum.kinds.saved.max(0.0), texts);
     match (sum.saved_known, sum.saved_unknown) {
-        (true, true) => texts.partial_amount.replacen("{}", &amount, 1),
-        (false, true) => texts.savings_unknown.to_owned(),
-        _ if sum.turns == 0 => texts.savings_unknown.to_owned(),
-        _ => amount,
+        (true, true) => Some(texts.partial_amount.replacen("{}", &amount, 1)),
+        (false, true) => None,
+        _ => Some(amount).filter(|_| sum.turns > 0),
     }
 }
 

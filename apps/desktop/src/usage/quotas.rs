@@ -89,5 +89,5 @@ pub fn notes(app: &App, look: &Look) -> Option<El> {
     let said: Vec<_> = said.collect();
     let note = (!said.is_empty())
         .then(|| alert(look, Tone::Warning, &icons::TRIANGLE_ALERT, &said.join("\n"), "", []));
-    note.map(|it| it.key("quota-notes"))
+    note.map(|it| it.key("quota-notes").mt(8.0))
 }

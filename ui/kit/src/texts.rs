@@ -2912,7 +2912,6 @@ texts! {
     tokens_output: "Ausgabe", "Output";
     tokens_thinking: "Nachdenken", "Thinking";
     tokens_other_output: "Übrige Ausgabe", "Other output";
-    savings_unknown: "Nicht bekannt", "Unavailable";
     partial_amount: "{} (teilweise)", "{} (partial)";
     limits: "Limits", "Limits";
     usage_by_effort: "Nutzung nach Aufwand", "Usage by effort";

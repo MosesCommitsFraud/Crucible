@@ -10,7 +10,7 @@ use rune_kit::TextInput;
 
 use super::facts::Facts;
 use super::layout::{Layout, Part};
-use super::{RING, menu, parts, state, unsent};
+use super::{RING, entry, menu, parts, state, unsent};
 use crate::app::App;
 use crate::overview::{self, Shelf};
 use crate::snooze;
@@ -34,12 +34,17 @@ pub fn high(app: &App) -> f32 {
     if app.settings.two_lines { size::THREAD } else { size::THREAD_LOW }
 }
 
-/// The surface of a row with all that a press on it does.
-fn surface(app: &App, thread: &Thread, facts: &Facts, face: El, look: &Look) -> El {
+/// The surface of a row with all that a press on it does. A `tinted` one shows by its ground that something in it was
+/// not sent.
+pub fn surface(app: &App, thread: &Thread, facts: &Facts, face: El, tinted: bool, look: &Look) -> El {
     let (t, id) = (&look.theme.t, thread.id);
     let open = app.open == Some(id);
     let marked = app.list.marks.has(id);
-    let said = state::describe(facts, look);
+    let mut said = state::describe(facts, look);
+    // A row that says no word for its state says more on its second line.
+    if !tinted {
+        said = format!("{said}, {}", entry::told(app, facts, look));
+    }
     let face = face.key(id.to_string()).w_full().radius(size::SMALL_ROW_RADIUS);
     // A press belongs to the field now.
     if app.list.renaming.as_ref().is_some_and(|it| it.0 == id) {
@@ -71,7 +76,7 @@ fn surface(app: &App, thread: &Thread, facts: &Facts, face: El, look: &Look) -> 
         .on_pressing_change(move |app: &mut App, pressing, tx: &mut Tx| app.rest_on(id, pressing, tx))
         .on_drop_files(move |app: &mut App, files, _| app.hand_files(id, files))
         .on_secondary_press(move |app: &mut App, at, _| app.list.menu = Some((id, at)));
-    let face = lit(face, facts, open, look);
+    let face = lit(face, facts, open, tinted, look);
     face.child(el().key(anchor(id)).absolute(0.0, 0.0).w_full().h_full())
 }
 
@@ -85,12 +90,12 @@ pub fn titled<'a>(thread: &'a Thread, look: &Look) -> &'a str {
 }
 
 /// The ground of a row, by whether its thread is open or chosen.
-pub fn lit(face: El, facts: &Facts, open: bool, look: &Look) -> El {
+pub fn lit(face: El, facts: &Facts, open: bool, tinted: bool, look: &Look) -> El {
     let t = &look.theme.t;
     let face = match (open, facts.lit) {
         (true, _) => face.fill(t.row_active),
         (false, true) => face.fill(t.row_selected),
-        (false, false) if facts.unsent => unsent::ground(face, look),
+        (false, false) if tinted && facts.unsent => unsent::ground(face, look),
         (false, false) => face.hover(t.row_hover),
     };
     // White on almost white needs an edge.
@@ -99,11 +104,11 @@ pub fn lit(face: El, facts: &Facts, open: bool, look: &Look) -> El {
     } else {
         face
     };
-    if parts::faint(facts) { face.group_opacity(0.7, 1.0) } else { face }
+    if tinted && parts::faint(facts) { face.group_opacity(0.7, 1.0) } else { face }
 }
 
 /// What a row shows at its right end, unless that stands elsewhere, and what takes its place under the pointer.
-fn end(app: &App, thread: &Thread, shown: Option<El>, look: &Look) -> El {
+pub fn end(app: &App, thread: &Thread, shown: Option<El>, look: &Look) -> El {
     let id = thread.id;
     let number = app.list.numbered.iter().position(|it| *it == id);
     if let Some(at) = number {
@@ -202,7 +207,7 @@ pub fn nested(app: &App, thread: &Thread, look: &Look) -> El {
     } else {
         face.h(size::THREAD_LOW).child(first.children(programs(&facts, layout, look)).child(end))
     };
-    surface(app, thread, &facts, face, look)
+    surface(app, thread, &facts, face, true, look)
 }
 
 /// Where a row has only one line, it still says that something runs, unless the user hid that.
@@ -215,7 +220,7 @@ pub fn card(app: &App, thread: &Thread, look: &Look) -> El {
     let facts = Facts::of(app, thread);
     let end = |shown| end(app, thread, shown, look);
     let face = parts::card(app, &facts, &app.list.layout, rename(app, thread, look), end, look);
-    surface(app, thread, &facts, face, look)
+    surface(app, thread, &facts, face, true, look)
 }
 
 /// One line for what was put away or found.
@@ -257,11 +262,11 @@ pub fn slim(app: &App, thread: &Thread, look: &Look) -> El {
         .children(thread.pinned.then(|| parts::pin(look)))
         .children(programs(&facts, &app.list.layout, look))
         .child(end(app, thread, Some(shown), look));
-    surface(app, thread, &facts, face, look)
+    surface(app, thread, &facts, face, true, look)
 }
 
 /// The field for another name, in the place of the title. The rest of the row stays as it was.
-fn rename(app: &App, thread: &Thread, look: &Look) -> Option<El> {
+pub fn rename(app: &App, thread: &Thread, look: &Look) -> Option<El> {
     let (_, title) = app.list.renaming.as_ref().filter(|it| it.0 == thread.id)?;
     let t = &look.theme.t;
     let field = TextInput::new(title)

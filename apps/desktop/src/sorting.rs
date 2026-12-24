@@ -1,8 +1,9 @@
 //! Projects and threads are put in order by dragging them in the sidebar.
 //!
 //! Threads go by their last work unless they are pinned. So dragging one between pinned threads pins it there, and
-//! dragging it onto another thread or the heading of its project lets go of it. It is pinned within its project, so
-//! only the threads there take it. Where nothing is pinned yet, a line above them takes the first one. On the folder of another project it is asked to move there.
+//! dragging it onto another thread or the heading of its project lets go of it. In the folder of a project it is
+//! pinned there, so only the threads of that take it. Where nothing is pinned yet, a line above them takes the first
+//! one. On the folder of another project it is asked to move there.
 
 use crucible_kit::Look;
 use crucible_proto::{ProjectId, Thread, ThreadId};
@@ -62,7 +63,7 @@ impl App {
             (Row::Thread(moved), Row::Thread(target)) if moved != target => {
                 let (Some(moved), Some(target)) = (thread(moved), thread(target)) else { return false };
                 let near = match (moved.project, target.project) {
-                    _ if overview::grouping(self) == Grouping::Flat => true,
+                    _ if overview::grouping(self) == Grouping::State => true,
                     (Some(one), Some(other)) => self.is_same(one, other),
                     (one, other) => one == other,
                 };

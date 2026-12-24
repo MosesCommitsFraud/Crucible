@@ -192,7 +192,7 @@ fn helpers(facts: &Facts, look: &Look) -> Option<El> {
     (facts.helpers > 0).then(|| helpers.child(small(&facts.helpers.to_string(), look)))
 }
 
-fn pull(facts: &Facts, look: &Look) -> Option<El> {
+pub fn pull(facts: &Facts, look: &Look) -> Option<El> {
     let (number, state, checks) = facts.pull?;
     let (glyph, color, _, label) = pull::signs_of(number, state, checks, look);
     let badge = badge("pull", glyph, color, &number.to_string()).label(label);
@@ -203,7 +203,7 @@ fn pull(facts: &Facts, look: &Look) -> Option<El> {
 }
 
 /// The one it is linked to, or how many there are. As long as one is open, they look like it.
-fn issues(facts: &Facts, look: &Look) -> Option<El> {
+pub fn issues(facts: &Facts, look: &Look) -> Option<El> {
     let (first, texts) = (facts.issues.first()?, look.texts);
     let open = facts.issues.iter().find(|it| !it.closed);
     let dropped = || facts.issues.iter().find(|it| it.not_planned || it.duplicate);

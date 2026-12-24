@@ -84,7 +84,7 @@ fn row_of(app: &App, at: usize, facts: &Facts, look: &Look) -> El {
         .role("button")
         .label(facts.title.to_owned())
         .on_press(choose);
-    col().w_full().py(2.0).child(line::lit(face, facts, facts.lit, look))
+    col().w_full().py(2.0).child(line::lit(face, facts, facts.lit, true, look))
 }
 
 /// The samples stay in the middle, so they get wider by twice as much as the pointer goes.

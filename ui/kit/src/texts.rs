@@ -284,6 +284,10 @@ texts! {
     rests: "Ruht", "Idle";
     unread: "Fertig, noch nicht gelesen", "Done, not read yet";
     in_work: "In Arbeit", "Working";
+    idle: "Ruhend", "Idle";
+    drafts: "Entwürfe", "Drafts";
+    more_notices: "Weitere Hinweise zeigen", "Show more notices";
+    fewer_notices: "Weniger Hinweise zeigen", "Show fewer notices";
     rail: "Projektleiste", "Project bar";
     rail_detail: "Zeigt die Projekte links in einer eigenen Leiste. Daneben stehen nur die Threads des gewählten Projekts.", "Shows the projects in a bar of their own at the left. Beside it are only the threads of the chosen one.";
     ways_shown: "Navigationseinträge", "Navigation entries";

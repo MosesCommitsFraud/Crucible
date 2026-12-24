@@ -46,6 +46,7 @@ mod lists;
 mod long;
 mod lost;
 mod named;
+mod needs;
 mod notices;
 mod panel;
 mod panes;
@@ -2105,13 +2106,15 @@ fn a_thread_has_one_state() {
     assert_eq!(status("Kontaktformular"), Status::Failed);
     assert!(matches!(status("Startseite"), Status::Working(_)));
     assert!(matches!(status("Abhängigkeiten"), Status::Idle(_)));
-    // Without what is pinned, only what the user can go on with stands in the list, what works on its own is folded away.
-    let (waiting, working) = overview::inbox(&app);
+    // What asks for the user, what works on its own, and the rest, all without what is pinned.
+    let [_, (_, waiting), (_, working), (_, idle)] = overview::sections(&app);
     let titles = |it: Vec<&Thread>| {
         it.into_iter().map(|it| it.title.split(' ').next().unwrap().to_owned()).collect::<Vec<_>>()
     };
-    assert_eq!(titles(waiting), ["Seitenleiste", "Abhängigkeiten", "Kontaktformular"]);
+    // The last one has news.
+    assert_eq!(titles(waiting), ["Kontaktformular", "Seitenleiste"]);
     assert_eq!(titles(working), ["Startseite"]);
+    assert_eq!(titles(idle), ["Abhängigkeiten"]);
 }
 
 #[test]
@@ -2373,8 +2376,8 @@ fn threads_are_shown_in_one_list_from_the_palette() {
         window.settle();
     };
     choose(&mut window, texts().boring_off);
-    assert_eq!(window.rt.state.list.grouping, Grouping::Flat);
-    assert!(has(&window, "/threads/inbox/rows") && has(&window, "/working/heading"));
+    assert_eq!(window.rt.state.list.grouping, Grouping::State);
+    assert!(has(&window, "/needs/rows") && has(&window, "/working/heading"));
     choose(&mut window, texts().boring_on);
     assert_eq!(window.rt.state.list.grouping, Grouping::Project);
 
@@ -2887,7 +2890,7 @@ fn what_was_typed_is_there_again_after_a_restart() {
     window.rt.state.open(thread);
     *window.rt.state.draft_mut() = TextEdit::new("for this one");
     window.rt.state.list.closed.insert(project);
-    window.rt.state.list.grouping = Grouping::Flat;
+    window.rt.state.list.grouping = Grouping::State;
     window.rt.state.list.only.projects = vec![project];
     window.rt.state.sidebar = false;
     window.rt.state.list.edge.wide = Some(300.0);
@@ -2905,7 +2908,7 @@ fn what_was_typed_is_there_again_after_a_restart() {
     let mut window = remembering();
     assert_eq!(window.rt.state.kept_unsent()[0].text, "for a new thread");
     assert!(window.rt.state.list.closed.contains(&project));
-    assert_eq!(window.rt.state.list.grouping, Grouping::Flat);
+    assert_eq!(window.rt.state.list.grouping, Grouping::State);
     // The scene makes its projects anew, so this one is no place to be in any more.
     assert_eq!(window.rt.state.list.only.projects, [project]);
     assert_eq!(window.rt.state.place(), None);
@@ -3721,7 +3724,7 @@ fn settings_take_effect_at_once_and_are_kept() {
         }
     );
     assert!(settings.dark(false));
-    assert_eq!(window.rt.state.list.grouping, Grouping::Flat);
+    assert_eq!(window.rt.state.list.grouping, Grouping::State);
 
     // What lies on top closes first.
     window.command('k');
@@ -3745,7 +3748,7 @@ fn settings_take_effect_at_once_and_are_kept() {
     let mut next = App::new();
     next.remember(dir.path()).unwrap();
     assert_eq!(next.settings, window.rt.state.settings);
-    assert_eq!(next.list.grouping, Grouping::Flat);
+    assert_eq!(next.list.grouping, Grouping::State);
 }
 
 #[test]
@@ -4917,7 +4920,7 @@ fn what_was_said_is_found_and_shown_where_it_was() {
         say(&mut window, "say something else");
         assert_ne!(window.rt.state.open, Some(first));
 
-        window.click("/search/text/sidebar-search");
+        window.click("/tools/search/open");
         window.settle();
         window.press(Key::Text("needle".into()));
         let hit = |it: &ElementInfo| it.path.contains("/said-") && it.path.ends_with("/said");
@@ -4935,6 +4938,8 @@ fn what_was_said_is_found_and_shown_where_it_was() {
 
         // What was looked for is offered again, until it is forgotten.
         assert_eq!(window.rt.state.list.searched, ["needle"]);
+        window.click("/tools/search/open");
+        window.settle();
         window.click("/searches-trigger");
         window.settle();
         window.press(Key::Down);

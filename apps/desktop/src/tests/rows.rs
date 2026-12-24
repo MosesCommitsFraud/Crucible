@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::deleting::{Deleting, Doom};
-use crate::overview::Order;
+use crate::overview::{Order, Section};
 
 const HOUR: Time = 3_600_000;
 
@@ -461,19 +461,16 @@ fn projects_go_by_what_was_written_last_until_they_are_dragged() {
 }
 
 #[test]
-fn what_works_is_folded_away_where_the_list_has_no_folders() {
+fn a_part_of_the_list_shows_only_how_many_threads_it_has_once_it_is_folded() {
     let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("harbor-flat"));
     window.settle();
     let works = titled(&window.rt.state, "Dark mode").id;
     let row = format!("/working/rows/{works}");
     let shown = |window: &Window| window.rt.elements().iter().any(|it| !it.exiting && it.path.contains(&row));
-    assert!(!shown(&window));
+    assert!(shown(&window) && overview::listed(&window.rt.state).iter().any(|it| it.id == works));
     window.click("/working/heading");
     window.settle();
-    assert!(shown(&window));
-    window.click("/working/heading");
-    window.settle();
-    assert!(!shown(&window));
+    assert!(!shown(&window) && !overview::listed(&window.rt.state).iter().any(|it| it.id == works));
     // The open one stays in sight.
     window.rt.update(move |app, _| app.open(works));
     window.settle();
@@ -481,7 +478,8 @@ fn what_works_is_folded_away_where_the_list_has_no_folders() {
 
     window.rt.update(|app, _| app.settings.folds_working = false);
     window.settle();
-    assert!(!shown(&window) && overview::inbox(&window.rt.state).0.iter().any(|it| it.id == works));
+    let [.., (idle, threads)] = overview::sections(&window.rt.state);
+    assert!(!shown(&window) && idle == Section::Idle && threads.iter().any(|it| it.id == works));
 }
 
 #[test]

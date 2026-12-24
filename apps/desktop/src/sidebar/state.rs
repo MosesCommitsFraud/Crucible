@@ -104,7 +104,7 @@ pub fn dot(app: &App, threads: &[&Thread], look: &Look) -> Option<(Color, &'stat
 }
 
 /// Whether it still works is not known while its computer is away.
-fn away(facts: &Facts, look: &Look) -> Option<&'static str> {
+pub fn away(facts: &Facts, look: &Look) -> Option<&'static str> {
     let lost = facts.away.filter(|_| matches!(facts.status, Status::Working(_)))?;
     Some(if lost { look.texts.host_offline } else { look.texts.connects_again })
 }

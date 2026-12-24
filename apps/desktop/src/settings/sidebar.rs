@@ -30,7 +30,7 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         Some(texts.boring_sidebar_detail),
         &switch,
         (Some(folders.into()), None),
-        |app, at, _| app.list.grouping = if at == 1 { Grouping::Project } else { Grouping::Flat },
+        |app, at, _| app.list.grouping = if at == 1 { Grouping::Project } else { Grouping::State },
     );
     let two_lines = folders.then(|| {
         setting(

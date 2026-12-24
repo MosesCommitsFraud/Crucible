@@ -531,7 +531,7 @@ const OWN: &[Scene] = &[
     ("one-list", |app| {
         conversation(app, TurnState::Waiting);
         approval(app);
-        app.list.grouping = Grouping::Flat;
+        app.list.grouping = Grouping::State;
         app.list.snoozed = true;
         app.list.settled = true;
     }),

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::{App, Notice, Setup};
 use crate::attach::Attached;
 use crate::others::Thing;
-use crate::overview;
+use crate::overview::{self, Grouping, Section};
 
 /// What a new thread is to start with, as far as it was chosen.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -252,10 +252,21 @@ impl App {
         self.unsent.kept.iter().filter(|it| only.has_project(it.project) && !hidden(it.project)).collect()
     }
 
+    /// Those of them that have a row now. Where their part of the list is folded that is only the one in the field.
+    pub fn unfolded_unsent(&self) -> Vec<&Unsent> {
+        let mut drafts = self.listed_unsent();
+        if overview::grouping(self) == Grouping::State && self.list.folded.contains(&Section::Drafts) {
+            drafts.retain(|it| self.is_writing(it.id));
+        }
+        drafts
+    }
+
     /// All rows that can be gone to, from top to bottom.
     pub fn listed_rows(&self) -> Vec<ThreadId> {
-        let threads = overview::listed(self).into_iter().map(|it| it.id);
-        self.listed_unsent().into_iter().map(|it| it.id).chain(threads).collect()
+        let mut rows: Vec<_> = overview::listed(self).into_iter().map(|it| it.id).collect();
+        let at = overview::above_drafts(self);
+        rows.splice(at..at, self.unfolded_unsent().into_iter().map(|it| it.id));
+        rows
     }
 
     /// The row one is at.

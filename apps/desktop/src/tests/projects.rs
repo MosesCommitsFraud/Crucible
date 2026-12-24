@@ -246,7 +246,7 @@ fn a_list_limited_to_projects_says_why_it_is_empty() {
             app.state.threads.clear();
             app.open = None;
             // In folders every project has a line of its own.
-            app.list.grouping = crate::overview::Grouping::Flat;
+            app.list.grouping = crate::overview::Grouping::State;
             app.limit_to(only);
         }
     });

@@ -482,9 +482,23 @@ pub const SCENES: &[Scene] = &[
             app.open(open);
         }
     }),
+    // What there is to say at the foot of the list, and parts of it that are folded.
+    ("harbor-notices", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.go_in_rail(app.project());
+        app.daemon.version = Some("0.0.0".into());
+        app.storage.free = Some(6_000_000_000);
+        app.list.folded.insert(overview::Section::Working);
+    }),
+    ("harbor-search", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.go_in_rail(app.project());
+        app.list.searching = true;
+        app.list.searched = vec!["csv export".into()];
+    }),
     ("harbor-flat", |app| {
         show(app, "Sync offline edits on reconnect");
-        app.list.grouping = overview::Grouping::Flat;
+        app.list.grouping = overview::Grouping::State;
     }),
     ("harbor-output", |app| {
         show(app, "Sync offline edits on reconnect");
@@ -1198,6 +1212,11 @@ fn models(app: &mut App) {
     app.hidden.insert(("claude".into(), "opus 5".into()));
 }
 
+/// An id tells when it was made, and a row says since when it waits.
+fn asked(at: Time) -> RequestId {
+    format!("{at:012x}7000800000{:010x}", at % 9973).parse().expect("an id")
+}
+
 fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
     overview(app);
     models(app);
@@ -1256,7 +1275,7 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
                 items.push(item(Some(from), (!runs).then_some(from + took * 1000), kind));
             }
             requests.extend(said.asks.map(|kind| Request {
-                id: RequestId::new(),
+                id: asked(began + said.took),
                 thread: id,
                 turn: turn.id,
                 generation: 1,

@@ -8,7 +8,7 @@ use rune_kit::{MenuEntry, MenuItem};
 
 use super::button;
 use crate::app::App;
-use crate::overview::{Only, Shelf, shelf};
+use crate::overview::{self, Grouping, Only, Shelf, shelf};
 
 mod marked;
 mod project;
@@ -68,6 +68,10 @@ impl App {
     pub fn unfold(&mut self, id: ThreadId) {
         let Some(thread) = self.state.threads.get(&id) else { return };
         match shelf(self, thread) {
+            Shelf::Active if overview::grouping(self) == Grouping::State => {
+                let section = overview::section(self, thread);
+                self.list.folded.remove(&section);
+            }
             Shelf::Active => {
                 if let Some(project) = thread.project {
                     self.fold_project(project, false);

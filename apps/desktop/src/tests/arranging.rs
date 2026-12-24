@@ -1,6 +1,7 @@
 //! What the rows of threads show, and the dialog where the user says so.
 
 use super::*;
+use crate::overview::Section;
 use crate::sidebar::layout::{Line, Part};
 
 fn dialog() -> Window {
@@ -89,6 +90,14 @@ fn the_arrows_move_the_part_with_the_focus() {
 fn a_part_can_show_only_its_sign_and_all_rows_can_be_as_high() {
     let mut window = dialog();
     let open = window.rt.state.open.unwrap();
+    // Two lines that nobody arranged show what a thread waits for instead.
+    let shown = |window: &Window, end: &str| {
+        let elements = window.rt.elements();
+        elements.iter().any(|it| it.path.contains(&format!("/{open}/")) && it.path.ends_with(end))
+    };
+    assert!(shown(&window, "/detail/said") && !shown(&window, "/about/machine/name"));
+    window.rt.update(|app, _| app.list.layout.put((Part::PullRequest, 0), Line::Hidden, 0));
+    window.settle();
     assert!(has(&window, &format!("/{open}/about/machine/name")));
     window.click("/forms-environment-trigger");
     window.settle();
@@ -129,11 +138,13 @@ fn the_layout_is_kept_and_an_older_second_line_is_taken_over() {
 #[test]
 fn what_was_unfolded_in_the_list_is_so_after_a_restart() {
     let mut before = App::new();
-    (before.list.working, before.list.settled) = (true, true);
+    before.list.folded.insert(Section::Needs);
+    before.list.settled = true;
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("window.json"), serde_json::to_vec(&before.kept()).unwrap()).unwrap();
     let mut app = App::new();
-    assert!(!app.list.working);
+    assert!(app.list.folded.is_empty());
     app.remember(folder.path()).unwrap();
-    assert_eq!((app.list.working, app.list.settled, app.list.snoozed), (true, true, false));
+    assert_eq!(app.list.folded, before.list.folded);
+    assert_eq!((app.list.settled, app.list.snoozed), (true, false));
 }

@@ -117,8 +117,8 @@ fn looks(texts: &Texts) -> [Item; 3] {
 
 fn grouping(app: &App, texts: &Texts) -> Item {
     let (name, other) = match app.list.grouping {
-        Grouping::Project => (texts.boring_off, Grouping::Flat),
-        Grouping::Flat => (texts.boring_on, Grouping::Project),
+        Grouping::Project => (texts.boring_off, Grouping::State),
+        Grouping::State => (texts.boring_on, Grouping::Project),
     };
     let item = Item::act("group", &icons::FOLDER, name, move |app, _, _| {
         (app.sidebar, app.list.grouping) = (true, other);

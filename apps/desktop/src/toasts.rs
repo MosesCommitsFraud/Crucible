@@ -7,8 +7,7 @@ use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{ProjectId, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, El, Icon, Key, KeyEvent, LiveRegion, Shadow, Spring, TextStyle, Transition, Tx, col, el, icon,
-    row, text,
+    Color, El, Icon, Key, KeyEvent, LiveRegion, Spring, TextStyle, Transition, Tx, col, el, icon, row, text,
 };
 use rune_kit::headless::{ToastEntry, ToastEvent, ToastPage, ToastStack};
 
@@ -46,15 +45,18 @@ const STAYS_LONG: f64 = 8.0;
 const SHOWN: usize = 3;
 const WIDTH: f32 = 360.0;
 /// From the edge of the window.
-const INSET: f32 = 32.0;
+const INSET: f32 = 12.0;
 /// Between two of an open stack, and what one of a closed stack stands out.
 const APART: f32 = 12.0;
 /// What each one of a closed stack is smaller than the one in front of it.
 const SHRINKS: f32 = 0.1;
 const EDGE: f32 = 1.0;
-const PAD: [f32; 3] = [14.0, 12.0, 24.0];
-const TITLE: TextStyle = font::UI_MEDIUM;
-const ABOUT: TextStyle = font::UI;
+/// Before its sign, above and below, and behind what closes it.
+const PAD: [f32; 3] = [12.0, 10.0, 8.0];
+/// Between its parts.
+const GAP: f32 = 8.0;
+const TITLE: TextStyle = font::LINE_MEDIUM;
+const ABOUT: TextStyle = font::LINE;
 
 impl App {
     fn seconds(&self) -> f64 {
@@ -169,25 +171,26 @@ pub fn stack(app: &App, look: &Look, wide: f32, layer: &mut Vec<El>) {
     let beside = info::is_beside(app) && !app.beside() && app.page.is_none();
     let card = if beside { size::INFO + size::INFO_GAP } else { 0.0 };
     let mut toasts = Vec::with_capacity(SHOWN);
-    let (mut below, mut first) = (0.0, 0.0);
+    let (mut below, mut first) = (0.0, [0.0; 2]);
     for (at, entry) in entries.iter().rev().take(SHOWN).enumerate() {
         let (content, own) = content(entry, look, width);
         if at == 0 {
             first = own;
         }
         let deep = at as f32;
-        let (high, top, scale) = if open {
+        let (own, top, scale) = if open {
             (own, below, 1.0)
         } else {
             // It shrinks about its middle, and only its lower edge is to stand out.
             let shrinks = deep * SHRINKS;
-            (first, deep * APART + shrinks * first / 2.0, 1.0 - shrinks)
+            (first, deep * APART + shrinks * first[1] / 2.0, 1.0 - shrinks)
         };
-        below = if open { below + own + APART } else { first + deep * APART };
+        below = if open { below + own[1] + APART } else { first[1] + deep * APART };
         // Those behind the first say and do nothing until the stack opens.
         let behind = !open && at > 0;
         let content = content.opacity(if behind { 0.0 } else { 1.0 });
-        let toast = surface(entry.id, look, (width, high)).absolute(0.0, top).scale(scale).child(content);
+        let toast = surface(entry.id, look, own).absolute(width - own[0], top);
+        let toast = toast.scale(scale).child(content);
         toasts.push(if behind { toast.inert() } else { toast });
     }
     // The first one lies above the others.
@@ -207,35 +210,20 @@ pub fn stack(app: &App, look: &Look, wide: f32, layer: &mut Vec<El>) {
     );
 }
 
-fn surface(id: u64, look: &Look, (width, high): (f32, f32)) -> El {
-    let t = &look.theme.t;
-    let glass = look.theme.kit.metrics.popup_backdrop;
+fn surface(id: u64, look: &Look, [width, high]: [f32; 2]) -> El {
+    let (kit, t) = (&look.theme.kit, &look.theme.t);
+    let glass = kit.metrics.popup_backdrop;
     let (blur, share) = glass.map_or((0.0, 1.0), |it| (it.sigma, it.fill_alpha));
-    let below = |y: f32, blur: f32, spread: f32| Shadow {
-        y,
-        blur,
-        spread,
-        color: Color::BLACK.alpha(0.25),
-        ..Shadow::default()
-    };
-    let close = Button::sign(&icons::X, look.texts.dismiss_notice)
-        .kind(Kind::Glass)
-        .size(Size::Xs)
-        .sign_size(12.0)
-        .build(look, move |app: &mut App| app.close_toast(id))
-        .key("close")
-        .absolute(width - 18.0 - EDGE, -6.0);
     let there = Transition::offset(WIDTH + INSET, 0.0).combined(Transition::opacity());
-    el().key(format!("toast-{id}"))
+    let face = el()
+        .key(format!("toast-{id}"))
         .role("status")
         .live_region(LiveRegion::Polite)
         .size(width, high)
-        .radius(size::CONTROL_RADIUS)
+        .radius(size::POPUP_RADIUS)
         .fill(t.popover.alpha(t.popover.a * share))
         .backdrop_blur(blur)
         .border(EDGE, t.border)
-        .box_shadow(below(20.0, 25.0, -5.0))
-        .box_shadow(below(8.0, 10.0, -6.0))
         .transition(there)
         .on_key(move |app: &mut App, key: &KeyEvent, _: &mut Tx| {
             let closes = key.key == Key::Escape;
@@ -243,8 +231,8 @@ fn surface(id: u64, look: &Look, (width, high): (f32, f32)) -> El {
                 app.close_toast(id);
             }
             closes
-        })
-        .child(close)
+        });
+    kit.elevate(face, &kit.elevation.floating)
 }
 
 /// Where its button goes.
@@ -257,8 +245,8 @@ enum Leads {
     Again(Copying),
 }
 
-/// What one says, and how high it is with that.
-fn content(entry: &ToastEntry<Toast>, look: &Look, width: f32) -> (El, f32) {
+/// What one says, and how wide and how high it is with that.
+fn content(entry: &ToastEntry<Toast>, look: &Look, width: f32) -> (El, [f32; 2]) {
     let (texts, t) = (look.texts, &look.theme.t);
     let of = |tone: Tone| match tone {
         Tone::Good => (&icons::CIRCLE_CHECK, t.success),
@@ -305,11 +293,16 @@ fn content(entry: &ToastEntry<Toast>, look: &Look, width: f32) -> (El, f32) {
         }
     };
     let id = entry.id;
-    /// Around the words of the button.
+    /// Around the words of the button, and how wide the one that closes is.
     const BUTTON: f32 = 16.0 + 2.0;
-    let taken = leads
-        .as_ref()
-        .map_or(0.0, |it| rune::text::measure(it.0, &[], font::SMALL_MEDIUM, None).0.ceil() + BUTTON);
+    const CLOSE: f32 = 24.0;
+    let one_line = |it: &str, style: TextStyle| rune::text::measure(it, &[], style, None).0.ceil();
+    let taken = leads.as_ref().map_or(0.0, |it| GAP + one_line(it.0, font::LINE_MEDIUM) + BUTTON);
+    let [left, top, right] = PAD;
+    let around = 2.0 * EDGE + left + size::ICON + GAP + taken + GAP + CLOSE + right;
+    // Only that something went well is as wide as its words.
+    let short = name.is_empty() && leads.is_none() && ink == t.success;
+    let width = if short { width.min(around + one_line(&said, TITLE)) } else { width };
     let act = leads.map(|(words, leads)| {
         let open = move |app: &mut App, _: &mut Tx| {
             app.close_toast(id);
@@ -320,34 +313,30 @@ fn content(entry: &ToastEntry<Toast>, look: &Look, width: f32) -> (El, f32) {
                 Leads::Guide(project, number) => app.open_guide(project, number),
             }
         };
-        Button::new(words).kind(Kind::Main).size(Size::Xs).build(look, open).key("open")
+        // Neither button makes a single line higher than its words do.
+        Button::new(words).kind(Kind::Main).size(Size::Xs).build(look, open).key("open").my(-3.0)
     });
-    let [left, top, right] = PAD;
-    let words = width - 2.0 * EDGE - left - right - 6.0 - taken;
-    let lines =
-        |it: &str, style: TextStyle, room: f32| rune::text::measure(it, &[], style, Some(room)).1.ceil();
-    let about = if name.is_empty() { 0.0 } else { 2.0 + lines(&name, ABOUT, words) };
-    let high = lines(&said, TITLE, words - 24.0) + about;
-    let head = row()
-        .key("head")
-        .w_full()
-        .gap(8.0)
-        .child(row().h(20.0).center_y().child(icon(glyph, size::ICON).color(ink).a11y_hidden()))
-        .child(text(said).key("title").font(TITLE).color(t.foreground).wrap().shrink());
+    let close = Button::sign(&icons::X, texts.dismiss_notice).kind(Kind::GhostMuted).size(Size::Xs);
+    let close = close.build(look, move |app: &mut App| app.close_toast(id)).key("close").my(-3.0);
+    let words = width - around;
+    let lines = |it: &str, style: TextStyle| rune::text::measure(it, &[], style, Some(words)).1.ceil();
+    let below = if name.is_empty() { 0.0 } else { 2.0 + lines(&name, ABOUT) };
+    let high = lines(&said, TITLE) + below;
+    let sign = icon(glyph, size::ICON).color(ink).a11y_hidden();
+    let title = text(said).key("title").font(TITLE).color(t.foreground).wrap().wrap_anywhere();
     let about = (!name.is_empty())
         .then(|| text(name).key("about").font(ABOUT).color(t.muted_foreground).wrap().wrap_anywhere());
-    let said = col().key("said").w(words).gap(2.0).child(head).children(about);
     let content = row()
         .key("content")
-        .w_full()
-        .h_full()
+        .size(width - 2.0 * EDGE, high + 2.0 * top)
         .pl(left)
         .py(top)
         .pr(right)
-        .gap(6.0)
-        .center_y()
-        .justify_between()
-        .child(said)
-        .children(act);
-    (content, high + 2.0 * (top + EDGE))
+        .gap(GAP)
+        .items_start()
+        .child(row().key("sign").h(18.0).center_y().child(sign))
+        .child(col().key("said").w(words).gap(2.0).child(title).children(about))
+        .children(act)
+        .child(close);
+    (content, [width, high + 2.0 * (top + EDGE)])
 }

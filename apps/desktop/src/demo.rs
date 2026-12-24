@@ -294,6 +294,10 @@ const OWN: &[Scene] = &[
     }),
     ("toast", |app| toasts(app, &[Why::Permission])),
     ("toast-started", |app| toasts(app, &[Why::Started])),
+    ("toast-done", |app| {
+        conversation(app, TurnState::Finished);
+        app.say_done(app.texts(app.language.as_deref()).server_removed, "files");
+    }),
     ("toasts", |app| toasts(app, &[Why::Failed, Why::Limit, Why::Question, Why::Done])),
     ("quit-hint", |app| {
         conversation(app, TurnState::Finished);

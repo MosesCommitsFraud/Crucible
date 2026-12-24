@@ -8,7 +8,7 @@ use crucible_theme::{icons, size};
 use rune::{Color, Cursor, El, Icon, Tx, el, icon, row, spacer, text};
 
 use super::items::Item;
-use super::lines::{LABEL, NOTE, Part, bare, faint, folds, ink, small, small_waiting, title};
+use super::lines::{LABEL, NOTE, Part, bare, faint, folds, ink, quiet, small, small_waiting, title};
 use crate::app::App;
 use crate::settings::Page;
 use crate::storage::bytes;
@@ -214,17 +214,17 @@ pub fn context(app: &App, look: &Look) -> Option<El> {
 }
 
 fn compact(app: &App, look: &Look) -> Option<El> {
-    let (t, texts) = (&look.theme.t, look.texts);
+    let texts = look.texts;
     if !app.can_compact() {
         return None;
     }
-    let sign = icon(&icons::MINIMIZE_2, 14.0).color(t.muted_foreground).group_color(t.foreground);
+    let sign = quiet(&icons::MINIMIZE_2, look);
     let button = if app.compacts_later() {
         small_waiting(sign, texts.slash_compact, texts.once_done)
     } else {
         small(sign, texts.slash_compact, look).on_press(App::compact_now)
     };
-    Some(button.key("compact").fill(t.foreground.alpha(t.foreground.a * 0.06)))
+    Some(button.key("compact"))
 }
 
 /// The processors, the memory and the drive of the computer the thread works on.

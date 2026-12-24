@@ -49,9 +49,12 @@ pub fn scope(entry: &Entry) -> String {
 
 /// The faces of those who are to do it, one partly over the other.
 fn assignees(issue: &Issue, look: &Look) -> Option<El> {
+    let last = issue.assignees.len().min(3) - usize::from(!issue.assignees.is_empty());
     let ring = |(at, login): (usize, &String)| {
         let face = face(look, login, 16.0);
-        let face = row().size(18.0, 18.0).center().radius(9.0).fill(look.theme.t.background).child(face);
+        let face = row().size(18.0, 18.0).center().child(face);
+        // The next one lies over it, with some room around.
+        let face = if at < last { face.cutout_circle([21.0, 9.0], 8.5, 9.5) } else { face };
         face.key(format!("assignee-{login}")).ml(if at == 0 { 0.0 } else { -6.0 }).help(login.clone())
     };
     let faces = issue.assignees.iter().take(3).enumerate().map(ring);

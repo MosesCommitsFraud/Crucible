@@ -125,7 +125,7 @@ fn title(pull: &Pull, detail: Option<&PullDetail>, look: &Look) -> El {
     let edit = detail.is_some_and(|it| it.can.edit).then(|| {
         words::pencil(look, look.texts.edit_title, move |app: &mut App, tx: &mut Tx| {
             app.pulls.desk.write(Field::Title, &whole);
-            tx.focus_when_shown(words::TITLE, true);
+            tx.focus_when_shown(words::TITLE, tx.focus_visible());
         })
     });
     row()

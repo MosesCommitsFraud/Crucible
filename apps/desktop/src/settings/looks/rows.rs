@@ -155,7 +155,7 @@ impl App {
         };
         tx.announce(said, LiveRegion::Polite);
         if let Some(next) = if now.is_some() { Some(lanes::key(key)) } else { next } {
-            tx.focus_when_shown(next, true);
+            tx.focus_when_shown(next, tx.focus_visible());
         }
         true
     }

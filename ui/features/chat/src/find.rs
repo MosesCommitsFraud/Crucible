@@ -32,7 +32,7 @@ impl Chat {
     /// Shows the field to look for something, or goes back to it.
     pub fn find(&mut self, tx: &mut Tx) {
         self.finding.get_or_insert_default();
-        tx.focus_when_shown(FIELD, true);
+        tx.focus_when_shown(FIELD, tx.focus_visible());
     }
 
     /// Looks for words and begins with this message or answer.
@@ -45,7 +45,7 @@ impl Chat {
         self.seek(thread, item);
         self.search();
         self.arrive(tx);
-        tx.focus_when_shown(FIELD, true);
+        tx.focus_when_shown(FIELD, tx.focus_visible());
     }
 
     /// The words that are looked for in the thread, and where they are shown now.

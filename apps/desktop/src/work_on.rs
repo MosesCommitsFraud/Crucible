@@ -141,7 +141,7 @@ fn menu(
         .expanded(open)
         .on_press(move |app: &mut App, tx: &mut Tx| {
             app.choosing_place = (!open).then_some(key);
-            tx.focus_when_shown(self::key(app.works_on()), true);
+            tx.focus_when_shown(self::key(app.works_on()), tx.focus_visible());
         });
     let mut popover = Popover::new(format!("{key}-menu"))
         .trigger(trigger)

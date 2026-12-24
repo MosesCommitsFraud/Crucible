@@ -38,13 +38,13 @@ pub fn header(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
     } else {
         again.build(look, App::refresh_usage)
     };
-    let choices = if room >= ROOMY.max(side_by_side(app, look)) {
-        row()
-            .key("choices")
-            .gap(8.0)
-            .center_y()
-            .children((!limits).then(|| periods(app, look)))
-            .child(topics(app, look))
+    // Its place stays free for the limits, which have no period. Otherwise it would come sliding from behind the topics.
+    let place = (!limits || room >= side_by_side(app, look, true)).then(|| {
+        let periods = periods(app, look);
+        if limits { periods.opacity(0.0).inert().a11y_hidden() } else { periods }
+    });
+    let choices = if room >= ROOMY.max(side_by_side(app, look, !limits)) {
+        row().key("choices").gap(8.0).center_y().children(place).child(topics(app, look))
     } else {
         let period = (!limits).then(|| {
             let names = Period::ALL.map(|it| it.name(texts));
@@ -90,13 +90,14 @@ pub fn header(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
         .child(row().key("end").gap(8.0).center_y().child(choices).child(again.key("again")))
 }
 
-/// How much room everything needs in the language of the window, with the choices side by side.
-fn side_by_side(app: &App, look: &Look) -> f32 {
+/// How much room everything needs in the language of the window, with the choices side by side, also those of the
+/// period if they are among them.
+fn side_by_side(app: &App, look: &Look, period: bool) -> f32 {
     let texts = look.texts;
     let mut words = vec![texts.usage.to_owned(), named_computers(app, look), named_agents(app, look)];
     words.extend(Topic::ALL.map(|it| it.name(texts).to_owned()));
     let mut around = 284.0;
-    if app.spending.shown.topic != Topic::Limits {
+    if period {
         words.extend(Period::ALL.map(|it| it.name(texts).to_owned()));
         around += 106.0;
     }

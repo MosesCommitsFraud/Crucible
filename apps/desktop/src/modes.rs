@@ -16,7 +16,7 @@ impl App {
         self.close_picker();
         let mode = self.setup().mode;
         self.modes = Some(mode);
-        tx.focus_when_shown(key_of(mode), true);
+        tx.focus_when_shown(key_of(mode), tx.focus_visible());
     }
 
     pub fn toggle_modes(&mut self, tx: &mut Tx) {

@@ -358,13 +358,14 @@ pub fn thread_sign(app: &App, account: &Account, ink: Color, look: &Look, side: 
 }
 
 /// The same where the name of the account is said beside it.
-pub fn dotted_sign(app: &App, account: &Account, ink: Color, look: &Look, side: f32) -> El {
+pub fn dotted_sign(app: &App, account: &Account, ink: Color, side: f32) -> El {
     /// The color of the account, in the corner of the logo.
     const DOT: f32 = 8.0;
     let logo = agent_in(&account.provider, ink, side).opacity(0.6);
     let Some(color) = color(account).filter(|_| told_apart(app, account)) else { return logo };
-    let dot = el().size(DOT, DOT).radius(DOT / 2.0).fill(color).border(1.0, look.theme.t.card);
-    let at = side - DOT;
+    let dot = el().size(DOT - 2.0, DOT - 2.0).radius(DOT / 2.0 - 1.0).fill(color);
+    let (at, middle) = (side - DOT + 1.0, side - DOT / 2.0);
+    let logo = logo.cutout_circle([middle, middle], DOT / 2.0 - 0.5, DOT / 2.0 + 0.5);
     row().key("agent").size(side, side).child(logo).child(dot.absolute(at, at).key("color").a11y_hidden())
 }
 
@@ -383,6 +384,8 @@ fn tagged(logo: El, account: &Account, ground: Color, look: &Look, side: f32) ->
         Some(it) => (it, if it.luminance() > 0.179 { Color::BLACK } else { Color::WHITE }),
         None => (t.card, t.muted_foreground),
     };
+    // Over a picture an edge in the colour of the window would be a dark line around it.
+    let edge = if look.theme.scene.is_some() { Color::TRANSPARENT } else { ground };
     let shade = Shadow { y: 1.0, blur: 3.0, color: Color::BLACK.alpha(0.1), ..Shadow::default() };
     let tag = row()
         .key("letters")
@@ -392,7 +395,7 @@ fn tagged(logo: El, account: &Account, ground: Color, look: &Look, side: f32) ->
         .center()
         .radius(6.0)
         .fill(fill)
-        .border(1.0, ground)
+        .border(1.0, edge)
         .box_shadow(shade)
         .child(text(initials(&account.name)).font(TextStyle::new(7.0, 600.0).lh(7.0)).color(ink));
     let room = side + BEYOND;

@@ -54,7 +54,7 @@ pub fn environment(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .expanded(open)
         .on_press(|app: &mut App, tx: &mut Tx| {
             app.details.folders = !app.details.folders;
-            tx.focus_when_shown(workspace::folder_key(app.apart), true);
+            tx.focus_when_shown(workspace::folder_key(app.apart), tx.focus_visible());
         });
     let mut popover = Popover::new("environment")
         .trigger(trigger)

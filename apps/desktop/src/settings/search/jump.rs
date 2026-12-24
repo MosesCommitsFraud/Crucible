@@ -29,8 +29,8 @@ impl App {
         tx.scroll_into_view(line.clone());
         // It takes the keyboard only once it was jumped to. What it is looked for in is one key, no way.
         match (line.split('/').next(), line.rsplit_once('/')) {
-            (Some(around), Some((_, key))) => tx.focus_when_shown_in(around, key, true),
-            _ => tx.focus_when_shown(line.clone(), true),
+            (Some(around), Some((_, key))) => tx.focus_when_shown_in(around, key, tx.focus_visible()),
+            _ => tx.focus_when_shown(line.clone(), tx.focus_visible()),
         }
         self.jumped = Some(Jump { line, name, since: (self.clock)() });
     }

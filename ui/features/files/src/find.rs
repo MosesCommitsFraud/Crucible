@@ -30,7 +30,9 @@ impl Browser {
     /// Shows the field to look for something in the open file, or goes back to it. Without one, the user looks
     /// for a file.
     pub fn find(&mut self, tx: &mut Tx) {
-        let Some(page) = self.page() else { return tx.focus_when_shown(crate::view::NAMES, true) };
+        let Some(page) = self.page() else {
+            return tx.focus_when_shown(crate::view::NAMES, tx.focus_visible());
+        };
         let (from, marked) = (page.edit.focus.min(page.edit.anchor), page.edit.selected());
         let marked = Some(marked).filter(|it| !it.is_empty() && !it.contains('\n')).map(TextEdit::new);
         // What is found is marked in the text.
@@ -41,7 +43,7 @@ impl Browser {
             finding.field = marked;
             self.typed(tx);
         }
-        tx.focus_when_shown(FIELD, true);
+        tx.focus_when_shown(FIELD, tx.focus_visible());
     }
 
     /// As if the user had marked these lines of the open file.

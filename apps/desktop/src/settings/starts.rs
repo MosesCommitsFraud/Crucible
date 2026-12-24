@@ -23,7 +23,7 @@ impl App {
     pub fn pop(&mut self, key: &'static str, chosen: String, tx: &mut Tx) {
         self.popped = (self.popped != Some(key)).then_some(key);
         if self.popped.is_some() {
-            tx.focus_when_shown(chosen, true);
+            tx.focus_when_shown(chosen, tx.focus_visible());
         }
     }
 }

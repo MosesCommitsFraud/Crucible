@@ -58,12 +58,18 @@ pub fn sign(app: &App, room: f32, look: &Look, layer: &mut Vec<El>) -> Option<El
     };
     let ink = if updates.offer().is_some() { t.sidebar_foreground } else { quiet(look) };
     let beside = match &updates.stage {
-        Stage::Offered(_) => Some(dot(ink, t.sidebar_control)),
+        Stage::Offered(_) => Some(dot(ink)),
         Stage::Loading(_, percent) => Some(ring(*percent, ink, look)),
         Stage::Loaded(..) => Some(tick(look)),
         _ => None,
     };
     let words = if turning { look.texts.newer_looking.to_owned() } else { said(updates, look.texts) };
+    // Whatever lies at the corner is cut out of the sign, so that nothing has to lie between the two.
+    let shown = match &updates.stage {
+        Stage::Offered(_) => cut(shown, DOT),
+        Stage::Loaded(..) => cut(shown, TICK),
+        _ => shown,
+    };
     let button = round(words, look).child(shown.color(ink)).children(beside);
     let button = if updates.offer().is_some() { button.fill(t.sidebar_control) } else { button };
     let button = if updates.busy() || turning {
@@ -91,28 +97,29 @@ fn pressable(button: El, look: &Look) -> El {
     button.hover(look.theme.t.row_hover).cursor(Cursor::Pointer)
 }
 
-/// Something small at the corner of the sign, cut out of it.
-fn corner(at: (f32, f32), wide: f32, ink: Color, around: Color) -> El {
-    let edge = wide + 4.0;
-    row()
-        .key("corner")
-        .absolute(at.0 - 2.0, at.1 - 2.0)
-        .size(edge, edge)
-        .center()
-        .radius(edge / 2.0)
-        .fill(around)
-        .a11y_hidden()
-        .child(row().size(wide, wide).center().radius(wide / 2.0).fill(ink))
+/// Where something small stands at the corner of the button, and how wide it is.
+type Corner = ((f32, f32), f32);
+const DOT: Corner = ((20.0, 6.0), 6.0);
+const TICK: Corner = ((18.0, 18.0), 10.0);
+
+/// The sign without the place where that stands, and without some room around it.
+fn cut(sign: El, ((x, y), wide): Corner) -> El {
+    let half = wide / 2.0;
+    let before = (SIDE - size::ICON) / 2.0;
+    sign.cutout_circle([x + half - before, y + half - before], half + 1.5, half + 2.5)
 }
 
-fn dot(ink: Color, around: Color) -> El {
-    corner((20.0, 6.0), 6.0, ink, around)
+fn corner(((x, y), wide): Corner, ink: Color) -> El {
+    row().key("corner").absolute(x, y).size(wide, wide).center().radius(wide / 2.0).fill(ink).a11y_hidden()
+}
+
+fn dot(ink: Color) -> El {
+    corner(DOT, ink)
 }
 
 fn tick(look: &Look) -> El {
     let t = &look.theme.t;
-    let sign = icon(&icons::CHECK, 8.0).color(t.background).a11y_hidden();
-    corner((18.0, 18.0), 10.0, t.foreground, t.background).child(el().absolute(3.0, 3.0).child(sign))
+    corner(TICK, t.foreground).child(icon(&icons::CHECK, 8.0).color(t.background).a11y_hidden())
 }
 
 fn ring(percent: u8, ink: Color, look: &Look) -> El {

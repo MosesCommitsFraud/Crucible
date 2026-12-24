@@ -85,6 +85,8 @@ fn what_new_threads_start_with_is_set_on_a_page() {
     assert_eq!(start(&window).mode, Some(Mode::ReadOnly));
     window.click("/start-told");
     window.settle();
+    // Opened with the mouse, the first press only shows where the keyboard is.
+    window.press(Key::Down);
     window.press(Key::Down);
     window.press(Key::Enter);
     window.settle();

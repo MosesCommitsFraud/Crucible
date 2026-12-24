@@ -17,7 +17,7 @@ impl Pane {
         if let Some(marked) = marked {
             *field = TextEdit::new(marked);
         }
-        tx.focus_when_shown_in(key, FIELD, true);
+        tx.focus_when_shown_in(key, FIELD, tx.focus_visible());
     }
 
     /// As if the user had typed this.

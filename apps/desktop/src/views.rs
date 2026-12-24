@@ -103,7 +103,7 @@ impl<T: Viewed> Views<T> {
 
 fn name_view<T: Viewed>(app: &mut App, of: Option<String>, name: &str, tx: &mut Tx) {
     T::views_mut(app).naming = Some(Naming { of, name: TextEdit::new(name) });
-    tx.focus_when_shown(FIELD, true);
+    tx.focus_when_shown(FIELD, tx.focus_visible());
 }
 
 fn save<T: Viewed>(app: &mut App) {

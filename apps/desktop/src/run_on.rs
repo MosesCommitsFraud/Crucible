@@ -51,7 +51,7 @@ impl App {
         let Some(project) = self.project() else { return };
         self.choosing_place = (self.choosing_place != Some(MENU)).then_some(MENU);
         let begins = if self.environments.spread == Spread::No { line_key(project) } else { AUTO.to_owned() };
-        tx.focus_when_shown(begins, true);
+        tx.focus_when_shown(begins, tx.focus_visible());
     }
 
     /// The next computer that has the project.

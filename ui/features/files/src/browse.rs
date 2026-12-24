@@ -134,7 +134,7 @@ fn head<S: 'static>(browser: &Browser, look: &Look, access: Access<S>, project: 
                 let browser = write(state);
                 browser.contents.on = false;
                 browser.plant();
-                tx.focus(NAMES, true);
+                tx.focus(NAMES, tx.focus_visible());
             })
             .key("names")
     });

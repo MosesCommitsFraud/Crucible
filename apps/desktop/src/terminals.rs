@@ -38,6 +38,11 @@ impl Seen {
         self.0.iter_mut().flatten().find(|it| it.0 == id)?.1.as_mut()
     }
 
+    /// Where the user selects beyond an edge, more comes in. Says whether something did.
+    pub fn pull(&mut self, tx: &mut Tx) -> bool {
+        self.0.iter_mut().flatten().filter_map(|it| it.1.as_mut()).fold(false, |did, it| it.pull(tx) | did)
+    }
+
     pub fn focused(&self) -> Option<TerminalId> {
         self.0.iter().flatten().find(|it| it.1.as_ref().is_some_and(Pane::is_focused)).map(|it| it.0)
     }

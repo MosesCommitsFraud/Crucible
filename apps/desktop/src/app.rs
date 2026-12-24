@@ -1263,6 +1263,7 @@ impl App {
             | self.keep_uses(now, tx)
             | self.keep_recent(now, tx)
             | self.keep_zoom(tx)
+            | self.seen.pull(tx)
             | self.keep_checkout(now, tx)
             | self.keep_typed(tx)
             | self.keep_previews(tx)

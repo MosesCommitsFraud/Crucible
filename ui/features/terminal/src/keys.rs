@@ -48,6 +48,8 @@ pub struct Now {
     pub selected: bool,
     /// A program fills the screen, with nothing above it. It knows what to do with its keys.
     pub full: bool,
+    /// The old shell of Windows waits for a command.
+    pub cmd: bool,
 }
 
 /// `None` leaves the key to the window. `base` is what the key writes without others held.
@@ -81,6 +83,11 @@ pub fn wish(event: &KeyEvent, base: Option<char>, now: Now) -> Option<Wish> {
                 // Pressed once more, it reaches the program and stops it.
                 'c' if !mac && now.selected => return Some(Wish::CopyOnce),
                 'v' if now.system == System::Windows => return Some(Wish::Paste),
+                letter if now.cmd && !mods.alt => {
+                    if let Some(wish) = for_cmd(letter) {
+                        return Some(wish);
+                    }
+                }
                 _ => {}
             }
             return Some(Wish::Key(Key::Letter(letter), Held { shift: false, ..held }));
@@ -103,6 +110,8 @@ pub fn wish(event: &KeyEvent, base: Option<char>, now: Now) -> Option<Wish> {
         Pressed::Insert if mods.shift => return Some(Wish::Paste),
         Pressed::Insert if !mac && mods.ctrl && !mods.alt => return Some(Wish::Copy),
         // By word, with the keys a shell knows for it.
+        Pressed::Left if alone && now.cmd => return Some(Wish::Key(Key::Left, CONTROL)),
+        Pressed::Right if alone && now.cmd => return Some(Wish::Key(Key::Right, CONTROL)),
         Pressed::Left if alone && !now.full => return Some(Wish::Key(Key::Letter('b'), held)),
         Pressed::Right if alone && !now.full => return Some(Wish::Key(Key::Letter('f'), held)),
         Pressed::PageUp if shifted && !mods.ctrl => return Some(Wish::Look(To::PageUp)),
@@ -125,6 +134,26 @@ pub fn wish(event: &KeyEvent, base: Option<char>, now: Now) -> Option<Wish> {
         Pressed::PageDown => Key::PageDown,
         Pressed::Insert => Key::Insert,
         Pressed::Function(number) => Key::Function(*number),
+        _ => return None,
+    };
+    Some(Wish::Key(key, held))
+}
+
+const CONTROL: Held = Held { shift: false, alt: false, control: true };
+
+/// Other shells edit their line with these. This one has its own keys for the same.
+fn for_cmd(letter: char) -> Option<Wish> {
+    let (key, held) = match letter {
+        'a' => (Key::Home, Held::default()),
+        'e' => (Key::End, Held::default()),
+        'b' => (Key::Left, Held::default()),
+        'f' => (Key::Right, Held::default()),
+        'p' => (Key::Up, Held::default()),
+        'n' => (Key::Down, Held::default()),
+        'd' => (Key::Delete, Held::default()),
+        'u' => (Key::Home, CONTROL),
+        'k' => (Key::End, CONTROL),
+        'w' => (Key::Backspace, CONTROL),
         _ => return None,
     };
     Some(Wish::Key(key, held))
@@ -163,7 +192,7 @@ mod tests {
         ] {
             let event = KeyEvent { key, mods };
             let system = if mac { System::Mac } else { System::Linux };
-            let now = Now { system, selected: false, full: false };
+            let now = Now { system, selected: false, full: false, cmd: false };
             assert_eq!(wish(&event, base, now), wanted, "{event:?} on a Mac: {mac}");
         }
     }
@@ -180,7 +209,8 @@ mod tests {
         let word = |it| Some(Wish::Key(Key::Letter(it), held));
         let shifted = |it| Some(Wish::Key(it, Held { shift: true, ..Held::default() }));
         let (mac, windows, linux) = (System::Mac, System::Windows, System::Linux);
-        let at = |system| Now { system, selected: false, full: false };
+        let at = |system| Now { system, selected: false, full: false, cmd: false };
+        let cmd = Now { cmd: true, ..at(windows) };
         let selected = |system| Now { selected: true, ..at(system) };
         let full = |system| Now { full: true, ..at(system) };
         for (key, mods, now, wanted) in [
@@ -190,6 +220,10 @@ mod tests {
             (Pressed::Command('c'), both, selected(windows), Some(Wish::Copy)),
             (Pressed::Command('c'), command, selected(mac), Some(Wish::Copy)),
             (Pressed::Command('v'), ctrl, at(windows), Some(Wish::Paste)),
+            (Pressed::Command('a'), ctrl, cmd, Some(Wish::Key(Key::Home, Held::default()))),
+            (Pressed::Command('u'), ctrl, cmd, Some(Wish::Key(Key::Home, CONTROL))),
+            (Pressed::Command('c'), ctrl, cmd, control('c')),
+            (Pressed::Left, alt, cmd, Some(Wish::Key(Key::Left, CONTROL))),
             (Pressed::Command('v'), ctrl, at(linux), control('v')),
             (Pressed::Insert, ctrl, at(linux), Some(Wish::Copy)),
             (Pressed::Command('a'), both, at(windows), Some(Wish::SelectAll)),

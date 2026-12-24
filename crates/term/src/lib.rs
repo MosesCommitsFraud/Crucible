@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Column, Point, Side};
+use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Osc52, TermMode, viewport_to_point};
@@ -160,8 +160,13 @@ impl Screen {
 
     /// One of the rows in view, counted from the top.
     pub fn row(&self, row: u16) -> Row {
-        let line = viewport_to_point(self.scrolled(), Point::new(usize::from(row), Column(0))).line;
-        row::read(&self.grid()[line])
+        self.beyond(row.into()).unwrap_or_default()
+    }
+
+    /// The same for a row above or below those in view, if there is one.
+    pub fn beyond(&self, row: i32) -> Option<Row> {
+        let (line, grid) = (self.line(row), self.grid());
+        (grid.topmost_line()..=grid.bottommost_line()).contains(&line).then(|| row::read(&grid[line]))
     }
 
     /// Looks at the line that is in this place, also if it was broken to fit. `find` gets it with the byte of the
@@ -275,16 +280,20 @@ impl Screen {
         self.term.selection_to_string().filter(|it| !it.is_empty())
     }
 
-    /// The selected columns of one of the rows in view.
-    pub fn selected_in(&self, row: u16) -> Option<Range<u16>> {
+    /// The selected columns of a row, counted from the first in view.
+    pub fn selected_in(&self, row: i32) -> Option<Range<u16>> {
         let range = self.term.selection.as_ref()?.to_range(&self.term)?;
-        let line = viewport_to_point(self.scrolled(), Point::new(usize::from(row), Column(0))).line;
+        let line = self.line(row);
         if !(range.start.line..=range.end.line).contains(&line) {
             return None;
         }
         let start = if line == range.start.line { range.start.column.0 as u16 } else { 0 };
         let end = if line == range.end.line { range.end.column.0 as u16 + 1 } else { self.columns() };
         (start < end).then_some(start..end)
+    }
+
+    fn line(&self, row: i32) -> Line {
+        Line(row - self.scrolled() as i32)
     }
 
     fn place(&self, column: u16, row: u16, right: bool) -> (Point, Side) {

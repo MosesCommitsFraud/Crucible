@@ -35,6 +35,13 @@ pub struct Style {
     pub hidden: bool,
 }
 
+impl Style {
+    /// Whether nothing is behind the text.
+    pub fn is_bare(&self) -> bool {
+        self.back == Color::Plain && !self.inverse
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Color {
     /// The window's own.

@@ -43,9 +43,24 @@ pub fn named(id: &str) -> Result<Found, Failure> {
 type Shell = (&'static str, &'static str, &'static [&'static str]);
 
 #[cfg(windows)]
+const POWERSHELL: &[&str] = &["-NoLogo", "-NoExit", "-Command", KEYS];
+
+/// Moves in the line and cuts it with the keys of other shells, unless the user has given these a meaning, or all keys.
+/// Of those that have one from the start, only the one that selects the line gives way.
+#[cfg(windows)]
+const KEYS: &str = concat!(
+    "if((Get-PSReadLineOption).EditMode -eq 'Windows'){",
+    "$b=@{};Get-PSReadLineKeyHandler -Bound|%{$b[$_.Key]=$_.Function};",
+    "@{'Ctrl+a'='BeginningOfLine';'Ctrl+e'='EndOfLine';'Ctrl+k'='ForwardDeleteLine';'Ctrl+u'='BackwardDeleteLine';",
+    "'Ctrl+b'='BackwardChar';'Ctrl+f'='ForwardChar';'Ctrl+p'='PreviousHistory';'Ctrl+n'='NextHistory';",
+    "'Ctrl+d'='DeleteCharOrExit';'Alt+b'='BackwardWord';'Alt+f'='ForwardWord'}.GetEnumerator()|",
+    "%{if(!$b[$_.Key]-or$b[$_.Key]-eq'SelectAll'){Set-PSReadLineKeyHandler $_.Key $_.Value}}}",
+);
+
+#[cfg(windows)]
 const SHELLS: &[Shell] = &[
-    ("pwsh", "PowerShell 7", &["-NoLogo"]),
-    ("powershell", "Windows PowerShell", &["-NoLogo"]),
+    ("pwsh", "PowerShell 7", POWERSHELL),
+    ("powershell", "Windows PowerShell", POWERSHELL),
     ("cmd", "CMD", &[]),
     ("git-bash", "Git Bash", &["--login", "-i"]),
     ("wsl", "WSL", &[]),
@@ -81,6 +96,41 @@ fn shell(id: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn powershell_knows_the_keys_of_other_shells() {
+        use std::time::Duration;
+
+        use crucible_pty::{Event, Size, Spec, Terminal};
+
+        let Ok(found) = named("powershell") else { return };
+        let (report, events) = std::sync::mpsc::channel();
+        // Without what the user has set, which goes first.
+        let arguments = ["-NoProfile"].iter().chain(found.arguments).map(|it| (*it).to_owned()).collect();
+        let spec = Spec {
+            program: Some(found.path),
+            arguments,
+            environment: Vec::new(),
+            folder: std::env::temp_dir(),
+            size: Size { columns: 80, rows: 24 },
+        };
+        let terminal = Terminal::open(&spec, move |it| drop(report.send(it))).unwrap();
+        terminal.write(b"\x1b[1;1R");
+        let mut said = String::new();
+        let mut until = |text: &str| {
+            while !said.contains(text) {
+                match events.recv_timeout(Duration::from_secs(60)) {
+                    Ok(Event::Output(bytes)) => said.push_str(&String::from_utf8_lossy(&bytes)),
+                    other => panic!("{other:?} instead of {text:?} after {said:?}"),
+                }
+            }
+        };
+        until("PS ");
+        // To the start, to the end, and all behind the caret is cut.
+        terminal.write(b"+40)\x01(1+1\x05*1000 junk\x1bb\x0b\r");
+        until("42000");
+    }
 
     #[test]
     fn only_known_programs_are_started() {

@@ -202,7 +202,7 @@ fn line(app: &App, open: &Open, at: usize, id: ThreadId, look: &Look) -> Option<
     let end = if current && quiet {
         text(texts.current).key("current").font(font::SMALL).color(t.muted_foreground)
     } else {
-        sidebar::state_slot(&facts, 14.0, false, look)
+        sidebar::state_slot(&facts, 14.0, false, sidebar::Room::PLENTY, look).shown
     };
     let small = |said: &str, ink: Color| text(said.to_owned()).font(font::SMALL).color(ink).truncate();
     let first = row()

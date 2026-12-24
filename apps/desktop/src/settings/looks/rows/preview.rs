@@ -7,6 +7,7 @@ use rune::{Cursor, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Tx, col, el, row}
 use super::{Arranging, heading, sample};
 use crate::app::App;
 use crate::sidebar::facts::Facts;
+use crate::sidebar::state::Slot;
 use crate::sidebar::{self, parts, row as line};
 
 const LEAST: f32 = 208.0;
@@ -38,11 +39,11 @@ pub fn preview(app: &App, look: &Look) -> El {
         .child(choice("several", texts.row_several_machines, true))
         .child(mix.key("mix"));
     let projects = sample::projects();
+    let wide = arranging.wide.unwrap_or_else(|| sidebar::wide(app)).min(super::WIDTH - AROUND);
     let rows = sample::samples(arranging.seed).into_iter().enumerate().map(|(at, it)| {
         let chosen = arranging.chosen == Some(at);
-        row_of(app, at, &it.facts(app, &projects, (several, chosen), texts), look)
+        row_of(app, at, &it.facts(app, &projects, (several, chosen), texts), wide - 8.0, look)
     });
-    let wide = arranging.wide.unwrap_or_else(|| sidebar::wide(app));
     let list = col().key("samples").w_full().px(4.0).py(4.0).children(rows);
     let list = row()
         .key("sidebar")
@@ -68,14 +69,14 @@ pub fn preview(app: &App, look: &Look) -> El {
 }
 
 /// It looks as in the sidebar, but a press only chooses it.
-fn row_of(app: &App, at: usize, facts: &Facts, look: &Look) -> El {
+fn row_of(app: &App, at: usize, facts: &Facts, wide: f32, look: &Look) -> El {
     let choose = move |app: &mut App| {
         let Arranging { chosen, .. } = &mut app.arranging;
         *chosen = if *chosen == Some(at) { None } else { Some(at) };
     };
     let settle = || line::aside(&icons::CHECK, look.texts.settle).sign_size(12.0).build(look, choose);
-    let end = |shown: Option<El>| line::swaps(shown.unwrap_or_else(el), Some(settle()));
-    let face = parts::card(app, facts, &app.list.layout, None, end, look)
+    let end = |it: Option<Slot>| line::swaps(it.map_or_else(el, |it| it.shown), Some(settle()));
+    let face = parts::card(app, facts, wide, None, end, look)
         .key(format!("sample-{at}"))
         .w_full()
         .radius(size::SMALL_ROW_RADIUS)

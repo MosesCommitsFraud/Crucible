@@ -22,7 +22,7 @@ pub mod parts;
 mod rail;
 pub mod row;
 mod scope;
-mod state;
+pub mod state;
 mod unsent;
 
 pub use edge::{Edge, edge, shown, taken, wide, width};
@@ -34,7 +34,7 @@ pub use rail::states as rail_states;
 pub use rail::{rail, width as rail_width};
 pub use row::titled as title_of;
 pub use scope::Scope;
-pub use state::{slot as state_slot, word as state_word};
+pub use state::{Room, slot as state_slot, word as state_word};
 
 /// How wide the ring of the keyboard is on a row of a list, and how far inside its edge. A list gives its rows
 /// none, and the look of a row under the pointer alone does not show on the row that is chosen. Inside, so that

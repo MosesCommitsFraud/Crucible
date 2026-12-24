@@ -6,6 +6,7 @@ use crucible_theme::{icons, size};
 use rune::{Color, El, Icon, LoopSpec, TextStyle, col, el, icon, row, text};
 
 use super::facts::Facts;
+use super::state::Slot;
 use super::{parts, row as thread, state};
 use crate::app::App;
 use crate::overview::{self, Status, Wants};
@@ -23,7 +24,7 @@ pub const DETAIL: TextStyle = TextStyle::new(11.5, 400.0).lh(SECOND);
 
 pub fn entry(app: &App, thread: &Thread, look: &Look) -> El {
     let facts = Facts::of(app, thread);
-    let end = |shown| thread::end(app, thread, Some(shown), look);
+    let end = |shown| thread::end(app, thread, Some(Slot { shown, unsaid: None }), look);
     let face = face(app, &facts, thread::rename(app, thread, look), end, look);
     thread::surface(app, thread, &facts, face, false, look)
 }

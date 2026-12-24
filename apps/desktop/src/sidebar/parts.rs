@@ -6,7 +6,7 @@ use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, spacer, text};
 
 use super::facts::Facts;
 use super::layout::{Layout, Line, Part, Piece};
-use super::state;
+use super::state::{self, Room, Slot};
 use crate::app::App;
 use crate::emblem::{self, emblem};
 use crate::overview::Status;
@@ -17,6 +17,15 @@ use crate::{issue_list, pull};
 const LINE: f32 = 20.0;
 /// The least that a crowded line leaves of a title.
 const TITLE: f32 = 48.0;
+/// Beside the lines, and between two parts of one.
+const ASIDE: f32 = 10.0;
+const GAP: f32 = 6.0;
+/// The same in a row below its project.
+pub const APART: f32 = 10.0;
+/// The least of a name that is not the title.
+const SHORT: f32 = 24.0;
+/// How wide the signs are that a thread is pinned or has something unsent.
+pub const MARK: f32 = 14.0;
 /// How many issues are named under the pointer.
 const NAMED: usize = 8;
 
@@ -27,28 +36,29 @@ pub fn high(layout: &Layout) -> f32 {
 }
 
 /// The face of a row with its project. `end` draws the end of its first line around what is shown there, and
-/// `renamed` is the field that stands in for the title.
+/// `renamed` is the field that stands in for the title. The row is as wide as `wide`.
 pub fn card(
     app: &App,
     facts: &Facts,
-    layout: &Layout,
+    wide: f32,
     renamed: Option<El>,
-    end: impl FnOnce(Option<El>) -> El,
+    end: impl FnOnce(Option<Slot>) -> El,
     look: &Look,
 ) -> El {
+    let layout = &app.list.layout;
     let [top, middle, bottom] = layout.folded(|it| facts.has(it));
     let (titled, wraps) = (layout.titled(), layout.wraps());
     // The first line gets narrower under the pointer, where a title must not break anew.
     let grows = wraps && titled != Line::Top && !layout.level;
-    let mut line = Row { app, facts, look, wraps, renamed };
+    let mut line = Row { app, facts, look, wraps, renamed, wide: wide - 2.0 * ASIDE };
     let mut top = top.unwrap_or_default();
     // At the end of the first line the time makes room for what can be done with the thread.
     let time = layout.on(Line::Top).last().filter(|it| it.part == Part::Time);
     let shown = if let Some(time) = time {
         top.retain(|it| it.key() != time.key());
-        Some(state::slot(facts, 14.0, true, look))
+        Some(state::slot(facts, 14.0, true, line.room(&top), look))
     } else {
-        (!layout.has(Part::Time)).then(|| state::only(facts, 14.0, look))
+        (!layout.has(Part::Time)).then(|| state::only(facts, 14.0, line.room(&top), look))
     };
     let rest = top.split_off(usize::from(top.first().is_some_and(|it| it.part == Part::ProjectIcon)));
     let pinned = facts.pinned.then(|| pin(look));
@@ -58,7 +68,7 @@ pub fn card(
         .chain(pinned)
         .chain(line.parts(&rest))
         .collect::<Vec<_>>();
-    let parts = row().key("parts").grow(1.0).shrink().min_w(0.0).gap(6.0).center_y().children(parts);
+    let parts = row().key("parts").grow(1.0).shrink().min_w(0.0).gap(GAP).center_y().children(parts);
     let two = |it: El, on: Line, one: f32| match (wraps && titled == on, grows) {
         (false, _) => it.h(one).center_y(),
         (true, true) => it.min_h(LINE).items_start(),
@@ -75,16 +85,18 @@ pub fn card(
         let high = if titled == Line::Bottom { LINE } else { 16.0 };
         two(place, Line::Bottom, high).children(line.parts(&it))
     });
-    col().px(10.0).py(8.0).child(first).children(second).children(last)
+    col().px(ASIDE).py(8.0).child(first).children(second).children(last)
 }
 
-/// The same for a row below its project: what stands beside the title, and the line below it.
-pub fn nested(app: &App, facts: &Facts, layout: &Layout, look: &Look) -> (Vec<El>, Option<El>) {
-    let [beside, below] = layout.nested(|it| facts.has(it));
-    let mut line = Row { app, facts, look, wraps: false, renamed: None };
+/// The same for a row below its project: what stands beside the title and how much room that takes, and the line below
+/// it. The row has `wide` for them.
+pub fn nested(app: &App, facts: &Facts, wide: f32, look: &Look) -> (Vec<El>, f32, Option<El>) {
+    let [beside, below] = app.list.layout.nested(|it| facts.has(it));
+    let mut line = Row { app, facts, look, wraps: false, renamed: None, wide };
+    let taken = beside.iter().flatten().map(|it| APART + line.least(*it)).sum();
     let beside = beside.map(|it| line.parts(&it)).unwrap_or_default();
     let place = || row().key("about").w_full().h(16.0).gap(6.0).center_y();
-    (beside, below.map(|it| place().children(line.parts(&it))))
+    (beside, taken, below.map(|it| place().children(line.parts(&it))))
 }
 
 struct Row<'a> {
@@ -93,16 +105,48 @@ struct Row<'a> {
     look: &'a Look,
     wraps: bool,
     renamed: Option<El>,
+    /// How much there is for a line.
+    wide: f32,
 }
 
 impl Row<'_> {
+    /// How much of a line a part takes at least.
+    fn least(&self, piece: Piece) -> f32 {
+        let words = |it: &str| state::wide(it, font::SMALL);
+        match piece.part {
+            Part::Title | Part::Time | Part::Spacer => 0.0,
+            Part::ProjectIcon => 16.0,
+            Part::ProjectName => SHORT,
+            Part::Environment | Part::Branch | Part::Step if !piece.other => 20.0 + SHORT,
+            Part::Environment | Part::Branch | Part::Step | Part::Terminals | Part::Agent => 14.0,
+            Part::PullRequest => self.facts.pull.map_or(0.0, |it| 14.0 + words(&it.0.to_string())),
+            Part::Issues => 14.0 + words(&issues_said(self.facts)),
+            Part::Subagents => 18.0 + words(&self.facts.helpers.to_string()),
+        }
+    }
+
+    /// What the first line leaves for its state, and what of that belongs to the name on it.
+    fn room(&self, pieces: &[Piece]) -> Room {
+        let marks = usize::from(self.facts.pinned) + usize::from(self.facts.unsent);
+        let taken: f32 = pieces.iter().map(|it| self.least(*it) + GAP).sum();
+        let left = self.wide - taken - marks as f32 * (MARK + GAP);
+        let has = |part| pieces.iter().any(|it| it.part == part);
+        if has(Part::Title) {
+            return Room::beside(titled(self.facts, self.look), font::UI_MEDIUM, left);
+        }
+        let project = self.facts.project.filter(|_| has(Part::ProjectName));
+        let project = project.map(|it| self.app.title_of(it)).unwrap_or_default();
+        // That it takes a little was counted above.
+        Room::beside(&project, font::SMALL, left + if project.is_empty() { 0.0 } else { SHORT })
+    }
+
     fn parts(&mut self, pieces: &[Piece]) -> Vec<El> {
         // A spacer takes the room that is left, else the title does.
         let stretches = !pieces.iter().any(|it| it.part == Part::Spacer);
-        pieces.iter().filter_map(|it| self.part(*it, stretches)).collect()
+        pieces.iter().filter_map(|it| self.part(*it, stretches, pieces)).collect()
     }
 
-    fn part(&mut self, piece: Piece, stretches: bool) -> Option<El> {
+    fn part(&mut self, piece: Piece, stretches: bool, line: &[Piece]) -> Option<El> {
         let (facts, look) = (self.facts, self.look);
         let place = |key, sign, said: &str| Some(place(key, sign, said, piece.other, look));
         match piece.part {
@@ -129,7 +173,7 @@ impl Row<'_> {
                 facts.account.map(|it| emblem::thread_sign(self.app, it, ink, look, 14.0))
             }
             Part::Subagents => helpers(facts, look),
-            Part::Time => Some(state::slot(facts, 14.0, true, look).shrink()),
+            Part::Time => Some(state::slot(facts, 14.0, true, self.room(line), look).shown.shrink()),
             Part::Spacer => Some(spacer()),
         }
     }
@@ -150,10 +194,13 @@ fn place(key: &'static str, sign: &'static Icon, said: &str, bare: bool, look: &
     place.gap(6.0).min_w(0.0).shrink().child(sign).child(said)
 }
 
+pub fn titled<'a>(facts: &'a Facts, look: &Look) -> &'a str {
+    if facts.title.is_empty() { look.texts.new_thread } else { facts.title }
+}
+
 pub fn title(facts: &Facts, wraps: bool, look: &Look) -> El {
     let ink = look.theme.t.sidebar_foreground;
-    let said = if facts.title.is_empty() { look.texts.new_thread } else { facts.title };
-    let title = text(said.to_owned()).key("title").min_w(TITLE).grow(1.0).shrink();
+    let title = text(titled(facts, look).to_owned()).key("title").min_w(TITLE).grow(1.0).shrink();
     let title = if wraps { title.wrap().max_lines(2) } else { title.truncate() };
     if facts.recedes() {
         title.font(font::UI).color(ink.alpha(0.75)).group_color(ink)
@@ -202,6 +249,14 @@ pub fn pull(facts: &Facts, look: &Look) -> Option<El> {
     Some(badge.on_press(move |app: &mut App, tx: &mut Tx| app.open_pull_of(thread, tx)))
 }
 
+fn issues_said(facts: &Facts) -> String {
+    match facts.issues.as_slice() {
+        [] => String::new(),
+        [one] => one.called().trim_start_matches('#').to_owned(),
+        all => format!("+{}", all.len()),
+    }
+}
+
 /// The one it is linked to, or how many there are. As long as one is open, they look like it.
 pub fn issues(facts: &Facts, look: &Look) -> Option<El> {
     let (first, texts) = (facts.issues.first()?, look.texts);
@@ -212,9 +267,9 @@ pub fn issues(facts: &Facts, look: &Look) -> Option<El> {
     let (said, label) = if count == 1 {
         let called = first.called();
         let label = format!("{} {called}: {}, {state}", texts.issue, first.title);
-        (called.trim_start_matches('#').to_owned(), label)
+        (issues_said(facts), label)
     } else {
-        (format!("+{count}"), format!("{}: {count}", texts.linked_issues))
+        (issues_said(facts), format!("{}: {count}", texts.linked_issues))
     };
     let names = facts.issues.iter().take(NAMED).map(|it| format!("{} {}", it.called(), it.title));
     let rest = count.saturating_sub(NAMED);

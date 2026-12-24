@@ -7,7 +7,7 @@ Stand 24.12.2026. Anlass: [refurnish](https://github.com/maria-rcks/refurnish) �
 
 ## Liste der Threads
 
-**Entschieden:** Eine Zeile sagt, worauf ihr Thread wartet. Alles ist kompakter. Die Leiste mit den Projekten bleibt, wie sie ist.
+**Entschieden:** Eine Zeile sagt, worauf ihr Thread wartet. Alles ist kompakter. Die Leiste mit den Projekten bleibt, wie sie ist. Wird es eng, steht statt „Genehmigung“ oder „Fehlgeschlagen“ nur das Zeichen da. Auch über einem Hintergrundbild sieht alles gut aus.
 
 **Abgeleitet:**
 
@@ -20,6 +20,7 @@ Stand 24.12.2026. Anlass: [refurnish](https://github.com/maria-rcks/refurnish) �
 - Darunter steht der Befehl, der eine Freigabe braucht, die Frage oder der Fehler. Sonst steht dort das Projekt mit seinem Bild. Ist in der Leiste ein Projekt gewählt, steht dort, was der Agent tut, oder der Branch.
 - Pull Request und Issues zeigt die Zeile unter dem Zeiger, den Rechner nur, wenn es ein anderer ist.
 - Wer die Zeilen selbst angeordnet oder die zweite Zeile abgeschaltet hat, behält sie so.
+- Reicht der Platz einer Zeile nicht für den Titel und das Wort des Zustands, steht nur sein Zeichen da. Gemessen wird, wie breit beide wirklich sind, und der Titel behält mindestens 96 px. Das Wort steht dann unter dem Zeiger, und ein Screenreader liest es immer vor.
 - Suche und „Neuer Thread“ stehen in der Titelzeile der Liste. Die Suche ist ein Zeichen, das sich zum Feld öffnet. Ohne die Projektleiste steht daneben das Plus für ein weiteres Projekt. Darunter steht mit der Leiste wie bisher der Name des Projekts mit seinem Menü.
 - Hinweise stehen am Fuß der Liste in einer einzigen Zeile. Gibt es mehrere, zeigt ein Knopf mit ihrer Zahl die anderen.
 
@@ -39,6 +40,7 @@ Das ersetzt den Abschnitt „Liste der Threads“ aus [0009](0009-vorbilder.md) 
 - Limits und Kontext sind von Anfang an zu sehen. Wer sie abgewählt hat oder die Teile der Karte umgeordnet hat, behält das.
 - Verschiebt man den Rechner oder den Branch, gehen die Zeichen an seinem Ende mit. Stehen sie in einer eigenen Reihenfolge nicht direkt dahinter, sind sie wieder eigene Zeilen.
 - Was man an der Karte selbst einstellt, bleibt: Breite, Umfang, Hintergrund, Linien, Programme, Inhalt und Reihenfolge. Das hier ist nur, wie sie ohne eigene Wahl aussieht. Stehen die Programme als Symbole nebeneinander, haben sie wieder eine eigene Zeile.
+- Ist neben dem nächsten Schritt eines Pull Requests kein Platz für „1 fehlgeschlagen“, steht dort nur die Zahl.
 - In einem niedrigen Fenster lässt die Karte wie bisher weg, was am wenigsten zählt. Weil sie kompakter ist, kommt das später.
 
 Das ersetzt die Reihenfolge aus dem Abschnitt „Infos zum Thread“ in [0009](0009-vorbilder.md).

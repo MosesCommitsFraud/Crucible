@@ -46,6 +46,7 @@ mod lists;
 mod long;
 mod lost;
 mod named;
+mod narrow;
 mod needs;
 mod notices;
 mod panel;

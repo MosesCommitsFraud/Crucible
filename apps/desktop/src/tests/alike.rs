@@ -315,6 +315,8 @@ fn a_thread_that_works_on_a_lost_computer_says_so() {
     };
     app.state.turns.insert(id, turn);
     app.state.requests.retain(|_, it| it.thread != id);
+    // In a narrow list it only has a sign for that.
+    app.list.edge.wide = Some(360.0);
     let mut window = Window::sized((1280.0, 800.0), move |it| *it = app);
     window.settle();
     let home = window.rt.state.home_of(Thing::Thread(id)).unwrap();

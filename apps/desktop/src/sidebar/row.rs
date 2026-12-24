@@ -10,6 +10,7 @@ use rune_kit::TextInput;
 
 use super::facts::Facts;
 use super::layout::{Layout, Part};
+use super::state::{Room, Slot};
 use super::{RING, entry, menu, parts, state, unsent};
 use crate::app::App;
 use crate::overview::{self, Shelf};
@@ -32,6 +33,11 @@ pub fn anchor(thread: ThreadId) -> String {
 /// How high the row of a thread below its project is.
 pub fn high(app: &App) -> f32 {
     if app.settings.two_lines { size::THREAD } else { size::THREAD_LOW }
+}
+
+/// How wide a row of the list is.
+fn wide(app: &App) -> f32 {
+    super::wide(app) - 2.0 * size::INSET
 }
 
 /// The surface of a row with all that a press on it does. A `tinted` one shows by its ground that something in it was
@@ -108,8 +114,9 @@ pub fn lit(face: El, facts: &Facts, open: bool, tinted: bool, look: &Look) -> El
 }
 
 /// What a row shows at its right end, unless that stands elsewhere, and what takes its place under the pointer.
-pub fn end(app: &App, thread: &Thread, shown: Option<El>, look: &Look) -> El {
+pub fn end(app: &App, thread: &Thread, shown: Option<Slot>, look: &Look) -> El {
     let id = thread.id;
+    let (shown, unsaid) = shown.map_or((None, None), |it| (Some(it.shown), it.unsaid));
     let number = app.list.numbered.iter().position(|it| *it == id);
     if let Some(at) = number {
         return self::number(at + 1, look);
@@ -120,7 +127,9 @@ pub fn end(app: &App, thread: &Thread, shown: Option<El>, look: &Look) -> El {
     let renamed = app.list.renaming.as_ref().is_some_and(|it| it.0 == id);
     let act = action(app, thread, look).filter(|_| !renamed);
     let button = act.map(|(glyph, side, label, act)| {
-        let button = aside(glyph, label).sign_size(side);
+        // It covers the picture of the state, whose word is told here then.
+        let help = unsaid.map_or_else(|| label.to_owned(), |it| format!("{it}\n{label}"));
+        let button = aside(glyph, label).sign_size(side).help(&help);
         sweep::starts(id, button.build(look, move |app: &mut App| act(app, id)))
     });
     let woke = shown.is_some() && state::says_woke(&Facts::of(app, thread), look);
@@ -193,19 +202,26 @@ fn action(app: &App, thread: &Thread, look: &Look) -> Option<Act> {
 pub fn nested(app: &App, thread: &Thread, look: &Look) -> El {
     let (facts, layout) = (Facts::of(app, thread), &app.list.layout);
     let title = rename(app, thread, look).unwrap_or_else(|| parts::title(&facts, false, look));
-    let end = end(app, thread, Some(state::slot(&facts, 12.0, false, look)), look);
-    let first = row().key("top").w_full().h(24.0).gap(10.0).center_y();
+    let first = row().key("top").w_full().h(24.0).gap(parts::APART).center_y();
     let pin = facts.pinned.then(|| parts::pin(look));
     let first = first.children(parts::unsent(&facts, look)).child(title).children(pin);
+    let marks = usize::from(facts.pinned) + usize::from(facts.unsent);
     // Without the name of the project above it there is nothing to stand below.
     let start = if app.railed().is_some() { 10.0 } else { NESTED };
     let face = col().pl(start).pr(10.0).justify_center().gap(2.0);
+    let left = wide(app) - start - 10.0 - parts::APART - marks as f32 * (parts::MARK + parts::APART);
+    let end = |taken: f32| {
+        let room = Room::beside(parts::titled(&facts, look), font::UI_MEDIUM, left - taken);
+        end(app, thread, Some(state::slot(&facts, 12.0, false, room, look)), look)
+    };
     let face = if app.settings.two_lines {
-        let (beside, below) = parts::nested(app, &facts, layout, look);
+        let (beside, taken, below) = parts::nested(app, &facts, left, look);
         let high = if below.is_some() { size::THREAD } else { size::THREAD_LOW };
-        face.h(high).child(first.children(beside).child(end)).children(below)
+        face.h(high).child(first.children(beside).child(end(taken))).children(below)
     } else {
-        face.h(size::THREAD_LOW).child(first.children(programs(&facts, layout, look)).child(end))
+        let programs = programs(&facts, layout, look);
+        let end = end(if programs.is_some() { 14.0 + parts::APART } else { 0.0 });
+        face.h(size::THREAD_LOW).child(first.children(programs).child(end))
     };
     surface(app, thread, &facts, face, true, look)
 }
@@ -219,7 +235,7 @@ fn programs(facts: &Facts, layout: &Layout, look: &Look) -> Option<El> {
 pub fn card(app: &App, thread: &Thread, look: &Look) -> El {
     let facts = Facts::of(app, thread);
     let end = |shown| end(app, thread, shown, look);
-    let face = parts::card(app, &facts, &app.list.layout, rename(app, thread, look), end, look);
+    let face = parts::card(app, &facts, wide(app), rename(app, thread, look), end, look);
     surface(app, thread, &facts, face, true, look)
 }
 
@@ -240,15 +256,23 @@ pub fn slim(app: &App, thread: &Thread, look: &Look) -> El {
     let shown = match thread.snoozed_until.filter(|_| shelf == Shelf::Snoozed) {
         Some(until) => {
             let left = snooze::left(until, app.now);
-            row()
+            let shown = row()
                 .key("state")
                 .gap(4.0)
                 .center_y()
                 .a11y_hidden()
                 .child(icon(&icons::ALARM_CLOCK, 12.0).color(t.info_foreground))
-                .child(text(left).key("time").font(font::SMALL).color(t.info_foreground))
+                .child(text(left).key("time").font(font::SMALL).color(t.info_foreground));
+            Slot { shown, unsaid: None }
         }
-        None => state::slot(&facts, 12.0, false, look),
+        None => {
+            let programs = facts.terminals && app.list.layout.has(Part::Terminals);
+            let marks = [app.railed().is_none(), facts.unsent, thread.pinned, programs];
+            let marks = marks.into_iter().filter(|it| *it).count() as f32;
+            let left = wide(app) - 20.0 - parts::APART - marks * (16.0 + parts::APART);
+            let room = Room::beside(parts::titled(&facts, look), font::UI_MEDIUM, left);
+            state::slot(&facts, 12.0, false, room, look)
+        }
     };
     let face = row()
         .h(size::THREAD_LOW)

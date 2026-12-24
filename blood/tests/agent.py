@@ -177,6 +177,9 @@ class Daemon:
     def even(self, it, key=""):
         """Without what has to differ: when it was, ids, and folders."""
         if isinstance(it, dict):
+            if it.get("title") == "Crucible" and "version" in it:
+                # Each daemon has a version of its own.
+                it = {**it, "version": "its own"}
             return {name: self.even(value, name) for name, value in sorted(it.items()) if name != "ran_on" and value not in USUAL or isinstance(value, bool) and value}
         if isinstance(it, list):
             return [self.even(value) for value in it]

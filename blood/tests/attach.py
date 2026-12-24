@@ -10,6 +10,7 @@ import io
 import json
 import os
 import random
+import subprocess
 import sys
 import time
 
@@ -97,15 +98,28 @@ def alike(one, other):
     return "%.1f apart" % far if far > 6 else None
 
 
+def windows_reads(data):
+    """Whether Windows has a decoder for this image. The daemon in Blood uses it, and Windows Server comes without the one for WebP."""
+    script = ("$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName PresentationCore; $s = [IO.MemoryStream]::new([Convert]::FromBase64String([Console]::In.ReadToEnd()));"
+              "$f = [Windows.Media.Imaging.BitmapDecoder]::Create($s, 'PreservePixelFormat', 'OnLoad').Frames[0]; $f.CopyPixels([byte[]]::new($f.PixelWidth * $f.PixelHeight * 8), $f.PixelWidth * 8, 0)")
+    done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], input=base64.b64encode(data).decode(), capture_output=True, text=True)
+    if done.returncode:
+        print("Windows cannot read WebP, so it is left out: %s" % " ".join(done.stderr.split())[:300])
+    return done.returncode == 0
+
+
 def main():
     if os.path.exists(ROOT) and os.listdir(ROOT):
         sys.exit("%s is not empty" % ROOT)
     kept, bad = [], 0
+    images = list(given())
+    if not windows_reads(next(data for file, data, _ in images if file == "small.webp")):
+        images = [it for it in images if it[0] not in ("small.webp", "wide.webp")]
     for name, program in (("rust", space["RUST"]), ("blood", space["BLOOD"])):
         d = space["Daemon"](name, program)
         d.begin()
         all, began = [], 0
-        for at, (file, data, more) in enumerate(given()):
+        for at, (file, data, more) in enumerate(images):
             began -= time.perf_counter()
             d.client.send({"id": 1000 + at, "call": "attach", "name": file, "data": base64.b64encode(data).decode(), **more})
             while (answer := d.client.next()).get("id") != 1000 + at:

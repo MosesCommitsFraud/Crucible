@@ -7,6 +7,7 @@ folders hold crucibled.exe and crucible.exe. The folder of its own must be empty
 scripts, or `acp-<agent>`, and `2/4` stands for the second quarter of all. One that fails gets a second try, since some depend
 on how busy the computer is, and is named then.
 """
+import difflib
 import os
 import shutil
 import subprocess
@@ -55,6 +56,17 @@ def call(name, folder):
     return [name + ".py", rust, blood, stand(OWN_STAND.get(name, "most")), folder]
 
 
+def differences(folder):
+    """Many of them write down all that each daemon said."""
+    told = []
+    for it in ("rust.txt", "blood.txt"):
+        if not os.path.exists(os.path.join(folder, it)):
+            return []
+        with open(os.path.join(folder, it), encoding="utf-8", errors="replace") as file:
+            told.append(file.read().splitlines())
+    return list(difflib.unified_diff(*told, "rust", "blood", lineterm="", n=2))[:40]
+
+
 def attempt(name, number):
     began = time.perf_counter()
     script, *more = call(name, os.path.join(ROOT, "%s-%d" % (name, number)))
@@ -69,6 +81,8 @@ def attempt(name, number):
             code = "none after %d s" % LONGEST
     with open(said, encoding="utf-8", errors="replace") as file:
         lines = file.read().splitlines()
+    if code != 0:
+        lines += differences(os.path.join(ROOT, "%s-%d" % (name, number)))
     return code, time.perf_counter() - began, lines
 
 
@@ -77,12 +91,12 @@ def one(name):
     if code == 0:
         print("ok     %-16s %4d s  %s" % (name, took, lines[-1][:200] if lines else ""), flush=True)
         return "ok"
-    first = "\n".join("    " + it[:600] for it in lines[-30:])
+    first = "\n".join("    " + it[:600] for it in lines[-45:])
     again, took, lines = attempt(name, 2)
     if again == 0:
         print("SECOND %-16s %4d s  ended with %s the first time:\n%s" % (name, took, code, first), flush=True)
         return "second"
-    print("WRONG  %-16s %4d s  exit %s\n%s" % (name, took, again, "\n".join("    " + it[:600] for it in lines[-30:])), flush=True)
+    print("WRONG  %-16s %4d s  exit %s\n%s" % (name, took, again, "\n".join("    " + it[:600] for it in lines[-45:])), flush=True)
     return "wrong"
 
 

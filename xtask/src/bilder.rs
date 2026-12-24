@@ -13,7 +13,7 @@ use crate::{output, root};
 const SIZE: &str = "720x480";
 
 /// The scenes whose content is the same as in a picture of the app the interface is modelled on, by the name
-/// of that picture. See docs/portierung.md.
+/// of that picture. See docs/porting.md.
 const BESIDE: &[(&str, &str)] = &[
     ("about", "einstellungen-about"),
     ("harbor", "gespraech"),

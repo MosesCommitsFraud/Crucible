@@ -9,6 +9,8 @@ use crucible_proto::{
 };
 use serde::{Deserialize, Serialize};
 
+use super::need::Need;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
@@ -99,6 +101,8 @@ pub struct Entry<'a> {
 /// Why the entries of a group are in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
+    /// The user has to do something about them.
+    Needs,
     Authored,
     Asked,
     Others,
@@ -298,7 +302,11 @@ fn sorted(entries: &mut [Entry], sort: Sort, role: Part) {
         Sort::Updated => {}
         Sort::Ready => entries.sort_by_key(|it| (readiness(it.pull), measured(it.pull), size(it.pull))),
         Sort::Blocked => match role {
-            Part::All => {}
+            Part::All => entries.sort_by_key(|it| match (it.pull.mine, it.pull.asked && waits(it.pull)) {
+                (true, _) => (0, blocked(it.pull)),
+                (_, true) => (1, 0),
+                _ => (2, 0),
+            }),
             Part::Authored => entries.sort_by_key(|it| blocked(it.pull)),
             Part::Reviewing => entries.sort_by_key(|it| !waits(it.pull)),
         },
@@ -310,7 +318,8 @@ fn sorted(entries: &mut [Entry], sort: Sort, role: Part) {
 }
 
 /// The entries in their groups. Several projects may share a repository, so each is taken once. With `words` what
-/// fits them best comes first, unless another order than the usual one was chosen.
+/// fits them best comes first, unless another order than the usual one was chosen. Any other order is one of all
+/// of them, which only reads as a single list.
 pub fn grouped<'a>(entries: Vec<Entry<'a>>, part: Part, sort: Sort, words: &str) -> Vec<Group<'a>> {
     let mut seen = HashSet::new();
     let mut entries: Vec<_> = entries.into_iter().filter(|it| seen.insert(it.pull.url.as_str())).collect();
@@ -324,10 +333,25 @@ pub fn grouped<'a>(entries: Vec<Entry<'a>>, part: Part, sort: Sort, words: &str)
             sorted(entries, sort, role);
         }
     };
+    let some = |groups: Vec<Group<'a>>| groups.into_iter().filter(|it| !it.entries.is_empty()).collect();
+    if sort != Sort::default() {
+        order(&mut entries, part);
+        return some(vec![Group { kind: Kind::Only, entries }]);
+    }
+    let (mut needs, mut entries): (Vec<_>, Vec<_>) =
+        entries.into_iter().partition(|it| !found && Need::of(it.pull).is_some());
+    needs.sort_by_key(|it| Need::of(it.pull));
+    let alone = needs.is_empty();
+    let needs = Group { kind: Kind::Needs, entries: needs };
     if part != Part::All {
         order(&mut entries, part);
-        let only = Group { kind: Kind::Only, entries };
-        return if only.entries.is_empty() { Vec::new() } else { vec![only] };
+        // Below another group it needs a name.
+        let kind = match part {
+            _ if alone => Kind::Only,
+            Part::Authored => Kind::Authored,
+            _ => Kind::Asked,
+        };
+        return some(vec![needs, Group { kind, entries }]);
     }
     let of = |it: &Entry| match (it.pull.mine, it.pull.asked) {
         (true, _) => Kind::Authored,
@@ -340,7 +364,7 @@ pub fn grouped<'a>(entries: Vec<Entry<'a>>, part: Part, sort: Sort, words: &str)
         order(&mut entries, role);
         Group { kind, entries }
     });
-    groups.filter(|it| !it.entries.is_empty()).collect()
+    some(std::iter::once(needs).chain(groups).collect())
 }
 
 #[cfg(test)]
@@ -392,10 +416,31 @@ mod tests {
             pull(2),
             pull(4),
         ];
-        let expected = vec![(Kind::Authored, vec![3]), (Kind::Asked, vec![1]), (Kind::Others, vec![4, 2])];
-        assert_eq!(numbers(&pulls, Part::All, Sort::Updated, ""), expected);
+        let expected = [(Kind::Needs, vec![1]), (Kind::Authored, vec![3]), (Kind::Others, vec![4, 2])];
+        assert_eq!(numbers(&pulls, Part::All, Sort::Ready, ""), expected);
+        // Any other order is one of all of them.
+        assert_eq!(numbers(&pulls, Part::All, Sort::Updated, ""), [(Kind::Only, vec![4, 3, 2, 1])]);
         assert_eq!(numbers(&pulls[..1], Part::Reviewing, Sort::Updated, ""), [(Kind::Only, vec![1])]);
         assert_eq!(numbers(&[], Part::Reviewing, Sort::Updated, ""), []);
+    }
+
+    #[test]
+    fn what_needs_the_user_comes_first_and_only_once() {
+        let passed = Checks { passed: 1, ..Checks::default() };
+        let mine = |number| Pull { mine: true, checks: passed, ..pull(number) };
+        let pulls = [
+            Pull { asked: true, ..pull(1) },
+            Pull { review: Some(Reviewed::Approved), ..mine(2) },
+            Pull { conflicts: true, ..mine(3) },
+            Pull { review: Some(Reviewed::Needed), ..mine(4) },
+            pull(5),
+        ];
+        let rest = [(Kind::Authored, vec![4]), (Kind::Others, vec![5])];
+        let expected: Vec<_> = [(Kind::Needs, vec![3, 2, 1])].into_iter().chain(rest).collect();
+        assert_eq!(numbers(&pulls, Part::All, Sort::Ready, ""), expected);
+        // One part alone keeps its name below them.
+        let own = [(Kind::Needs, vec![3, 2]), (Kind::Authored, vec![4])];
+        assert_eq!(numbers(&pulls[1..4], Part::Authored, Sort::Ready, ""), own);
     }
 
     #[test]
@@ -413,7 +458,7 @@ mod tests {
         ];
         assert_eq!(numbers(&pulls, Part::All, Sort::Ready, ""), [(Kind::Others, vec![6, 5, 4, 3, 7, 2, 1])]);
         let mine = pulls.map(|it| Pull { mine: true, ..it });
-        let blocked = [(Kind::Authored, vec![1, 3, 4, 7, 5, 6, 2])];
+        let blocked = [(Kind::Only, vec![1, 3, 4, 7, 5, 6, 2])];
         assert_eq!(numbers(&mine, Part::All, Sort::Blocked, ""), blocked);
         assert_eq!(numbers(&mine[2..6], Part::Authored, Sort::Largest, ""), [(Kind::Only, vec![6, 3, 5, 4])]);
         assert_eq!(numbers(&mine[..3], Part::Authored, Sort::Oldest, ""), [(Kind::Only, vec![1, 2, 3])]);
@@ -429,7 +474,7 @@ mod tests {
         assert_eq!((score(&two, "dark"), score(&one, "")), (ELSEWHERE, 0));
         let both = [two, one];
         assert_eq!(numbers(&both, Part::All, Sort::Ready, "dark"), [(Kind::Others, vec![1, 2])]);
-        assert_eq!(numbers(&both, Part::All, Sort::Newest, "dark"), [(Kind::Others, vec![2, 1])]);
+        assert_eq!(numbers(&both, Part::All, Sort::Newest, "dark"), [(Kind::Only, vec![2, 1])]);
     }
 
     #[test]

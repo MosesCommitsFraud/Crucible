@@ -191,6 +191,7 @@ impl App {
         } else {
             self.show_page(Page::default());
             self.page_list = true;
+            self.page_stepped = false;
         }
     }
 
@@ -209,7 +210,8 @@ impl App {
         if self.page.is_none() {
             self.stop_searching_settings();
         }
-        self.page = Some(page);
+        // Only what follows on a step of the user moves.
+        self.page_stepped = self.page.replace(page).is_some();
         (self.page_list, self.agents.step) = (false, false);
         self.jumped = None;
         self.binding = Default::default();

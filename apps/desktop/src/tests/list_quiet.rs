@@ -114,6 +114,38 @@ fn rows_move_when_a_thread_is_back_that_was_put_off() {
 }
 
 #[test]
+fn the_palette_shows_what_was_put_off_only_while_there_is_any() {
+    let mut window = shown();
+    let first = resting(&window)[0];
+    let has = |window: &Window, end: &str| {
+        window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with(end))
+    };
+    let off = window.rt.state.state.threads.values().filter(|it| it.snoozed_until.is_some());
+    let off: Vec<_> = off.cloned().collect();
+    window.rt.update(|app, _| {
+        for it in off {
+            app.happened(1, Event::Thread(Thread { snoozed_until: None, ..it }));
+        }
+    });
+    window.rt.update(|app, tx| app.toggle_palette(tx));
+    window.settle();
+    window.press(Key::Text(texts().show_snoozed.to_lowercase()));
+    window.settle();
+    assert!(!window.shows(texts().show_snoozed));
+    window.rt.update(move |app, _| {
+        app.happened(
+            1,
+            Event::Thread(Thread { snoozed_until: Some(Time::MAX), ..app.state.threads[&first].clone() }),
+        );
+    });
+    window.settle();
+    window.press(Key::Enter);
+    window.settle();
+    assert!(window.rt.state.palette.is_none() && window.rt.state.list.snoozed);
+    assert!(has(&window, &format!("/{first}")));
+}
+
+#[test]
 fn the_rows_slide_when_another_thread_leaves() {
     let mut window = shown();
     let rows = resting(&window);

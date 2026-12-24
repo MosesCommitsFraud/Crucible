@@ -10,7 +10,11 @@ use super::keeper::{Keeper, place};
 use crate::app::App;
 use crate::others::Thing;
 use crate::pull_list::filters::face;
-use crate::pull_list::row::{FACES, NUMBER, age, column, good, repository, shell, titled, violet};
+use crate::pull_list::row::{FACES, NUMBER, PLACE, age, column, good, repository, shell, titled, violet};
+
+/// About how much a line needs beside its title and the place: its edges, the state, the faces, the comments and the
+/// time, with the room between.
+const ENDS: f32 = 220.0;
 
 /// The state as a picture, in its colour and in words.
 pub fn sign(issue: &Issue, look: &Look) -> (&'static Icon, Color, &'static str) {
@@ -40,6 +44,8 @@ pub struct Shows<'a> {
     pub scope: bool,
     pub keeper: Option<&'a Keeper>,
     pub room: f32,
+    /// The user is to do it.
+    pub assigned: bool,
 }
 
 /// Where it is, such as `owner/name`.
@@ -100,6 +106,16 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, look: &Look) -> El {
         None if room < NUMBER => None,
         it => Some(column("comments", 28.0, it)),
     };
+    // In words as long as the title is whole beside them.
+    let yours = shows.assigned.then_some(texts.assigned_to_you).filter(|it| {
+        let wide = |it: &str, font| rune::text::measure(it, &[], font, None).0.ceil();
+        let small = |it: &str| wide(it, font::SMALL);
+        let number = if room >= NUMBER { 8.0 + small(&issue.called()) } else { 0.0 };
+        let pinned = if issue.pinned { 8.0 + 12.0 } else { 0.0 };
+        let place = if shows.scope && room >= NUMBER { small(place(&issue.url).1).min(PLACE) } else { 0.0 };
+        wide(&issue.title, font::UI) + number + pinned + place + small(it) + ENDS <= room
+    });
+    let yours = yours.map(|it| text(it).key("yours").font(font::SMALL).color(t.foreground).a11y_hidden());
     let assigned = assignees(issue, look).filter(|_| room >= FACES);
     let assigned = if room < NUMBER { assigned } else { Some(column("assigned", 16.0, assigned)) };
     let author = if issue.author.is_empty() { "ghost" } else { &issue.author };
@@ -111,6 +127,7 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, look: &Look) -> El {
         .key("about")
         .gap(12.0)
         .center_y()
+        .children(yours)
         .children(scope)
         .children(keeper)
         .children(assigned)
@@ -121,6 +138,7 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, look: &Look) -> El {
     let of = LinkKey { project, issue: true, number };
     let shown = app.board.is_some() && app.issues.viewing == Some((project, number));
     let said = format!("{} {}: {}", texts.issue, issue.called(), issue.title);
+    let said = if shows.assigned { format!("{said}, {}", texts.assigned_to_you) } else { said };
     shell(of, said, shown, look)
         .child(state)
         .child(title)
@@ -129,12 +147,19 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, look: &Look) -> El {
 }
 
 /// The lines of these issues, of which only those in sight are drawn.
-pub fn lines(entries: &[Entry], (scope, keeper): (bool, Option<&Keeper>), room: f32, look: &Look) -> El {
+pub fn lines(
+    app: &App,
+    entries: &[Entry],
+    (scope, keeper): (bool, Option<&Keeper>),
+    room: f32,
+    look: &Look,
+) -> El {
+    let own = app.own_names();
     let key = |it: &Entry| LinkKey { project: it.project, issue: true, number: it.issue.number };
     let keeper = keeper.cloned();
     crate::pull_list::row::lines(entries.iter().map(key).collect(), look, move |app, key, look| {
         let issue = app.issue_list.issue(key.project, key.number)?;
-        let shows = Shows { scope, keeper: keeper.as_ref(), room };
+        let shows = Shows { scope, keeper: keeper.as_ref(), room, assigned: own.is_assigned(issue) };
         Some(line(app, &Entry { project: key.project, issue }, shows, look))
     })
 }

@@ -119,8 +119,29 @@ pub const SCENES: &[Scene] = &[
 
 pub fn listed(app: &mut App) {
     seed(app);
+    signed_in(app);
     app.show_issues();
     answer(app, &all(), false);
+}
+
+/// Two of the issues are for them.
+fn signed_in(app: &mut App) {
+    let host = "github.harbor.test".to_owned();
+    let account = HostAccount {
+        host: host.clone(),
+        name: "alex-rivera".into(),
+        works: true,
+        active: true,
+        ..HostAccount::default()
+    };
+    let github = HostSeen {
+        kind: HostKind::Github,
+        program: "gh".into(),
+        version: None,
+        sign: HostSign::In { account: account.name.clone(), host },
+        accounts: vec![account],
+    };
+    app.hear(News::Forges(Ok((None, vec![github]))));
 }
 
 fn write(app: &mut App) {
@@ -221,6 +242,7 @@ fn notes(app: &mut App) {
 /// The list and one of them as tabs beside a thread of the project.
 fn beside(app: &mut App) {
     show(app, "Sync offline edits on reconnect");
+    signed_in(app);
     app.show_beside(Tab::Issues);
     answer(app, &all(), false);
 }

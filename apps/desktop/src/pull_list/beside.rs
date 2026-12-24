@@ -5,7 +5,7 @@ use crucible_proto::ProjectId;
 use rune::{El, TextEdit};
 
 use super::order::{Kind, State};
-use super::page::{Search, are_several, ghosts, lines, unavailable_with};
+use super::page::{Search, are_several, lines, loading, unavailable_with};
 use super::{MOST, STEP, filters};
 use crate::app::App;
 #[cfg(test)]
@@ -70,7 +70,7 @@ pub fn beside(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
     entries.sort_by_key(|it| std::cmp::Reverse(it.pull.updated));
     let no_forge = project.is_some_and(|it| app.has_no_pulls(it));
     let lines = if entries.is_empty() && shown.asking {
-        vec![ghosts(look, 7, texts.loading_pulls)]
+        vec![loading(look, texts.loading_pulls)]
     } else if let Some(failed) = failed.as_deref().filter(|_| entries.is_empty()) {
         let retry = crucible_kit::Button::new(texts.retry).size(Size::Sm).enabled(!busy);
         vec![unavailable_with(failed, retry.build(look, App::look_at_pulls_beside).key("retry"), look)]

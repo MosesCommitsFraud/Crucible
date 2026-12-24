@@ -23,6 +23,13 @@ fn titles(window: &Window) -> Vec<String> {
     titles.filter_map(|it| it.text).collect()
 }
 
+/// The names of the groups as they stand below each other.
+fn headings(window: &Window) -> Vec<String> {
+    let of_list = |it: &ElementInfo| it.path.ends_with("/heading") && !it.path.contains("/sidebar/");
+    let headings = window.rt.elements().into_iter().filter(|it| !it.exiting && of_list(it));
+    headings.filter_map(|it| it.label).collect()
+}
+
 fn write(window: &mut Window, words: &str) {
     window.command('f');
     window.settle();
@@ -38,15 +45,72 @@ fn project(window: &Window, name: &str) -> ProjectId {
 fn what_the_user_has_to_do_with_pull_requests_groups_them() {
     let mut window = listed();
     let texts = texts();
-    assert_eq!(titles(&window), [FLAKY, DARK, EXPORT, NODE]);
-    assert!(window.shows(texts.pulls_authored) && window.shows(texts.review_requested));
-    assert!(window.shows(texts.other_pulls));
-    // Each group has the order that was chosen.
+    // What needs the user comes first, and not a second time in the group it would be in otherwise.
+    assert_eq!(titles(&window), [FLAKY, EXPORT, DARK, NODE]);
+    assert_eq!(headings(&window), [texts.needs_you, texts.pulls_authored, texts.other_pulls]);
+    // Another order is one of all of them, and the button says which.
     window.click("/pulls-by-0-trigger");
     window.settle();
     window.click_text(texts.sort_newest);
     window.settle();
     assert_eq!(titles(&window), [DARK, FLAKY, EXPORT, NODE]);
+    assert_eq!(headings(&window), [] as [&str; 0]);
+    let named = |it: &ElementInfo| it.path.contains("/pulls-by-0-trigger");
+    assert!(window.rt.elements().iter().any(|it| named(it) && it.text.as_deref() == Some(texts.sort_newest)));
+}
+
+#[test]
+fn a_line_says_why_it_needs_the_user_while_there_is_room() {
+    let texts = texts();
+    let ready = texts.ready_to_merge_into.replacen("{}", "main", 1);
+    let reasons = |wide: f32| {
+        let mut window = Window::sized((wide, 820.0), |app| *app = scene("harbor-pulls-page"));
+        window.settle();
+        let elements = window.rt.elements().into_iter();
+        let reasons = elements.clone().filter(|it| it.path.ends_with("/reason"));
+        let highs: Vec<_> = elements.filter(|it| it.path.ends_with("/first")).map(|it| it.rect[3]).collect();
+        assert!(highs.iter().all(|it| *it <= 36.0), "a line stays one: {highs:?}");
+        reasons.filter_map(|it| it.text).collect::<Vec<_>>()
+    };
+    assert_eq!(reasons(1280.0), [ready.as_str(), texts.waits_on_your_review]);
+    assert_eq!(reasons(640.0), [] as [&str; 0], "the title goes before it");
+}
+
+#[test]
+fn the_button_of_a_line_merges_with_a_second_press_and_moves_nothing() {
+    let mut window = listed();
+    let texts = texts();
+    let button = |it: &ElementInfo| {
+        it.path.ends_with("/need/do") && it.label.as_deref().is_some_and(|it| it.ends_with(" #41"))
+    };
+    let said = |window: &Window| {
+        let elements = window.rt.elements();
+        elements.iter().find(|it| button(it)).and_then(|it| it.label.as_ref().map(|it| it.to_string()))
+    };
+    let places = |window: &Window| -> Vec<_> {
+        let parts = ["/first/title", "/waits", "/tail", "/author", "/age"];
+        let elements = window.rt.elements().into_iter();
+        elements.filter(|it| parts.iter().any(|end| it.path.ends_with(end))).map(|it| it.rect).collect()
+    };
+    let before = places(&window);
+    assert_eq!(said(&window), Some(format!("{} #41", texts.merge)));
+    window.press_on("merge", button);
+    window.frame();
+    assert_eq!(said(&window), Some(format!("{} #41", texts.merge_sure)));
+    assert_eq!(places(&window), before);
+    assert!(window.rt.state.pulls.viewing.is_none(), "the line itself was not pressed");
+    let of = (project(&window, "harbor"), 41);
+    assert!(!window.rt.state.pull_list.quick.merges(of));
+    // With no daemon nothing is merged, but it was asked for.
+    window.press_on("merge", button);
+    window.frame();
+    assert_ne!(said(&window), Some(format!("{} #41", texts.merge_sure)));
+    // The others lead to the pull request.
+    window.press_on("review", |it| {
+        it.path.ends_with("/need/do") && it.label.as_deref() == Some(&format!("{} #38", texts.review_it))
+    });
+    window.settle();
+    assert_eq!(window.rt.state.pulls.viewing.map(|it| it.1), Some(38));
 }
 
 #[test]
@@ -408,26 +472,18 @@ fn the_checks_of_a_line_lead_to_their_page() {
 #[test]
 fn a_group_folds_under_its_heading_and_stays_folded() {
     let mut window = listed();
-    let top = |window: &Window, name: &str| {
-        let elements = window.rt.elements();
-        elements.iter().find(|it| it.text.as_deref() == Some(name)).map(|it| it.rect[1]).unwrap()
-    };
     let texts = texts();
-    // The user's own come first, then those that wait for them.
-    assert!(top(&window, FLAKY) < top(&window, texts.review_requested));
-    assert!(top(&window, texts.review_requested) < top(&window, texts.other_pulls));
-    let heading = |it: &ElementInfo| {
-        it.path.ends_with("/heading") && it.label.as_deref() == Some(texts.review_requested)
-    };
+    let heading =
+        |it: &ElementInfo| it.path.ends_with("/heading") && it.label.as_deref() == Some(texts.pulls_authored);
     window.press_on("the heading", heading);
     window.settle();
-    assert_eq!(titles(&window), [FLAKY, DARK, NODE]);
+    assert_eq!(titles(&window), [FLAKY, EXPORT, NODE]);
     window.rt.update(|app, _| app.refresh_pulls());
     window.settle();
-    assert_eq!(titles(&window), [FLAKY, DARK, NODE]);
+    assert_eq!(titles(&window), [FLAKY, EXPORT, NODE]);
     window.press_on("the heading", heading);
     window.settle();
-    assert_eq!(titles(&window), [FLAKY, DARK, EXPORT, NODE]);
+    assert_eq!(titles(&window), [FLAKY, EXPORT, DARK, NODE]);
 }
 
 #[test]
@@ -436,7 +492,7 @@ fn a_line_says_more_the_more_room_there_is() {
         let mut window = Window::sized((wide, 820.0), |app| *app = scene("harbor-pulls-page"));
         window.settle();
         let elements = window.rt.elements();
-        ["/first/number", "/about/changes", "/about/author", "/about/age"]
+        ["/first/number", "/tail/changes", "/tail/author", "/tail/age"]
             .map(|end| elements.iter().any(|it| it.path.ends_with(end)))
     };
     assert_eq!(shown(1280.0), [true; 4]);

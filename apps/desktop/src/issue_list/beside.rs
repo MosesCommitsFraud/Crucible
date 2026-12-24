@@ -11,7 +11,7 @@ use super::{MOST, STEP, State};
 use crate::app::App;
 #[cfg(test)]
 use crate::link::IssuesAsked;
-use crate::pull_list::page::{Search, ghosts};
+use crate::pull_list::page::{Search, loading};
 use crate::reason;
 use crate::tabs::lists::{self, Frame, note};
 
@@ -66,7 +66,7 @@ pub fn beside(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
     let entries = group.map_or(&[][..], |it| it.entries.as_slice());
     let failed = group.and_then(|it| it.failed.first()).map(|it| reason::said(it.1, texts));
     let lines = if entries.is_empty() && shown.asking {
-        vec![ghosts(look, 7, texts.loading_issues)]
+        vec![loading(look, texts.loading_issues)]
     } else if let Some(failed) = failed.filter(|_| entries.is_empty()) {
         let retry = Button::new(texts.retry).size(Size::Sm).enabled(!busy);
         let retry = retry.build(look, App::look_at_issues_beside).key("retry");
@@ -79,7 +79,7 @@ pub fn beside(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
         };
         let none = entries.is_empty().then(|| note(none, false, look));
         let stale = shown.stale.map(|it| note(&reason::said(it, texts), true, look));
-        let lines = row::lines(entries, (false, None), room - 12.0, look);
+        let lines = row::lines(app, entries, (false, None), room - 12.0, look);
         stale.into_iter().chain(none).chain([lines]).collect()
     };
     let states = STATES.map(|(state, glyph, name)| {

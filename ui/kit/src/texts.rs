@@ -245,6 +245,7 @@ texts! {
     open_pulls: "Pull Requests öffnen", "Open pull requests";
     open_issues: "Issues öffnen", "Open issues";
     open_settled: "Erledigte Threads öffnen", "Open settled threads";
+    show_snoozed: "Zurückgestellte Threads zeigen", "Show snoozed threads";
     open_runs: "Workflows öffnen", "Open workflows";
     open_usage: "Nutzung öffnen", "Open usage";
     open_settings: "Einstellungen öffnen", "Open settings";
@@ -625,6 +626,23 @@ texts! {
     ready_to_merge: "Bereit zum Mergen", "Ready to merge";
     waits_failing: "Checks fehlgeschlagen", "Checks failing";
     waits_running: "Checks laufen", "Checks running";
+    trouble_failing: "Checks schlagen fehl", "Checks are failing";
+    trouble_conflicts: "Konflikte mit {}", "It has conflicts with {}";
+    trouble_refused_conflicts: "Änderungen verlangt und Konflikte mit {}", "Changes requested, and it has conflicts with {}";
+    trouble_refused_failing: "Änderungen verlangt, und Checks schlagen fehl", "Changes requested, and its checks are failing";
+    trouble_conflicts_failing: "Konflikte mit {}, und Checks schlagen fehl", "It has conflicts with {}, and its checks are failing";
+    trouble_all: "Änderungen verlangt, Konflikte mit {} und fehlgeschlagene Checks", "Changes requested, conflicts with {}, and failing checks";
+    ready_to_merge_into: "Bereit zum Mergen in {}", "Ready to merge into {}";
+    waits_on_your_review: "Wartet auf dein Review", "Waiting on your review";
+    review_it: "Prüfen", "Review";
+    stands_failing_review: "Checks schlagen fehl. Dein Review ist angefragt.", "Checks are failing. Your review is requested.";
+    stands_merged: "Gemergt in {}", "Merged into {}";
+    stands_closed: "Ohne Merge geschlossen", "Closed without merging";
+    stands_draft: "Ein Entwurf, noch nicht bereit für ein Review", "A draft, not ready for review yet";
+    stands_running: "Checks laufen", "Checks are running";
+    stands_approved: "Freigegeben, bereit zum Mergen in {}", "Approved, ready to merge into {}";
+    stands_waiting: "Wartet auf ein Review", "Waiting on a review";
+    stands_open: "Offen, Ziel ist {}", "Open against {}";
     checks: "Checks", "Checks";
     remarks: "Kommentare", "Comments";
     discussions: "Diskussionen an Zeilen", "Discussions on lines";
@@ -1874,6 +1892,7 @@ texts! {
     search_issues: "Issues suchen", "Search issues";
     refresh_issues: "Issues neu laden", "Refresh issues";
     loading_issues: "Issues werden geladen…", "Loading issues…";
+    assigned_to_you: "Dir zugewiesen", "Assigned to you";
     stale_issues: "{} Du siehst die Issues, die geladen wurden.", "{} Showing the issues that loaded.";
     load_more: "Mehr laden", "Load more";
     own_sessions: "Sitzungen", "Sessions";
@@ -3246,6 +3265,7 @@ texts! {
     naming_words_hint: "alex/ gefolgt von der Nummer des Issues und einer kurzen Beschreibung.", "Use alex/ followed by the issue ID and a short description.";
     options_most: "Bis zu {} Optionen", "Up to {} options";
     limits_left: "übrig", "left";
+    also_show: "Auch zeigen", "Also show";
     limits_used: "verbraucht", "used";
     limits_used_title: "Verbraucht", "Used";
     limit_used: "{} verbraucht", "{} used";

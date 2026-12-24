@@ -3,13 +3,15 @@
 
 use crucible_kit::{Button, Kind, Look, Size, keycaps};
 use crucible_theme::{font, icons, size};
-use rune::{El, KeyEvent, ScrollSpec, Transition, Tx, col, icon, row, spacer, text};
+use rune::{
+    Curve, Easing, El, KeyEvent, LiveRegion, ScrollSpec, Transition, Tx, col, icon, row, spacer, text,
+};
 use rune_kit::TextInput;
 
 use super::lines::sign;
 use super::pages::Group;
-use super::search::{SEARCH, found, jump};
-use super::{Page, restore, summary};
+use super::search::{SEARCH, jump};
+use super::{Page, restore, results, summary};
 use crate::app::App;
 use crate::{header, sidebar, usage};
 
@@ -32,6 +34,11 @@ const SIDE: f32 = 16.0;
 /// The row below the bar: the search, or what can be done with all of the page.
 const SLOT: f32 = 36.0;
 const GAP: f32 = 8.0;
+/// How the list and a page take each other's place: how long it takes to come and to go, and how far each moves.
+const COMES: Curve = Curve::tween(0.16, Easing::cubic(0.32, 0.72, 0.0, 1.0));
+const GOES: Curve = Curve::tween(0.12, Easing::cubic(0.32, 0.72, 0.0, 1.0));
+const FROM: f32 = 8.0;
+const TO: f32 = 4.0;
 
 /// How high the lines of the list are and how far apart its groups, so that all of it fills a window this high.
 fn stretch(high: f32) -> (f32, f32) {
@@ -62,14 +69,21 @@ pub fn pane(
     let listed = !alone && !split && app.page_list;
     // What opens from a row lies above the pane it is in.
     let mut above_all = Vec::new();
+    let searching = !app.page_search.text.trim().is_empty();
     let body = if listed {
-        list(app, page, look, None, high)
+        let list = list(app, page, look, None, (wide, high), &mut above_all);
+        steps(app, list, -1.0)
     } else {
         let beside = (wide * LIST.0).clamp(LIST.1, LIST.2).round();
-        let list = split.then(|| list(app, page, look, Some(beside), high));
+        let list = split.then(|| list(app, page, look, Some(beside), (wide, high), &mut above_all));
         let room = if split { wide - beside } else { wide };
-        let shown = shown(app, page, look, (room, high, split), calm, &mut above_all);
-        row().key("body").w_full().grow(1.0).min_h(0.0).children(list).child(shown)
+        let shown = if split && searching {
+            found(app, look, (room, high), &mut above_all)
+        } else {
+            shown(app, page, look, (room, high, split), calm, &mut above_all)
+        };
+        let body = row().key("body").w_full().grow(1.0).min_h(0.0).children(list).child(shown);
+        if split || alone { body } else { steps(app, body, 1.0) }
     };
     let label = if alone { look.texts.usage } else { look.texts.settings };
     let bar = bar(app, page, look, (wide, split, listed), (lights, buttons), &mut above_all);
@@ -92,6 +106,13 @@ pub fn pane(
     layer.append(&mut above_all);
     restore::question(app, look, layer);
     Some(whole)
+}
+
+/// Comes from the side it lies at, once the user went from one to the other, and goes there.
+fn steps(app: &App, it: El, side: f32) -> El {
+    let there = |far: f32| Transition::offset(side * far, 0.0).combined(Transition::opacity());
+    let comes = if app.page_stepped { there(FROM) } else { Transition::identity() };
+    it.transition(Transition::asymmetric(comes, there(TO))).transition_motion(COMES, GOES)
 }
 
 impl App {
@@ -119,7 +140,7 @@ impl App {
         self.binding = Default::default();
         self.picks.clear();
         self.jumped = None;
-        self.page_list = true;
+        (self.page_list, self.page_stepped) = (true, true);
     }
 
     /// Whether a provider has the page for itself.
@@ -230,13 +251,7 @@ fn shown(
         let place = row().key("slot-place").w_full().pt(GAP).justify_center();
         if split { place.pb(2.0 * GAP) } else { place }.child(slot)
     });
-    let scrolled = col()
-        .key("page")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec::default())
-        .child(row().key("place").w_full().pt(GAP).pb(3.0 * GAP).justify_center().child(content));
+    let scrolled = scrolled("page", content);
     col()
         .key("main")
         .grow(1.0)
@@ -247,15 +262,41 @@ fn shown(
         .child(col().key(format!("{page:?}")).w_full().grow(1.0).min_h(0.0).child(scrolled))
 }
 
-/// All pages, or what the search found: `beside` the page and this wide, or alone with what is set on each.
-fn list(app: &App, page: Page, look: &Look, beside: Option<f32>, high: f32) -> El {
+fn scrolled(key: &'static str, content: El) -> El {
+    let place = row().key("place").w_full().pt(GAP).pb(3.0 * GAP).justify_center().child(content);
+    col().key(key).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(place)
+}
+
+/// What the search found, where a page stands otherwise.
+fn found(app: &App, look: &Look, (room, high): (f32, f32), layer: &mut Vec<El>) -> El {
+    let rows = (room - 2.0 * SIDE).min(BESIDE);
+    let title = text(results::count(app, look.texts)).key("title").font(font::PAGE);
+    let title = title.color(look.theme.t.foreground).truncate();
+    let title = title.role("status").live_region(LiveRegion::Polite);
+    let slot = row().key("slot").w(rows).min_h(SLOT).px(SIDE).center_y().child(title);
+    let slot = row().key("slot-place").w_full().pt(GAP).pb(2.0 * GAP).justify_center().child(slot);
+    let hits = results::hits(app, look, (rows, high), layer);
+    let main = col().key("main").grow(1.0).min_w(0.0).h_full().child(slot);
+    main.children(hits.map(|it| scrolled("found", it)))
+}
+
+/// All pages: `beside` the page and this wide, or alone with what is set on each, where what the search found takes
+/// their place.
+fn list(
+    app: &App,
+    page: Page,
+    look: &Look,
+    beside: Option<f32>,
+    (room, high): (f32, f32),
+    layer: &mut Vec<El>,
+) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let searching = !app.page_search.text.trim().is_empty();
     // What stands above the lines, and the room below them.
     let (line, apart) = stretch(high - look.bar - SLOT - 5.0 * GAP);
     let line = if beside.is_some() { line } else { line.max(LINE_ALONE) };
     let entry = |it: Page| {
-        let on = beside.is_some() && it == page;
+        let on = beside.is_some() && it == page && !searching;
         let ink = if on { t.foreground } else { t.foreground.alpha(0.88) };
         let name = text(it.name(texts))
             .key("name")
@@ -285,7 +326,10 @@ fn list(app: &App, page: Page, look: &Look, beside: Option<f32>, high: f32) -> E
             .child(sign(it.sign(), if on { t.foreground } else { t.muted_foreground }))
             .child(name.grow(1.0).min_w(0.0))
             .children(ends.into_iter().flatten())
-            .on_press(move |app: &mut App| app.show_page(it));
+            .on_press(move |app: &mut App| {
+                app.stop_searching_settings();
+                app.show_page(it);
+            });
         // The keyboard starts there, unless it is in the search, whose hits just made room for the pages, or went on
         // to what was found.
         let starts = it == page && !app.page_searching && app.jumped.is_none();
@@ -296,8 +340,9 @@ fn list(app: &App, page: Page, look: &Look, beside: Option<f32>, high: f32) -> E
         let pages = Page::ALL.into_iter().filter(|it| it.group() == group).map(entry);
         col().key(format!("group-{group:?}")).w_full().children(pages)
     });
-    let body = if searching {
-        hits(app, look)
+    let body = if searching && beside.is_none() {
+        let rows = (room - 2.0 * SIDE).min(ALONE);
+        results::hits(app, look, (rows, high), layer).unwrap_or_else(|| results::none(look))
     } else {
         // One stop for Tab, at the page that is shown. The arrows go on from there.
         col()
@@ -376,39 +421,4 @@ fn field(app: &App, searching: bool, look: &Look) -> El {
         .child(sign(&icons::SEARCH, t.muted_foreground))
         .child(row().key("text").grow(1.0).min_w(0.0).ml(-10.0).child(field))
         .child(end)
-}
-
-/// What the search found, each with the page it is on.
-fn hits(app: &App, look: &Look) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
-    let found = found(app, texts);
-    if found.is_empty() {
-        let words = text(texts.no_settings).key("nothing").font(font::SMALL).color(t.muted_foreground).wrap();
-        return row().key("hits").w_full().px(10.0).py(24.0).justify_center().child(words);
-    }
-    let shown = app.page_hit.min(found.len() - 1);
-    let hits = found.into_iter().enumerate().map(|(at, it)| {
-        let (page, name, place) = (it.page, it.name.clone(), it);
-        let words = col()
-            .grow(1.0)
-            .min_w(0.0)
-            .child(text(name.clone()).font(font::LINE_MEDIUM).color(t.foreground).truncate())
-            .child(text(page.name(texts)).font(font::TINY).color(t.muted_foreground).truncate());
-        let it = row()
-            .key(format!("hit-{at}"))
-            .w_full()
-            .min_h(40.0)
-            .px(10.0)
-            .py(4.0)
-            .gap(10.0)
-            .radius(size::CONTROL_RADIUS)
-            .hover(t.foreground.alpha(0.05))
-            .role("option")
-            .label(name)
-            .child(row().h(18.0).center_y().child(sign(page.sign(), t.muted_foreground)))
-            .child(words)
-            .on_press(move |app: &mut App, tx: &mut Tx| app.go_to_setting(place.clone(), tx));
-        if at == shown { it.fill(t.foreground.alpha(0.08)).a11y_selected(true) } else { it }
-    });
-    col().key("hits").w_full().role("listbox").label(texts.search_settings).children(hits)
 }

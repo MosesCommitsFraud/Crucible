@@ -66,6 +66,12 @@ Stand 23.12.2026. Anlass: Vor dem ersten Release soll Crucible an einigen Stelle
 - Ab 672 Punkt Breite stehen Zustand, Reviewer, Checks, Branch, Dateien und Labels rechts neben dem Gespräch. Auf schmaleren Seiten stehen sie darüber.
 - Kommentare sind Karten, Ereignisse einzelne Zeilen dazwischen, das älteste zuerst. Das Feld für einen Kommentar bleibt unten stehen.
 - Labels stehen nur auf der Seite, nicht in der Liste.
+- Zuoberst steht die Gruppe „Braucht dich“ (**vom Nutzer gewünscht**, 24.12.2026): erst eigene Pull Requests, an denen etwas klemmt (Änderungen gewünscht, Konflikte, fehlgeschlagene Checks), dann die, die sich mergen lassen, dann die, die auf ein Review von einem selbst warten. Die übrigen Gruppen wiederholen sie nicht. Das gilt für die übliche Reihenfolge. Jede andere gibt eine einzige Liste ohne Gruppen, und ihr Knopf nennt sie beim Namen.
+- In diesen Zeilen steht der Grund in Worten, solange der Titel daneben ganz zu lesen ist (**vom Nutzer gewünscht**, 24.12.2026). Unter dem Zeiger oder mit der Tastatur erscheint am Ende der eine Knopf dazu: mergen, prüfen oder öffnen. Er liegt über dem, was dort steht, und verschiebt nichts. Mergen fragt an derselben Stelle noch einmal nach. Die Aktionen mit Umschalt bleiben.
+- Mergen lässt sich auch, was kein Review verlangt und dessen Checks alle bestanden sind.
+- Auf der Seite eines Pull Requests sagt ein Satz unter dem Titel, wie es steht, mit dem Knopf dazu (**vom Nutzer gewünscht**, 24.12.2026). Oben in der Leiste steht der Knopf erst, wenn der Satz aus dem Blick gerollt ist.
+- Bei Issues steht „Dir zugewiesen“ in der Zeile, wenn man es selbst ist (**vom Nutzer gewünscht**, 24.12.2026). Wer man dort ist, sagt das Programm des Dienstes oder ein eigener Pull Request. Weiß es keiner von beiden, steht dort nichts.
+- Solange eine Liste lädt, steht dort eine einzige ruhige Zeile statt grauer Balken (**vom Nutzer gewünscht**, 24.12.2026).
 - In den Glas-Themes scheint das Bild auch durch diese Seiten. Die Überschriften der Abschnitte scrollen dort mit, denn oben stehend müssten sie den Text unter sich mit einem Balken verdecken.
 - Wer etwas gemergt oder geschlossen hat und ob ein Review vom Team statt von einem selbst gewünscht ist, sagt der Dienst nicht. Deshalb steht beides nirgends.
 

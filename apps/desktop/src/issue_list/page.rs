@@ -6,7 +6,7 @@ use rune::{El, ScrollSpec, Tx, col, icon, row, text};
 
 use super::{Group, MOST, Part, STEP, Shown, filters, row as rows};
 use crate::app::App;
-use crate::pull_list::page::{Search, WIDEST, bar, ghosts, side, stale};
+use crate::pull_list::page::{Search, WIDEST, bar, loading, side, stale};
 use crate::reason;
 use crate::views;
 use crate::way::Board;
@@ -35,7 +35,7 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
         let show = show.build(look, |app: &mut App| app.want_issues(|page| page.hidden.clear()));
         nothing(look, texts.every_project_hidden, "", Some(show.key("show")))
     } else if shown.groups.is_empty() && shown.asking && !projects.is_empty() {
-        ghosts(look, 7, texts.loading_issues)
+        loading(look, texts.loading_issues)
     } else if shown.groups.is_empty() {
         nothing(look, texts.no_trackers, texts.no_trackers_why, None)
     } else {
@@ -151,7 +151,7 @@ fn group(app: &App, group: &Group, several: bool, wide: f32, look: &Look) -> El 
     scopes.sort();
     scopes.dedup();
     let shows = (scopes.len() > 1, several.then_some(keeper));
-    let lines = (!group.entries.is_empty()).then(|| rows::lines(&group.entries, shows, wide, look));
+    let lines = (!group.entries.is_empty()).then(|| rows::lines(app, &group.entries, shows, wide, look));
     let can_grow = group
         .more
         .iter()

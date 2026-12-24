@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crucible_diff::Kinds;
 use crucible_proto::{Failure, MergeAct, ProjectId, Pull, PullAct, PullDetail, PullState, Reason, Time};
 
+use super::need::Sure;
 use super::sweep::{Batch, Sweep};
 use crate::app::App;
 
@@ -56,11 +57,16 @@ pub struct Quick {
     kinds: HashMap<Of, (Time, Option<Kinds>)>,
     pub sweep: Option<Sweep>,
     pub batch: Batch,
+    pub sure: Sure,
 }
 
 impl Quick {
     pub fn does(&self, of: Of) -> bool {
         self.doing.iter().any(|it| it.0 == of)
+    }
+
+    pub fn merges(&self, of: Of) -> bool {
+        self.doing.contains(&(of, Deed::Merge))
     }
 
     pub fn kinds(&self, of: Of) -> Option<Option<Kinds>> {
@@ -95,7 +101,7 @@ impl App {
         if let Some(peek) = self.pull_list.quick.peek.as_mut().filter(|it| it.of == of) {
             peek.detail = Some(result.clone());
         }
-        if self.pull_list.quick.doing.contains(&(of, Deed::Merge)) {
+        if self.pull_list.quick.merges(of) {
             let merged = result.as_ref().map_err(Clone::clone).and_then(|it| self.merge_quickly(of, it));
             if let Err(failure) = merged {
                 self.pull_list.quick.done(of);

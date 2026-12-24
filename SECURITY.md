@@ -32,6 +32,6 @@ Keine Lücke in Crucible:
 
 - was ein Agent mit **Vollzugriff** tut. Er darf dann alles, was dein Benutzer darf.
 - Fehler in den Programmen der Agenten selbst. Melde sie beim jeweiligen Anbieter.
-- die Warnung von Windows und macOS beim ersten Start. Die Pakete sind [nicht mit einem Zertifikat der Systeme signiert](docs/anleitung/installieren.md#warnung-beim-ersten-start).
+- die Warnung von Windows und macOS beim ersten Start. Die Pakete sind [nicht mit einem Zertifikat der Systeme signiert](docs/guide/install.md#warnung-beim-ersten-start).
 
-Wie Crucible mit Rechten, Daten und Updates umgeht, steht unter [Daten und Sicherheit](docs/anleitung/daten-und-sicherheit.md).
+Wie Crucible mit Rechten, Daten und Updates umgeht, steht unter [Daten und Sicherheit](docs/guide/data-and-security.md).

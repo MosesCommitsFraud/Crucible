@@ -1,6 +1,6 @@
 # Backend in Blood
 
-Stand 23.12.2026. Auf `main` stehen beide Backends nebeneinander, siehe [0013](entscheidungen/0013-blood.md). Pakete und CI benutzen das in Rust.
+Stand 23.12.2026. Auf `main` stehen beide Backends nebeneinander, siehe [0013](decisions/0013-blood.md). Pakete und CI benutzen das in Rust.
 
 **Ziel:** Das ganze Backend läuft in Blood, und wir sehen im Alltag, wie gut das geht. Ob es das in Rust ablöst, entscheiden wir danach.
 

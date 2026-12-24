@@ -9,12 +9,12 @@
 <p align="center">
   <a href="https://github.com/MosesCommitsFraud/Crucible/releases/latest"><strong>Download</strong></a> ·
   <a href="docs/README.md">Dokumentation</a> ·
-  <a href="docs/anleitung/faq.md">Häufige Fragen</a> ·
+  <a href="docs/guide/faq.md">Häufige Fragen</a> ·
   <a href="https://github.com/MosesCommitsFraud/Crucible/issues">Issues</a>
 </p>
 
 <p align="center">
-  <img src="docs/bilder/crucible.webp" width="100%" alt="Crucible mit mehreren Threads: Ein Agent arbeitet an einem dunklen Modus, darüber stehen seine Aufgaben und Subagenten">
+  <img src="docs/images/crucible.webp" width="100%" alt="Crucible mit mehreren Threads: Ein Agent arbeitet an einem dunklen Modus, darüber stehen seine Aufgaben und Subagenten">
 </p>
 
 Crucible steuert die Agenten, die auf deinem Rechner installiert sind, und zeigt sie in einem Fenster. Mehrere arbeiten gleichzeitig, jeder auf Wunsch in seinem eigenen Worktree. Du siehst, wer fertig ist und wer dich braucht.
@@ -30,34 +30,34 @@ Es läuft mit Claude Code, Codex, OpenCode, fx, Grok Build, Kiro, Antigravity, M
 - **Agenten arbeiten weiter.** Sie laufen in einem Daemon. Du kannst das Fenster schließen und später nachsehen.
 - **Der ganze Weg an einem Ort.** Issue, Agent, Diff, Commit, Pull Request, Checks und Merge, ohne die App zu wechseln.
 - **Nichts geht verloren.** Vor jeder Runde sichert Crucible den Stand der Dateien. Du kannst jederzeit dorthin zurück.
-- **Schnell.** Das Fenster ist nativ in Rust gebaut, ohne Browser-Engine. Wie schnell es ist, steht in den [Messungen](docs/messungen.md).
+- **Schnell.** Das Fenster ist nativ in Rust gebaut, ohne Browser-Engine. Wie schnell es ist, steht in den [Messungen](docs/measurements.md).
 - **Offen.** Der Quelltext steht unter der [MIT-Lizenz](LICENSE).
 
 ### Änderungen prüfen
 
-Sieh dir an, was eine Runde oder der ganze Branch geändert hat, und schreib Kommentare direkt an die Zeilen. Der Agent bekommt sie mit deiner nächsten Nachricht. [Mehr dazu](docs/anleitung/aenderungen.md)
+Sieh dir an, was eine Runde oder der ganze Branch geändert hat, und schreib Kommentare direkt an die Zeilen. Der Agent bekommt sie mit deiner nächsten Nachricht. [Mehr dazu](docs/guide/changes.md)
 
-![Änderungen eines Branches, alt und neu nebeneinander](docs/bilder/aenderungen.webp)
+![Änderungen eines Branches, alt und neu nebeneinander](docs/images/changes.webp)
 
 ### Pull Requests und Issues
 
-Alle Projekte stehen in einer Liste. Ganz oben steht, was dich braucht: ein fehlgeschlagener Check, ein offenes Review oder ein Pull Request, der sich mergen lässt. [Mehr dazu](docs/anleitung/pull-requests.md)
+Alle Projekte stehen in einer Liste. Ganz oben steht, was dich braucht: ein fehlgeschlagener Check, ein offenes Review oder ein Pull Request, der sich mergen lässt. [Mehr dazu](docs/guide/pull-requests.md)
 
-![Ein Pull Request mit Beschreibung, Checks, Verlauf und dem Knopf zum Mergen](docs/bilder/pull-request.webp)
+![Ein Pull Request mit Beschreibung, Checks, Verlauf und dem Knopf zum Mergen](docs/images/pull-request.webp)
 
 ### Limits und Kosten
 
-Wie viel von deinen Limits übrig ist, wann sie neu beginnen und was die Arbeit nach API-Preisen gekostet hätte. [Mehr dazu](docs/anleitung/nutzung.md)
+Wie viel von deinen Limits übrig ist, wann sie neu beginnen und was die Arbeit nach API-Preisen gekostet hätte. [Mehr dazu](docs/guide/usage.md)
 
-![Limits, Kosten und Verlauf der letzten 30 Tage](docs/bilder/nutzung.webp)
+![Limits, Kosten und Verlauf der letzten 30 Tage](docs/images/usage.webp)
 
 ### Dein Aussehen
 
-Ein helles und ein dunkles Theme, dazu zwölf aus Glas über einem gerasterten Bild. Eigene Themes gehen auch. [Mehr dazu](docs/anleitung/aussehen.md)
+Ein helles und ein dunkles Theme, dazu zwölf aus Glas über einem gerasterten Bild. Eigene Themes gehen auch. [Mehr dazu](docs/guide/appearance.md)
 
-![Dasselbe Fenster in vier Themes: Alpenglow, Aurora, Ember und Cloudbreaker](docs/bilder/themes.webp)
+![Dasselbe Fenster in vier Themes: Alpenglow, Aurora, Ember und Cloudbreaker](docs/images/themes.webp)
 
-Dazu kommen [Terminal, Dateien und ein Browser](docs/anleitung/werkzeuge.md) neben dem Chat, [Diktieren](docs/anleitung/chat.md#diktieren) auf dem eigenen Rechner und die [Arbeit auf anderen Rechnern](docs/anleitung/umgebungen.md) über SSH.
+Dazu kommen [Terminal, Dateien und ein Browser](docs/guide/tools.md) neben dem Chat, [Diktieren](docs/guide/chat.md#diktieren) auf dem eigenen Rechner und die [Arbeit auf anderen Rechnern](docs/guide/other-computers.md) über SSH.
 
 ## Installieren
 
@@ -67,7 +67,7 @@ Dazu kommen [Terminal, Dateien und ein Browser](docs/anleitung/werkzeuge.md) neb
 | macOS (Apple Silicon) | `….app.zip` |
 | Linux (x64) | `….AppImage`, `.deb` oder das Archiv `.tar.gz` |
 
-Windows und macOS warnen beim ersten Start, weil die Pakete nicht mit einem Zertifikat der Systeme signiert sind. [Was dann zu tun ist](docs/anleitung/installieren.md#warnung-beim-ersten-start)
+Windows und macOS warnen beim ersten Start, weil die Pakete nicht mit einem Zertifikat der Systeme signiert sind. [Was dann zu tun ist](docs/guide/install.md#warnung-beim-ersten-start)
 
 Du brauchst mindestens einen Agenten, der installiert und angemeldet ist. Claude Code richtest du zum Beispiel so ein:
 
@@ -81,22 +81,22 @@ curl -fsSL https://claude.ai/install.sh | bash
 irm https://claude.ai/install.ps1 | iex
 ```
 
-Starte danach einmal `claude` im Terminal und melde dich an. [Agenten einrichten](docs/anleitung/agenten.md) beschreibt es für alle anderen.
+Starte danach einmal `claude` im Terminal und melde dich an. [Agenten einrichten](docs/guide/agents.md) beschreibt es für alle anderen.
 
 ## Dokumentation
 
-- [Installieren und erster Start](docs/anleitung/installieren.md)
-- [Projekte und Threads](docs/anleitung/threads.md)
-- [Chat, Rechte und Subagenten](docs/anleitung/chat.md)
-- [Daten und Sicherheit](docs/anleitung/daten-und-sicherheit.md)
-- [Tastenkürzel](docs/anleitung/tastenkuerzel.md)
-- [Häufige Fragen](docs/anleitung/faq.md)
+- [Installieren und erster Start](docs/guide/install.md)
+- [Projekte und Threads](docs/guide/threads.md)
+- [Chat, Rechte und Subagenten](docs/guide/chat.md)
+- [Daten und Sicherheit](docs/guide/data-and-security.md)
+- [Tastenkürzel](docs/guide/shortcuts.md)
+- [Häufige Fragen](docs/guide/faq.md)
 
 [Alle Seiten](docs/README.md)
 
 ## Mitarbeiten
 
-Fehler und Wünsche gehören in die [Issues](https://github.com/MosesCommitsFraud/Crucible/issues). Wie du Crucible selbst baust und was vor einem Pull Request laufen muss, steht unter [Entwickeln](docs/entwickeln.md). Sicherheitslücken meldest du bitte [nicht öffentlich](SECURITY.md).
+Fehler und Wünsche gehören in die [Issues](https://github.com/MosesCommitsFraud/Crucible/issues). Wie du Crucible selbst baust und was vor einem Pull Request laufen muss, steht unter [Entwickeln](docs/development.md). Sicherheitslücken meldest du bitte [nicht öffentlich](SECURITY.md).
 
 ## Lizenz
 

@@ -1,8 +1,8 @@
 # Crucible: Plan
 
-> **Zuerst kommt die [Portierung von T3 Code und DevBench](portierung.md).** Bei Aussehen, Umfang und Reihenfolge gilt sie vor diesem Plan, vor allem vor den Abschnitten 1, 8 und 11.
+> **Zuerst kommt die [Portierung von T3 Code und DevBench](porting.md).** Bei Aussehen, Umfang und Reihenfolge gilt sie vor diesem Plan, vor allem vor den Abschnitten 1, 8 und 11.
 
-Stand 23.12.2026. Das Backend gibt es zweimal: in Rust für alles, was ausgeliefert wird, und in Blood zum Benutzen im eigenen Alltag ([Entscheidung](entscheidungen/0013-blood.md)).
+Stand 23.12.2026. Das Backend gibt es zweimal: in Rust für alles, was ausgeliefert wird, und in Blood zum Benutzen im eigenen Alltag ([Entscheidung](decisions/0013-blood.md)).
 Direkt zu den [Meilensteinen](#meilensteine), den [Updates installierter Komponenten](#711-updates) und der [Pflege von Abhängigkeiten](#abhängigkeiten).
 Was für Blood gilt, steht gesammelt in [Abschnitt 5](#5-blood). Der Rest des Plans hängt nicht davon ab.
 
@@ -23,7 +23,7 @@ Was für Blood gilt, steht gesammelt in [Abschnitt 5](#5-blood). Der Rest des Pl
 13. [Risiken](#13-risiken)
 14. [Offene Entscheidungen](#14-offene-entscheidungen)
 
-Welcher vorhandene Code übernommen wird, steht getrennt in [uebernahme.md](uebernahme.md).
+Welcher vorhandene Code übernommen wird, steht getrennt in [adoption.md](adoption.md).
 
 ---
 
@@ -178,7 +178,7 @@ Regeln:
 | Zugriff auf Git | Git-CLI | gleiche Regeln, Hooks und Anmeldung wie im Terminal |
 | Zugriff auf GitHub | API mit Token aus `gh` oder Schlüsselspeicher | Listen und Logs sind so schneller als über einzelne `gh`-Aufrufe |
 | SSH | das installierte OpenSSH | deine `~/.ssh/config`, Agent, Jump-Hosts und `known_hosts` gelten automatisch |
-| Terminal | alacritty_terminal | stellt TUIs wie Claude Code sauber dar, baut ohne Zig ([Entscheidung](entscheidungen/0003-terminal.md)) |
+| Terminal | alacritty_terminal | stellt TUIs wie Claude Code sauber dar, baut ohne Zig ([Entscheidung](decisions/0003-terminal.md)) |
 | Rune | auf einen Commit gepinnt | Rune ist Pre-Release |
 
 ---
@@ -257,7 +257,7 @@ Große Inhalte wie Werkzeugausgaben und Bilder liegen neben der Datenbank. Die A
 
 ## 5. Blood
 
-Das ganze Backend gibt es seit 23.12.2026 auch in Blood, in `blood/`. Warum und unter welchen Bedingungen, steht in [0013](entscheidungen/0013-blood.md), was es kann und wie man es baut, in [blood.md](blood.md).
+Das ganze Backend gibt es seit 23.12.2026 auch in Blood, in `blood/`. Warum und unter welchen Bedingungen, steht in [0013](decisions/0013-blood.md), was es kann und wie man es baut, in [blood.md](blood.md).
 
 - Ausgelieferte Versionen enthalten kein Blood. Bauen, Tests und CI des Teils in Rust brauchen keinen Blood-Compiler.
 - Das Fenster ist für beide dasselbe und spricht mit dem `crucibled`, der neben ihm liegt.
@@ -573,7 +573,7 @@ Stand: Der eigene Weg des Advisors ist da. In der Seitenspalte eines Threads sch
 - Thread zwischen Projektordner und eigenem Worktree verschieben, mit den offenen Änderungen oder sauber. Am alten Ort wird nichts gelöscht.
 - Beim ersten Start Projekte aus Claude Code und Codex übernehmen. Alte Threads nur, wenn eine Prüfung zeigt, dass sie sich zuverlässig lesen lassen.
 
-**Kontext.** Ein Reiter neben dem Chat schlüsselt auf, was den Kontext füllt: nach Art, über die Runden und bis zum einzelnen Eintrag, mit Sprung zur Stelle im Chat. Gemessenes und Geschätztes ist unterscheidbar. Herkunft der Angaben und Vorbilder in [0009](entscheidungen/0009-vorbilder.md).
+**Kontext.** Ein Reiter neben dem Chat schlüsselt auf, was den Kontext füllt: nach Art, über die Runden und bis zum einzelnen Eintrag, mit Sprung zur Stelle im Chat. Gemessenes und Geschätztes ist unterscheidbar. Herkunft der Angaben und Vorbilder in [0009](decisions/0009-models.md).
 
 ### 7.2 Diffs und Dateien
 
@@ -616,13 +616,13 @@ Stand: Die Seite eines Projekts hat einen Reiter „Verlauf“ mit den Commits, 
 
 Start mit GitHub. `forge` ist eine Schnittstelle, weitere Hoster kommen bei Bedarf.
 
-Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branches, über GitHubs Programm `gh` ([Entscheidung](entscheidungen/0008-forge.md)). Von den Änderungen aus lässt er sich erstellen, freigeben und mergen. Die Seite eines Projekts listet dessen Pull Requests, die Befehlspalette findet die offenen nach Titel oder Nummer. Jeder hat eine eigene Seite mit Gespräch, Checks und geänderten Dateien. Dort lässt sich ein Review mit Zeilenkommentaren abschicken (Kommentar, Freigabe, Änderungen nötig). Das Log eines fehlgeschlagenen Checks steht in der App und geht mit einem Klick an einen Agenten. Vor dem Commit und vor dem Push nennt Crucible Dateien, die GitHub ablehnt oder vor denen es warnt, auch in Commits, die noch nicht gepusht sind. Lehnt der Server einen Push ab, sagt Crucible in klaren Worten, warum. Es fehlen noch: Issues (7.3), Commits als Reiter, Diskussionen erledigen, Reviewer und Labels, Checks neu starten und eine eigene Seite für Actions. Vor dem Commit fehlen noch die Prüfungen auf eine E-Mail-Adresse ohne Konto und auf einen geschützten Branch. Für Review, Actions, Issues, Posteingang, Verlauf und Releases ist Lycoris das Vorbild ([0009](entscheidungen/0009-vorbilder.md)).
+Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branches, über GitHubs Programm `gh` ([Entscheidung](decisions/0008-forge.md)). Von den Änderungen aus lässt er sich erstellen, freigeben und mergen. Die Seite eines Projekts listet dessen Pull Requests, die Befehlspalette findet die offenen nach Titel oder Nummer. Jeder hat eine eigene Seite mit Gespräch, Checks und geänderten Dateien. Dort lässt sich ein Review mit Zeilenkommentaren abschicken (Kommentar, Freigabe, Änderungen nötig). Das Log eines fehlgeschlagenen Checks steht in der App und geht mit einem Klick an einen Agenten. Vor dem Commit und vor dem Push nennt Crucible Dateien, die GitHub ablehnt oder vor denen es warnt, auch in Commits, die noch nicht gepusht sind. Lehnt der Server einen Push ab, sagt Crucible in klaren Worten, warum. Es fehlen noch: Issues (7.3), Commits als Reiter, Diskussionen erledigen, Reviewer und Labels, Checks neu starten und eine eigene Seite für Actions. Vor dem Commit fehlen noch die Prüfungen auf eine E-Mail-Adresse ohne Konto und auf einen geschützten Branch. Für Review, Actions, Issues, Posteingang, Verlauf und Releases ist Lycoris das Vorbild ([0009](decisions/0009-models.md)).
 
 ### 7.5 Nutzung
 
 - Lokale Verlaufsdateien und Live-Ereignisse anhand von Konto, Sitzung und stabiler Ereignis-ID zusammenführen. Summen von Einzeldaten unterscheiden. Bei [OpenCode ACP](https://opencode.ai/docs/cli/acp/) fehlen Kinder in der Prompt-Nutzung, während die Sitzungskosten sie enthalten. Kumulative Werte nur als Differenz verbuchen. Fehlende Daten als unbekannt kennzeichnen.
 - Ansichten: Kosten, Tokens, Limits über 24 Stunden, 7, 30 und 90 Tage; nach Anbieter, Modell, Projekt, Thread, Rolle im Team und Rechner.
-- Stand: Kosten und Tokens über die vier Zeiträume, geteilt nach Art der Tokens sowie nach Agent, Modell, Aufwand, Projekt und Thread ([Entscheidung](entscheidungen/0006-nutzung.md)). Nach Erlaubnis zählt auch, was Claude Code und Codex ohne Crucible verbraucht haben. Limits je Konto, soweit Claude Code und Codex sie melden. Limits von OpenCode, Rollen und Rechner fehlen noch.
+- Stand: Kosten und Tokens über die vier Zeiträume, geteilt nach Art der Tokens sowie nach Agent, Modell, Aufwand, Projekt und Thread ([Entscheidung](decisions/0006-usage.md)). Nach Erlaubnis zählt auch, was Claude Code und Codex ohne Crucible verbraucht haben. Limits je Konto, soweit Claude Code und Codex sie melden. Limits von OpenCode, Rollen und Rechner fehlen noch.
 - Kosten sind API-Gegenwerte und so beschriftet, nicht deine Abrechnung.
 - Limits nach den vom Konto gemeldeten Fenstern, etwa fünf Stunden oder eine Woche, mit Rücksetzung und Verbrauchstempo. Fehlende Angaben ergeben keine erfundene Restlaufzeit.
 - Lokale Modelle zählen Tokens und GPU-Zeit, Kosten 0.
@@ -633,7 +633,7 @@ Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branc
 
 - Mehrere Terminals je Thread als Tabs und geteilt, dazu freie Terminals je Projekt oder Maschine.
 - Der Daemon verarbeitet die Terminalausgabe und beantwortet Terminalanfragen auch ohne Fenster. Beim Verbinden liefert er Bildschirm, Cursor, Modi, Größe und Verlauf (Standard 5.000 Zeilen), danach nur neue Ausgabe. Genau ein Client hat die Eingabehoheit. Die PTY-Schnittstelle erlaubt später den Halter aus Abschnitt 3.
-- Shell je Umgebung wählbar: PowerShell, Git Bash, WSL, Bash, Zsh, Fish. Für diesen Rechner auf der Seite „Allgemein“, siehe [0007](entscheidungen/0007-einstellungen.md).
+- Shell je Umgebung wählbar: PowerShell, Git Bash, WSL, Bash, Zsh, Fish. Für diesen Rechner auf der Seite „Allgemein“, siehe [0007](decisions/0007-settings.md).
 - Links auf Dateien und Zeilen öffnen in Crucible, erkannte lokale Ports als Vorschlag für den Browser.
 - Auswahl an den Agenten schicken.
 - Die CLI eines Anbieters lässt sich auch roh im Terminal starten.
@@ -650,12 +650,12 @@ Stand: Der offene Thread zeigt Zustand und Checks des Pull Requests seines Branc
 
 Fühlt sich das lokal zu träge an, kann eine eingebettete Engine den lokalen Fall übernehmen. Entscheidung nach Spike S4.
 
-S4 hat entschieden: gestreamt. Was daraus wurde, steht in [0011](entscheidungen/0011-browser.md).
+S4 hat entschieden: gestreamt. Was daraus wurde, steht in [0011](decisions/0011-browser.md).
 
 ### 7.8 Umgebungen: der Linux-Server
 
 - **Einrichten** über SSH mit bestätigtem Hostschlüssel. Crucible installiert `crucibled` unter deinem Benutzer. Vorher Architektur, freien Speicher, Benutzerverwaltung und Weiterbetrieb nach SSH-Abmeldung prüfen, etwa [systemd-Lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html). Nach Trennung und erneutem Verbinden testen. Fehlen Voraussetzungen, den eingeschränkten Betrieb und nötige Einrichtung anzeigen. Kein stiller Wechsel zu Root, kein zusätzlicher öffentlicher Port.
-- **Nutzen:** Projekte und Threads des Servers stehen in derselben Seitenleiste mit Rechner-Symbol. Der Agent läuft dort, auch wenn dein PC aus ist. Was dort anders ist, steht in [0010](entscheidungen/0010-umgebungen.md).
+- **Nutzen:** Projekte und Threads des Servers stehen in derselben Seitenleiste mit Rechner-Symbol. Der Agent läuft dort, auch wenn dein PC aus ist. Was dort anders ist, steht in [0010](decisions/0010-environments.md).
 - **Server schläft:** Threads bleiben aus dem letzten Stand lesbar. Beim Senden bietet Crucible „Aufwecken und senden“ an, wartet auf die Verbindung und schickt dann ab.
 - **Verwalten:** Wecken per Wake-on-LAN, Herunterfahren, Neustart, CPU, Speicher, GPU, Platten, Terminal.
 - **Vor dem Herunterfahren** warnt Crucible bei laufenden Agenten, Modellen und VMs.
@@ -780,7 +780,7 @@ Crucible wird gebaut, bevor es sich selbst verwalten kann. Ab dem ersten Workspa
 
 Aufbau mit einer Seitenleiste links, in der die Projekte als Ordner mit ihren Threads stehen, der Unterhaltung in der Mitte und der Arbeitsfläche rechts. Die Seitenleiste lässt sich ausblenden. Die Gestaltung ist nativ, ruhig und dicht, aber nicht flach: Was sich drücken lässt, darf sich abheben.
 
-Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md), die einzelnen Ansichten in [0002](entscheidungen/0002-ansichten.md), neuere Änderungen daran in [0004](entscheidungen/0004-tiefe-und-farbe.md), die Leiste und die Tiefe in [0005](entscheidungen/0005-projekt-leiste.md), die Nutzung in [0006](entscheidungen/0006-nutzung.md), die Einstellungen in [0007](entscheidungen/0007-einstellungen.md). Bei Widersprüchen gelten diese Dokumente, das neueste zuerst.
+Farben, Schriften, Maße und Glas stehen in [0001](decisions/0001-design.md), die einzelnen Ansichten in [0002](decisions/0002-views.md), neuere Änderungen daran in [0004](decisions/0004-depth-and-color.md), die Leiste und die Tiefe in [0005](decisions/0005-project-rail.md), die Nutzung in [0006](decisions/0006-usage.md), die Einstellungen in [0007](decisions/0007-settings.md). Bei Widersprüchen gelten diese Dokumente, das neueste zuerst.
 
 ```text
 ┌────┬──────────────┬───────────────────────────────┬──────────────────────────┐
@@ -801,7 +801,7 @@ Farben, Schriften, Maße und Glas stehen in [0001](entscheidungen/0001-design.md
 
 Links oben steht das Zeichen von Crucible und führt zu allen Projekten. Links unten stehen laufende Arbeit, Nutzung, Maschinen und die Einstellungen.
 
-Knöpfe, Schalter und der gewählte Reiter stehen erhaben da: ein leichter Verlauf von oben nach unten, eine Kante, die oben heller und unten dunkler ist, und ein kurzer Schatten. Die Hauptaktion trägt dasselbe in ihrer eigenen Farbe. Knöpfe nur mit Symbol bleiben ohne Fläche, bis man auf sie zeigt. Öffnen sie etwas, stehen sie erhaben da, solange es offen ist. Im Kontrast-Theme des Systems ist alles flach. Einzelheiten stehen in [0009](entscheidungen/0009-vorbilder.md).
+Knöpfe, Schalter und der gewählte Reiter stehen erhaben da: ein leichter Verlauf von oben nach unten, eine Kante, die oben heller und unten dunkler ist, und ein kurzer Schatten. Die Hauptaktion trägt dasselbe in ihrer eigenen Farbe. Knöpfe nur mit Symbol bleiben ohne Fläche, bis man auf sie zeigt. Öffnen sie etwas, stehen sie erhaben da, solange es offen ist. Im Kontrast-Theme des Systems ist alles flach. Einzelheiten stehen in [0009](decisions/0009-models.md).
 
 - **Farbe** nur für Zustände: Bernstein heißt „du bist dran“, Rot heißt Fehler, immer mit Symbol oder Text. Die Hauptaktion hebt sich durch Helligkeit ab. Alles andere bleibt neutral. Durchscheinend ist nur der Rahmen.
 - **Vermeiden:** bunte Statistik-Karten, Ringanzeigen, Verläufe als reine Dekoration, Status-Pillen überall.
@@ -831,7 +831,7 @@ Layout, Tastaturfokus, Barrierefreiheit, Textauswahl, Skalierung, Übersetzungen
 
 - Schnittstellen entstehen mit dem zweiten Verwender. Für Anbieter gibt es drei von Anfang an, für Hoster erst einen. Dort bleibt sie klein.
 - Plugins für Dritte kommen erst nach 1.0, wenn die inneren Grenzen gehalten haben.
-- Größere Entscheidungen stehen kurz unter `docs/entscheidungen/` mit Frage, Entscheidung und Grund.
+- Größere Entscheidungen stehen kurz unter `docs/decisions/` mit Frage, Entscheidung und Grund.
 
 ### Abhängigkeiten
 
@@ -918,7 +918,7 @@ Jeder Meilenstein liefert eine installierbare und aktualisierbare Zwischenversio
 
 | Spike | Frage | Ergebnis |
 |---|---|---|
-| **S1 Blood** | Taugt Blood für einzelne Rechenarbeiten im Backend? | ein ganzes Backend in Blood steht neben dem in Rust ([0013](entscheidungen/0013-blood.md)) |
+| **S1 Blood** | Taugt Blood für einzelne Rechenarbeiten im Backend? | ein ganzes Backend in Blood steht neben dem in Rust ([0013](decisions/0013-blood.md)) |
 | **S2 Rune** | Fenster mit Seitenleiste, 10.000 Elementen Verlauf, Eingabefeld, Terminal. Bauzeit, Scrollen, Umlaute, hohe DPI, Screenreader | weiter oder Grenzen notieren |
 | **S3 OpenCode** | Zwei ACP-Sitzungen im selben Ordner mit verschiedenen Rechten, Abbruch, MCP, Modellwahl, Warteschlange, Kinder und erneutes Laden testen | belegte Fähigkeiten vor Phase 3 |
 | **S4 Browser** | Verzögerung und Schärfe von CDP-Bildern in Rune | gestreamt oder eingebettet |
@@ -1065,7 +1065,7 @@ Oberflächentests benutzen nie die echte Maus, Tastatur oder den Desktop. Echte 
 
 ### Zielwerte
 
-Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Werte, ab Phase 1A folgt die Messung der Systemwerte. Pro Lauf Hardware, Betriebssystem, Skalierung, Datenmenge und Build-Profil festhalten. Kaltstart mit gestopptem und Warmstart mit laufendem Daemon getrennt messen. Start endet beim ersten bedienbaren Eingabefeld. Zeitziele beziehen sich auf das 95. Perzentil, zusätzlich das 99. ausweisen. Speicher je Prozess und für den gesamten Prozessbaum getrennt erfassen.
+Ziele, erst zum Teil gemessen ([Ergebnisse](measurements.md)). S2 prüft die UI-Werte, ab Phase 1A folgt die Messung der Systemwerte. Pro Lauf Hardware, Betriebssystem, Skalierung, Datenmenge und Build-Profil festhalten. Kaltstart mit gestopptem und Warmstart mit laufendem Daemon getrennt messen. Start endet beim ersten bedienbaren Eingabefeld. Zeitziele beziehen sich auf das 95. Perzentil, zusätzlich das 99. ausweisen. Speicher je Prozess und für den gesamten Prozessbaum getrennt erfassen.
 
 | Messwert | Ziel |
 |---|---|
@@ -1127,13 +1127,13 @@ Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Wer
 
 **Entschieden am 19.12.2026**
 
-- **Gestaltung:** [0001](entscheidungen/0001-design.md) mit Schriften, Farben, Glas und Maßen, [0002](entscheidungen/0002-ansichten.md) mit allen Ansichten. Ersetzt das warme Rot für Hauptaktion und laufende Arbeit.
+- **Gestaltung:** [0001](decisions/0001-design.md) mit Schriften, Farben, Glas und Maßen, [0002](decisions/0002-views.md) mit allen Ansichten. Ersetzt das warme Rot für Hauptaktion und laufende Arbeit.
 - **Themes:** fünf mitgelieferte und ein Editor gehören zu 1.0.
-- **Ergänzungen zur Bedienung:** Unterthreads in der Seitenleiste, Projektseite, Freigabe am Eingabefeld, Prüfung durch andere Modelle, Einrichtung von Worktrees. Siehe [0002](entscheidungen/0002-ansichten.md). Ein „Immer erlauben“ bleibt ausgeschlossen (6.4).
+- **Ergänzungen zur Bedienung:** Unterthreads in der Seitenleiste, Projektseite, Freigabe am Eingabefeld, Prüfung durch andere Modelle, Einrichtung von Worktrees. Siehe [0002](decisions/0002-views.md). Ein „Immer erlauben“ bleibt ausgeschlossen (6.4).
 
 **Entschieden am 20.12.2026**
 
-- **Seitenleiste:** Die Projekte sind Ordner in der Liste, seit dem 21. Dezember 2026 ohne die Leiste ganz links aus [0005](entscheidungen/0005-projekt-leiste.md). Oben das Zeichen mit Zurück und Vor, darunter Suche, Auswahl der Projekte und neuer Thread, unten Einstellungen, Pull Requests, Issues und Nutzung. Posteingang und Umgebungen stehen dort, sobald es etwas gibt, sonst in der Befehlspalette. Siehe [portierung.md](portierung.md).
+- **Seitenleiste:** Die Projekte sind Ordner in der Liste, seit dem 21. Dezember 2026 ohne die Leiste ganz links aus [0005](decisions/0005-project-rail.md). Oben das Zeichen mit Zurück und Vor, darunter Suche, Auswahl der Projekte und neuer Thread, unten Einstellungen, Pull Requests, Issues und Nutzung. Posteingang und Umgebungen stehen dort, sobald es etwas gibt, sonst in der Befehlspalette. Siehe [porting.md](porting.md).
 - **Wo man ist:** Die Liste folgt dem, was geöffnet wird. Geht man mit der Tastatur zu einem Projekt oder von woanders zu einem Thread, rollt sie dorthin, und was die Zeile verbirgt, klappt auf. Beim Start bleibt zugeklappt, was der Nutzer zugeklappt hat.
 - **Tastatur:** Liste der Threads und Seiten der Einstellungen sind für Tab je ein einziger Halt; darin gehen die Pfeiltasten weiter, und die Menütaste oder Umschalt+F10 öffnet das Menü dessen, worauf man steht. Aus dem Text einer Datei führt Esc, dann Tab. So kostet der Weg durch das Fenster gleich viele Drucke, wie viele Projekte und Threads es auch sind. Wo die Tastatur steht, ist immer zu sehen: Eine Zeile einer Liste bekommt den Ring innen an ihrem Rand, auch die gewählte.
 - **Lesbarkeit:** Text hält 4,5:1, auch Nebentext in Feldern und Menüs und die blasseste Schrift des Kits. Verlangt das System mehr Kontrast, werden Nebentext, Linien und die blasseste Schrift stärker, die Farben des Themes bleiben. Bringt das System ein Kontrast-Theme mit eigenen Farben mit (Windows), zeichnet Crucible mit diesen.
@@ -1142,14 +1142,14 @@ Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Wer
 - **Erledigen:** Ein erledigter Thread verschwindet aus der Liste, der nächste öffnet sich, und ein Hinweis nimmt es zurück.
 - **Anheften:** Ein Thread wird angeheftet, indem man ihn über alle anderen zieht, auch wenn nur ein Projekt zu sehen ist.
 - **Tiefe:** Was sich drücken lässt, hebt sich aus der Fläche. Die Oberfläche ist nicht mehr völlig flach. Das gilt unter Windows, Linux und macOS gleich.
-- **Nutzung:** eine Seite mit Summe, Verlauf, Arten der Tokens und Aufteilung nach Agent, Modell, Aufwand, Projekt und Thread. Jede Anfrage hält fest, mit welchem Modell und welchem Aufwand sie gestellt war. Die Seite erfindet weder Preise noch Limits. Siehe [0006](entscheidungen/0006-nutzung.md).
-- **Einstellungen:** nach Art geordnet, mit eigenen Seiten für Anbieter, Versionsverwaltung und Umgebungen. Siehe [0007](entscheidungen/0007-einstellungen.md). Die Sprache ist dort wählbar.
+- **Nutzung:** eine Seite mit Summe, Verlauf, Arten der Tokens und Aufteilung nach Agent, Modell, Aufwand, Projekt und Thread. Jede Anfrage hält fest, mit welchem Modell und welchem Aufwand sie gestellt war. Die Seite erfindet weder Preise noch Limits. Siehe [0006](decisions/0006-usage.md).
+- **Einstellungen:** nach Art geordnet, mit eigenen Seiten für Anbieter, Versionsverwaltung und Umgebungen. Siehe [0007](decisions/0007-settings.md). Die Sprache ist dort wählbar.
 - **Textgröße des Systems:** Das Fenster zeichnet in der eingestellten Größe mal der Textgröße des Systems, höchstens aber so groß, dass es noch fasst, was das kleinste Fenster fasst.
 - **Kleinstes Fenster:** 780 × 480 Punkt bei üblicher Schriftgröße, und es wächst mit ihr. Jede Ansicht passt hinein; ein Test prüft das für jede Szene und jede Schriftgröße.
 
 **Entschieden am 22.12.2026**
 
-- **Backend:** vollständig in Rust, daneben zum Benutzen im eigenen Alltag eine zweite Fassung in Blood. Siehe [0013](entscheidungen/0013-blood.md).
+- **Backend:** vollständig in Rust, daneben zum Benutzen im eigenen Alltag eine zweite Fassung in Blood. Siehe [0013](decisions/0013-blood.md).
 
 **Später**
 

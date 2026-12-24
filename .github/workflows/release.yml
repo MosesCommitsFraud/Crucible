@@ -30,7 +30,7 @@ jobs:
         run: |
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           echo "version $version"
-          test -s "docs/versionen/$version.md"
+          test -s "docs/releases/$version.md"
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$version"; fi
 
   packages:
@@ -80,5 +80,5 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "$TAG" --draft --verify-tag --title "Crucible ${TAG#v}" \
-            --notes-file "docs/versionen/${TAG#v}.md" target/pakete/*
+            --notes-file "docs/releases/${TAG#v}.md" target/pakete/*
           gh release edit "$TAG" --draft=false --latest

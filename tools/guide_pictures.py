@@ -15,7 +15,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).parent.parent
-OUT = ROOT / "docs/bilder"
+OUT = ROOT / "docs/images"
 SIZE = "1340x840"
 
 # The picture, the scene, and the theme behind it.

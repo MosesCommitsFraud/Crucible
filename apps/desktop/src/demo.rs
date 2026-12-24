@@ -3099,7 +3099,7 @@ fn changed_files(app: &mut App) {
     let answer = items.pop().expect("it ends with an answer");
     let edits = [
         ("apps/desktop/src/sidebar.rs", 141, 28, false),
-        ("docs/entscheidungen/0005-projekt-leiste.md", 64, 0, true),
+        ("docs/decisions/0005-project-rail.md", 64, 0, true),
         ("docs/plan.md", 12, 5, false),
         ("apps/desktop/src/tests.rs", 4, 1, false),
         ("apps/desktop/src/speed.rs", 1, 1, false),

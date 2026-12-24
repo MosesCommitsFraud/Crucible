@@ -95,7 +95,7 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
     if !free.is_empty() {
         let heading = heading(texts.without_project, free.len(), look);
         let here = pin_among(app, &free, look);
-        let rows = col().key("those").w_full().children(here).children(cards(app, free, look));
+        let rows = col().key("those").w_full().children(here).children(folder::rows(app, free, look));
         list.push(group("free", Some(heading), Some(rows)));
     }
     finished(app, list, look)

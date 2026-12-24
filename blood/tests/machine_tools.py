@@ -6,6 +6,7 @@ what `ssh` and `virsh` were asked, which mouse and keys a screen got, and the pi
 Windows only, needs Git, takes about a minute, and ends with 1 if something differs. All three programs are stand-ins, and
 are the only ones to be found besides Git and those of Windows. The folder must be empty or not there.
 """
+import base64
 import hashlib
 import json
 import os
@@ -55,6 +56,11 @@ def pixels(path):
     return width, height, rows
 
 
+def looks_into_windows(line):
+    """By what it runs there. What it was given to read may not be noted yet."""
+    return line.startswith("powershell") and "Win32_OperatingSystem" in base64.b64decode(line.rsplit(" ", 1)[1]).decode("utf-16-le")
+
+
 class Daemon(base["Daemon"]):
     def __init__(self, name, program):
         super().__init__(name, program)
@@ -87,8 +93,7 @@ class Daemon(base["Daemon"]):
                 found.append(json.load(open(os.path.join(self.noted, it), encoding="utf-8")))
                 os.remove(os.path.join(self.noted, it))
         looks = [it for it in found if it.get("read", "").startswith(("export LC_ALL=C\necho", "export LC_ALL=C\nfor")) or it.get("script") == "sh -s" or "Win32_OperatingSystem" in it.get("script", "")]
-        inside = "UwB5AHMAdABlAG0" # of the look into Windows
-        left = [it for it in found if it not in looks and not ("ssh" in it and not it.get("read", "x") and inside in it["ssh"][-1])]
+        left = [it for it in found if it not in looks and not looks_into_windows(it.get("ssh", [""])[-1])]
         # What a screen was told has an order. Programs may run at the same time.
         programs = [it for it in left if {"ssh", "virsh", "script"} & set(it)]
         super().note(what, [it for it in left if it not in programs] + sorted(programs, key=json.dumps))

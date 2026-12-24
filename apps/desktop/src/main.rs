@@ -174,6 +174,7 @@ mod used_up;
 mod view;
 mod views;
 mod vms;
+mod voice;
 mod watch;
 mod way;
 mod wishes;
@@ -243,7 +244,7 @@ fn window() -> Window<App> {
 
 fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     // Held, it closes one thing and not whatever lies below that as well.
-    if app.shortcut_key(key, tx) || key.key == Key::Escape && tx.key_repeat() {
+    if app.voice_key(key) || app.shortcut_key(key, tx) || key.key == Key::Escape && tx.key_repeat() {
         return true;
     }
     if key.key == Key::Escape && app.page.is_some() && app.palette.is_none() {
@@ -367,6 +368,10 @@ fn profile() -> anyhow::Result<Option<Profile>> {
 }
 
 fn main() {
+    // The process that turns speech into text is this program as well.
+    if std::env::args().nth(1).as_deref() == Some(crucible_voice::worker::ARGUMENT) {
+        crucible_voice::worker::main();
+    }
     #[cfg(windows)]
     install();
     rune::set_app_id(ID);
@@ -401,6 +406,12 @@ fn main() {
                     let later = handle_for_updates.clone();
                     let say = move |number, step| later.update(move |app, _| app.update_heard(number, step));
                     app.await_updates(profile.data(), std::sync::Arc::new(say));
+                    let later = handle_for_updates.clone();
+                    let say =
+                        move |number, step| later.update(move |app, tx| app.voice_heard(number, step, tx));
+                    if let Some(works) = voice::Real::new(profile.data(), std::sync::Arc::new(say)) {
+                        app.await_voice(std::sync::Arc::new(works));
+                    }
                     app.await_programs();
                     Link::start(profile, launch, move |it| news.update(move |app, tx| app.hear_in(it, tx)))
                 });

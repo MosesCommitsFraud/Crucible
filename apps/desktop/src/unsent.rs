@@ -53,7 +53,12 @@ impl Unsent {
     /// Its first line, or how much is attached.
     pub fn said(&self, texts: &crucible_kit::Texts) -> String {
         let first = self.text.lines().map(str::trim).find(|it| !it.is_empty());
-        first.map_or_else(|| (texts.attached_count)(self.files.len() + self.pending), str::to_owned)
+        match first {
+            Some(first) => first.to_owned(),
+            // It is only there because something is dictated for it.
+            None if self.is_empty() => texts.voice_recording.to_owned(),
+            None => (texts.attached_count)(self.files.len() + self.pending),
+        }
     }
 
     fn is_empty(&self) -> bool {
@@ -107,6 +112,27 @@ pub enum Dropped {
 }
 
 impl App {
+    pub fn writing_id(&self) -> ThreadId {
+        self.unsent.writing
+    }
+
+    /// Puts what was dictated below one that is not in the field. Whether it is still there.
+    pub fn add_to_unsent(&mut self, id: ThreadId, text: &str) -> bool {
+        let Some(it) = self.unsent.kept.iter_mut().find(|it| it.id == id) else { return false };
+        if !it.text.is_empty() && !it.text.ends_with(char::is_whitespace) {
+            it.text.push(' ');
+        }
+        it.text.push_str(text);
+        true
+    }
+
+    /// Takes the row of one away that was only there for something that was to be said.
+    pub fn drop_if_empty(&mut self, id: ThreadId) {
+        if self.unsent.get(id).is_some_and(Unsent::is_empty) {
+            self.unsent.drop(id);
+        }
+    }
+
     /// Whether this is the new thread that is being written.
     pub fn is_writing(&self, id: ThreadId) -> bool {
         self.open.is_none() && self.board.is_none() && self.unsent.writing == id
@@ -138,7 +164,7 @@ impl App {
                 work_on: self.work_on.clone(),
             },
         };
-        (!it.is_empty()).then_some(it)
+        (!it.is_empty() || self.voice.is_for_unsent(it.id)).then_some(it)
     }
 
     /// Which one is being written, if there is anything in it.
@@ -257,6 +283,9 @@ impl App {
         // What was changed since it was opened counts.
         let now = here.then(|| self.written_now()).flatten();
         let Some(it) = now.or(self.unsent.get(id).cloned()) else { return };
+        if self.voice.is_for_unsent(id) {
+            self.leave_voice();
+        }
         self.unsent.drop(id);
         if here {
             self.fresh_unsent();
@@ -317,6 +346,7 @@ impl App {
                 all.put(it);
             }
         }
+        all.kept.retain(|it| !it.is_empty());
         all.kept
     }
 

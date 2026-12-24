@@ -19,6 +19,7 @@ crucible-kit.workspace = true
 crucible-proto.workspace = true
 crucible-terminal.workspace = true
 crucible-theme.workspace = true
+crucible-voice.workspace = true
 image.workspace = true
 rune.workspace = true
 rune-kit.workspace = true
@@ -48,6 +49,10 @@ name = "Crucible"
 id = "io.github.mosescommitsfraud.crucible"
 publisher = "CN=Crucible"
 copyright = "Crucible contributors"
+mic = true
+
+[package.metadata.rune.bundle.usage]
+NSMicrophoneUsageDescription = "Crucible records what you dictate and turns it into text on this Mac."
 
 [lints]
 workspace = true

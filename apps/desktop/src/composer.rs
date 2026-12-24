@@ -15,7 +15,7 @@ use crate::dragged::takes_threads;
 use crate::field::chips;
 use crate::pill::pill;
 use crate::shortcuts::Shortcut;
-use crate::{compact, field, menus, pasted, reply, stash, strip};
+use crate::{compact, field, menus, pasted, reply, stash, strip, voice};
 
 const FIELD: &str = "composer-field";
 /// Held while the button to send is pressed, it does what it else does not.
@@ -28,7 +28,7 @@ const LOW: f32 = 48.0;
 const EDGE: f32 = 8.0;
 const GAP: f32 = 4.0;
 /// How round what can be pressed in it is.
-const ROUND: f32 = 10.0;
+pub const ROUND: f32 = 10.0;
 
 /// A box for what is written. The line below it says where the work is done, by which model and what that may do, and
 /// the pill above it what else there is. `width` is that of the chat, `high` that of the window.
@@ -36,7 +36,10 @@ pub fn composer(app: &App, look: &Look, (width, high): (f32, f32), layer: &mut V
     let asks = app.question().is_some();
     let side = crate::info::side(app);
     let wide = (width - 2.0 * side).min(look.chat);
-    let trail = if asks { answers(app, look) } else { controls(app, look) };
+    // Answers are not dictated, but what goes on can be stopped from there as well.
+    let voice = voice::button(app, look).filter(|_| if asks { app.voice.busy() } else { !app.held() });
+    let trail = row().key("trail").gap(GAP).center_y().children(voice);
+    let trail = trail.child(if asks { answers(app, look) } else { controls(app, look) });
     let chips = row().key("chips").w(0.0).grow(1.0).h(size::SEND).scroll_x().scroll_edge_fade(20.0).child(
         row()
             .key("row")
@@ -106,9 +109,10 @@ fn trail_width(app: &App, look: &Look) -> f32 {
         Some((_, at, all)) => {
             let before = if at > 0 { size::STEP + 6.0 } else { 0.0 };
             let stop = if app.chat.working() { size::STEP + 6.0 } else { 0.0 };
-            words(next_says(look.texts, at, all.len())) + 24.0 + before + stop
+            let voice = if app.voice.busy() { voice::wide(app) + GAP } else { 0.0 };
+            words(next_says(look.texts, at, all.len())) + 24.0 + before + stop + voice
         }
-        None => size::SEND + compact::wide(app, look),
+        None => size::SEND + compact::wide(app, look) + voice::wide(app) + GAP,
     }
 }
 
@@ -194,6 +198,7 @@ fn input(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
                 || app.recall_key(key)
                 || app.markdown_key(key)
                 || app.enter_key(key, tx)
+                || app.voice_key(key)
                 || (stops && app.shortcut_key(key, tx))
         });
     row().key("text").grow(1.0).min_w(0.0).child(input)
@@ -226,7 +231,7 @@ fn controls(app: &App, look: &Look) -> El {
         return row().key("controls").center_y().child(round(texts.held, size::SEND, None, sign).key("send"));
     }
     let place = row().key("controls").center_y();
-    let can = app.can_send() || app.can_hold();
+    let can = app.can_send() || app.can_hold() || app.sends_spoken();
     if app.open.is_some_and(|it| app.changing(it).is_some()) {
         let says = (texts.update_queued, &icons::CHECK);
         return place.child(send(look, says, can, |app: &mut App| app.send()));

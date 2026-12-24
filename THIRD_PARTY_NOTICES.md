@@ -100,6 +100,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+Dictation in `crates/voice` and `apps/desktop/src/voice` follows T3 Code at commit `98572a51e2c57def5a9b329b57708fa5c1d23600`: how it behaves (`apps/web/src/speech`), the line of the loudness (`VoiceLevelLine.tsx`), the resampler (`pcmResampler.ts`) and the words that are left out (`apps/server/src/speech/fillerWords.ts`). The code is new.
+
 When a newer program of an agent is installed by itself, in `apps/daemon/src/renewing.rs`, follows `apps/server/src/provider/ProviderAutoUpdate.ts` at the same commit. The code is new.
 
 ## OpenCode

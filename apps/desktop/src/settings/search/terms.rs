@@ -495,6 +495,11 @@ const LINES: &[(&str, &str, &str)] = &[
 /// Of whole pages.
 const PAGES: &[(Page, &str, &str)] = &[
     (
+        Page::Voice,
+        "voice input dictation dictate speech to text transcription transcribe microphone audio cohere model",
+        "spracheingabe diktieren diktat sprache zu text transkription transkribieren mikrofon audio cohere modell",
+    ),
+    (
         Page::Agents,
         "ChatGPT account agents cli codex claude cursor grok fx kiro opencode antigravity google sign in out \
          install subscription instances authentication api key models configuration binary path config \

@@ -7,7 +7,7 @@ use rune::{Align, Cursor, El, Icon, ScrollSpec, Side, col, icon, row, text};
 
 use crate::app::App;
 use crate::banner::{Note, Rank, notes, plain};
-use crate::{approval, background, beneath, plan, question, stash, wishes};
+use crate::{approval, background, beneath, plan, question, stash, voice, wishes};
 
 /// A step is named once it has taken this long, in milliseconds.
 const LASTS: u64 = 1_500;
@@ -55,13 +55,11 @@ impl App {
 fn shown<'a>(app: &'a App, look: &Look) -> Shown<'a> {
     let request = app.to_answer();
     if request.is_some() {
-        // What went wrong is not hidden by what is asked.
+        // That somebody dictates and what went wrong are not hidden by what is asked.
         let wrong = [crate::trouble::note(app, look), crate::agents::note::note(app, look)];
-        return Shown {
-            request,
-            face: None,
-            rest: wrong.into_iter().flatten().map(|it| it.line(look)).collect(),
-        };
+        let wrong = wrong.into_iter().flatten().map(|it| it.line(look));
+        let rest = voice::note(app, look).map(|it| it.face(look)).into_iter().chain(wrong).collect();
+        return Shown { request, face: None, rest };
     }
     let mut notes = notes(app, look);
     let works = activity(app, look);
@@ -118,13 +116,13 @@ pub fn pill(app: &App, look: &Look, field: &str, (wide, high): (f32, f32), layer
             .filter(|_| open)
             .map(|it| col().key("others").w_full().px(8.0).child(it.line(look)));
         let ruled = open || !shown.rest.is_empty();
-        let wrong = (!shown.rest.is_empty())
-            .then(|| col().key("wrong").w_full().px(8.0).py(4.0).children(shown.rest));
+        let besides = (!shown.rest.is_empty())
+            .then(|| col().key("besides").w_full().px(8.0).py(4.0).children(shown.rest));
         let pill = surface(look)
             .w(WIDE.min(most))
             .children(inside)
             .children(others)
-            .children(wrong)
+            .children(besides)
             .children(ruled.then(|| rule(look)));
         Some(pill.child(head))
     } else {

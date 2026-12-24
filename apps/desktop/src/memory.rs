@@ -112,6 +112,7 @@ pub struct Kept {
     pub shortcuts: Shortcuts,
     /// What a terminal of this computer starts instead of the shell of the system, by the id of the program.
     pub shell: Option<String>,
+    pub voice: crate::voice::Wanted,
     /// The addresses of the other computers.
     pub machines: Vec<String>,
     /// What the user calls the computers, and which are not in use.

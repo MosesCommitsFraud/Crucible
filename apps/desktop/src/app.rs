@@ -711,6 +711,7 @@ pub struct App {
     pub sidebar: bool,
     pub settings: Settings,
     pub updates: crate::updates::Updates,
+    pub voice: crate::voice::Voice,
     pub floating: crate::floating::Floating,
     pub shortcuts: Shortcuts,
     /// See [`Kept::shell`].
@@ -1011,6 +1012,7 @@ impl App {
             sidebar: true,
             settings: Settings::default(),
             updates: Default::default(),
+            voice: Default::default(),
             floating: Default::default(),
             shortcuts: Shortcuts::default(),
             shell: None,
@@ -1113,6 +1115,7 @@ impl App {
         self.issue_list.views.kept = kept.issue_views;
         self.shortcuts = kept.shortcuts;
         self.shell = kept.shell;
+        self.voice.wanted = kept.voice;
         self.hidden = kept.hidden;
         self.starred = kept.starred;
         self.last_merge = kept.merging;
@@ -1188,6 +1191,7 @@ impl App {
             issue_views: self.issue_list.views.kept.clone(),
             shortcuts: self.shortcuts.clone(),
             shell: self.shell.clone(),
+            voice: self.voice.wanted.clone(),
             machines: self.others.all.iter().map(|it| it.address.to_string()).collect(),
             environments: self.environments.kept.clone(),
             hidden: self.hidden.clone(),
@@ -1268,6 +1272,7 @@ impl App {
             | self.keep_checkout(now, tx)
             | self.keep_typed(tx)
             | self.keep_previews(tx)
+            | self.keep_voice(now, tx)
             | self.keep_everything(now, tx);
         let reviews = [&mut self.review, &mut self.pulls.files, &mut self.history.files];
         let forgot = reviews
@@ -2508,7 +2513,7 @@ impl App {
     fn going_on(&self) -> Option<Command> {
         let thread =
             self.thread().filter(|it| it.gone.is_none() && it.came.as_ref().is_none_or(|it| it.open))?;
-        let coming = self.attaching() || !self.waiting_keys().is_empty();
+        let coming = self.attaching() || !self.waiting_keys().is_empty() || self.dictates_here();
         let (id, begun) = (thread.id, self.written() || self.reply().is_some() || coming);
         let other = begun || self.cleared.contains(&id) || self.changing(id).is_some();
         if other || self.lost_folder().is_some() || !self.permitted() {
@@ -2540,6 +2545,9 @@ impl App {
     }
 
     pub fn send_as(&mut self, delivery: Delivery) {
+        if self.send_spoken(delivery) {
+            return;
+        }
         if let Some(go_on) = self.going_on() {
             self.problem = None;
             return self.run(go_on);

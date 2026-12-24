@@ -60,6 +60,7 @@ pub mod pulls;
 mod tools;
 mod tracked;
 mod usage;
+pub mod voice;
 
 pub type Scene = (&'static str, fn(&mut App));
 
@@ -172,7 +173,7 @@ pub fn theme() -> Option<Named> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const PARTS: [&[Scene]; 13] = [
+    const PARTS: [&[Scene]; 14] = [
         OWN,
         busy::SCENES,
         everything::SCENES,
@@ -186,6 +187,7 @@ pub const SCENES: &[Scene] = {
         pulls::SCENES,
         tools::SCENES,
         usage::SCENES,
+        voice::SCENES,
     ];
     const COUNT: usize = {
         let (mut count, mut at) = (0, 0);

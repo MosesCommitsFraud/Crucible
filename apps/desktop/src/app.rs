@@ -1540,7 +1540,7 @@ impl App {
             News::RunDetail(project, run, found) => self.run_detail_known(project, run, found),
             News::ActedOnRun(project, run, done) => self.acted_on_run(project, run, done),
             News::Inbox(all, participating, found) => self.inbox_known(all, participating, found),
-            News::NoticeChanged(done) => self.notice_changed(done),
+            News::NoticesChanged(ids, done) => self.notices_changed(&ids, done),
             News::Issues(project, asked, found) => {
                 self.saw_issues(project, found.as_ref().map_or(&[], |it| &it.issues));
                 self.namable_issues(project, &asked, &found);

@@ -1,22 +1,26 @@
 //! The notifications of the forge in one inbox across all projects. One about a project here leads to its issue
-//! or pull request in the window, others to the web. The system tells of a new review request or mention.
+//! or pull request in the window, and one about checks to their run. The system tells of a new review request or mention.
+
+mod sift;
 
 use std::collections::HashSet;
 
 use crucible_kit::{Look, Texts, chips, icon_button, working};
-use crucible_proto::{Failure, Notice, NoticeAct, NoticeKind, NoticeWhy, Time};
+use crucible_proto::{Failure, Notice, NoticeAct, NoticeKind, NoticeWhy, ProjectId, Time};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, el, icon, row, spacer, text};
 use rune_kit::Switch;
 
 use crate::app::App;
-use crate::project::hint;
+use crate::project::{Listed, hint};
 use crate::reason::said;
 
 /// How often the forge is asked again while the window is open.
 pub const AGAIN: Time = 3 * 60 * 1000;
 /// How long one that was marked done can be brought back before the forge hears of it.
 const UNDO: Time = 6 * 1000;
+/// As many as the forge says at once. Behind so many there may be more.
+const MOST: usize = 50;
 
 #[derive(Default)]
 pub struct Inbox {
@@ -30,8 +34,13 @@ pub struct Inbox {
     /// Those the system has told of, or that were there when the window opened.
     told: Option<HashSet<String>>,
     /// Marked done, and when the forge is told so.
-    pub leaving: Option<(Notice, Time)>,
+    pub leaving: Option<(Vec<Notice>, Time)>,
+    /// What the forge is being told of. Until it has heard, it still names them.
+    sending: HashSet<String>,
+    /// The one that says more, because nothing in the window is about it.
+    open: Option<String>,
     pub failed: Option<Failure>,
+    sift: sift::Sift,
     /// A test fills it itself, and what its notices lead to. The forge must hear of neither.
     #[cfg(test)]
     pub held: bool,
@@ -85,10 +94,18 @@ impl App {
             self.tell_of(notices);
         }
         // What was marked done stays away until the forge has heard of it.
-        let leaving = self.inbox.leaving.as_ref().map(|it| it.0.id.clone());
-        let found = found.map(|it| it.into_iter().filter(|it| Some(&it.id) != leaving.as_ref()).collect());
+        let leaving = self.inbox.leaving.iter().flat_map(|it| &it.0).map(|it| &it.id);
+        let away: HashSet<_> = leaving.chain(&self.inbox.sending).collect();
+        let found = found.map(|it| it.into_iter().filter(|it| !away.contains(&it.id)).collect());
         self.inbox.known = Some(found);
+        self.settle_sift();
         self.count_unread();
+    }
+
+    fn settle_sift(&mut self) {
+        if let Some(Ok(all)) = &self.inbox.known {
+            self.inbox.sift.settle(all);
+        }
     }
 
     /// New review requests and mentions, once each. What was there when the window opened is not new.
@@ -117,19 +134,22 @@ impl App {
         }
     }
 
-    fn act_on_notice(&mut self, id: &str, act: NoticeAct) {
+    fn act_on_notices(&mut self, ids: Vec<String>, act: NoticeAct) {
         #[cfg(test)]
         if self.inbox.held {
             return;
         }
         if let Some(link) = &self.link {
-            link.act_on_notice(id.to_owned(), act);
+            link.act_on_notices(ids, act);
         }
     }
 
-    pub fn notice_changed(&mut self, done: Result<(), Failure>) {
-        if let Err(failure) = done {
-            self.inbox.failed = Some(failure);
+    pub fn notices_changed(&mut self, ids: &[String], done: Result<(), Failure>) {
+        let gone = ids.iter().filter(|it| self.inbox.sending.remove(*it)).count();
+        let failed = done.is_err();
+        self.inbox.failed = done.err();
+        // Those behind them come into sight now.
+        if failed || gone >= MOST {
             self.look_at_inbox();
         }
     }
@@ -144,33 +164,49 @@ impl App {
         };
         if notice.unread {
             notice.unread = false;
-            self.act_on_notice(id, NoticeAct::Read);
+            self.act_on_notices(vec![id.to_owned()], NoticeAct::Read);
             self.count_unread();
         }
     }
 
     /// Gone at once, but the forge only hears of it after a while, in which it can be brought back.
     fn finish_notice(&mut self, id: &str) {
-        self.send_leaving();
-        let Some(notices) = self.notices_mut() else { return };
-        let Some(at) = notices.iter().position(|it| it.id == id) else { return };
-        let notice = notices.remove(at);
-        self.inbox.leaving = Some((notice, (self.clock)() + UNDO));
-        self.count_unread();
+        self.finish_notices(|it| it.id == id);
     }
 
-    fn bring_notice_back(&mut self) {
-        let Some((notice, _)) = self.inbox.leaving.take() else { return };
+    /// The same with all that are in sight.
+    fn finish_all_notices(&mut self) {
+        let all: HashSet<String> = self.sifted().map(|it| it.id.clone()).collect();
+        self.finish_notices(|it| all.contains(&it.id));
+    }
+
+    fn finish_notices(&mut self, which: impl Fn(&Notice) -> bool) {
+        self.send_leaving();
+        let Some(notices) = self.notices_mut() else { return };
+        let gone: Vec<Notice> = notices.extract_if(.., |it| which(it)).collect();
+        if !gone.is_empty() {
+            self.inbox.leaving = Some((gone, (self.clock)() + UNDO));
+            self.settle_sift();
+            self.count_unread();
+        }
+    }
+
+    fn bring_notices_back(&mut self) {
+        let Some((back, _)) = self.inbox.leaving.take() else { return };
         if let Some(notices) = self.notices_mut() {
-            let at = notices.partition_point(|it| it.updated > notice.updated);
-            notices.insert(at, notice);
+            for notice in back {
+                let at = notices.partition_point(|it| it.updated >= notice.updated);
+                notices.insert(at, notice);
+            }
         }
         self.count_unread();
     }
 
     fn send_leaving(&mut self) {
-        if let Some((notice, _)) = self.inbox.leaving.take() {
-            self.act_on_notice(&notice.id, NoticeAct::Done);
+        if let Some((notices, _)) = self.inbox.leaving.take() {
+            let ids: Vec<_> = notices.into_iter().map(|it| it.id).collect();
+            self.inbox.sending.extend(ids.iter().cloned());
+            self.act_on_notices(ids, NoticeAct::Done);
         }
     }
 
@@ -187,14 +223,14 @@ impl App {
     }
 
     fn unsubscribe_notice(&mut self, id: &str) {
-        self.act_on_notice(id, NoticeAct::Unsubscribe);
+        self.act_on_notices(vec![id.to_owned()], NoticeAct::Unsubscribe);
         self.finish_notice(id);
         // That one is not to be brought back: it is already gone at the forge.
         self.send_leaving();
     }
 
-    /// One about a project here opens in the window, others on the web.
-    pub fn open_notice(&mut self, id: &str, tx: &mut Tx) {
+    /// One about a project here opens in the window. Any other says where it can be seen, and never leads out by itself.
+    pub fn open_notice(&mut self, id: &str) {
         let Some(notice) = self
             .inbox
             .known
@@ -214,16 +250,26 @@ impl App {
                 self.inbox.shown = false;
                 self.go_to_issue(project, number);
             }
-            _ if !notice.url.is_empty() => drop(tx.open_url(&notice.url)),
-            _ => {}
+            (Some(project), NoticeKind::Release, _) => self.go_to_list(project, Listed::Releases),
+            (Some(project), ..) if notice.why == NoticeWhy::Checks => {
+                self.go_to_list(project, Listed::Runs);
+                self.find_run(notice.title, notice.updated);
+            }
+            _ if self.inbox.open.as_deref() == Some(id) => self.inbox.open = None,
+            _ => self.inbox.open = Some(id.to_owned()),
         }
     }
 
+    fn go_to_list(&mut self, project: ProjectId, listed: Listed) {
+        self.new_thread(Some(project));
+        self.list_on_page(listed);
+    }
+
     /// From a click on what the system showed.
-    pub fn open_told_notice(&mut self, id: &str, tx: &mut Tx) {
+    pub fn open_told_notice(&mut self, id: &str) {
         self.inbox.shown = true;
         self.page = None;
-        self.open_notice(id, tx);
+        self.open_notice(id);
     }
 
     /// How many are unread, for the rail.
@@ -259,7 +305,7 @@ fn kind(kind: NoticeKind) -> &'static rune::Icon {
     }
 }
 
-pub fn page(app: &App, look: &Look) -> Option<El> {
+pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     if !app.inbox.shown {
         return None;
     }
@@ -291,6 +337,9 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
         .child(mine)
         .child(spacer())
         .children(inbox.asking.then(|| working(look, theme.muted)))
+        .children(shown.is_some_and(|it| it > 0).then(|| {
+            crucible_kit::button(look, texts.inbox_clear, false, true, App::finish_all_notices).key("clear")
+        }))
         .child(
             icon_button(look, &icons::REFRESH, texts.look_again).key("again").on_press(App::look_at_inbox),
         );
@@ -302,9 +351,13 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
         None => Vec::new(),
         Some(Err(failure)) => vec![hint(&said(failure, texts), look)],
         Some(Ok(all)) if all.is_empty() => vec![hint(texts.inbox_empty, look)],
-        Some(Ok(all)) => all.iter().map(|it| entry(app, it, look)).collect(),
+        Some(Ok(_)) => app.sifted().map(|it| entry(app, it, look)).collect(),
     };
-    let undo = inbox.leaving.as_ref().map(|(notice, _)| {
+    let undo = inbox.leaving.as_ref().map(|(notices, _)| {
+        let what = match notices.as_slice() {
+            [one] => one.title.clone(),
+            all => (texts.inbox_cleared)(all.len()),
+        };
         row()
             .key("leaving")
             .w_full()
@@ -315,14 +368,14 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
             .radius(size::CONTROL_RADIUS)
             .fill(theme.raised)
             .child(
-                text(format!("{}: {}", texts.inbox_done, notice.title))
+                text(format!("{}: {what}", texts.inbox_done))
                     .font(font::UI)
                     .color(theme.text)
                     .shrink()
                     .truncate(),
             )
             .child(spacer())
-            .child(crucible_kit::button(look, texts.undo, false, true, App::bring_notice_back).key("undo"))
+            .child(crucible_kit::button(look, texts.undo, false, true, App::bring_notices_back).key("undo"))
     });
     let body = col()
         .key("middle")
@@ -333,6 +386,8 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
         .gap(8.0)
         .child(text(texts.inbox).key("name").font(font::TITLE).color(theme.text).pb(8.0))
         .child(controls)
+        .children(sift::filters(app, look, layer))
+        .children(sift::marked(app, look))
         .children(failed)
         .children(undo)
         .child(col().key("notices").w_full().gap(1.0).children(rows));
@@ -377,9 +432,27 @@ fn entry(app: &App, notice: &Notice, look: &Look) -> El {
         .children(notice.unread.then(|| act(&icons::EYE, texts.inbox_read, "read", App::read_notice)))
         .child(act(&icons::BELL_OFF, texts.inbox_unsubscribe, "unsubscribe", App::unsubscribe_notice))
         .child(act(&icons::CHECK, texts.inbox_done, "done", App::finish_notice));
+    let more = (app.inbox.open.as_ref() == Some(&id)).then(|| {
+        let url = notice.url.clone();
+        let browse = move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&url));
+        row()
+            .key("more")
+            .w_full()
+            .pl(size::ICON + 64.0)
+            .pr(10.0)
+            .pb(10.0)
+            .gap(12.0)
+            .center_y()
+            .child(text(texts.inbox_elsewhere).font(font::SMALL).color(theme.muted).wrap().shrink())
+            .child(spacer())
+            .children(
+                (!notice.url.is_empty())
+                    .then(|| crucible_kit::button(look, texts.in_browser, false, true, browse).key("browse")),
+            )
+    });
     let open = id.clone();
-    row()
-        .key(format!("notice-{id}"))
+    let line = row()
+        .key("line")
         .w_full()
         .py(8.0)
         .px(10.0)
@@ -391,9 +464,11 @@ fn entry(app: &App, notice: &Notice, look: &Look) -> El {
         .role("button")
         .label(format!("{}, {}", notice.title, notice.repository))
         .focusable(true)
+        .child(sift::mark(app, notice, look))
         .child(dot)
         .child(icon(kind(notice.kind), size::ICON).color(theme.muted).a11y_hidden())
         .child(words)
         .child(actions)
-        .on_press(move |app: &mut App, tx: &mut Tx| app.open_notice(&open, tx))
+        .on_press(move |app: &mut App| app.open_notice(&open));
+    col().key(format!("notice-{id}")).w_full().child(line).children(more)
 }

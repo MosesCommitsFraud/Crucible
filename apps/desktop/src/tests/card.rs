@@ -6,7 +6,7 @@ use super::*;
 use crate::link::News;
 use crate::pulls::PullTab;
 
-fn there(window: &Window, end: &str) -> bool {
+pub fn there(window: &Window, end: &str) -> bool {
     window.rt.elements().iter().any(|it| it.path.ends_with(end))
 }
 

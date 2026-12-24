@@ -363,7 +363,7 @@ fn page(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Option<El> {
         return None;
     }
     let page = crate::settled::page(app, look, layer)
-        .or_else(|| crate::inbox::page(app, look))
+        .or_else(|| crate::inbox::page(app, look, layer))
         .or_else(|| crate::pull_list::page(app, look, width, layer))
         .or_else(|| crate::issue_list::page(app, look, width, layer))
         .or_else(|| crate::releases::page(app, look))

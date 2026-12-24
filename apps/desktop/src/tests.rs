@@ -5184,19 +5184,51 @@ fn a_notice_marked_done_can_be_brought_back_and_one_leads_to_its_issue() {
         });
         window.settle();
         assert!(window.shows("Checks failed") && window.rt.state.unread_notices() == 2);
-        window.click("/inbox/center/middle/notices/notice-1/actions/done");
+        window.click("/notices/notice-1/line/actions/done");
         window.settle();
         // It waits beneath the list until it is brought back or the forge hears of it.
         assert!(window.rt.state.unread_notices() == 1 && window.rt.state.inbox.leaving.is_some());
         window.click("/inbox/center/middle/leaving/undo");
         window.settle();
         assert!(window.shows("Checks failed") && window.rt.state.inbox.leaving.is_none());
-        window.click("/inbox/center/middle/notices/notice-2");
+        // All at once, and all of them come back.
+        window.click("/middle/controls/clear");
+        window.settle();
+        assert!(window.rt.state.unread_notices() == 0 && !window.shows("Checks failed"));
+        window.click("/inbox/center/middle/leaving/undo");
+        window.settle();
+        assert!(window.rt.state.unread_notices() == 2 && window.shows("Checks failed"));
+        // Only those of one kind, and what is marked among them.
+        assert!(card::there(&window, "/sift/kinds"));
+        window.click("/sift/kinds/chip-1");
+        window.settle();
+        assert!(window.shows("Crash") && !window.shows("Checks failed"));
+        window.click("/notices/notice-2/line/mark");
+        window.settle();
+        window.click("/middle/marked/done");
+        window.settle();
+        // Nothing of that kind is left, and so all others are there again.
+        assert!(window.shows("Checks failed") && window.rt.state.unread_notices() == 1);
+        window.click("/inbox/center/middle/leaving/undo");
+        window.settle();
+        window.click("/notices/notice-1/line/mark");
+        window.settle();
+        window.click("/middle/marked/every");
+        window.settle();
+        window.click("/middle/marked/read");
+        window.settle();
+        assert_eq!(window.rt.state.unread_notices(), 0);
+        assert!(!card::there(&window, "/middle/marked"));
+        // Nothing here is about this one, so it says so instead of leading out of the window.
+        window.click("/notices/notice-1/line");
+        window.settle();
+        assert!(window.shows(texts().inbox_elsewhere) && window.rt.state.inbox.shown);
+        window.click("/notices/notice-2/line");
         window.settle();
         let app = &window.rt.state;
         let project = app.issues.viewing.filter(|it| it.1 == 7 && !app.inbox.shown).unwrap().0;
         assert!(app.board == Some(crate::way::Board::Issues));
-        assert_eq!(app.unread_notices(), 1);
+        assert_eq!(app.unread_notices(), 0);
         // It is closed and so not among the open ones, but what is known of it is enough to show it.
         window.rt.update(|app, _| {
             let issue = Issue { number: 7, title: "Crash".into(), closed: true, ..Issue::default() };

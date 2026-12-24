@@ -23,7 +23,7 @@ const LINES: (usize, usize) = (2, 7);
 
 /// Going back and branching off belong to the thread in the middle.
 const ASIDE: Access<App> = Access {
-    says_since: true,
+    says_status: true,
     read: |app| &app.aside.chat,
     write: |app| &mut app.aside.chat,
     can_go_back: |_| false,

@@ -435,16 +435,13 @@ impl Chat {
 
 /// The keys of all lines that these items may be folded up behind.
 fn folds<'a>(items: impl Iterator<Item = &'a Item>) -> impl Iterator<Item = String> {
-    items.flat_map(|it| {
-        let after = matches!(it.kind, ItemKind::User { .. }).then(|| rows::worked(it.turn, Some(it.id)));
-        std::iter::once(rows::worked(it.turn, None)).chain(after)
-    })
+    items.map(|it| rows::worked(it.turn))
 }
 
 /// How the interface's state leads to its [`Chat`].
 pub struct Access<S> {
-    /// Whether a line above what a turn does says for how long it has. Something else may do that.
-    pub says_since: bool,
+    /// Whether the conversation says itself what the agent does right now and for how long. Something else may do that.
+    pub says_status: bool,
     pub read: fn(&S) -> &Chat,
     pub write: fn(&mut S) -> &mut Chat,
     /// Whether the files can be brought back to how they were before a turn.

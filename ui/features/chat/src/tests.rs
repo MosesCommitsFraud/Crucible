@@ -132,9 +132,8 @@ fn a_turn_that_is_over_shows_only_its_answer_until_it_is_opened() {
         let of = |id| items.iter().find(|it| it.id == id).map(|it| it.turn);
         fold(talk.rows(), &talk.conversation.turns, of, |_| opened)
     };
-    let later = Row::Worked(old, Some(steered));
-    let folded =
-        [Row::User(asked), Row::Worked(old, None), Row::User(steered), later.clone(), Row::Answer(answered)];
+    // Both messages of the user stand together, and one line below them holds the way there.
+    let folded = [Row::User(asked), Row::User(steered), Row::Worked(old), Row::Answer(answered)];
     assert_eq!(shown(&talk, false), folded);
     // While it works, the way is what matters.
     talk.conversation.turns[0].state = TurnState::Running;
@@ -155,16 +154,15 @@ fn a_turn_that_is_over_shows_only_its_answer_until_it_is_opened() {
     assert_eq!(shown(&talk, false), [&folded[..], &rest].concat());
     let opened = [
         Row::User(asked),
-        Row::Worked(old, None),
+        Row::Worked(old),
         Row::Steps(vec![step]),
         Row::Answer(between),
         Row::User(steered),
-        later,
         Row::Steps(vec![change]),
         Row::Answer(answered),
     ];
-    assert_eq!(shown(&talk, true)[..8], opened);
-    assert!(!shown(&talk, true).contains(&Row::Worked(quick, None)), "there is nothing to open");
+    assert_eq!(shown(&talk, true)[..7], opened);
+    assert!(!shown(&talk, true).contains(&Row::Worked(quick)), "there is nothing to open");
 }
 
 #[test]
@@ -372,7 +370,7 @@ fn a_page_stays_in_sight_and_takes_the_place_of_its_step() {
     assert_eq!(all.len(), 4, "only the attempt that failed is a step");
     let of = |it: ItemId| talk.conversation.items.iter().find(|item| item.id == it).map(|it| it.turn);
     let folded = fold(all, &talk.conversation.turns, of, |_| false);
-    assert_eq!(folded, [Row::User(asked), Row::Worked(turn, None), Row::Page(page), Row::Answer(done)]);
+    assert_eq!(folded, [Row::User(asked), Row::Worked(turn), Row::Page(page), Row::Answer(done)]);
 }
 
 #[test]
@@ -394,7 +392,7 @@ fn a_workflow_stays_in_sight() {
     let done = talk.add(answer("it runs"));
     let of = |it: ItemId| talk.conversation.items.iter().find(|item| item.id == it).map(|it| it.turn);
     let folded = fold(rows(&talk.conversation, Calls::All, None), &talk.conversation.turns, of, |_| false);
-    assert_eq!(folded, [Row::User(asked), Row::Worked(turn, None), Row::Flow(flow), Row::Answer(done)]);
+    assert_eq!(folded, [Row::User(asked), Row::Worked(turn), Row::Flow(flow), Row::Answer(done)]);
 }
 
 #[test]

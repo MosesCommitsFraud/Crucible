@@ -321,7 +321,7 @@ fn a_page_an_agent_uses_does_not_close_unasked() {
     assert_eq!(window.rt.state.panel.shown, shown);
     window.rt.update(|app, _| app.close_shown());
     window.settle();
-    window.click_text(texts().confirm);
+    window.click("/buttons/act");
     window.settle();
     assert_ne!(window.rt.state.panel.shown, shown);
     // The user has the browser, so nobody is stopped.

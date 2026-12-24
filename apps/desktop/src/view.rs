@@ -21,8 +21,8 @@ use crate::{
 };
 
 pub const CHAT: Access<App> = Access {
-    // The pill above the field says it.
-    says_since: false,
+    // The pill above the field does.
+    says_status: false,
     read: |app| &app.chat,
     write: |app| &mut app.chat,
     can_go_back: App::can_restore,
@@ -321,7 +321,7 @@ fn chat(
         .child(head)
         .child(body)
         .children(slide.below("drawer-place", below, terminals::drawer(app, look, below)))
-        .children(crate::trouble::banner(app, look, width, talks))
+        .children((!talks).then(|| crate::trouble::banner(app, look, width)).flatten())
         .children(floating)
         .children(attach::drop_here(app, look, (wide, rest)));
     slide.beside_it(whole, wide)

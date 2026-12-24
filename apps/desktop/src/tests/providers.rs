@@ -420,7 +420,7 @@ fn what_is_wrong_with_the_agent_of_a_thread_is_said_over_it() {
     window.settle();
     let name = window.rt.state.account().unwrap().name.clone();
     let title = texts.is_unauthenticated.replacen("{}", &name, 1);
-    assert!(window.shows(&title) && window.shows(texts.setup_signs_in));
+    assert!(window.shows(&title) && window.shows(texts.open_provider_setup));
     window.click("/dismiss");
     window.settle();
     assert!(!there(&window, "/provider-note"));
@@ -431,9 +431,7 @@ fn what_is_wrong_with_the_agent_of_a_thread_is_said_over_it() {
         (account.signed_out, account.problem) = (false, Some("it does not answer".into()));
     });
     window.settle();
-    assert!(
-        window.shows(&texts.provider_status.replacen("{}", &name, 1)) && window.shows("it does not answer")
-    );
+    assert!(there(&window, "/provider-note") && window.shows("it does not answer"));
     window.click("/acts/setup");
     window.settle();
     let app = &window.rt.state;

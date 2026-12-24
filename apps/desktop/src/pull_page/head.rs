@@ -120,7 +120,7 @@ fn short(pull: &Pull, look: &Look) -> El {
 }
 
 fn title(pull: &Pull, detail: Option<&PullDetail>, look: &Look) -> El {
-    let name = headline(&pull.title, font::DIALOG, look).key("name").role("heading");
+    let name = headline(&pull.title, font::HEADLINE, look).key("name").role("heading");
     let whole = pull.title.clone();
     let edit = detail.is_some_and(|it| it.can.edit).then(|| {
         words::pencil(look, look.texts.edit_title, move |app: &mut App, tx: &mut Tx| {

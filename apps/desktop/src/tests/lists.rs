@@ -39,11 +39,9 @@ fn an_empty_panel_offers_what_belongs_to_the_project() {
     window.press(Key::Text("p".into()));
     assert_eq!(window.rt.state.panel.shown, Tab::Pull(project, 41), "that of the branch");
 
-    // A thread without one cannot open it, but the lists.
+    // A thread without one is not offered it, but the lists.
     let mut window = shown("harbor-panel");
-    window.click("/surfaces/pull");
-    window.settle();
-    assert_eq!(window.rt.state.panel.shown, Tab::New);
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/surfaces/pull")));
     window.click("/surfaces/issues");
     window.settle();
     assert_eq!(window.rt.state.panel.shown, Tab::Issues);

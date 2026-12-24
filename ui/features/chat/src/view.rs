@@ -101,7 +101,11 @@ pub fn transcript<S: 'static>(
                         }
                         let first = if index == 0 { END } else { 0.0 };
                         let last = if next.is_none() && after.is_none() { END } else { 0.0 };
-                        let (above, below) = space(shown, next, closes);
+                        let (above, below) = match shown {
+                            // Nothing is there.
+                            Row::Since(_) | Row::Working(_) if !access.says_status => (0.0, 0.0),
+                            _ => space(shown, next, closes),
+                        };
                         row()
                             .w_full()
                             .px(GUTTER)
@@ -154,6 +158,7 @@ impl<S: 'static> Rows<'_, S> {
         match shown {
             Row::User(id) => self.user(state, *id),
             Row::Answer(id) => self.answer(state, *id, closes),
+            Row::Steps(ids) if self.is_going_on(ids) => self.activity(state, shown.key(), ids),
             Row::Steps(ids) => self.steps(state, shown.key(), ids),
             Row::Todo(id) => self.step(state, *id, false),
             Row::Task(id, children) => self.task(*id, children),
@@ -162,8 +167,8 @@ impl<S: 'static> Rows<'_, S> {
             Row::Page(id) => self.page(state, *id, self.wide),
             Row::Compacts(turn) => self.compacts(*turn),
             Row::OnItsOwn(_) => self.line(None, self.look.texts.on_its_own),
-            Row::Worked(turn, after) => self.worked(shown.key(), *turn, *after),
-            Row::Since(_) if !self.access.says_since => col(),
+            Row::Worked(turn) => self.worked(shown.key(), *turn),
+            Row::Since(_) | Row::Working(_) if !self.access.says_status => col(),
             Row::Since(turn) => self.since(*turn),
             Row::Working(_) => self.working(),
             Row::Ended(turn) => self.ended(*turn),

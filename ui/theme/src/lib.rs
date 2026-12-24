@@ -179,7 +179,9 @@ pub mod font {
     }
 
     /// What a dialog is about.
-    pub const DIALOG: TextStyle = TextStyle::new(20.0, 600.0).lh(27.5);
+    pub const DIALOG: TextStyle = TextStyle::new(15.0, 500.0).lh(20.0);
+    /// The name of an issue or a pull request on its own page.
+    pub const HEADLINE: TextStyle = TextStyle::new(20.0, 600.0).lh(27.5);
     pub const CHAT: TextStyle = TextStyle::new(14.0, 400.0).lh(22.75);
     /// What a group of settings is about.
     pub const SECTION: TextStyle = TextStyle::new(16.0, 600.0).lh(24.0);

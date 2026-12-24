@@ -1,11 +1,13 @@
 //! What a conversation says about its state: what is still to do, and who else works on it.
 
+use crucible_kit::Texts;
 use crucible_proto::{
     Context, Conversation, Item, ItemId, ItemKind, Time, Tool, ToolClass, ToolState, Turn, TurnId, TurnState,
 };
 use serde_json::Value;
 
 use crate::Chat;
+use crate::steps::live_label;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
@@ -65,6 +67,14 @@ impl Chat {
             .filter(|(turn, todos)| Some(*turn) == last || todos.iter().any(|it| it.mark != Mark::Done))
             .map(|it| it.1)
             .unwrap_or_default()
+    }
+
+    /// What the agent does right now, once that has taken `least` milliseconds. Most steps are over too soon to be read.
+    pub fn lasting(&self, texts: &Texts, now: Time, least: Time) -> Option<String> {
+        let runs = |it: &&Item| matches!(&it.kind, ItemKind::Tool(it) if it.state == ToolState::Running && it.parent.is_none());
+        let item = self.items().iter().rev().find(runs)?;
+        let since = item.started.or_else(|| item.id.made())?;
+        (now.saturating_sub(since) >= least).then(|| live_label(self, texts, item.id))
     }
 
     /// How full the model's memory was when that was last known.

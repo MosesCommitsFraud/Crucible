@@ -112,17 +112,12 @@ fn add(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .trigger(sign.face(look))
         .show_access_keys(false)
         .open_state(&app.strip.adding, |app: &mut App| &mut app.strip.adding);
-    let menu = Surface::ALL.into_iter().fold(menu, |menu, surface| {
+    let menu = app.surfaces().into_iter().fold(menu, |menu, surface| {
         let key = format!("{surface:?}").to_lowercase();
         let item = menu_item(look, surface.sign(), surface.name(look.texts), &key)
             .shortcut(surface.letter())
             .access_key(surface.letter())
-            .aria_disabled(!surface.works(app))
             .on_select_tx(move |app: &mut App, tx: &mut Tx| app.open_surface(surface, tx));
-        let item = match surface.why_not(look.texts).filter(|_| !surface.works(app)) {
-            Some(why) => item.help(why),
-            None => item,
-        };
         menu.item(match surface {
             Surface::Terminal => item.submenu_entries(page::openings(app, look)),
             _ => item,

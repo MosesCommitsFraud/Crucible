@@ -88,7 +88,7 @@ pub fn palette(app: &App, look: &Look, room: (f32, f32), bar: f32, layer: &mut V
         .child(field(app, palette, look))
         .children(summary(app, palette, wide, look))
         .child(lines(app, palette, wide, look))
-        .children((!picks).then(|| footer(app, palette, look)));
+        .children((!picks).then(|| footer(palette, look)).flatten());
     Dialog::new("palette")
         .open(true)
         .content_key("palette-dialog")
@@ -136,7 +136,13 @@ fn field(app: &App, palette: &Palette, look: &Look) -> El {
     let sign = |glyph, ink| icon(glyph, size::ICON).color(ink).opacity(0.8);
     let lead = if first {
         let glyph = if palette.browses() { &icons::FOLDER_PLUS } else { &icons::SEARCH };
-        row().key("sign").ml(1.0).child(sign(glyph, t.muted_foreground)).a11y_hidden()
+        let at = row().key("sign").size(size::ICON, size::ICON).ml(1.0).center();
+        // What was said in the threads may still be found while other rows are there already.
+        if palette.asked && palette.words().is_some() {
+            at.label(texts.searching_messages).child(spinner(look, size::ICON, t.muted_foreground))
+        } else {
+            at.child(sign(glyph, t.muted_foreground)).a11y_hidden()
+        }
     } else {
         let back = |app: &mut App, tx: &mut Tx| {
             app.palette_back();
@@ -577,38 +583,13 @@ fn found(app: &App, who: &str, ink: Color, said: &str, look: &Look) -> El {
     row().key("below").w_full().h(16.0).min_w(0.0).gap(3.5).center_y().child(who).child(said)
 }
 
-/// What the keys do.
-fn footer(app: &App, palette: &Palette, look: &Look) -> El {
+/// What else there is than to take one of the rows.
+fn footer(palette: &Palette, look: &Look) -> Option<El> {
     let (t, texts) = (&look.theme.t, look.texts);
-    let first = palette.way.is_empty();
-    let files = palette.alone;
     let pictures = matches!(palette.view(), Some(View::Pictures(_)));
-    let take = match palette.view() {
-        Some(View::Files) => Some(texts.take_file),
-        Some(View::Pictures(_)) => Some(texts.choose_icon),
-        Some(View::Name) if palette.line.is_none() => Some(texts.create),
-        Some(View::Address(Some(_))) => Some(texts.look_up),
-        Some(View::Address(None)) => Some(texts.go_on),
-        // The button beside the path says what comes of it.
-        _ if palette.browses() && palette.line.is_none() && app.can_submit() => None,
-        _ => Some(texts.select),
-    };
-    let cap = || {
-        row().h(20.0).min_w(20.0).px(4.0).center().radius(size::SMALL_RADIUS).fill(t.foreground.alpha(0.08))
-    };
-    let arrow = |key: &str, glyph| cap().key(key.to_owned()).child(icon(glyph, SIGN).color(t.foreground));
-    let named = |name: &str| {
-        cap().key("cap").child(text(name.to_owned()).font(font::SMALL_MEDIUM).color(t.foreground))
-    };
-    let does = |key: &str, caps: Vec<El>, does: &str| {
-        let words = text(does.to_owned()).key("does").font(font::UI_MEDIUM).color(t.muted_foreground);
-        row().key(key.to_owned()).gap(4.0).center_y().children(caps).child(words)
-    };
-    let arrows = vec![arrow("up", &icons::ARROW_UP), arrow("down", &icons::ARROW_DOWN)];
-    let back = (!first && !files).then(|| does("back", vec![named(texts.key_backspace)], texts.back));
     let program = EditorKind::Folder.name(texts);
     let images = texts.images;
-    let own = (pictures || palette.browses() && palette.adding.machine.is_none()).then(|| {
+    (pictures || palette.browses() && palette.adding.machine.is_none()).then(|| {
         let words = texts.open_with.replace("{}", program);
         let words = text(words.clone())
             .key("words")
@@ -620,7 +601,8 @@ fn footer(app: &App, palette: &Palette, look: &Look) -> El {
             .a11y_hidden();
         let label = texts.open_with.replace("{}", program);
         let face = row().key("system").min_w(0.0).shrink().h(24.0).px(8.0).center_y();
-        face.hover_group()
+        let face = face
+            .hover_group()
             .cursor(Cursor::Pointer)
             .role("button")
             .label(label)
@@ -628,30 +610,15 @@ fn footer(app: &App, palette: &Palette, look: &Look) -> El {
             .child(words)
             .on_press(move |app: &mut App, tx: &mut Tx| {
                 if pictures { app.choose_picture_in_system(images, tx) } else { app.pick_in_system(tx) }
-            })
-    });
-    let looks = (palette.asked && palette.words().is_some()).then(|| {
-        text(texts.searching_messages).key("searching").font(font::SMALL_MEDIUM).color(t.muted_foreground)
-    });
-    row()
-        .key("footer")
-        .w_full()
-        .h(41.0)
-        .px(16.0)
-        .center_y()
-        .justify_between()
-        .fill(t.foreground.alpha(0.025))
-        .border_sides([1.0, 0.0, 0.0, 0.0], t.foreground.alpha(0.07))
-        .child(
-            row()
-                .key("keys")
-                .gap(12.0)
-                .center_y()
-                .child(does("move", arrows, texts.navigate))
-                .children(take.map(|it| does("take", vec![named(texts.key_enter)], it)))
-                .children(back)
-                .child(does("close", vec![named("Esc")], if first { texts.close } else { texts.back })),
-        )
-        .children(own)
-        .children(looks)
+            });
+        row()
+            .key("footer")
+            .w_full()
+            .h(41.0)
+            .px(8.0)
+            .center_y()
+            .justify_end()
+            .border_sides([1.0, 0.0, 0.0, 0.0], t.foreground.alpha(0.07))
+            .child(face)
+    })
 }

@@ -146,7 +146,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
                 why: if threads.len() == 1 { texts.delete_why } else { texts.delete_all_why },
                 lines: Vec::new(),
                 cancel: (texts.cancel, |app: &mut App| app.deleting = None),
-                act: Some((texts.confirm, App::delete_asked)),
+                act: Some((texts.delete, App::delete_asked)),
                 harmless: false,
             }
             .show(look, layer);
@@ -160,7 +160,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
                 why: &format!("{}\n\n{}", folder.unwrap_or(&thread.workdir), texts.delete_tree_too),
                 lines: Vec::new(),
                 cancel: (texts.cancel, |app: &mut App| app.answer_for_tree(false)),
-                act: Some((texts.confirm, |app: &mut App| app.answer_for_tree(true))),
+                act: Some((texts.delete, |app: &mut App| app.answer_for_tree(true))),
                 harmless: false,
             }
             .show(look, layer);

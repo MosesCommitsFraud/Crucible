@@ -30,3 +30,22 @@ Stand 24.12.2026. Anlass: Aus [refurnish](https://github.com/maria-rcks/refurnis
 - Der Plan, eingereihte und verlorene Nachrichten bleiben im Gespräch, weil man sie dort liest.
 - „Arbeitet seit“ steht nur noch in der Pille. Der Chat daneben hat keine und behält seine Zeile.
 - Ist ein Menü des Feldes offen, etwa das von `/`, ist die Pille so lange weg.
+- Aufgeklappt schließt ein Druck irgendwo anders die Pille wieder. Der Druck tut trotzdem, wofür er da ist.
+
+## Chat und Meldungen
+
+**Entschieden:** Der Chat ist ruhiger und kompakter, wie bei refurnish.
+
+**Abgeleitet:**
+
+- Eine fertige Runde hat eine einzige kleine Zeile mit der Dauer, ohne Trennstrich. Sie öffnet alles, was der Agent darin getan hat, auch nach einer Nachricht, die dazwischenkam. Zugeklappt stehen die eigenen Nachrichten beisammen darüber.
+- Was der Agent gerade tut, sagt die Pille. Die laufenden Schritte sind im Chat nur die Zeile „Aktivität“, bis man sie öffnet. Fehlgeschlagene stehen weiter offen da. Der Chat daneben hat keine Pille und bleibt, wie er war.
+- Ein Fehler steht nur einmal da: der einer Runde in der Runde, alles andere und der Zustand des Anbieters in der Pille. Seiten ohne Eingabefeld zeigen ihn weiter oben.
+
+## Dialoge, Befehle und Panel
+
+**Abgeleitet:**
+
+- Dialoge haben kleinere Titel und Abstände und unten nur eine Linie statt einer gefärbten Leiste. Nachfragen sind 400 px breit, und ihr Knopf nennt, was er tut: „Archivieren“, „Löschen“, „Schließen“.
+- Die Befehle haben unten keine Hinweise zu Tasten mehr.
+- Ein leeres Panel und das Plus daneben bieten nur an, was sich gerade öffnen lässt.

@@ -73,7 +73,7 @@ pub fn question(app: &App, look: &Look) -> Option<El> {
         .key("about")
         .w_full()
         .gap(4.0)
-        .child(text(texts.elsewhere_ask).font(font::DIALOG).color(t.foreground).wrap())
+        .child(text(texts.elsewhere_ask).font(font::HEADLINE).color(t.foreground).wrap())
         .child(text(texts.elsewhere_detail).font(font::UI).color(t.muted_foreground).wrap());
     let question = col()
         .key("question")

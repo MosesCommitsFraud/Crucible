@@ -87,7 +87,7 @@ fn every_server_the_user_offers_has_its_short_names() {
 fn a_file_is_found_by_its_letters_and_opened() {
     let mut window = Window::new(|app| *app = scene("harbor-go-to-file"));
     window.settle();
-    assert!(window.shows(texts().take_file) && !window.shows("package.json"));
+    assert!(window.rt.state.palette.is_some() && !window.shows("package.json"));
     window.command('a');
     window.press(Key::Text("qts".into()));
     window.settle();

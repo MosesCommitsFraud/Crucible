@@ -16,7 +16,7 @@ use crucible_proto::{
     Account, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Extras, Failure,
     Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Quote,
     Reason, Repository, Server, Skill, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass,
-    ToolState, TurnId, WorktreeSetup, without_quotes,
+    ToolState, WorktreeSetup, without_quotes,
 };
 use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::MenuState;
@@ -724,8 +724,6 @@ pub struct App {
     pub problem: Option<Failure>,
     pub asks: Asks,
     pub table: crate::table::Table,
-    /// The failed turn whose error was put away.
-    pub seen_failed: Option<TurnId>,
     pub pasted: crate::pasted::Pasted,
     pub wishes: crate::wishes::Wishes,
     /// Whether the user works in this window.
@@ -1030,7 +1028,6 @@ impl App {
             problem: None,
             asks: Asks::default(),
             table: Default::default(),
-            seen_failed: None,
             pasted: Default::default(),
             wishes: Default::default(),
             focused: true,

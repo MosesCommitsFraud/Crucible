@@ -60,7 +60,6 @@ texts! {
     go_on: "Weiter", "Continue";
     go_to_file: "Gehe zu Datei", "Go to file";
     palette_files: "Dateien durchsuchen…", "Search files…";
-    take_file: "Datei öffnen", "Open file";
     search_pictures: "Bilddateien suchen…", "Search image files…";
     indexing_project: "Projektdateien werden indiziert…", "Indexing project files…";
     no_matching_pictures: "Keine passenden Bilddateien.", "No matching image files.";
@@ -160,9 +159,6 @@ texts! {
     open_surface: "Eine Ansicht öffnen", "Open a surface";
     add_surface: "Ansicht zum Panel hinzufügen", "Add panel surface";
     open_terminal_with: "Terminal öffnen mit …", "Open a terminal with…";
-    only_in_repositories: "Verfügbar für Git-Repositorys.", "Available for Git repositories.";
-    only_in_projects: "Verfügbar, wenn ein Projekt offen ist.", "Available when a project is open.";
-    no_pull_on_branch: "Zu diesem Branch gibt es noch keinen Pull Request.", "No pull request on this branch yet.";
     diff: "Diff", "Diff";
     scroll_tabs: "Panel-Tabs scrollen", "Scroll panel tabs";
     scroll_tabs_left: "Tabs nach links scrollen", "Scroll tabs left";
@@ -1439,8 +1435,6 @@ texts! {
     worked: "Gearbeitet", "Worked";
     worked_for: "{} gearbeitet", "Worked for {}";
     working_for: "Arbeitet seit {}", "Working for {}";
-    went_on: "Weitergearbeitet", "Continued";
-    went_on_for: "{} weitergearbeitet", "Continued for {}";
     you_stopped: "Du hast diese Antwort gestoppt", "You stopped this response";
     you_stopped_after: "Von dir nach {} gestoppt", "You stopped after {}";
     cancelled: "Abgebrochen", "Cancelled";
@@ -1481,7 +1475,6 @@ texts! {
     side_chats: "Nebenchats", "Side chats";
     delete_side_chat: "Nebenchat löschen", "Delete side chat";
     close_side_chat: "Nebenchat schließen", "Close side chat";
-    after_first_message: "Nach der ersten Nachricht verfügbar.", "Available after the first message.";
     context_from: "Kontext aus", "Context from";
     subagent_of: "Subagent von", "Subagent of";
     side_chat_gone: "Dieser Nebenchat wurde gelöscht.", "This side chat was deleted.";
@@ -1489,7 +1482,6 @@ texts! {
     slash_btw: "Wie /side", "Same as /side";
     no_subagents: "Noch keine Subagenten", "No subagents yet";
     no_subagents_detail: "Wer eine Aufgabe von diesem Thread bekommt, steht hier.", "Whoever gets a task from this thread is listed here.";
-    no_subagents_here: "Dieser Thread hat noch keine Subagenten.", "This thread has no subagents yet.";
     needs_approval: "Wartet auf Freigabe", "Needs approval";
     needs_input: "Wartet auf Eingabe", "Needs input";
     agent_runs: "Läuft", "Running";
@@ -4429,10 +4421,8 @@ texts! {
     reinstall: "Neu installieren", "Reinstall";
     reinstall_asked: "{} neu installieren?", "Reinstall {}?";
     is_unauthenticated: "{} ist nicht authentifiziert", "{} is unauthenticated";
-    provider_status: "Anbieterstatus von {}", "{} provider status";
     provider_unavailable: "Der Anbieter {} ist nicht verfügbar.", "{} provider is unavailable.";
     setup_installs: "Öffne die Anbietereinrichtung, um {} in dieser Umgebung zu installieren.", "Open provider setup to install {} on this environment.";
-    setup_signs_in: "Öffne die Anbietereinrichtung, um dich anzumelden.", "Open provider setup to sign in.";
     open_provider_setup: "Anbietereinrichtung öffnen", "Open provider setup";
     refresh_provider: "Aktualisieren", "Refresh";
     refreshing_provider: "Wird aktualisiert...", "Refreshing...";

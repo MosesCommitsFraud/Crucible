@@ -3937,7 +3937,7 @@ fn older_turns_open_to_show_what_was_done() {
         });
         let turn = window.rt.state.chat.items()[0].turn;
         assert!(window.shows("Behoben.") && !window.shows("cargo clippy"));
-        window.click(&format!("/worked-{turn}/#0"));
+        window.click(&format!("/worked-{turn}/#0/line"));
         window.settle();
         // First what was done in a sentence, then each step, then all of it.
         assert!(window.shows(sentence) && !window.shows("cargo clippy"));

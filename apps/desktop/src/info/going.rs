@@ -39,7 +39,7 @@ pub fn part(app: &App, look: &Look) -> Option<El> {
     let others: Vec<El> = others.into_iter().map(|it| other(it, look)).collect();
     let part = |key, kind, name, count, lines: Vec<El>| {
         let heading = (count > 0).then(|| folds(app, kind, name, count, None, look));
-        let lines = if app.is_folded(kind) { Vec::new() } else { lines };
+        let lines = if app.part_folded(kind) { Vec::new() } else { lines };
         section(key, heading.into_iter().chain(lines).collect())
     };
     let servers = part("servers", Part::Servers, texts.servers, serving, servers);

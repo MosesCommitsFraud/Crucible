@@ -142,9 +142,9 @@ pub const SCENES: &[Scene] = &[
     ("harbor-ending", super::usage::ending),
     ("harbor-expects", |app| {
         background(app, 3);
-        let thread = app.open.and_then(|it| app.state.threads.get_mut(&it)).expect("it is shown");
-        thread.unread = false;
-        show(app, "Fix the flaky checkout test");
+        // The list says it of a thread that is not open.
+        app.open =
+            app.state.threads.values().find(|it| it.title == "Fix the flaky checkout test").map(|it| it.id);
     }),
     ("harbor-goal", goal),
     ("harbor-page", |app| drop(page(app))),

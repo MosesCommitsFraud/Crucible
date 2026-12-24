@@ -49,7 +49,12 @@ impl App {
         reported
     }
 
-    pub fn reported_by<'a>(&'a self, place: &Computer<'a>) -> Vec<Reported<'a>> {
+    /// What the accounts of the computer the window works with say.
+    pub fn reported_here(&self) -> Vec<Reported<'_>> {
+        self.places().next().map(|it| self.reported_by(&it)).unwrap_or_default()
+    }
+
+    fn reported_by<'a>(&'a self, place: &Computer<'a>) -> Vec<Reported<'a>> {
         let Computer { address: home, accounts, counted, .. } = *place;
         let mut last: Vec<(&str, Time, &[Limit])> = Vec::new();
         let turns = counted.and_then(|it| it.known.as_ref()).into_iter().flat_map(|it| &it.1);

@@ -140,7 +140,7 @@ pub fn usage(app: &App, look: &Look) -> Vec<El> {
         return meters.into_iter().map(|it| line(it, look)).collect();
     }
     let count = meters.len();
-    if app.is_folded(Part::Limits) {
+    if app.part_folded(Part::Limits) {
         // The one that ends the work first stands for all.
         let left = |it: &Meter| it.full.map_or(100.0, |it| if used { 100.0 - it } else { it });
         let first = meters.into_iter().min_by(|a, b| left(a).total_cmp(&left(b)));

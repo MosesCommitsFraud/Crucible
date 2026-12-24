@@ -20,7 +20,7 @@ pub enum Part {
 }
 
 impl App {
-    pub fn is_folded(&self, part: Part) -> bool {
+    pub fn part_folded(&self, part: Part) -> bool {
         (part == Part::Limits) != self.details.turned.contains(&part)
     }
 
@@ -70,7 +70,7 @@ pub fn divider(look: &Look) -> El {
 
 /// The same as [`heading`], where a press folds the lines below away. `count` says how many these are.
 pub fn folds(app: &App, part: Part, said: &str, count: usize, end: Option<El>, look: &Look) -> El {
-    let (t, open) = (&look.theme.t, !app.is_folded(part));
+    let (t, open) = (&look.theme.t, !app.part_folded(part));
     let word = |it: String| text(it).font(font::TINY_MEDIUM).color(t.muted_foreground);
     let chevron = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
     // The sign is only needed where the lines are not seen, or by who is about to press.

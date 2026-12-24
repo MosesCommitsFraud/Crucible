@@ -144,6 +144,9 @@ pub fn ending(app: &mut App) {
     account.limits[0].used = Some(0.88);
     let opus = Limit { window: "seven_day_opus".into(), used: Some(0.31), ..account.limits[1].clone() };
     account.limits.push(opus);
+    // The card says it of the account that the thread has.
+    app.open =
+        app.state.threads.values().find(|it| it.title == "Sync offline edits on reconnect").map(|it| it.id);
 }
 
 fn limits(app: &mut App) {

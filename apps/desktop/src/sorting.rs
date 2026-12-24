@@ -65,7 +65,7 @@ impl App {
             (Row::Thread(moved), Row::Away(Shelf::Settled)) => {
                 thread(moved).is_some() && self.state.active_turn(moved).is_none()
             }
-            (Row::Thread(moved), Row::Top(project)) if self.comes_back(moved, project) => true,
+            (Row::Thread(moved), Row::Top(project)) if self.was_put_away(moved, project) => true,
             (Row::Thread(moved), Row::Top(project)) => {
                 let own = |it: &Thread| it.project.is_some_and(|it| self.is_same(it, project));
                 thread(moved).is_some_and(|it| it.pinned && own(it))
@@ -85,7 +85,7 @@ impl App {
     }
 
     /// Whether it was put away and belongs to this project.
-    fn comes_back(&self, thread: ThreadId, project: ProjectId) -> bool {
+    fn was_put_away(&self, thread: ThreadId, project: ProjectId) -> bool {
         let Some(it) = self.state.threads.get(&thread) else { return false };
         matches!(shelf(self, it), Shelf::Snoozed | Shelf::Settled)
             && it.project.is_some_and(|it| self.is_same(it, project))
@@ -103,7 +103,7 @@ impl App {
                 return;
             }
             (Row::Thread(thread), Row::Away(_)) => return self.settle(thread, true),
-            (Row::Thread(thread), Row::Top(project)) if self.comes_back(thread, project) => {
+            (Row::Thread(thread), Row::Top(project)) if self.was_put_away(thread, project) => {
                 let snoozed =
                     self.state.threads.get(&thread).map(|it| shelf(self, it)) == Some(Shelf::Snoozed);
                 return if snoozed { self.wake_thread(thread) } else { self.settle(thread, false) };
@@ -172,7 +172,7 @@ pub fn takes(app: &App, row: Row, element: El, look: &Look) -> El {
     let over = app.list.over.filter(|it| it.0 == row);
     let into = match (row, app.list.dragged) {
         (Row::Top(folder), Some(Row::Thread(thread))) => {
-            app.moves_to(thread, folder).is_some() || app.comes_back(thread, folder)
+            app.moves_to(thread, folder).is_some() || app.was_put_away(thread, folder)
         }
         (Row::Away(_), _) => true,
         _ => false,

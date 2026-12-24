@@ -232,6 +232,7 @@ impl Sample {
             step: matches!(self.state, State::Works).then_some("cargo test"),
             terminals: false,
             helpers: self.helpers,
+            expects: false,
             pulls: self.pull.map(|(number, state)| tied(number, state)).into_iter().collect(),
             ended: 0,
             issues: Vec::new(),

@@ -184,6 +184,23 @@ fn drop_here(key: &str, glyph: &'static Icon, said: &str, look: &Look) -> El {
         .child(text(said.to_owned()).font(font::SMALL_MEDIUM).color(muted))
 }
 
+/// Where a dragged thread is put away. They stay below the list, so that they are in sight however long it is.
+pub fn places_away(app: &App, look: &Look) -> Option<El> {
+    let texts = look.texts;
+    let all = [
+        (Shelf::Snoozed, "snooze-here", &icons::ALARM_CLOCK, texts.snooze_here),
+        (Shelf::Settled, "settle-here", &icons::CIRCLE_CHECK, texts.settle_here),
+    ];
+    let places = all.into_iter().filter(|it| app.drags_to(Row::Away(it.0)));
+    let places = places
+        .map(|(shelf, key, glyph, said)| {
+            takes(app, Row::Away(shelf), drop_here(key, glyph, said, look), look)
+        })
+        .collect::<Vec<_>>();
+    let shown = (!places.is_empty()).then(|| col().key("put-away").w_full().px(size::INSET).pt(4.0).gap(4.0));
+    shown.map(|it| it.children(places))
+}
+
 fn no_projects(look: &Look) -> El {
     let add = small(look, Some(&icons::PLUS), look.texts.add_project);
     nothing(look, look.texts.no_projects)
@@ -248,16 +265,6 @@ fn shelf(app: &App, shelf: Shelf, look: &Look) -> Option<El> {
         Shelf::Settled => ("settled", texts.settled, list.settled),
     };
     let threads = overview::threads(app, shelf);
-    let place = Row::Away(shelf);
-    // While a thread is dragged that could be put there, it says so, also where nothing was put away yet.
-    if app.drags_to(place) {
-        let (glyph, said) = match shelf {
-            Shelf::Snoozed => (&icons::ALARM_CLOCK, texts.snooze_here),
-            _ => (&icons::CIRCLE_CHECK, texts.settle_here),
-        };
-        let line = drop_here("away", glyph, said, look);
-        return Some(group(key, Some(takes(app, place, line, look)), None));
-    }
     if threads.is_empty() {
         return None;
     }

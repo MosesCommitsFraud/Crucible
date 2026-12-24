@@ -72,6 +72,7 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .children(head::place(app, look))
         .children(menu::limits(app, look))
         .child(list::list(app, look))
+        .children(list::places_away(app, look))
         .child(foot::foot(app, look, layer))
 }
 
@@ -132,13 +133,18 @@ pub enum Tone {
 
 /// A row for a sentence at the foot of the list. It goes on in a second line where a name would be cut.
 pub fn sentence(glyph: &'static Icon, said: &str, tone: Tone, look: &Look) -> El {
+    let words = text(said.to_owned()).font(SAID).color(look.theme.t.sidebar_foreground);
+    told(glyph, words.wrap().max_lines(2).w(0.0).grow(1.0), tone, look).label(said)
+}
+
+/// The ground and the sign of such a row, with whatever stands beside it.
+fn told(glyph: &'static Icon, words: El, tone: Tone, look: &Look) -> El {
     let t = &look.theme.t;
     let (ink, ground) = match tone {
         Tone::Plain => (quiet(look), t.row_hover),
         Tone::Warning => (t.warning_foreground, t.warning.alpha(0.12)),
         Tone::Broken => (t.destructive_foreground, t.destructive.alpha(0.12)),
     };
-    let words = text(said.to_owned()).font(SAID).color(t.sidebar_foreground);
     row()
         .w_full()
         .min_h(34.0)
@@ -148,10 +154,9 @@ pub fn sentence(glyph: &'static Icon, said: &str, tone: Tone, look: &Look) -> El
         .center_y()
         .radius(size::CONTROL_RADIUS)
         .fill(ground)
-        .label(said)
         .live_region(LiveRegion::Polite)
         .child(icon(glyph, size::ICON).color(ink).a11y_hidden())
-        .child(words.wrap().max_lines(2).w(0.0).grow(1.0))
+        .child(words)
 }
 
 /// The same where a press does something about it.

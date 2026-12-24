@@ -104,7 +104,7 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
         button.help(label).build(look, toggle).key("subagents").expanded(shown)
     });
     let heading = folds(app, Part::Lineage, &said, lines.len(), all, look);
-    let lines = if app.is_folded(Part::Lineage) { Vec::new() } else { lines };
+    let lines = if app.part_folded(Part::Lineage) { Vec::new() } else { lines };
     section("lineage", std::iter::once(heading).chain(lines).collect())
 }
 

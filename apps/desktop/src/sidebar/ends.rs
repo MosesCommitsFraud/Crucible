@@ -3,11 +3,11 @@
 use crucible_kit::{Look, clock};
 use crucible_proto::{Limit, Time};
 use crucible_theme::{font, icons};
-use rune::{El, text};
+use rune::{El, col, text};
 use serde::{Deserialize, Serialize};
 
 use super::row::aside;
-use super::{Tone, asks, sentence};
+use super::{SAID, Tone, asks, told};
 use crate::app::App;
 use crate::settings::Page;
 use crate::usage::{DAY, limits, provider_name, span};
@@ -35,12 +35,11 @@ struct Ending {
 impl App {
     fn ending(&self, look: &Look) -> Option<Ending> {
         let now = (self.clock)();
-        let here = self.places().next()?;
         let quiet = |account: &str, limit: &Limit| {
             let mut all = self.list.quiet_limits.iter();
             all.any(|it| now < it.until && it.account == account && it.window == limit.window)
         };
-        let reported = self.reported_by(&here);
+        let reported = self.reported_here();
         let usable = |id: &str| self.accounts.iter().any(|it| it.id == id && !it.missing);
         let all = reported.iter().filter(|it| usable(it.account)).flat_map(|of| {
             of.limits.iter().filter(|it| it.used.is_some() || it.reached).map(move |limit| (of, limit))
@@ -70,19 +69,24 @@ pub fn warning(app: &App, look: &Look) -> Option<El> {
     let shown = limits::shown(left, used);
     let words = if used { texts.percent_used } else { texts.percent_left };
     let again = limit.resets.filter(|it| *it > now).map(|it| span(it - now, texts));
-    let name = format!("{of} {}", limits::named(&limit, texts));
-    let mut said = vec![format!("{name}: {}", words.replacen("{}", &shown.to_string(), 1))];
+    let name = format!("{of} · {}", limits::named(&limit, texts));
+    let words = words.replacen("{}", &shown.to_string(), 1);
+    let mut said = vec![format!("{name}: {words}")];
     said.extend(limit.resets.zip(again.as_ref()).map(|(at, after)| {
         texts.limit_again_at.replacen("{in}", after, 1).replacen("{at}", &clock(texts, at, now), 1)
     }));
-    let detail = format!("{shown}{}", texts.percent);
-    let detail = again.into_iter().fold(detail, |all, it| format!("{all} · {it}"));
-    let detail = text(detail).key("left").font(font::SMALL).color(t.sidebar_muted).a11y_hidden();
+    let below = again.into_iter().fold(words, |all, it| format!("{all} · {it}"));
+    let line = |it: String, font, ink| text(it).font(font).color(ink).truncate().a11y_hidden();
+    let lines = col()
+        .key("words")
+        .w(0.0)
+        .grow(1.0)
+        .child(line(name, SAID, t.sidebar_foreground).key("of"))
+        .child(line(below, font::SMALL, t.sidebar_muted).key("left"));
     let hide = aside(&icons::X, texts.quiet_until_reset).sign_size(12.0);
     let hide = hide.build(look, move |app: &mut App| app.quiet_limit(&account, &limit));
-    // It takes the place of what is left while the pointer is there.
-    let end = super::row::swaps(detail, Some(hide));
-    let row = asks(sentence(&icons::ALERT_TRIANGLE, &name, Tone::Warning, look), look).hover_group();
-    let row = row.key("limit").label(said.join(". ")).help(said.join("\n")).child(end);
+    let row = asks(told(&icons::ALERT_TRIANGLE, lines, Tone::Warning, look), look).hover_group();
+    let row = row.child(hide.key("aside").mr(-4.0).group_opacity(0.0, 1.0));
+    let row = row.key("limit").label(said.join(". ")).help(said.join("\n"));
     Some(row.on_press(|app: &mut App| app.show_page(Page::Usage)))
 }

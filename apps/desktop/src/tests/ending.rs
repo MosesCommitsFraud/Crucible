@@ -63,8 +63,12 @@ fn many_limits_are_folded_behind_the_one_with_the_least_left() {
 fn a_thread_waits_for_the_agents_that_still_work_for_it() {
     let window = window("harbor-expects");
     let app = &window.rt.state;
-    let waits = app.state.threads.values().find(|it| !it.background.is_empty()).unwrap();
-    assert!(label(&window, &format!("/{}", waits.id)).contains(texts().expects_agents));
+    let mut all = app.state.threads.values();
+    let waits = all.find(|it| it.title == "Sync offline edits on reconnect").unwrap();
+    let (end, elements) = (format!("/{}", waits.id), window.rt.elements());
+    let row = elements.iter().find(|it| it.role == "treeitem" && it.path.ends_with(&end)).expect("its row");
+    let said = row.label.as_deref().unwrap_or_default();
+    assert!(said.contains(texts().expects_agents), "{said}");
 }
 
 #[test]
@@ -87,9 +91,9 @@ fn a_thread_dragged_onto_a_shelf_is_put_away() {
         overview::shelf(app, it) == Shelf::Active && Some(it.id) != app.open && app.can_snooze(it.id)
     };
     let id = overview::listed(app).iter().find(rests).unwrap().id;
-    assert!(!has(&window, "/away"));
+    assert!(!has(&window, "/put-away"));
     window.hold(&format!("/{id}"));
-    window.drop_and("/snoozed/away", 0.5, |window| {
+    window.drop_and("/snooze-here", 0.5, |window| {
         assert!(window.shows(texts().snooze_here) && window.shows(texts().settle_here));
     });
     window.settle();

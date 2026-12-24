@@ -12,7 +12,7 @@ use toml::{Table, Value};
 use crate::{output, report, root};
 
 /// Only packages below these folders may depend on Rune.
-const INTERFACE: [&str; 2] = ["apps/desktop", "ui"];
+const INTERFACE: [&str; 3] = ["apps/desktop", "apps/setup", "ui"];
 
 pub fn verify() -> Result<()> {
     let root = root();

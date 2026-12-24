@@ -167,7 +167,7 @@ Regeln:
 
 - `core` macht keine Ein- oder Ausgabe. Eingabe rein, Liste von Wirkungen raus. Das macht den kritischen Teil ohne echte CLI testbar.
 - `ui/features/*` kennen einander nicht. Sie reden über App-Befehle.
-- Nur `apps/desktop` und `ui/` hängen von Rune ab. Daemon, CLI und alle `crates/*` bauen ohne Rune, also auch auf dem Server.
+- Nur `apps/desktop`, `apps/setup` und `ui/` hängen von Rune ab. Daemon, CLI und alle `crates/*` bauen ohne Rune, also auch auf dem Server.
 
 ### Technik-Entscheidungen
 
@@ -1090,7 +1090,7 @@ Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Wer
 | Risiko | Umgang |
 |---|---|
 | **Neubau verliert sich** in der Breite | feste Reihenfolge, M1 muss wirklich benutzt werden, bevor es weitergeht |
-| **Rune ändert sich** oder wird eingestellt | Commit pinnen, Rune nur in `apps/desktop` und `ui/`, Daemon unabhängig |
+| **Rune ändert sich** oder wird eingestellt | Commit pinnen, Rune nur in `apps/desktop`, `apps/setup` und `ui/`, Daemon unabhängig |
 | **CLI-Protokolle ändern sich** | aufgezeichnete Tests je Version, unbekannte Ereignisse nie als Absturz, Warnung bei ungeprüfter Version |
 | **Anbieter ändern Regeln** für die Nutzung von Abos in anderen Programmen | Bedingungen und unterstützte Loginwege vor Integration und bei relevanten Änderungen prüfen. Offizielle CLIs unverändert starten, keine Anmeldedaten auslesen |
 | **Bauzeiten** durch Rune und viele Crates | Daemon getrennt baubar, schnelle Dev-Profile, gemeinsamer Cache |

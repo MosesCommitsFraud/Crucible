@@ -84,10 +84,27 @@ pub fn run(formats: Option<&str>) -> Result<()> {
             _ => {}
         }
     }
+    if cfg!(windows) {
+        for file in std::fs::read_dir(&out)? {
+            let file = file?.path();
+            if path(&file)?.ends_with("-setup.exe") {
+                give_window(&root, &built, &file)?;
+            }
+        }
+    }
     // It has the hash the .deb had before. SHA256SUMS says what is true in the end.
     receipt.map(std::fs::remove_file).transpose()?;
     println!("packages: {}", out.display());
     Ok(())
+}
+
+/// Rune makes the setup from the whole window of Crucible. Ours is a small program of its own in front of the same
+/// package. It is built apart from the others, since together they would share what they need of Rune.
+fn give_window(root: &Path, built: &Path, setup: &Path) -> Result<()> {
+    let build = ["build", "--release", "--locked", "-p", "crucible-setup", "--bins", "--example", "pack"];
+    run_in(root, "cargo", &build)?;
+    let front = built.join("crucible-setup.exe");
+    run_in(root, path(&built.join("examples/pack.exe"))?, &[path(&front)?, path(setup)?])
 }
 
 /// Downloads a tool for Linux, unless it is there, and checks that it is the one that was meant.

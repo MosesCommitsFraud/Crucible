@@ -78,6 +78,7 @@ mod speed;
 mod start;
 mod starting;
 mod stash;
+mod steps;
 mod subagents;
 mod tabs_of_things;
 mod taking_back;
@@ -5025,11 +5026,9 @@ fn an_action_gets_a_sign_keys_and_switches() {
     window.settle();
     assert_eq!(rest(&window).keys, "mod+j");
 
-    // The agent can only wait for what runs in a new worktree.
+    // The agent can only wait for what runs in a new worktree, so that is not asked before.
     assert!(!rest(&window).on_worktree);
-    window.click("/first");
-    window.settle();
-    assert!(!rest(&window).first);
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/first")));
     window.click("/on-worktree");
     window.settle();
     window.click("/first");

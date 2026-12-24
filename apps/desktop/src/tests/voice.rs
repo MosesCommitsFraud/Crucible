@@ -107,6 +107,16 @@ fn hand_over(window: &mut Window, fake: &Fake, number: u64) -> u64 {
     asked.split(' ').nth(1).unwrap().parse().unwrap()
 }
 
+/// What the line stands for is told to those who cannot see it.
+fn says(window: &Window, words: &str) -> bool {
+    window.rt.elements().iter().any(|it| !it.exiting && it.label.as_deref() == Some(words))
+}
+
+/// Whether the line of the loudness is there.
+fn speaks(window: &Window) -> bool {
+    window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/voice/levels"))
+}
+
 fn written(window: &Window) -> String {
     window.rt.state.written_text()
 }
@@ -119,9 +129,9 @@ fn what_is_said_stands_where_the_caret_is() {
         app.draft_mut().set_caret(7);
     });
     let number = speak_up(&mut window, &fake);
-    assert!(window.shows("0:00"));
+    assert!(speaks(&window));
     window.click("/trail/voice");
-    assert!(window.shows(texts().voice_transcribing));
+    assert!(says(&window, texts().voice_transcribing));
     let number = hand_over(&mut window, &fake, number);
     // Writing goes on meanwhile.
     window.press(Key::Text("!".into()));
@@ -191,7 +201,7 @@ fn sending_waits_for_what_is_being_said() {
     let number = speak_up(&mut window, &fake);
     window.press(Key::Enter);
     window.settle();
-    assert!(window.shows(texts().voice_sends));
+    assert!(says(&window, texts().voice_sends));
     let number = hand_over(&mut window, &fake, number);
     step(&mut window, number, Step::Heard("Go on".into()));
     // It went out: nothing is left in the field.
@@ -216,7 +226,7 @@ fn it_belongs_to_the_draft_it_was_begun_in() {
     let other = demo::voice::other(&window.rt.state);
     window.rt.update(move |app, _| app.open(other));
     window.settle();
-    assert!(window.shows(&texts().voice_for.replacen("{}", &title, 1)));
+    assert!(says(&window, &texts().voice_for.replacen("{}", &title, 1)));
     window.click("/trail/voice");
     let number = hand_over(&mut window, &fake, number);
     step(&mut window, number, Step::Heard("For the first".into()));
@@ -320,16 +330,28 @@ fn its_keys_begin_and_end_it() {
 }
 
 #[test]
-fn that_somebody_dictates_is_always_said() {
-    // Before what the agent does, and beside what it wants to know.
-    for name in ["voice-recording-working", "voice-recording-asked"] {
+fn what_is_dictated_has_a_place_of_its_own() {
+    // Whatever the agent does, and what it wants to know moves up for it.
+    for (name, asks) in [("voice-recording-working", false), ("voice-recording-asked", true)] {
         let mut window = Window::new(|app| *app = scene(name));
         window.settle();
-        assert!(window.shows("0:17"), "{name}");
-        let first = window.rt.elements().iter().any(|it| it.path.ends_with("/face/voice"));
-        assert_eq!(first, name == "voice-recording-working");
+        assert!(speaks(&window), "{name}");
+        let rect = |end: &str| window.rect(end, |it| it.path.ends_with(end));
+        let (voice, field) = (rect("/voice-line/voice-pill"), rect("/line/text/input"));
+        assert!(voice[1] + voice[3] < field[1], "{name}: {voice:?} {field:?}");
+        if asks {
+            let question = rect("/pill-line/pill");
+            assert!(question[1] + question[3] < voice[1], "{question:?} {voice:?}");
+        }
         window.click("/trail/voice");
         window.settle();
-        assert!(window.shows(texts().voice_transcribing), "{name}");
+        assert!(says(&window, texts().voice_transcribing), "{name}");
     }
+    // It leads to the thread that it is for.
+    let mut window = Window::new(|app| *app = scene("voice-recording-asked"));
+    window.settle();
+    let here = window.rt.state.open;
+    window.click("/voice-pill/whose");
+    window.settle();
+    assert!(window.rt.state.open != here && window.rt.state.dictates_here() && speaks(&window));
 }

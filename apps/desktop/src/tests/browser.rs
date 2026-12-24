@@ -244,7 +244,11 @@ fn a_picture_of_a_page_goes_into_the_message() {
         let file = BrowserDownload { id: id.into(), name: format!("{id}.webm") };
         BrowserTaken::There { file, path: format!("/shots/{id}.webm"), film, cut }
     };
-    let films = |window: &Window| window.rt.elements().iter().any(|it| it.path.ends_with("/take/films"));
+    // The button stops the recording then.
+    let films = |window: &Window| {
+        let stops = Some(texts().browser_film_stop);
+        window.rt.elements().iter().any(|it| it.path.ends_with("/take") && it.label.as_deref() == stops)
+    };
     let boxes = |window: &Window| {
         window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/browser-asks"))
     };

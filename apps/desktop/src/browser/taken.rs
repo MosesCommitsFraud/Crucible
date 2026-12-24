@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{Attachment, BrowserDownload, BrowserInput, BrowserTaken, ThreadId};
 use crucible_theme::icons;
-use rune::{El, LoopSpec, Tx, el};
+use rune::{El, Tx};
 
 use super::asks::{Goal, Saving, shown};
 use super::bar::sign;
@@ -135,12 +135,7 @@ pub(super) fn button(films: bool, shown: bool, look: &Look) -> El {
     };
     let button = sign(&icons::CAMERA, said).help(help).on(films).enabled(shown);
     let button = if films { button.ink(t.destructive) } else { button };
-    let button = button.build(look, |app: &mut App, tx: &mut Tx| app.take_page(tx.mods().shift)).key("take");
-    let dot = films.then(|| {
-        let dot = el().key("films").absolute(16.0, 2.0).size(6.0, 6.0).radius(3.0).fill(t.destructive);
-        dot.looping(LoopSpec::opacity(2.0, 0.0, 0.5, 1.0)).inert().a11y_hidden()
-    });
-    button.children(dot)
+    button.build(look, |app: &mut App, tx: &mut Tx| app.take_page(tx.mods().shift)).key("take")
 }
 
 impl Taken {

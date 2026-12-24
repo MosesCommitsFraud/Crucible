@@ -1,6 +1,7 @@
 //! Texts and building blocks shared by the parts of the interface.
 
 mod attached;
+pub mod chip;
 mod control;
 mod diagram;
 mod dropdown;

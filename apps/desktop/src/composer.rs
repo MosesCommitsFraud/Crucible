@@ -67,9 +67,14 @@ pub fn composer(app: &App, look: &Look, (width, high): (f32, f32), layer: &mut V
     let field =
         takes_threads(face(look, app.dropping || app.mentioning || app.list.naming)).key(FIELD).child(field);
     let room = pill(app, look, FIELD, (wide, high), layer);
-    layer.extend(menus::card(app, look, FIELD, wide).or_else(|| stash::card(app, look, FIELD, wide)));
+    let menu = menus::card(app, look, FIELD, wide).or_else(|| stash::card(app, look, FIELD, wide));
+    // A menu stands on it, and both look like one.
+    let round = size::MESSAGE_RADIUS;
+    let above = if menu.is_some() { 0.0 } else { round };
+    let field = field.corners([above, above, round, round]);
+    layer.extend(menu);
     let place = strip::strip(app, look, wide, layer);
-    let tray = col().key("box").w_full().radius(size::MESSAGE_RADIUS);
+    let tray = col().key("box").w_full().corners([above, above, round, round]);
     let tray = tray.fill(look.theme.t.foreground.alpha(0.05)).child(field).child(place);
     col()
         .key("composer")

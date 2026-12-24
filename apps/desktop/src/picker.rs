@@ -10,8 +10,8 @@ mod window;
 
 use crucible_kit::Look;
 use crucible_proto::{Account, Chosen, Extra, Model, ProjectId};
-use crucible_theme::font;
-use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, el, row, text};
+use crucible_theme::{font, icons};
+use rune::{Color, El, Key, KeyEvent, TextEdit, Tx, icon, row, text};
 
 use crate::agents::models::{is_hidden, is_starred, ordered};
 use crate::app::{App, Setup};
@@ -553,19 +553,15 @@ pub fn short_name(name: &str) -> &str {
     short.filter(names).unwrap_or(name)
 }
 
-/// The highest of the bars.
-const HIGHEST: f32 = 12.0;
-
-/// Bars that fill up with the effort. None of them does where it is left to the agent.
-pub fn strength(level: usize, most: usize, ink: Color) -> El {
-    // Steps of whole points stay sharp, from about half of the height up.
-    let step = (HIGHEST / 2.0 / most.saturating_sub(1).max(1) as f32).round().max(1.0);
-    let bars = (1..=most).map(|bar| {
-        let high = HIGHEST - (most - bar) as f32 * step;
-        let fill = if bar <= level { ink } else { ink.alpha(ink.a * 0.4) };
-        el().key(bar.to_string()).size(2.0, high).fill(fill)
-    });
-    row().h(HIGHEST + 2.0).pb(2.0).gap(2.0).items_end().children(bars).a11y_hidden()
+/// A gauge whose needle stands low, in the middle or high, for the step it is on of how many. In the middle where it is
+/// left to the agent.
+pub fn gauge(place: Option<(usize, usize)>, side: f32, ink: Color) -> El {
+    let sign = match place {
+        Some((1, _)) => &icons::GAUGE_SLOW,
+        Some((step, most)) if 2 * step > most + 1 => &icons::GAUGE_FAST,
+        _ => &icons::GAUGE,
+    };
+    icon(sign, side).color(ink).a11y_hidden()
 }
 
 /// A heading in a list of choices.

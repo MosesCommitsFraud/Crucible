@@ -21,12 +21,11 @@ fn a_file_the_user_names_leads_there() {
 fn a_steering_message_says_whether_the_agent_has_read_it() {
     let mut window = Window::new(|app| *app = scene("harbor-steered"));
     window.settle();
-    let said = |window: &Window| -> Vec<String> {
-        let elements = window.rt.elements();
-        let markers = elements.iter().filter(|it| it.path.contains("/steered/"));
-        markers.filter_map(|it| it.text.as_deref().map(str::to_owned)).collect()
-    };
-    assert_eq!(said(&window), [texts().steered, texts().steer_unread]);
+    // Two were added to the turn, and only what waits says so.
+    let elements = window.rt.elements();
+    let markers: Vec<_> = elements.iter().filter(|it| it.path.ends_with("/unread")).collect();
+    assert_eq!(markers.len(), 1);
+    assert_eq!(markers[0].label.as_deref(), Some(texts().steer_unread));
 }
 
 #[test]

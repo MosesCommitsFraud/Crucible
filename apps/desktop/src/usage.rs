@@ -1,4 +1,4 @@
-//! What the agents used and what is left of their limits, in a window of its own. Its measures are those of T3 Code and
+//! What the agents used and what is left of their limits, on one page. Its measures are those of T3 Code and
 //! DevBench, see THIRD_PARTY_NOTICES.md.
 
 mod asking;
@@ -21,8 +21,8 @@ use std::sync::Arc;
 
 use crucible_kit::{Look, Texts, skeleton};
 use crucible_proto::{Account, Call, Elsewhere, Failure, QuotaSource, Records, Spent, SpentTurn, Time};
-use crucible_theme::font;
-use rune::{El, col, row, text};
+use crucible_theme::{font, size};
+use rune::{Cursor, El, Tx, col, row, text};
 use rune_kit::MenuState;
 use serde::{Deserialize, Serialize};
 
@@ -48,9 +48,9 @@ const KNOWN: Time = 91 * DAY;
 /// How often the window asks without the page being open, so that the list can say what a day cost.
 const RECALL: Time = 5 * MINUTE;
 /// How wide the page gets.
-pub const WIDE: f32 = 976.0;
-/// Below this width of the page what stands side by side goes below each other.
-const NARROW: f32 = 720.0;
+pub const WIDE: f32 = 760.0;
+/// What a line is about, before its bar.
+const NAME: f32 = 168.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -76,40 +76,20 @@ impl Period {
 }
 
 /// What is counted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Measure {
+    #[default]
     Cost,
     Tokens,
 }
 
-/// What the page is about.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+/// A part of the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Topic {
     Cost,
     Tokens,
-    #[default]
     Limits,
-}
-
-impl Topic {
-    pub const ALL: [Self; 3] = [Self::Cost, Self::Tokens, Self::Limits];
-
-    fn name(self, texts: &Texts) -> &'static str {
-        match self {
-            Self::Cost => texts.cost,
-            Self::Tokens => texts.tokens,
-            Self::Limits => texts.limits,
-        }
-    }
-
-    fn measure(self) -> Option<Measure> {
-        match self {
-            Self::Cost => Some(Measure::Cost),
-            Self::Tokens => Some(Measure::Tokens),
-            Self::Limits => None,
-        }
-    }
 }
 
 /// What the use is told apart by.
@@ -127,7 +107,7 @@ pub enum Cause {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Shown {
-    pub topic: Topic,
+    pub measure: Measure,
     pub period: Period,
     /// The kinds of agents that are left out.
     pub hidden: BTreeSet<String>,
@@ -179,6 +159,9 @@ pub struct Spending {
     denied: BTreeSet<(Home, String)>,
     /// The window of a subscription the pointer is on.
     limit: Option<String>,
+    /// The agent whose other windows are shown, and the one that shows what its use is made of.
+    pub windows: Option<String>,
+    pub agent: Option<String>,
     /// The reset credits of accounts.
     pub credits: credits::Credits,
     menus: BTreeMap<&'static str, MenuState>,
@@ -258,11 +241,9 @@ impl App {
         }
     }
 
-    /// Adds up again because the person asked for it, or asks for the limits.
+    /// Adds up again and asks for the limits because the person asked for it.
     fn refresh_usage(&mut self) {
-        if self.spending.shown.topic == Topic::Limits
-            && let Some(link) = &self.link
-        {
+        if let Some(link) = &self.link {
             link.accounts(Call::CheckLimits);
         }
         self.ask_spent();
@@ -320,16 +301,24 @@ impl App {
         }
     }
 
-    pub fn show_usage(&mut self, topic: Topic) {
-        self.spending.shown.topic = topic;
+    /// Brings a part of the page into sight, with the chart showing what it is about.
+    pub fn show_usage(&mut self, topic: Topic, tx: &mut Tx) {
+        match topic {
+            Topic::Cost => self.measure(Measure::Cost),
+            Topic::Tokens => self.measure(Measure::Tokens),
+            Topic::Limits => {}
+        }
+        tx.scroll_into_view(if topic == Topic::Limits { "limits" } else { "stats" });
+    }
+
+    pub fn measure(&mut self, measure: Measure) {
+        self.spending.shown.measure = measure;
         self.spending.pointed = None;
     }
 
     pub fn show_period(&mut self, period: Period) {
-        if self.spending.shown.topic != Topic::Limits {
-            self.spending.shown.period = period;
-            self.spending.pointed = None;
-        }
+        self.spending.shown.period = period;
+        self.spending.pointed = None;
     }
 
     fn places(&self) -> impl Iterator<Item = Computer<'_>> {
@@ -380,27 +369,27 @@ impl App {
     }
 }
 
-/// `room` is how wide it is.
+/// The limits, and below them what was used. `room` is how wide it is.
 pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
-    let texts = look.texts;
-    let topic = app.spending.shown.topic;
     prices::dialog(app, look, layer);
-    let note = |said: String| {
-        text(said).key("note").font(font::UI).color(look.theme.t.muted_foreground).wrap().w_full()
-    };
-    let Some(measure) = topic.measure() else {
-        return match app.shown_places().next() {
-            Some(_) => vec![limits::section(app, look, room, layer)],
-            None => vec![note(texts.usage_no_place_limits.into())],
-        };
-    };
+    if app.shown_places().next().is_none() {
+        return vec![note(look.texts.usage_no_place.into(), look)];
+    }
+    let edge = look.theme.t.foreground.alpha(0.08);
+    let spend = col().key("spend").w_full().mt(12.0).pt(16.0).border_sides([1.0, 0.0, 0.0, 0.0], edge);
+    vec![limits::section(app, look, layer), spend.child(spent(app, look, room, layer))]
+}
+
+fn note(said: String, look: &Look) -> El {
+    text(said).key("note").font(font::LINE).color(look.theme.t.muted_foreground).wrap().w_full()
+}
+
+fn spent(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
+    let texts = look.texts;
     if let Some(asked) = asking::question(app, look) {
-        return vec![asked];
+        return asked;
     }
     let places: Vec<_> = app.shown_places().collect();
-    if places.is_empty() {
-        return vec![note(texts.usage_no_place.into())];
-    }
     let known = |it: &Computer| it.counted.is_some_and(|it| it.known.is_some());
     if !places.iter().any(known) {
         let failed: Vec<_> = places
@@ -408,68 +397,59 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
             .filter_map(|it| Some((it.name(texts), it.counted?.failed.as_ref()?)))
             .map(|(name, why)| {
                 let why = reason::said(why, texts);
-                note(if places.len() > 1 { format!("{name}: {why}") } else { why })
+                note(if places.len() > 1 { format!("{name}: {why}") } else { why }, look)
             })
             .collect();
         return if failed.len() == places.len() {
-            vec![col().key("failed").w_full().py(48.0).gap(8.0).children(failed)]
+            col().key("failed").w_full().gap(8.0).children(failed)
         } else {
-            vec![waiting(look, room)]
+            waiting(look)
         };
     }
+    let measure = app.spending.shown.measure;
     let slots = Slots::of(app.spending.shown.period, app.counted_at());
     let used = app.used(&slots);
     model::dialog(app, &used, &slots, measure, look, layer);
     let messages = places.iter().filter_map(|it| it.counted?.unread.as_ref()).map(|it| {
-        let words = text(reason::said(it, texts)).font(font::UI).color(look.theme.t.muted_foreground);
-        words.wrap().w_full().pb(16.0)
+        let words = text(reason::said(it, texts)).font(font::LINE).color(look.theme.t.muted_foreground);
+        words.wrap().w_full()
     });
-    let shown = [
-        overview::top(app, &used, &slots, measure, look, room),
-        overview::totals(&used, look, room),
-        overview::types(&used, measure, look, room),
-        breakdown::section(app, &used, &slots, measure, look),
-    ];
-    let page = col().key("overview").w_full().gap(24.0).children(messages).children(shown);
-    vec![page]
+    col()
+        .key("overview")
+        .w_full()
+        .gap(16.0)
+        .children(messages)
+        .child(overview::stats(app, &used, look))
+        .child(overview::curves(app, &used, &slots, look))
+        .child(overview::agents(app, &used, look, room))
+        .child(breakdown::section(app, &used, &slots, measure, look))
 }
 
 /// What stands in the place of the numbers until they are known.
-fn waiting(look: &Look, room: f32) -> El {
+fn waiting(look: &Look) -> El {
     let block = |wide: f32, high: f32| skeleton(look, high).w(wide);
-    let providers = (0..2).map(|at| {
-        let name = row().w_full().h(20.0).center_y().justify_between();
-        let name = name.child(block(120.0, 14.0)).child(block(56.0, 14.0));
-        col().key(format!("provider-{at}")).w_full().gap(4.0).child(name).child(block(144.0, 16.0))
+    let stats = [144.0, 112.0, 128.0].map(|it| block(it, 30.0));
+    let agents = (0..2).map(|at| {
+        let line = row().key(format!("agent-{at}")).w_full().h(30.0).center_y().justify_between();
+        line.child(block(120.0, 14.0)).child(block(160.0, 14.0))
     });
-    let left = col()
-        .key("left")
-        .gap(20.0)
-        .child(col().gap(4.0).child(block(144.0, 40.0)).child(block(128.0, 16.0)))
-        .children(providers);
-    let chart = col().w_full().pl(64.0).gap(4.0).child(skeleton(look, 224.0).w_full());
-    let chart = chart.child(skeleton(look, 16.0).w_full());
-    let right = col().key("right").gap(12.0).child(block(96.0, 20.0)).child(chart);
-    let totals = overview::five(look, room, |_| block(64.0, 24.0));
-    let types = col().key("types").w_full().gap(10.0);
-    let types = types.child(block(112.0, 20.0)).child(block(room.min(464.0), 8.0)).child(block(288.0, 16.0));
-    let table = col().key("breakdown").w_full().gap(12.0);
-    let table = table.child(
-        row()
-            .w_full()
-            .center_y()
-            .justify_between()
-            .child(overview::heading(look, look.texts.breakdown))
-            .child(block(112.0, 28.0)),
-    );
     col()
         .key("waiting")
         .w_full()
-        .gap(24.0)
+        .gap(16.0)
         .role("status")
         .label(look.texts.usage_asking)
-        .child(overview::beside(left, right, room))
-        .child(totals)
-        .child(types)
-        .child(table.child(skeleton(look, 176.0).w_full()))
+        .child(row().key("stats").w_full().gap(32.0).children(stats))
+        .child(skeleton(look, 200.0).w_full())
+        .child(col().key("agents").w_full().children(agents))
+        .child(skeleton(look, 176.0).w_full())
+}
+
+/// A quiet part of a line that can be pressed.
+fn pressable(it: El, look: &Look) -> El {
+    it.radius(size::CONTROL_RADIUS)
+        .cursor(Cursor::Pointer)
+        .hover(look.theme.t.foreground.alpha(0.05))
+        .focusable(true)
+        .focus_ring(2.0, -2.0, look.focus)
 }

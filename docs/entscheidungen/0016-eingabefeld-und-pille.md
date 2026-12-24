@@ -15,6 +15,7 @@ Stand 24.12.2026. Anlass: Aus [refurnish](https://github.com/maria-rcks/refurnis
 - Anhänge sind Chips in einer Zeile, die sich seitlich scrollen lässt. Ein kleines Bild davor zeigt, was es ist.
 - Senden und Stoppen sind abgerundete Quadrate. Senden behält die Akzentfarbe des Themes, einen Schatten gibt es nicht.
 - Darunter gehört eine ruhige Zeile fest zum Feld, auch in Threads, die schon laufen: links Rechner, Ordner und Branch, rechts Modell, Aufwand und Rechte. Damit steht der Branch auch hier und nicht nur in den Infos, und die Einstellung „Kontext im Eingabefeld“ entfällt.
+- Den Aufwand zeigt überall ein Tacho, dessen Nadel mit der Stufe steigt (vom Nutzer gewünscht, 24.12.2026). Balken gibt es dafür nicht mehr, auch nicht in der Nutzung, und die Einstellung „Aufwandsanzeige“ entfällt.
 - Wird es eng, verschwinden erst die Worte von Aufwand und Rechten, dann die des Rechners und des Ordners. Verteilt Crucible selbst auf Rechner, bleibt das am längsten stehen.
 - Die Rechte haben überall einen eigenen Knopf und stehen nicht mehr unten im Fenster der Modelle.
 
@@ -29,7 +30,7 @@ Stand 24.12.2026. Anlass: Aus [refurnish](https://github.com/maria-rcks/refurnis
 - „Genehmigen“ ist als Hauptaktion in der Akzentfarbe, anders als bei refurnish.
 - Der Plan, eingereihte und verlorene Nachrichten bleiben im Gespräch, weil man sie dort liest.
 - „Arbeitet seit“ steht nur noch in der Pille. Der Chat daneben hat keine und behält seine Zeile.
-- Ist ein Menü des Feldes offen, etwa das von `/`, ist die Pille so lange weg.
+- Das Menü von `/`, `@`, `$` und `#` und die abgelegten Entwürfe stehen in voller Breite auf dem Feld, das oben so lange keine runden Ecken hat. So lange ist die Pille weg.
 - Aufgeklappt schließt ein Druck irgendwo anders die Pille wieder. Der Druck tut trotzdem, wofür er da ist.
 
 ## Diktieren
@@ -60,3 +61,13 @@ Stand 24.12.2026. Anlass: Aus [refurnish](https://github.com/maria-rcks/refurnis
 - Dialoge haben kleinere Titel und Abstände und unten nur eine Linie statt einer gefärbten Leiste. Nachfragen sind 400 px breit, und ihr Knopf nennt, was er tut: „Archivieren“, „Löschen“, „Schließen“.
 - Die Befehle haben unten keine Hinweise zu Tasten mehr.
 - Ein leeres Panel und das Plus daneben bieten nur an, was sich gerade öffnen lässt.
+
+## Kopfzeile und Nachrichten
+
+**Abgeleitet:**
+
+- Vor dem Titel des Threads steht vom Projekt nur das Zeichen, ohne Namen und Schrägstrich. Es öffnet einen neuen Thread darin. Kam die Aufgabe aus einem anderen Thread, führt ein Pfeil dorthin.
+- Die Knöpfe oben rechts bleiben stehen, wenn das Panel daneben aufgeht. Der für die Infos rückt mit in dessen Zeile.
+- Eine Nachricht, die der Agent während der Arbeit noch nicht gelesen hat, zeigt das mit drei Punkten daneben. Ist sie gelesen, steht dort nichts mehr.
+- Hinweise oben rechts lassen die Karte mit den Infos frei.
+- Wer den Browser steuert, steht dort erst, wenn eine Seite offen ist.

@@ -248,7 +248,7 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if key.key == Key::Escape && app.page.is_some() && app.palette.is_none() {
-        app.close_settings();
+        app.step_back();
     } else if key.key == Key::Escape && app.palette.is_none() && app.list.marks.any() {
         app.list.marks.clear();
     } else if key.key == Key::Escape && app.unpick_tabs() {

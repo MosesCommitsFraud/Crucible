@@ -14,7 +14,7 @@ use crate::project::Listed;
 use crate::settings::Page;
 use crate::shortcuts::Shortcut;
 use crate::tabs::Tab;
-use crate::usage::{Cause, Topic};
+use crate::usage::Cause;
 
 /// In the order of the reference, and after that what only Crucible has.
 pub fn actions(app: &App, texts: &'static Texts) -> Vec<Item> {
@@ -190,12 +190,10 @@ fn lists(app: &App, texts: &Texts) -> Vec<Item> {
         items.push(Item::act("sync", &icons::REFRESH_CW, name, |app, _, _| app.sync_project()));
     }
     let by = |key: &str, name, cause: Cause| {
-        Item::act(key, &icons::USAGE, name, move |app, _, _| {
+        Item::act(key, &icons::USAGE, name, move |app, _, tx| {
             app.spending.cause = cause;
-            if app.spending.shown.topic == Topic::Limits {
-                app.show_usage(Topic::Cost);
-            }
             app.show_page(Page::Usage);
+            tx.scroll_into_view("breakdown");
         })
     };
     items.extend([
@@ -219,10 +217,8 @@ fn lists(app: &App, texts: &Texts) -> Vec<Item> {
 
 fn panels(app: &App, texts: &Texts) -> Vec<Item> {
     let mut items = vec![
-        Item::act("sidebar", &icons::PANEL_LEFT, texts.toggle_sidebar, |app, _, _| {
-            app.sidebar = !app.sidebar
-        })
-        .keys(Shortcut::Sidebar),
+        Item::act("sidebar", &icons::PANEL_LEFT, texts.toggle_sidebar, |app, _, _| app.toggle_sidebar())
+            .keys(Shortcut::Sidebar),
     ];
     if app.open.is_some() {
         items.extend([

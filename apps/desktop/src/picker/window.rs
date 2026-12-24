@@ -6,8 +6,8 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, FocusGroupAxis, Tx, col, icon, row, text};
 use rune_kit::{Placement, Popover};
 
-use super::options::{Group, bars, reasoning, speeds};
-use super::{Picker, Wish, column, current, models, picked, rail, short_name, strength};
+use super::options::{Group, reasoning, speeds, step};
+use super::{Picker, Wish, column, current, gauge, models, picked, rail, short_name};
 use crate::app::App;
 use crate::emblem::account_sign;
 
@@ -29,8 +29,8 @@ pub fn faint(color: Color, share: f32) -> Color {
 struct Said {
     names: String,
     effort: Option<String>,
-    /// How many bars of how many are full. One above them all keeps its name.
-    bars: Option<(usize, usize)>,
+    /// Which step of how many that is.
+    step: Option<(usize, usize)>,
     speed: Option<String>,
 }
 
@@ -39,7 +39,7 @@ fn said(app: &App, texts: &Texts) -> Option<(Said, String)> {
     let group = reasoning(app).filter(|it| it.extra.is_none());
     let level = group.as_ref().map_or(0, |it| it.chosen(&app.setup()));
     let effort = group.as_ref().map(|it| it.name(current(app), it.choices[level].as_deref(), texts));
-    let bars = group.as_ref().and_then(|it| bars(&it.choices, level)).filter(|it| it.0 <= it.1);
+    let step = group.as_ref().and_then(|it| step(&it.choices, level));
     // A faster one costs more, so it is always in sight.
     let speed = app.setup().extras.get(&Extra::Speed).filter(|it| *it != "default").cloned();
     let speed = speed.zip(speeds(app)).map(|(it, group)| group.name(current(app), Some(&it), texts));
@@ -48,7 +48,7 @@ fn said(app: &App, texts: &Texts) -> Option<(Said, String)> {
         account.models.iter().find(|it| Some(&it.id) == setup.model.as_ref())
     }));
     let names: Vec<&str> = names.map(|it| short_name(&it.name)).collect();
-    Some((Said { names: named(&names, texts), effort, bars, speed }, names.join(", ")))
+    Some((Said { names: named(&names, texts), effort, step, speed }, names.join(", ")))
 }
 
 /// Between the edges of such a button, its sign and its words.
@@ -126,13 +126,8 @@ pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Vec<
     let speed = said.speed.as_ref().map(|it| format!(", {}: {it}", texts.extra_speed));
     let effort = said.effort.map(|it| {
         let label = format!("{}: {it}{}", texts.effort, speed.unwrap_or_default());
-        // The name says more than the bars, so it stays where it has room, unless the user wants those.
-        let named = said.bars.is_none() || !app.settings.effort_bars;
-        let sign = match said.bars.filter(|_| !(worded && named)) {
-            Some((level, most)) => strength(level, most, ink),
-            None => icon(&icons::GAUGE, SIGN).color(ink).group_color(t.foreground).a11y_hidden(),
-        };
-        let words = (worded && named).then(|| word(it).key("said"));
+        let sign = gauge(said.step, SIGN, ink).group_color(t.foreground);
+        let words = worded.then(|| word(it).key("said"));
         let effort = button().key("effort-trigger").label(label.clone()).help(label);
         effort.child(sign.key("sign")).children(words).children(fast.then(bolt)).on_press(
             move |app: &mut App, tx: &mut Tx| if open { app.close_picker() } else { app.pick_effort(tx) },

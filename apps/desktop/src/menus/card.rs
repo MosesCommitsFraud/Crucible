@@ -1,4 +1,4 @@
-//! The list of what is offered, on a card that comes out from behind the field.
+//! The list of what is offered, on a card that stands on the field and is as wide.
 
 use crucible_kit::{Look, file_sign, split_path};
 use crucible_proto::{Skill, SkillSource};
@@ -9,11 +9,9 @@ use super::{Offer, Sign, Word};
 use crate::app::App;
 use crate::{emblem, issue_list, pull};
 
-/// How far the card stands in from the sides of the field.
-pub const INSET: f32 = 22.0;
 /// How much of the list shows without scrolling.
 const HEIGHT: f32 = 288.0;
-const PAD: f32 = 8.0;
+const PAD: f32 = 6.0;
 const LINE: f32 = 28.0;
 
 pub fn line_key(line: usize) -> String {
@@ -24,7 +22,6 @@ pub fn line_key(line: usize) -> String {
 pub fn card(app: &App, look: &Look, field: &str, width: f32) -> Option<El> {
     let asked = app.asked_for()?;
     let offers = app.offers(asked, look.texts);
-    let width = width - 2.0 * INSET;
     let inside = if offers.is_empty() {
         let said = text(none(app, look, asked)).key("none").font(font::SMALL).wrap().w_full();
         col().w_full().px(20.0).pt(14.0).pb(12.0).child(said.color(look.theme.t.muted_foreground))
@@ -50,11 +47,12 @@ pub fn card(app: &App, look: &Look, field: &str, width: f32) -> Option<El> {
             .scroll_edge_fade(24.0)
             .children(lines)
     };
-    Some(from_behind(look, field, width, inside))
+    Some(on_top(look, field, width, inside))
 }
 
-/// A card of this width that comes out from behind the field, which covers its lower edge.
-pub fn from_behind(look: &Look, field: &str, width: f32, inside: El) -> El {
+/// A card of this width that stands on the field. The upper edge of the field, which has no round corners as long as
+/// the card is there, lies between both.
+pub fn on_top(look: &Look, field: &str, width: f32, inside: El) -> El {
     let t = &look.theme.t;
     let round = size::MESSAGE_RADIUS;
     let card = col()

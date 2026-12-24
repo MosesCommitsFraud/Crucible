@@ -93,12 +93,9 @@ pub fn named(app: &App, by: &By, look: &Look, side: f32) -> (El, String) {
     match by {
         By::Model(provider, name) => (emblem::agent(provider, look, side), name.clone()),
         By::Effort(effort) => {
-            let level = EFFORTS.iter().position(|it| Some(*it) == effort.as_deref()).map_or(0, |it| it + 1);
-            let sign = row().key("effort").w(side).child(picker::strength(
-                level,
-                EFFORTS.len(),
-                look.theme.t.foreground,
-            ));
+            let step = EFFORTS.iter().position(|it| Some(*it) == effort.as_deref()).map(|it| it + 1);
+            let step = step.map(|it| (it, EFFORTS.len()));
+            let sign = row().key("effort").child(picker::gauge(step, side, look.theme.t.foreground));
             (sign, picker::effort_name(effort.as_deref(), texts))
         }
         By::Project(id) => match project(*id) {

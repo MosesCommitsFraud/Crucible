@@ -526,8 +526,12 @@ pub struct App {
     pub page_hit: usize,
     /// Where that led.
     pub jumped: Option<crate::settings::Jump>,
-    /// Whether the search covers the page in a narrow window.
+    /// Whether the keyboard is in the search and stays there.
     pub page_searching: bool,
+    /// Whether the list of the pages is there and not the page, where there is no room for both.
+    pub page_list: bool,
+    /// Whether there was room for both when the window was last drawn.
+    pub split: Cell<bool>,
     /// Whether to ask before the settings go back to what they were at first.
     pub restoring_settings: bool,
     pub arranging: crate::settings::Arranging,
@@ -896,6 +900,8 @@ impl App {
             page_hit: 0,
             jumped: None,
             page_searching: false,
+            page_list: false,
+            split: Cell::new(false),
             restoring_settings: false,
             arranging: crate::settings::Arranging::default(),
             shaping: Default::default(),

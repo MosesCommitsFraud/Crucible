@@ -48,6 +48,7 @@ mod lost;
 mod named;
 mod notices;
 mod panel;
+mod panes;
 mod pasted;
 mod pill;
 mod plan;
@@ -241,7 +242,7 @@ impl Window {
         self.press_on(path, |it| it.path.ends_with(path));
     }
 
-    /// Presses the middle of something. A page of the settings may be longer than their window, so it is scrolled
+    /// Presses the middle of something. A page of the settings may be longer than the window, so it is scrolled
     /// there first.
     fn press_on(&mut self, what: &str, found: impl Fn(&ElementInfo) -> bool) {
         self.until_rows_rest();
@@ -1572,7 +1573,10 @@ fn a_click_on_a_button_leaves_the_keyboard_in_the_field() {
 
 #[test]
 fn the_pages_of_the_settings_are_one_stop_for_tab() {
-    let mut window = Window::new(|app| *app = scene("windows-settings"));
+    let mut window = Window::new(|app| {
+        *app = scene("windows-settings");
+        app.page_list = true;
+    });
     window.settle();
     let focused =
         |window: &Window| window.rt.elements().iter().find(|it| it.focused).map(|it| it.path.clone());
@@ -1865,7 +1869,10 @@ fn every_stop_of_tab_shows_where_the_keyboard_is() {
 
 #[test]
 fn a_page_of_the_settings_the_keyboard_is_on_stands_out() {
-    let mut window = Window::new(|app| *app = scene("windows-settings"));
+    let mut window = Window::new(|app| {
+        *app = scene("windows-settings");
+        app.page_list = true;
+    });
     window.settle();
     let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused);
     for _ in 0..60 {
@@ -3691,7 +3698,6 @@ fn settings_take_effect_at_once_and_are_kept() {
     window.settle();
     window.click("/scheme/light");
     window.choose("chat-width", 1);
-    window.choose("effort", 1);
     window.click("/type/rows/more/head");
     window.settle();
     window.click("/ligatures/choice");
@@ -3708,7 +3714,6 @@ fn settings_take_effect_at_once_and_are_kept() {
                 light: crate::themes::Choice::Named(Named::Crucible),
             },
             chat_width: ChatWidth::Wide,
-            effort_bars: true,
             ligatures: true,
             ..Settings::default()
         }
@@ -6155,7 +6160,7 @@ fn the_buttons_of_macos_keep_their_corner() {
 #[test]
 fn an_account_shows_its_details_beside_the_list() {
     let place = |window: &Window, key: &str| window.rect(key, |it| it.path.ends_with(key));
-    let mut window = Window::new(|app| *app = scene("agents"));
+    let mut window = Window::sized((1700.0, 1000.0), |app| *app = scene("agents"));
     window.settle();
     let ([list_x, list_y, ..], [detail_x, detail_y, ..]) =
         (place(&window, "/both/list"), place(&window, "/both/detail"));
@@ -6173,12 +6178,6 @@ fn an_account_shows_its_details_beside_the_list() {
     window.click(&format!("/model-{work}-{}/choice", models[0].id));
     let now = window.rt.state.accounts.iter().find(|it| it.id == work).unwrap();
     assert!(crate::agents::models::is_hidden(&window.rt.state, now, &models[0]));
-
-    let mut narrow = Window::sized((900.0, 1600.0), |app| *app = scene("agents"));
-    narrow.settle();
-    let ([list_x, list_y, ..], [detail_x, detail_y, ..]) =
-        (place(&narrow, "/both/list"), place(&narrow, "/both/detail"));
-    assert!(detail_x == list_x && detail_y > list_y, "below it in a narrow window");
 }
 
 #[test]
@@ -6253,7 +6252,7 @@ fn the_computer_says_what_it_brings_along() {
 fn the_smallest_window_shows_every_choice_of_the_settings_whole() {
     let inside = |width: f32, it: [f32; 4]| it[0] >= 0.0 && it[0] + it[2] <= width;
     // The themes: fewer in a row, none over another.
-    for (width, in_a_row) in [(crate::settings::SMALLEST.0, 1), (900.0, 2), (1280.0, 3)] {
+    for (width, in_a_row) in [(crate::settings::SMALLEST.0, 2), (1280.0, 2), (1700.0, 3)] {
         let mut window = Window::sized((width, 1500.0), |app| *app = scene("windows-settings"));
         window.settle();
         let tile = |name: &str| window.rect(name, |it| it.path.ends_with(&format!("/pictures/row-0/{name}")));
@@ -6274,7 +6273,10 @@ fn the_smallest_window_shows_every_choice_of_the_settings_whole() {
 
 #[test]
 fn settings_are_found_by_their_name() {
-    let mut window = Window::sized((1280.0, 500.0), |app| *app = scene("settings"));
+    let mut window = Window::sized((1280.0, 500.0), |app| {
+        *app = scene("settings");
+        app.page_list = true;
+    });
     window.settle();
     window.click("/search/text/settings-search");
     window.press(Key::Text(texts().warn_builds.to_lowercase()));
@@ -6300,7 +6302,10 @@ fn settings_are_found_by_their_name() {
 
 #[test]
 fn settings_are_found_by_other_words_and_light_up() {
-    let mut window = Window::sized((1280.0, 700.0), |app| *app = scene("settings"));
+    let mut window = Window::sized((1280.0, 700.0), |app| {
+        *app = scene("settings");
+        app.page_list = true;
+    });
     window.settle();
     window.click("/search/text/settings-search");
     let first = |window: &Window| {

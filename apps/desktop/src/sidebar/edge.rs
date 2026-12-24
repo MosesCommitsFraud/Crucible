@@ -25,9 +25,21 @@ pub struct Edge {
     dragged: Option<f32>,
 }
 
+impl App {
+    /// Hides the list or shows it, which closes the settings where they had taken its room.
+    pub fn toggle_sidebar(&mut self) {
+        if crate::settings::takes_all(self) {
+            self.close_settings();
+            self.sidebar = true;
+        } else {
+            self.sidebar = !self.sidebar;
+        }
+    }
+}
+
 /// Whether the list is there. While its edge is dragged, that is what letting go would leave.
 pub fn shown(app: &App) -> bool {
-    if crate::start::shown(app) {
+    if crate::start::shown(app) || crate::settings::takes_all(app) {
         return false;
     }
     match app.list.edge.dragged {

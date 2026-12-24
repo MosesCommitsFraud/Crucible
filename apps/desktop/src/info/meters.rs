@@ -9,8 +9,9 @@ use rune::{Color, Cursor, El, Tx, el, row, text};
 use super::items::Item;
 use super::lines::{faint, ink, section};
 use crate::app::App;
+use crate::settings::Page;
 use crate::storage::bytes;
-use crate::usage::{Topic, limits};
+use crate::usage::limits;
 
 /// How often a computer is asked how busy it is while that is shown.
 const AGAIN: Time = 5_000;
@@ -101,7 +102,7 @@ pub fn usage(app: &App, look: &Look) -> Option<El> {
             value: percent(shown, texts),
             press: Some(|app, _| {
                 app.info = false;
-                app.show_usage(Topic::Limits);
+                app.show_page(Page::Usage);
             }),
         }
     });

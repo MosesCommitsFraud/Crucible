@@ -155,9 +155,9 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         (None, None) => (taken.leading, taken.trailing),
     };
     let mut layer = Vec::new();
-    let slide = app.slide(drawn(app, cx.window_size()));
     app.wide.set(cx.window_size().0);
     app.tall.set(cx.window_size().1);
+    let slide = app.slide(drawn(app, cx.window_size()));
     let room = cx.window_size().0 - sidebar::taken(app);
     let stands = tabs::place(app, cx.window_size().0, room);
     // The panel in its place leaves nothing of the chat to be seen.
@@ -180,11 +180,13 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     } else {
         row().key("panes").w_full().h_full().children(chat).children(panel)
     });
+    let calm = cx.is_reduced_motion();
+    let pane = settings::pane(app, &look, (room, cx.window_size().1), (lights, buttons), calm, &mut layer);
+    let card = card.children(pane);
     let bar = if lights > 0.0 || buttons > 0.0 { look.bar } else { 0.0 };
     crate::cite::tools(app, &look, cx, &mut layer);
     crate::cite::comment::view(app, &look, cx, &mut layer);
     tabs::sheet(app, &look, stands, bar, &mut layer);
-    settings::window(app, &look, cx.window_size(), (bar, cx.is_reduced_motion()), &mut layer);
     sidebar::menus(app, &look, &mut layer);
     crate::terminals::menus(app, &look, &mut layer);
     crate::choice::menu(app, &look, &mut layer);

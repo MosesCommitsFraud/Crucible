@@ -109,12 +109,12 @@ fn place(app: &App, ended: Option<El>, name: String, floats: bool, look: &Look, 
         .children(above)
 }
 
-/// Who has the browser. Only where agents may use it is there something to take over from them.
+/// Who has the browser. Only where a page is open that agents may use is there something to take over from them.
 fn control(app: &App, look: &Look) -> Option<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     let controlled = app.browser.controlled;
     let agents = app.agents_browse(app.thread().and_then(|it| it.project));
-    if !agents && !controlled {
+    if app.browser.place.is_none() || app.browser.shown.is_none() || !(agents || controlled) {
         return None;
     }
     let (said, act) = if controlled {
@@ -122,7 +122,7 @@ fn control(app: &App, look: &Look) -> Option<El> {
     } else {
         (texts.browser_shared, texts.browser_take_control)
     };
-    let act = Button::new(act).size(High::Xs).enabled(app.browser.place.is_some());
+    let act = Button::new(act).size(High::Xs);
     let said = text(said).key("said").font(font::SMALL).color(t.muted_foreground).wrap().shrink();
     let bar = row()
         .key("browser-control")

@@ -12,7 +12,7 @@ use crucible_theme::{font, icons, marks, programs, size};
 use rune::{Color, Cursor, El, Shadow, Span, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::{ControlSize, Switch};
 
-use super::lines::{card, headed, held};
+use super::lines::{card, headed, heading, held, rule};
 use super::veil::veiled;
 use crate::app::App;
 
@@ -84,9 +84,8 @@ pub fn groups(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
 
 /// The title of a group, with something at its end.
 fn head(look: &Look, title: &str, end: Option<El>) -> El {
-    let words = text(title.to_owned()).key("title").font(font::SECTION).color(look.theme.t.foreground).wrap();
-    let head = row().key("head").w_full().min_h(28.0).px(16.0).gap(8.0).center_y().justify_between();
-    head.child(words.shrink()).children(end)
+    let head = row().key("head").w_full().min_h(28.0).px(16.0).gap(8.0).center_y();
+    head.child(heading(look, title)).child(rule(look)).children(end)
 }
 
 fn rescan(app: &App, look: &Look) -> El {

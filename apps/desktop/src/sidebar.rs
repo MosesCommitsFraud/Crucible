@@ -28,9 +28,9 @@ pub use edge::{Edge, edge, shown, taken, wide, width};
 pub use head::{signs, toggle};
 pub use layout::{Below, Layout};
 pub use menu::{LEAD as MENU_LEAD, Submenu, item as menu_item};
-pub use rail::rail;
 #[cfg(test)]
 pub use rail::states as rail_states;
+pub use rail::{rail, width as rail_width};
 pub use row::titled as title_of;
 pub use scope::Scope;
 pub use state::{slot as state_slot, word as state_word};

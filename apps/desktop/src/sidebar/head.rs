@@ -93,5 +93,5 @@ pub fn toggle(app: &App, look: &Look, lights: f32) -> El {
     row()
         .key("toggle-place")
         .absolute(rail::width(app) + start(app, lights), (look.bar - SIDE) / 2.0)
-        .child(button.build(look, |app: &mut App| app.sidebar = !app.sidebar).key("toggle"))
+        .child(button.build(look, App::toggle_sidebar).key("toggle"))
 }

@@ -236,7 +236,7 @@ pub fn card(app: &App, look: &Look, field: &str, width: f32) -> Option<El> {
         .children(empty)
         .children(lines);
     let inside = col().key("stashed").w_full().min_h(0.0).shrink().padding(4.0).child(head).child(list);
-    Some(menus::from_behind(look, field, width - 2.0 * menus::INSET, inside))
+    Some(menus::on_top(look, field, width, inside))
 }
 
 fn line(app: &App, look: &Look, it: &Stashed, at: usize) -> El {

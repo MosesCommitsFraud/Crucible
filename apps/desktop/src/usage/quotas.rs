@@ -1,9 +1,9 @@
-//! Servers that say what is left of quotas: a card for each on the page of the limits, and why one says nothing.
+//! Servers that say what is left of quotas: a line for each window below the limits, and why one says nothing.
 
 use crucible_kit::{Look, Texts, Tone, alert};
 use crucible_proto::{QuotaSource, QuotaWindow, Time};
-use crucible_theme::{font, icons, size};
-use rune::{El, col, row, text};
+use crucible_theme::{font, icons};
+use rune::{El, row, text};
 
 use super::figures::{span, whole_percent};
 use super::limits::shown;
@@ -35,56 +35,43 @@ fn all<'a>(app: &'a App, texts: &Texts) -> Vec<(String, &'a QuotaSource)> {
     places.iter().flat_map(of).collect()
 }
 
-/// A card for each that said something.
-pub fn cards(app: &App, look: &Look) -> Vec<El> {
+/// A line for each window of the accounts they told of.
+pub fn lines(app: &App, look: &Look) -> Vec<El> {
     let now = (app.clock)();
-    let (t, taken) = (&look.theme.t, app.settings.shows_used);
-    let title = |it: &str| text(it.to_owned()).font(font::UI_MEDIUM).color(t.foreground).truncate();
-    let sources = all(app, look.texts).into_iter().enumerate();
-    let sources = sources.filter_map(|(at, (name, source))| {
-        let accounts = source.read.as_ref().map(|it| &it.accounts).filter(|it| !it.is_empty())?;
-        let accounts = accounts.iter().enumerate().map(|(at, account)| {
-            let windows = account.windows.iter().enumerate();
-            let windows = windows.map(|(at, it)| line(it, now, taken, look).key(format!("window-{at}")));
-            col()
-                .key(format!("account-{at}"))
-                .w_full()
-                .gap(4.0)
-                .child(title(&account.name))
-                .children(windows.collect::<Vec<_>>())
+    let taken = app.settings.shows_used;
+    let mut lines = Vec::new();
+    for (at, (name, source)) in all(app, look.texts).into_iter().enumerate() {
+        let accounts = source.read.iter().flat_map(|it| &it.accounts);
+        let windows = accounts.flat_map(|it| it.windows.iter().map(|window| (it.name.as_str(), window)));
+        let windows = windows.enumerate().map(|(number, (account, window))| {
+            line([&name, account, &window.name], window, now, taken, look).key(format!("quota-{at}-{number}"))
         });
-        Some(
-            col()
-                .key(format!("quota-{at}"))
-                .w_full()
-                // A border takes room of its own in the reference.
-                .padding(17.0)
-                .gap(12.0)
-                .radius(size::CARD_RADIUS)
-                .border(1.0, t.border)
-                .child(title(&name).key("name").role("heading"))
-                .children(accounts.collect::<Vec<_>>()),
-        )
-    });
-    sources.collect()
+        lines.extend(windows);
+    }
+    lines
 }
 
-fn line(window: &QuotaWindow, now: Time, taken: bool, look: &Look) -> El {
+fn line(names: [&str; 3], window: &QuotaWindow, now: Time, taken: bool, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let words = |it: String| text(it).font(font::UI).color(t.muted_foreground);
+    let words = |it: &str| text(it.to_owned()).font(font::even(font::LINE));
     let over = window.resets.is_some_and(|it| it <= now);
     let left = if over { 100.0 } else { ((1.0 - window.used) * 100.0).round() };
     let said = if taken { texts.limit_used } else { texts.limit_left };
     let said = said.replacen("{}", &whole_percent(shown(left, taken), texts), 1);
     let resets = window.resets.filter(|it| *it > now);
     let resets = resets.map(|it| texts.limit_resets_in.replacen("{}", &span(it - now, texts), 1));
-    let said = [Some(said), resets].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+    let [source, account, name] = names;
     row()
         .w_full()
-        .gap(12.0)
-        .justify_between()
-        .child(words(window.name.clone()).truncate().shrink())
-        .child(words(said))
+        .min_h(28.0)
+        .gap(8.0)
+        .center_y()
+        .child(words(source).color(t.foreground).truncate().shrink())
+        .child(words(account).color(t.muted_foreground).truncate().shrink())
+        .child(words(name).color(t.muted_foreground).truncate().shrink())
+        .child(rune::spacer())
+        .child(words(&said).color(t.foreground))
+        .children(resets.map(|it| words(&it).color(t.muted_foreground)))
 }
 
 /// The sources that could not be read or have nothing to say.

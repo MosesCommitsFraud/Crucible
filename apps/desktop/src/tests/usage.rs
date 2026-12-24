@@ -13,7 +13,7 @@ use super::{Window, scene, texts, with_agent, with_daemon};
 use crate::app::App;
 use crate::overview;
 use crate::settings::{Language, Page};
-use crate::usage::{Cause, Period, Topic};
+use crate::usage::{Cause, Measure, Period};
 
 /// How many lines the table has below its head.
 fn rows(window: &Window) -> usize {
@@ -41,11 +41,7 @@ fn a_model_without_a_price_is_said_to_have_none() {
     });
     window.settle();
     assert!(window.shows(texts().price_unknown));
-    assert!(there(&window, "/sum/about/unpriced"), "the sum says what it leaves out");
-    // Tokens leave nothing out.
-    window.rt.update(|app, _| app.show_usage(Topic::Tokens));
-    window.settle();
-    assert!(!there(&window, "/sum/about/unpriced"));
+    assert!(there(&window, "/stats/costs/unpriced"), "the sum says what it leaves out");
 }
 
 #[test]
@@ -72,7 +68,7 @@ fn a_line_that_leads_somewhere_says_what_it_used() {
 fn usage_is_told_apart_by_model_and_by_time() {
     let mut window = tall("usage");
     let texts = texts();
-    assert!(window.shows("Claude Code") && window.shows("Codex") && window.shows(texts.cost_by_type));
+    assert!(window.shows("Claude Code") && window.shows("Codex"));
     let models = rows(&window);
     assert!(models >= 3);
     window.click("/split/split-1");
@@ -83,29 +79,62 @@ fn usage_is_told_apart_by_model_and_by_time() {
         elements.iter().filter(|it| !it.exiting && it.path.ends_with("/when")).count()
     };
     assert!(days(&window) > 20, "a line for each day something happened");
-    window.click("/period/period-0");
+    window.click("/end/period");
+    window.settle();
+    window.press_on("the last day", |it| it.role.starts_with("menuitem") && it.path.ends_with("/0"));
     window.settle();
     assert_eq!(window.rt.state.spending.shown.period, Period::Day);
     assert!(window.shows(texts.hour) && days(&window) <= 25);
-    window.click("/topic/topic-1");
+    window.click("/stats/tokens");
     window.settle();
-    assert_eq!(window.rt.state.spending.shown.topic, Topic::Tokens);
-    assert!(window.shows(texts.hourly_tokens) && !window.shows(texts.cost_by_type));
+    assert_eq!(window.rt.state.spending.shown.measure, Measure::Tokens);
+}
+
+#[test]
+fn an_agent_opens_what_its_use_is_made_of() {
+    let mut window = tall("usage");
+    let texts = texts();
+    assert!(!window.shows(texts.cost_by_type));
+    window.click("/agent-claude/line/name");
+    window.settle();
+    assert!(window.shows(texts.cost_by_type) && window.shows(texts.tokens_by_type));
+    // Only one is open, and all of them have a line together.
+    window.click("/every/line/name");
+    window.settle();
+    assert!(there(&window, "/every/parts") && !there(&window, "/agent-claude/parts"));
+    window.click("/every/line/name");
+    window.settle();
+    assert!(!window.shows(texts.cost_by_type));
+}
+
+#[test]
+fn an_agent_shows_the_window_that_runs_out_first_and_opens_the_others() {
+    let mut window = tall("limits");
+    let texts = texts();
+    let opus = format!("{} · Opus", texts.limit_week);
+    // What only some models have to keep to stops no others.
+    assert!(!window.shows(&opus));
+    window.click("/limits-claude/meter/about");
+    window.settle();
+    assert!(window.shows(&opus) && there(&window, "/limits-claude/others/window-0"));
+    window.click("/limits-claude/meter/about");
+    window.settle();
+    assert!(!window.shows(&opus));
 }
 
 #[test]
 fn what_speed_cost_is_told_where_answers_came_faster() {
     let texts = texts();
     let mut window = tall("usage");
+    window.click("/every/line/name");
+    window.settle();
     let shown = |window: &Window| window.shows(texts.cost_by_speed) && window.shows(texts.speed_premium);
     assert!(shown(&window) && window.shows(texts.extra_fast) && !window.shows(texts.extra_ultrafast));
-    window.click("/topic/topic-1");
-    window.settle();
-    assert!(!shown(&window), "tokens are the same at any speed");
     let mut window = Window::sized((1280.0, 2400.0), |app| {
         *app = scene("usage");
         let (_, turns) = app.spending.here.known.as_mut().unwrap();
         turns.iter_mut().for_each(|it| it.speeds = None);
+        app.spending.agent = Some("claude".into());
     });
     window.settle();
     assert!(window.shows(texts.cost_by_type) && !shown(&window));
@@ -113,20 +142,26 @@ fn what_speed_cost_is_told_where_answers_came_faster() {
 
 #[test]
 fn plain_letters_lead_through_the_page_and_stop_below_what_covers_it() {
-    let mut window = tall("usage");
-    let topic = |window: &Window| window.rt.state.spending.shown.topic;
-    for (key, to) in [("t", Topic::Tokens), ("l", Topic::Limits), ("c", Topic::Cost)] {
+    let mut window = Window::sized((1280.0, 620.0), |app| *app = scene("limits"));
+    window.settle();
+    let measure = |window: &Window| window.rt.state.spending.shown.measure;
+    let above = |window: &Window| window.rect("the limits", |it| it.path.ends_with("/content/limits"))[1];
+    let top = above(&window);
+    for (key, to) in [("t", Measure::Tokens), ("c", Measure::Cost)] {
         window.press(Key::Text(key.into()));
         window.settle();
-        assert_eq!(topic(&window), to);
+        assert_eq!(measure(&window), to);
     }
+    window.press(Key::Text("l".into()));
+    window.settle();
+    assert_eq!(above(&window), top, "the limits are in sight");
     // A model in a window of its own covers the page.
     window.click("/breakdown/table/cause-0");
     window.settle();
     assert!(window.shows(texts().cache_hit));
     window.press(Key::Text("t".into()));
     window.settle();
-    assert_eq!(topic(&window), Topic::Cost);
+    assert_eq!(measure(&window), Measure::Cost);
     window.press(Key::Escape);
     window.settle();
     assert!(window.rt.state.spending.open.is_none() && window.rt.state.page == Some(Page::Usage));
@@ -138,10 +173,9 @@ fn a_provider_that_is_left_out_is_not_counted_and_stays_so() {
     let mut window = Window::sized((1280.0, 2400.0), |app| {
         *app = scene("usage");
         app.remember(folder.path()).unwrap();
-        app.show_usage(Topic::Cost);
     });
     window.settle();
-    let codex = |window: &Window| there(window, "/left/agent-codex");
+    let codex = |window: &Window| there(window, "/agents/agent-codex");
     assert!(codex(&window));
     window.click("/agents");
     window.settle();
@@ -223,34 +257,25 @@ fn usage_counts_a_turn_towards_the_model_it_was_asked_with() {
 
 #[test]
 fn the_choices_of_the_usage_stay_whole_and_apart_in_every_window() {
-    for width in [1280.0, 960.0, 720.0] {
-        for topic in Topic::ALL {
-            let mut window = Window::sized((width, 2400.0), |app| {
-                *app = scene("usage");
-                app.settings.language = Language::German;
-                app.show_usage(topic);
-            });
-            window.settle();
-            let mut parts: Vec<[f32; 4]> = window
-                .rt
-                .elements()
-                .iter()
-                .filter(|it| !it.exiting)
-                .filter(|it| {
-                    let end = it.path.rsplit('/').next().unwrap_or_default();
-                    it.path.contains("/main/bar/")
-                        && ["name", "computers", "agents", "period", "topic", "again", "close"].contains(&end)
-                })
-                .map(|it| it.rect)
-                .collect();
-            parts.sort_by(|a, b| a[0].total_cmp(&b[0]));
-            assert!(parts.len() >= 6, "{width} {topic:?}: {parts:?}");
-            assert!(
-                parts.windows(2).all(|it| it[1][0] >= it[0][0] + it[0][2]),
-                "{width} {topic:?}: {parts:?}"
-            );
-            assert!(parts.iter().all(|it| it[0] >= 0.0 && it[0] + it[2] <= width), "{width}: {parts:?}");
-        }
+    for width in [1700.0, 1280.0, 960.0, 720.0] {
+        let mut window = Window::sized((width, 2400.0), |app| {
+            *app = scene("usage");
+            app.settings.language = Language::German;
+        });
+        window.settle();
+        let ends = ["name", "computers", "agents", "period", "again", "close"];
+        let mut parts: Vec<[f32; 4]> = window
+            .rt
+            .elements()
+            .iter()
+            .filter(|it| !it.exiting && it.path.contains("/settings/bar/"))
+            .filter(|it| ends.contains(&it.path.rsplit('/').next().unwrap_or_default()))
+            .map(|it| it.rect)
+            .collect();
+        parts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        assert!(parts.len() >= 6, "{width}: {parts:?}");
+        assert!(parts.windows(2).all(|it| it[1][0] >= it[0][0] + it[0][2]), "{width}: {parts:?}");
+        assert!(parts.iter().all(|it| it[0] >= 0.0 && it[0] + it[2] <= width), "{width}: {parts:?}");
     }
 }
 
@@ -271,14 +296,13 @@ fn what_a_thread_used_is_asked_from_the_daemon() {
             .until(|app| app.open.is_some_and(|it| app.state.turns.contains_key(&it)) && !app.chat.working());
         let thread = window.rt.state.open.unwrap();
         window.click("/ways/usage");
-        window.rt.update(|app, _| app.show_usage(Topic::Cost));
         window.until(|app| app.spending.here.known.as_ref().is_some_and(|it| !it.1.is_empty()));
         assert_eq!(window.rt.state.page, Some(Page::Usage));
         let (_, turns) = window.rt.state.spending.here.known.clone().unwrap();
         assert!(turns.iter().all(|it| it.thread == thread && it.input > 0));
         window.settle();
         // The scripted agent names no price, and the page does not make one up.
-        assert!(there(&window, "/sum/about/unpriced"));
+        assert!(there(&window, "/stats/costs/unpriced"));
     });
 }
 
@@ -347,7 +371,7 @@ fn several_accounts_of_one_agent_share_a_window() {
     let texts = texts();
     // The middle of 88 and 48, with a bar for each of them.
     assert!(window.shows(&format!("68{}", texts.percent)) && window.shows("Work"));
-    window.rect("the second bar", |it| it.path.ends_with("/codex-0/bars/bar-1"));
+    window.rect("the second bar", |it| it.path.ends_with("/limits-codex/meter/bars/bar-1"));
 }
 
 #[test]
@@ -400,13 +424,11 @@ fn limits_that_are_told_only_when_asked_are_asked_again_now_and_then() {
 #[test]
 fn what_ran_without_crucible_is_counted_once_it_is_allowed() {
     let texts = texts();
-    let mut window = tall("usage-ask");
+    let window = tall("usage-ask");
     assert!(window.shows(texts.elsewhere_ask) && window.shows(texts.elsewhere_detail));
     assert!(!there(&window, "/overview"), "the question comes first");
     // The limits need no records.
-    window.rt.update(|app, _| app.show_usage(Topic::Limits));
-    window.settle();
-    assert!(!window.shows(texts.elsewhere_ask) && window.shows(texts.limit_five_hours));
+    assert!(window.shows(texts.limits_left));
 
     let mut window = tall("usage-elsewhere");
     assert!(!window.shows(texts.elsewhere_ask) && there(&window, "/overview"));
@@ -482,7 +504,6 @@ fn records_are_read_when_the_person_allows_it_and_no_longer_when_not() {
     with_agent(Profile::new(dir.path().join("data")), Arc::new(Recorded(folder)), |profile| {
         let mut window = Window::connected(profile);
         window.click("/ways/usage");
-        window.rt.update(|app, _| app.show_usage(Topic::Cost));
         window.until(|app| !app.accounts.is_empty() && app.spending.here.elsewhere.is_some());
         window.settle();
         let uses = |app: &App| app.spending.here.elsewhere.as_ref().map_or(0, |it| it.uses.len());
@@ -513,7 +534,6 @@ fn what_a_model_costs_is_said_by_the_user() {
     with_agent(Profile::new(dir.path().join("data")), Arc::new(Recorded(folder)), |profile| {
         let mut window = Window::connected(profile);
         window.click("/ways/usage");
-        window.rt.update(|app, _| app.show_usage(Topic::Cost));
         window.until(|app| !app.accounts.is_empty() && app.spending.here.elsewhere.is_some());
         window.settle();
         window.click("/answer/allow");
@@ -574,7 +594,6 @@ fn a_server_that_tells_quotas_is_added_read_and_removed() {
         window.click("/buttons/act");
         window.until(|app| app.spending.here.quotas.len() == 1 && app.agents.quotas.adding.is_none());
         window.rt.update(|app, _| {
-            app.show_usage(Topic::Limits);
             app.show_page(Page::Usage);
         });
         window.until_shown("Harbor team");

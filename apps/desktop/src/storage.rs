@@ -17,7 +17,7 @@ use crate::app::App;
 use crate::confirm::Confirm;
 use crate::overview;
 use crate::reason::said;
-use crate::settings::{self, Page, setting};
+use crate::settings::{self, Page, heading, rule, setting};
 use crate::worktree::Tree;
 
 /// How often to ask what the daemon has measured on its own.
@@ -362,7 +362,15 @@ fn worktrees(app: &App, look: &Look) -> Vec<El> {
         .w_full()
         .px(16.0)
         .gap(2.0)
-        .child(text(texts.worktrees).font(font::SECTION).color(theme.text))
+        .child(
+            row()
+                .w_full()
+                .min_h(28.0)
+                .gap(8.0)
+                .center_y()
+                .child(heading(look, texts.worktrees))
+                .child(rule(look)),
+        )
         .child(text(texts.worktrees_detail).font(font::SMALL).color(theme.muted).wrap());
     let lines = trees.iter().map(|it| {
         let (name, state) = about(app, (it.project, &it.path, &it.threads), texts);

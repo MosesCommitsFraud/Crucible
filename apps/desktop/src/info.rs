@@ -99,11 +99,15 @@ pub fn shown(app: &App) -> bool {
     }
 }
 
+/// Whether it stands beside the messages now.
+pub fn is_beside(app: &App) -> bool {
+    app.roomy.get() && is_there(app) && shown(app)
+}
+
 /// What stays free on both sides of the field for messages. A page without a thread is wider, unless the card is
 /// beside it.
 pub fn side(app: &App) -> f32 {
-    let beside = app.roomy.get() && is_there(app) && shown(app);
-    if app.open.is_some() || beside { GUTTER } else { size::PAGE_SIDE }
+    if app.open.is_some() || is_beside(app) { GUTTER } else { size::PAGE_SIDE }
 }
 
 fn lines_end(pane: f32, card: f32) -> f32 {

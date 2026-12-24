@@ -1666,10 +1666,8 @@ texts! {
     add_to_message: "Zur Nachricht hinzufügen", "Add to message";
     is_blind: "kann keine Bilder sehen", "cannot see images";
     queue: "Nachricht einreihen", "Queue message";
-    steered: "Umlenkung", "Steer";
-    steered_detail: "Hat die aktive Runde umgelenkt", "Steered the active turn";
-    steer_unread: "Umlenkung · wartet darauf, gelesen zu werden", "Steer · waiting to be read";
-    steer_unread_detail: "Wartet darauf, dass der Agent dies liest. Er liest Umlenkungen zwischen Schritten, nachdem ein laufender Befehl beendet ist.", "Waiting for the agent to read this. It reads steers between steps, after a running command finishes.";
+    steer_unread: "Noch nicht gelesen", "Not read yet";
+    steer_unread_detail: "Wartet darauf, dass der Agent dies liest. Er liest neue Nachrichten zwischen Schritten, nachdem ein laufender Befehl beendet ist.", "Waiting for the agent to read this. It reads new messages between steps, after a running command finishes.";
     subagent: "Subagent", "Subagent";
     open_subagent: "Subagent öffnen", "Open subagent";
     runs_on_its_own: "Läuft eigenständig", "Runs on its own";
@@ -2192,6 +2190,7 @@ texts! {
     file_renamed: "Umbenannt", "Renamed";
 
     back: "Zurück", "Back";
+    back_to: "Zurück zu {}", "Back to {}";
     appearance: "Darstellung", "Appearance";
     agents: "Agenten", "Agents";
     version_newer: "Neuer als die Version, mit der Crucible geprüft ist", "Newer than the version Crucible was checked with";
@@ -2487,10 +2486,6 @@ texts! {
     slides: "Panel-Animationen", "Panel animations";
     slides_detail: "Lege fest, wie schnell sich Panels öffnen und schließen.", "Set how fast panels open and close.";
     slides_again: "Vorschau der Panel-Animation erneut abspielen", "Replay panel animation preview";
-    effort_display: "Aufwandsanzeige", "Effort display";
-    effort_display_detail: "Den Denkaufwand im Eingabefeld als Namen, etwa Hoch, oder als Balken anzeigen.", "Show reasoning effort in the composer as its name, such as High, or as bars.";
-    as_word: "Wort", "Word";
-    as_bars: "Balken", "Bars";
 
     comment: "Kommentieren", "Comment";
     comment_lines: "Diese Zeilen kommentieren", "Comment on these lines";
@@ -2923,11 +2918,8 @@ texts! {
     usage_by_effort: "Nutzung nach Aufwand", "Usage by effort";
     usage_by_project: "Nutzung nach Projekt", "Usage by project";
     usage_by_thread: "Nutzung nach Thread", "Usage by thread";
-    refresh_limits: "Limits aktualisieren", "Refresh limits";
     usage_period: "Zeitraum der Nutzung", "Usage period";
-    usage_topic: "Was die Nutzung zeigt", "Usage metric";
     usage_no_place: "Wähle eine Umgebung, um die Nutzung zu sehen.", "Select an environment to see usage.";
-    usage_no_place_limits: "Wähle eine Umgebung, um die Limits zu sehen.", "Select an environment to see limits.";
     usage_access: "Zugriff auf die Nutzung", "Usage access";
     reads_history: "Liest den Verlauf seiner Sitzungen.", "Reads its session history.";
     dont_allow: "Nicht erlauben", "Don't allow";
@@ -2958,17 +2950,7 @@ texts! {
     refreshing: "Wird aktualisiert…", "Refreshing…";
     api_estimate: "Schätzung nach API-Preisen", "API estimate";
     without_unpriced: "Die Schätzung nach API-Preisen lässt {} der Anfragen ohne Preis aus.", "API estimate excludes {} unpriced records.";
-    share_of_cost: "{} der Kosten · {} Tokens", "{} of cost · {} tokens";
-    share_of_tokens: "{} der Tokens · {}", "{} of tokens · {}";
     of_cost: "{} der Kosten", "{} of cost";
-    daily_cost: "Kosten je Tag", "Daily cost";
-    hourly_cost: "Kosten je Stunde", "Hourly cost";
-    daily_tokens: "Verarbeitete Tokens je Tag", "Daily processed tokens";
-    hourly_tokens: "Verarbeitete Tokens je Stunde", "Hourly processed tokens";
-    totals: "Summen", "Totals";
-    processed_tokens: "Verarbeitete Tokens", "Processed tokens";
-    cached_input: "Eingabe aus dem Cache", "Cached input";
-    uncached_input: "Neue Eingabe", "Uncached input";
     cache_savings: "Durch den Cache gespart", "Cache savings";
     cost_by_type: "Kosten nach Art", "Cost by type";
     cost_by_speed: "Kosten nach Geschwindigkeit", "Cost by speed";
@@ -2989,9 +2971,6 @@ texts! {
     hour_yesterday: "gestern {}", "{} yesterday";
     day_and_month: "{d}. {m}", "{m} {d}";
     days_short: " T.", "d";
-    pace_ahead: "Zu schnell: Es wird schneller verbraucht, als der Zeitraum vergeht", "Ahead of pace: spending faster than the window elapses";
-    pace_on: "Im Takt mit dem Zeitraum", "On pace with the window";
-    pace_under: "Langsam: Für den Rest des Zeitraums bleibt Luft", "Under pace: headroom left for the rest of the window";
     limit_refill: "↻ +{} in {}", "↻ +{} in {}";
     limit_left: "{} übrig", "{} left";
     limit_resets_in: "beginnt in {} neu", "resets in {}";
@@ -3012,6 +2991,7 @@ texts! {
     reset_nothing: "Gerade gibt es nichts zurückzusetzen.", "Nothing to reset right now.";
     reset_no_credit: "Kein Reset-Guthaben mehr.", "No reset credit left.";
     reset_again: "Dieses Guthaben wurde bereits eingelöst.", "That credit was already redeemed.";
+    no_other_windows: "Keine weiteren Zeiträume", "No other windows";
     limits_unknown: "Kein Anbieter auf den gewählten Umgebungen meldet Limits eines Abos.", "No provider on the selected environments reports subscription limits.";
     limit_reached: "Das Limit von {} ist erreicht", "{} has reached its limit";
     limit_reached_until: "Das Limit von {} ist erreicht und beginnt {} neu", "{} has reached its limit, which starts over {}";
@@ -3366,6 +3346,7 @@ texts! {
     dismiss_notice: "Mitteilung schließen", "Dismiss notification";
     thread_notices: "Mitteilungen zu Threads", "Thread notifications";
     thread_notices_detail: "Dein System meldet sich, wenn ein Thread fertig ist, fehlschlägt oder eine Eingabe oder Freigabe braucht. Das gilt für dieses Gerät, solange Crucible offen ist.", "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while Crucible is open.";
+    notices_off: "Mitteilungen aus", "Notifications off";
     notices_only: "Nur Mitteilungen", "Notifications only";
     sound_only: "Nur Ton", "Sound only";
     notices_and_sound: "Mitteilungen mit Ton", "Notifications with sound";
@@ -3609,9 +3590,17 @@ texts! {
     restore_settings_sure: "Standardeinstellungen wiederherstellen?", "Restore default settings?";
     restore_settings_why: "Dadurch wird zurückgesetzt: {}.", "This will reset: {}.";
     clear_search: "Suche leeren", "Clear search";
+    chat_summary: "Senden, Folgenachrichten", "Send shortcut, follow-ups";
+    diffs_summary: "Anordnung, Farben", "Layout, colors";
+    agents_summary: "Agenten, Konten, Modelle", "Agents, accounts, models";
+    some_on: "{} von {} an", "{} of {} on";
+    threads_summary: "Modell, Rechte, Schlummern", "Model, permissions, snooze";
+    browser_summary: "Profile, Zoom", "Profiles, zoom";
+    machines_summary: "Server, VMs", "Servers, VMs";
+    source_control_summary: "Pull Requests, Anmeldung", "Pull requests, sign-in";
+    worktrees_summary: "Branches, Speicherort", "Branch naming, location";
+    access_summary: "Netzwerk, SSH", "Network, SSH";
     no_settings: "Keine Einstellungen gefunden", "No settings found";
-    code: "Code", "Code";
-    connections: "Verbindungen", "Connections";
     balance: "Lastverteilung", "Load balancing";
     balance_switch: "Last automatisch verteilen", "Automatically balance load";
     balance_detail: "Neue Threads in gemeinsamen Projekten starten auf dem Rechner mit der meisten freien CPU und dem meisten freien Speicher, gewichtet nach der Präferenz jedes Rechners.", "New threads in shared projects start on the machine with the most free CPU and memory, weighted by each machine's preference.";
@@ -4561,6 +4550,8 @@ texts! {
     linked_from: ("Mit 1 Thread verknüpft", "Mit {n} Threads verknüpft"), ("Linked from 1 thread", "Linked from {n} threads");
     linked_count: ("1 verknüpft", "{n} verknüpft"), ("1 linked", "{n} linked");
     pulls_open_count: ("1 offen", "{n} offen"), ("1 open", "{n} open");
+    shortcuts_set: ("1 Kürzel", "{n} Kürzel"), ("1 shortcut", "{n} shortcuts");
+    mcp_trouble_count: ("1 Server mit Problem", "{n} Server mit Problemen"), ("1 server needs attention", "{n} servers need attention");
     machines_many: ("1 Rechner", "{n} Rechner"), ("1 machine", "{n} machines");
     matches: ("1 Treffer", "{n} Treffer"), ("1 match", "{n} matches");
     files_changed_in: ("1 Datei", "{n} Dateien"), ("1 file", "{n} files");

@@ -11,7 +11,7 @@ use super::sums::{Used, by_slot};
 use crate::app::App;
 use crate::emblem;
 
-const HIGH: f32 = 224.0;
+const HIGH: f32 = 200.0;
 /// The numbers beside the lines, and the room between both.
 const NUMBERS: f32 = 56.0;
 const BESIDE: f32 = 8.0;

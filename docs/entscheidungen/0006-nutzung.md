@@ -17,11 +17,11 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 - Die Seite steht in den Einstellungen und hat in der Leiste unten links einen eigenen Knopf.
 - Am Fuß der Thread-Liste steht, was die letzten 24 Stunden gekostet haben. Die Zeile führt zur Seite. Hat in dieser Zeit kein Agent gearbeitet, steht dort nichts. Nennt kein Agent einen Preis, stehen dort Tokens.
 - Das Fenster fragt dafür alle fünf Minuten nach, und sobald eine Anfrage endet.
-- Oben wählt man den Zeitraum (24 Stunden, 7, 30 oder 90 Tage) und was gezählt wird (Kosten oder Tokens).
-- Darunter steht eine Zahl: die Summe des Zeitraums. Daneben steht das jeweils andere Maß, die Zahl der Anfragen und der Threads.
-- Ein Verlauf zeigt einen Balken je Stunde oder Tag, der neueste rechts. Ein leerer Zeitraum behält seinen Platz als Linie.
-- „Woraus die Tokens bestehen“ teilt in Eingabe, aus dem Cache gelesen, in den Cache geschrieben und Ausgabe. Jede Art hat einen Satz, der sagt, was sie ist und was sie im Verhältnis kostet. Die Arten stehen immer in Tokens, weil kein Agent meldet, was jede einzeln gekostet hat.
-- „Was es verursacht hat“ teilt nach Agent, Modell, Aufwand, Projekt oder Thread, das Größte zuerst, mit Anteil und Balken. Ein Projekt oder Thread führt per Klick zu sich. Nach zwölf Zeilen fasst eine Zeile den Rest zusammen.
+- Alles steht auf einer Seite, höchstens 760 px breit: zuerst die Limits, darunter die Kosten. Oben wählt man Rechner, Anbieter und Zeitraum (24 Stunden, 7, 30 oder 90 Tage).
+- Bei den Limits hat jeder Anbieter eine Zeile mit dem Zeitfenster, das zuerst ausgeht: groß, wie viel übrig ist, daneben ein Balken je Konto und wann es neu beginnt. Ein Strich im Balken zeigt, wo er bei gleichmäßigem Verbrauch stünde. Ein Druck auf den Namen öffnet die übrigen Zeitfenster. Ab 20 % und ab 10 % ändert sich die Farbe. Fenster für einzelne Modelle zählen dabei nicht, weil sie die anderen Modelle nicht aufhalten.
+- Darunter stehen Kosten, Tokens und was der Cache gespart hat in einer Zeile. Ein Druck auf Kosten oder Tokens bestimmt, was der Verlauf und die Anteile zeigen.
+- Der Verlauf hat eine Kurve je Anbieter. Darunter hat jeder Anbieter eine Zeile mit Anteil, Kosten und Tokens. Sie öffnet, woraus sich das zusammensetzt: Eingabe, Cache, Ausgabe und was höhere Geschwindigkeit gekostet hat. „Alle Anbieter“ zeigt dasselbe für alle zusammen.
+- „Aufschlüsselung“ teilt nach Modell, Zeit, Aufwand, Projekt oder Thread, das Größte zuerst. Ein Modell öffnet ein eigenes Fenster, ein Projekt oder Thread führt zu sich.
 
 ## Ehrlichkeit
 
@@ -52,7 +52,7 @@ Stand 20.12.2026. Anlass: Wer mit Agenten arbeitet, soll sehen, was sie verbrauc
 
 **Abgeleitet:**
 
-- Claude Code und Codex schreiben ihre Gespräche in eigene Verlaufsdateien. Crucible liest sie erst nach einem Ja, für jeden Agenten einzeln. Solange die Antwort fehlt, steht die Frage oben auf der Seite, danach ein Schalter am Ende. Wer ihn ausschaltet, löscht auch das Gelesene aus dem Speicher des Daemons.
+- Claude Code und Codex schreiben ihre Gespräche in eigene Verlaufsdateien. Crucible liest sie erst nach einem Ja, für jeden Agenten einzeln. Solange die Antwort fehlt, steht die Frage an der Stelle der Kosten, danach ein Schalter am Ende. Wer ihn ausschaltet, löscht auch das Gelesene aus dem Speicher des Daemons.
 - Übernommen werden Tokens, Modell, Aufwand, Ordner und Zeit, nie der Text. Nichts davon verlässt den Rechner.
 - Jede Antwort zählt einmal, auch wenn eine abgezweigte oder fortgesetzte Sitzung sie wiederholt. Gespräche, die Crucible selbst geführt hat, zählen nur als Thread.
 - Konten, die in Crucible angelegt wurden, haben einen eigenen Ordner, den nur Crucible nutzt. Nach ihnen wird nicht gefragt.

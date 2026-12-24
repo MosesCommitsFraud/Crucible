@@ -14,6 +14,7 @@ use rune_kit::headless::{ToastEntry, ToastEvent, ToastPage, ToastStack};
 
 use crate::app::App;
 use crate::guides::Run;
+use crate::info;
 use crate::making::{Copying, Ended, Kind as Made, name_of};
 use crate::notices::{Told, Why};
 
@@ -164,6 +165,9 @@ pub fn stack(app: &App, look: &Look, wide: f32, layer: &mut Vec<El>) {
     }
     let open = app.toasts.stack().expanded();
     let width = WIDTH.min(wide - 2.0 * INSET);
+    // The card with what there is to know about the thread stays free.
+    let beside = info::is_beside(app) && !app.beside() && app.page.is_none();
+    let card = if beside { size::INFO + size::INFO_GAP } else { 0.0 };
     let mut toasts = Vec::with_capacity(SHOWN);
     let (mut below, mut first) = (0.0, 0.0);
     for (at, entry) in entries.iter().rev().take(SHOWN).enumerate() {
@@ -194,7 +198,7 @@ pub fn stack(app: &App, look: &Look, wide: f32, layer: &mut Vec<El>) {
             .key("toasts")
             .role("region")
             .label(look.texts.notices)
-            .absolute(wide - INSET - width, size::BAR + INSET)
+            .absolute((wide - INSET - width - card).max(INSET), size::BAR + INSET)
             .size(width, high)
             .motion(Spring::new(0.5, 0.0))
             .on_hover_change(|app: &mut App, inside, _: &mut Tx| app.point_at_toasts(inside))

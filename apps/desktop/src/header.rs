@@ -16,7 +16,8 @@ use crate::{first, info, pull_list, sidebar, start};
 
 /// The field for another title.
 const TITLE: &str = "title-field";
-/// Between two parts of the way to the thread.
+/// Between two parts of the way to the thread, and between the filters of a page.
+const NEAR: f32 = 6.0;
 const GAP: f32 = 12.0;
 /// How far the buttons stay from what is beside the chat.
 const INSET: f32 = 12.0;
@@ -76,7 +77,7 @@ impl App {
 /// `lights` and `buttons` is what the window's own buttons take at the left and at the right.
 pub fn header(app: &App, look: &Look, lights: f32, buttons: f32, layer: &mut Vec<El>) -> El {
     let start = if sidebar::shown(app) { 20.0 } else { sidebar::signs(app, lights) };
-    // Beside the chat stands the panel then, with the other buttons and those of the window.
+    // Beside the chat stands the panel then, with all buttons and those of the window, so that each keeps its place.
     let beside = app.beside();
     let end = if beside || app.beside_list().is_some() { INSET } else { inset(buttons) };
     let line = row()
@@ -85,7 +86,7 @@ pub fn header(app: &App, look: &Look, lights: f32, buttons: f32, layer: &mut Vec
         .h(look.bar)
         .pl(start)
         .pr(end)
-        .gap(GAP)
+        .gap(if app.board.is_some() { GAP } else { NEAR })
         .center_y()
         .window_drag()
         .children(way(app, look, layer))
@@ -101,9 +102,11 @@ pub fn header(app: &App, look: &Look, lights: f32, buttons: f32, layer: &mut Vec
     if app.open.is_none() && !starts(app) {
         return line;
     }
+    if beside {
+        return line;
+    }
     let details = details(app, look, layer);
-    let others = (!beside).then(|| panels(app, look)).into_iter().flatten();
-    line.child(row().key("panels").gap(4.0).center_y().child(details).children(others))
+    line.child(row().key("panels").gap(4.0).center_y().child(details).children(panels(app, look)))
 }
 
 /// How far the last button stays from the edge of the window.
@@ -122,7 +125,7 @@ pub fn starts(app: &App) -> bool {
         && !first::shown(app)
 }
 
-/// The project, the thread that gave the task, and the thread itself.
+/// The signs of the project and of the thread that gave the task, and the thread itself.
 fn way(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let texts = look.texts;
     match app.board {
@@ -147,7 +150,7 @@ fn way(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         None if starts(app) => parts.push(name("title", texts.new_thread, look)),
         None => {}
     }
-    joined(parts, look)
+    parts
 }
 
 fn joined(parts: Vec<El>, look: &Look) -> Vec<El> {
@@ -185,18 +188,12 @@ fn link(key: &str, said: String, look: &Look) -> El {
         .focus_ring(2.0, 0.0, look.focus)
 }
 
-fn faint(said: &str, look: &Look) -> El {
-    let t = &look.theme.t;
-    let said = text(said.to_owned()).key("name").font(font::UI_MEDIUM).color(t.muted_foreground);
-    said.group_color(t.foreground).truncate().shrink().a11y_hidden()
-}
-
 /// The project, which leads to a new thread in it.
 fn place(app: &App, project: &Project, look: &Look) -> El {
     let id = project.id;
     link("place", look.texts.new_thread_in.replacen("{}", &project.name, 1), look)
-        .child(emblem(app, project, look, 14.0))
-        .child(faint(&project.name, look))
+        .justify_center()
+        .child(emblem(app, project, look, 16.0))
         .on_press(move |app: &mut App, tx: &mut Tx| {
             app.new_thread(Some(id));
             app.write(tx);
@@ -207,7 +204,9 @@ fn place(app: &App, project: &Project, look: &Look) -> El {
 fn above(thread: &Thread, look: &Look) -> El {
     let title = sidebar::title_of(thread, look);
     let (id, said) = (thread.id, look.texts.open_parent.replacen("{}", title, 1));
-    link("above", said, look).child(faint(title, look)).on_press(move |app: &mut App| app.go_to(id))
+    let sign = icon(&icons::CORNER_LEFT_UP, 16.0).color(look.theme.t.muted_foreground);
+    let sign = sign.group_color(look.theme.t.foreground).a11y_hidden();
+    link("above", said, look).justify_center().child(sign).on_press(move |app: &mut App| app.go_to(id))
 }
 
 /// The title, which opens the menu of the thread, or the field for another one.

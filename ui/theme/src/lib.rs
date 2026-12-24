@@ -166,6 +166,9 @@ pub mod font {
 
     pub const UI: TextStyle = TextStyle::new(14.0, 400.0).lh(20.0);
     pub const UI_MEDIUM: TextStyle = TextStyle::new(14.0, 500.0).lh(20.0);
+    /// A line of the settings and its name.
+    pub const LINE: TextStyle = TextStyle::new(13.0, 400.0).lh(18.0);
+    pub const LINE_MEDIUM: TextStyle = TextStyle::new(13.0, 500.0).lh(18.0);
     /// The name of a group in a list.
     pub const HEADING: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0);
     pub const SMALL: TextStyle = TextStyle::new(12.0, 400.0).lh(16.0);
@@ -183,8 +186,6 @@ pub mod font {
     /// The name of an issue or a pull request on its own page.
     pub const HEADLINE: TextStyle = TextStyle::new(20.0, 600.0).lh(27.5);
     pub const CHAT: TextStyle = TextStyle::new(14.0, 400.0).lh(22.75);
-    /// What a group of settings is about.
-    pub const SECTION: TextStyle = TextStyle::new(16.0, 600.0).lh(24.0);
     pub const TITLE: TextStyle = TextStyle::new(20.0, 600.0).lh(28.0);
     /// What a list is about, at its top.
     pub const TITLE_SMALL: TextStyle = TextStyle::new(14.0, 600.0).lh(20.0);

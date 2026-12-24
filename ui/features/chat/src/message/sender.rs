@@ -112,8 +112,7 @@ impl<S: 'static> Rows<'_, S> {
         col()
             .hover_group()
             .items_end()
-            .children(self.steered(id))
-            .child(bubble)
+            .children(self.waiting(id, Some(bubble)))
             .children(open.then_some(about))
     }
 }

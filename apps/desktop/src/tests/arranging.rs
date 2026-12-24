@@ -51,7 +51,7 @@ fn a_part_goes_where_it_is_dragged() {
     // All settings going back to the usual takes the rows along.
     window.rt.update(|app, _| app.show_page(Page::General));
     window.settle();
-    window.click("/bar/restore");
+    window.click("/slot/restore");
     window.settle();
     window.click("/buttons/act");
     window.settle();

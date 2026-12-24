@@ -6,7 +6,7 @@ use crucible_proto::{
     sender_of,
 };
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, text};
+use rune::{Color, Cursor, El, Icon, Tx, col, el, row, text};
 
 mod long;
 pub mod sender;
@@ -57,6 +57,7 @@ impl<S: 'static> Rows<'_, S> {
                 .fill(theme.t.message)
                 .child(self.folded(id, said, widest - 24.0, self.parts(state, id, said)))
         });
+        let bubble = self.waiting(id, bubble);
         let words = cited_quotes(said);
         let copy = (!words.is_empty()).then(|| {
             self.tool(&icons::COPY, self.look.texts.copy_message, "copy")
@@ -76,40 +77,35 @@ impl<S: 'static> Rows<'_, S> {
             .hover_group()
             .items_end()
             .children(own.then(|| sent_by_crucible(self.look)))
-            .children(self.steered(id))
             .children(attached.map(|it| it.mb(if said.is_empty() { 0.0 } else { GAP })))
             .children(bubble)
             .child(about.mt(4.0))
     }
 
-    /// Says that it was added to a turn under way, and until the agent has read it, that it waits for that. Of
-    /// several in a row only the first one says so.
-    fn steered(&self, id: ItemId) -> Option<El> {
+    /// The bubble, with a sign beside it as long as the agent has not read it.
+    fn waiting(&self, id: ItemId, bubble: Option<El>) -> Option<El> {
+        match (self.unread(id), bubble) {
+            (Some(dots), Some(bubble)) => {
+                Some(row().key("waits").items_end().gap(8.0).child(dots).child(bubble.shrink()))
+            }
+            (dots, bubble) => bubble.or(dots),
+        }
+    }
+
+    /// Three dots beside what was added to a turn under way, until the agent has read it.
+    fn unread(&self, id: ItemId) -> Option<El> {
         let items = self.chat.items();
         let at = items.iter().position(|it| it.id == id)?;
-        let steers = |at: usize| {
-            let turn = items[at].turn;
-            let asked = |it: &&Item| it.turn == turn && matches!(it.kind, ItemKind::User { .. });
-            let own = || self.chat.turns().iter().any(|it| it.id == turn && it.on_its_own);
-            asked(&&items[at]) && (items[..at].iter().any(|it| asked(&it)) || own())
-        };
-        if !steers(at) || at.checked_sub(1).is_some_and(steers) {
+        let turn = items[at].turn;
+        let asked = |it: &Item| it.turn == turn && matches!(it.kind, ItemKind::User { .. });
+        let own = || self.chat.turns().iter().any(|it| it.id == turn && it.on_its_own);
+        if !items[at].unread() || !(items[..at].iter().any(asked) || own()) {
             return None;
         }
-        let (texts, muted) = (self.look.texts, self.look.theme.muted);
-        let unread = items[at].unread();
-        let says = if unread { texts.steer_unread } else { texts.steered };
-        let why = if unread { texts.steer_unread_detail } else { texts.steered_detail };
-        let marker = row()
-            .key("steered")
-            .mr(4.0)
-            .mb(4.0)
-            .gap(4.0)
-            .center_y()
-            .help(why)
-            .child(icon(&icons::REDO_2, 12.0).color(muted).a11y_hidden())
-            .child(text(says).font(font::even(font::SMALL)).color(muted));
-        Some(marker)
+        let texts = self.look.texts;
+        let dot = |_| el().size(4.0, 4.0).radius(2.0).fill(self.look.theme.muted.alpha(0.7));
+        let dots = row().key("unread").h(44.0).gap(3.0).center_y().children((0..3).map(dot));
+        Some(dots.role("img").label(texts.steer_unread).help(texts.steer_unread_detail))
     }
 
     /// What the user wrote, and below it a card for each excerpt of a file.

@@ -3,7 +3,7 @@
 
 mod sift;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crucible_kit::{Look, Texts, chips, icon_button, working};
 use crucible_proto::{Failure, Notice, NoticeAct, NoticeKind, NoticeWhy, ProjectId, Time};
@@ -20,7 +20,7 @@ use crate::way::Board;
 pub const AGAIN: Time = 3 * 60 * 1000;
 /// How long one that was marked done can be brought back before the forge hears of it.
 const UNDO: Time = 6 * 1000;
-/// As many as the forge says at once. Behind so many there may be more.
+/// Behind so many there may be more.
 const MOST: usize = 50;
 
 #[derive(Default)]
@@ -35,8 +35,10 @@ pub struct Inbox {
     told: Option<HashSet<String>>,
     /// Marked done, and when the forge is told so.
     pub leaving: Option<(Vec<Notice>, Time)>,
-    /// What the forge is being told of. Until it has heard, it still names them.
-    sending: HashSet<String>,
+    /// What was marked done and read here, as of its last change. The forge may still name it for a while, and an
+    /// answer from before may be on its way. Only something new brings one back.
+    done: HashMap<String, Option<Time>>,
+    read: HashMap<String, Option<Time>>,
     /// The one that says more, because nothing in the window is about it.
     open: Option<String>,
     pub failed: Option<Failure>,
@@ -104,10 +106,18 @@ impl App {
         if let Ok(notices) = &found {
             self.tell_of(notices);
         }
-        // What was marked done stays away until the forge has heard of it.
-        let leaving = self.inbox.leaving.iter().flat_map(|it| &it.0).map(|it| &it.id);
-        let away: HashSet<_> = leaving.chain(&self.inbox.sending).collect();
-        let found = found.map(|it| it.into_iter().filter(|it| !away.contains(&it.id)).collect());
+        let leaving: HashSet<_> = self.inbox.leaving.iter().flat_map(|it| &it.0).map(|it| &it.id).collect();
+        let (done, read) = (&self.inbox.done, &self.inbox.read);
+        let known = |of: &HashMap<String, Option<Time>>, it: &Notice| {
+            of.get(&it.id).is_some_and(|then| it.updated <= *then)
+        };
+        let found = found.map(|mut all| {
+            all.retain(|it| !leaving.contains(&it.id) && !known(done, it));
+            for it in &mut all {
+                it.unread &= !known(read, it);
+            }
+            all
+        });
         self.inbox.known = Some(found);
         self.settle_sift();
         self.count_unread();
@@ -156,11 +166,16 @@ impl App {
     }
 
     pub fn notices_changed(&mut self, ids: &[String], done: Result<(), Failure>) {
-        let gone = ids.iter().filter(|it| self.inbox.sending.remove(*it)).count();
         let failed = done.is_err();
         self.inbox.failed = done.err();
+        if failed {
+            for id in ids {
+                self.inbox.done.remove(id);
+                self.inbox.read.remove(id);
+            }
+        }
         // Those behind them come into sight now.
-        if failed || gone >= MOST {
+        if failed || ids.len() >= MOST {
             self.look_at_inbox();
         }
     }
@@ -169,19 +184,21 @@ impl App {
         self.inbox.known.as_mut()?.as_mut().ok()
     }
 
-    fn read_notice(&mut self, id: &str) {
+    pub fn read_notice(&mut self, id: &str) {
         let Some(notice) = self.notices_mut().and_then(|it| it.iter_mut().find(|it| it.id == id)) else {
             return;
         };
         if notice.unread {
             notice.unread = false;
+            let updated = notice.updated;
+            self.inbox.read.insert(id.to_owned(), updated);
             self.act_on_notices(vec![id.to_owned()], NoticeAct::Read);
             self.count_unread();
         }
     }
 
     /// Gone at once, but the forge only hears of it after a while, in which it can be brought back.
-    fn finish_notice(&mut self, id: &str) {
+    pub fn finish_notice(&mut self, id: &str) {
         self.finish_notices(|it| it.id == id);
     }
 
@@ -215,8 +232,8 @@ impl App {
 
     fn send_leaving(&mut self) {
         if let Some((notices, _)) = self.inbox.leaving.take() {
-            let ids: Vec<_> = notices.into_iter().map(|it| it.id).collect();
-            self.inbox.sending.extend(ids.iter().cloned());
+            let ids: Vec<_> = notices.iter().map(|it| it.id.clone()).collect();
+            self.inbox.done.extend(notices.into_iter().map(|it| (it.id, it.updated)));
             self.act_on_notices(ids, NoticeAct::Done);
         }
     }

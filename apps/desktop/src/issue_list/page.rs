@@ -152,7 +152,7 @@ fn group(app: &App, group: &Group, several: bool, wide: f32, look: &Look) -> El 
     scopes.sort();
     scopes.dedup();
     let shows = (scopes.len() > 1, several.then_some(keeper));
-    let lines = (!group.entries.is_empty()).then(|| rows::lines(&group.entries, shows, wide, look));
+    let lines = (!group.entries.is_empty()).then(|| rows::lines(app, &group.entries, shows, wide, look));
     let can_grow = group
         .more
         .iter()

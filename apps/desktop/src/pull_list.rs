@@ -471,7 +471,7 @@ impl App {
     }
 
     /// All that is known of the projects in sight, to filter by.
-    fn known_pulls(&self) -> impl Iterator<Item = &Pull> {
+    pub fn known_pulls(&self) -> impl Iterator<Item = &Pull> {
         let mut seen = HashSet::new();
         let answers = self.pull_places().filter_map(|it| self.pull_list.answers.get(&it)).flatten();
         let pulls = answers.filter_map(|it| it.found.as_ref()).flat_map(|it| &it.pulls);

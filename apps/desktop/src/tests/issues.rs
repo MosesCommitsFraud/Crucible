@@ -65,6 +65,37 @@ fn issues_stand_below_the_place_they_are_kept_at() {
 }
 
 #[test]
+fn an_issue_says_that_it_is_assigned_to_the_user() {
+    let texts = texts();
+    let yours = |window: &Window| {
+        let elements = window.rt.elements().into_iter();
+        elements.filter(|it| !it.exiting && it.path.ends_with("/yours")).count()
+    };
+    let mut window = shown("harbor-issues");
+    assert_eq!((yours(&window), window.shows(texts.assigned_to_you)), (2, true));
+    // Whose name it is is said by the program of the forge, or by a pull request.
+    window.rt.update(|app, _| app.forges.known = None);
+    window.settle();
+    assert_eq!(yours(&window), 0);
+    let mut narrow = Window::sized((640.0, 820.0), |app| *app = scene("harbor-issues"));
+    narrow.settle();
+    assert_eq!(yours(&narrow), 0, "the title goes before it");
+}
+
+#[test]
+fn a_list_that_loads_says_so_in_one_quiet_line() {
+    let texts = texts();
+    for (name, said) in
+        [("harbor-issues-loading", texts.loading_issues), ("harbor-pulls-loading", texts.loading_pulls)]
+    {
+        let window = shown(name);
+        let elements = window.rt.elements();
+        let line = elements.iter().find(|it| it.path.ends_with("/loading")).expect(name);
+        assert!(line.rect[3] == 32.0 && window.shows(said), "{name}");
+    }
+}
+
+#[test]
 fn filters_narrow_the_issues_before_the_forge_answers() {
     let mut window = shown("harbor-issues");
     let texts = texts();

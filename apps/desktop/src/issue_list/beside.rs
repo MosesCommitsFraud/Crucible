@@ -79,7 +79,7 @@ pub fn beside(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
         };
         let none = entries.is_empty().then(|| note(none, false, look));
         let stale = shown.stale.map(|it| note(&reason::said(it, texts), true, look));
-        let lines = row::lines(entries, (false, None), room - 12.0, look);
+        let lines = row::lines(app, entries, (false, None), room - 12.0, look);
         stale.into_iter().chain(none).chain([lines]).collect()
     };
     let states = STATES.map(|(state, glyph, name)| {

@@ -86,7 +86,8 @@ fn line(app: &App, key: LinkKey, item: &LinkedItem, room: f32, look: &Look) -> E
         }
         LinkedItem::Issue(issue) => {
             let keeper = app.keeper(project);
-            let shows = Shows { scope: true, keeper: keeper.as_ref(), room };
+            let assigned = app.own_names().is_assigned(issue);
+            let shows = Shows { scope: true, keeper: keeper.as_ref(), room, assigned };
             issue_list::row::line(app, &issue_list::Entry { project, issue }, shows, look)
         }
     };

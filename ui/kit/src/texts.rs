@@ -1892,6 +1892,7 @@ texts! {
     search_issues: "Issues suchen", "Search issues";
     refresh_issues: "Issues neu laden", "Refresh issues";
     loading_issues: "Issues werden geladen…", "Loading issues…";
+    assigned_to_you: "Dir zugewiesen", "Assigned to you";
     stale_issues: "{} Du siehst die Issues, die geladen wurden.", "{} Showing the issues that loaded.";
     load_more: "Mehr laden", "Load more";
     own_sessions: "Sitzungen", "Sessions";

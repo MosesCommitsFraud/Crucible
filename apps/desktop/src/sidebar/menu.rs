@@ -83,6 +83,14 @@ impl App {
         }
     }
 
+    /// Shows what was put off, from somewhere else than its heading.
+    pub fn show_snoozed(&mut self, tx: &mut Tx) {
+        (self.page, self.sidebar) = (None, true);
+        self.list.search = TextEdit::default();
+        self.list.snoozed = true;
+        tx.scroll_into_view_in("column", "snoozed");
+    }
+
     /// Opens a thread from somewhere else than its row. The list shows the row then, also where the user had
     /// folded it away, so that one sees where one is.
     pub fn go_to(&mut self, id: ThreadId) {

@@ -246,6 +246,7 @@ texts! {
     open_pulls: "Pull Requests öffnen", "Open pull requests";
     open_issues: "Issues öffnen", "Open issues";
     open_settled: "Erledigte Threads öffnen", "Open settled threads";
+    show_snoozed: "Zurückgestellte Threads zeigen", "Show snoozed threads";
     open_runs: "Workflows öffnen", "Open workflows";
     open_usage: "Nutzung öffnen", "Open usage";
     open_settings: "Einstellungen öffnen", "Open settings";

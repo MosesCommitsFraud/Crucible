@@ -8,7 +8,7 @@ use super::items::Item;
 use super::{places, ports, thread};
 use crate::actions::view::glyph;
 use crate::app::App;
-use crate::overview::{Grouping, Only};
+use crate::overview::{self, Grouping, Only, Shelf};
 use crate::picker::efforts_of;
 use crate::project::Listed;
 use crate::settings::Page;
@@ -138,6 +138,12 @@ fn pages(app: &App, texts: &Texts) -> Vec<Item> {
             app.show_issues();
             app.write_issue(tx);
         }));
+    }
+    if !overview::threads(app, Shelf::Snoozed).is_empty() {
+        let snoozed = Item::act("snoozed", &icons::CLOCK, texts.show_snoozed, |app, _, tx| {
+            app.show_snoozed(tx);
+        });
+        items.push(snoozed);
     }
     items.push(Item::act("settled", &icons::HISTORY, texts.open_settled, |app, _, _| app.show_settled()));
     if app.in_front().is_some() {

@@ -189,7 +189,7 @@ impl App {
     pub(crate) fn rename_environment(&mut self, home: Home, tx: &mut Tx) {
         let name = self.name_of(&home);
         self.environments.renaming = Some((home, TextEdit::new(name)));
-        tx.focus_when_shown(NAME, true);
+        tx.focus_when_shown(NAME, tx.focus_visible());
     }
 
     pub(crate) fn environment_renamed(&mut self) {

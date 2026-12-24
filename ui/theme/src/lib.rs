@@ -287,7 +287,7 @@ pub struct Theme {
     /// the frame and of the card.
     pub scene: Option<Scene>,
     pub side: Ground,
-    /// The bar of the projects at the very left, and what keeps a badge apart from its tile.
+    /// The bar of the projects at the very left, and its colour, where no picture is behind it.
     pub rail: Ground,
     pub rail_edge: Color,
     pub main: Ground,
@@ -528,7 +528,7 @@ impl Theme {
             dark,
             frame: t.sidebar,
             rail: scene.map_or(Ground::plain(rail), |it| it.rail),
-            rail_edge: if scene.is_some() { t.background } else { rail },
+            rail_edge: rail,
             side: scene.map_or(Ground::plain(t.sidebar), |it| it.side),
             main: scene.map_or(Ground::plain(t.background), |it| it.main),
             beside: scene.map_or(Ground::plain(t.background), |it| it.panel),

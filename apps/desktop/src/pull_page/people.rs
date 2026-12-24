@@ -159,7 +159,8 @@ fn reviewer(it: &Reviewer, look: &Look) -> El {
     // The mark is cut out of a disc, which is cut out of the ring.
     let mark = icon(said.mark(), 7.0).color(ground);
     let disc = row().size(10.0, 10.0).center().radius(5.0).fill(color).child(mark);
-    let badge = row().key("mark").absolute(8.0, 8.0).size(12.0, 12.0).center().radius(6.0).fill(ground);
+    let badge = row().key("mark").absolute(8.0, 8.0).size(12.0, 12.0).center();
+    let whole = row().key("whole").size(FACE, FACE).child(face(look, login, FACE)).child(ring);
     let words = format!("{login}: {}", if it.stale { said.stale(look) } else { said.words(look) });
     row()
         .key(format!("face-{login}"))
@@ -167,7 +168,6 @@ fn reviewer(it: &Reviewer, look: &Look) -> El {
         .role("img")
         .label(words.clone())
         .help(words)
-        .child(face(look, login, FACE))
-        .child(ring)
+        .child(whole.cutout_circle([14.0, 14.0], 5.5, 6.5))
         .child(badge.child(disc))
 }

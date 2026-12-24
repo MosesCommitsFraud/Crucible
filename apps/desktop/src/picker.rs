@@ -375,7 +375,7 @@ impl App {
         if let Some(picker) = &mut self.picker {
             picker.menu = extra;
             let chosen = &group.choices[group.chosen(&self.setup())];
-            tx.focus_when_shown(group.line_key(chosen.as_ref()), true);
+            tx.focus_when_shown(group.line_key(chosen.as_ref()), tx.focus_visible());
         }
     }
 

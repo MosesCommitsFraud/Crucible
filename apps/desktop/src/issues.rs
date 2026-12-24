@@ -323,7 +323,7 @@ impl App {
         (self.apart, self.wished) = (true, true);
         self.link_when_sent(first_line(&issue), project, LinkedItem::Issue(Box::new(issue)));
         self.rewrite(said);
-        tx.focus_when_shown("write", true);
+        tx.focus_when_shown("write", tx.focus_visible());
     }
 }
 

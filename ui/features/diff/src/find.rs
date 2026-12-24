@@ -39,7 +39,7 @@ impl Review {
     /// Shows the field to look for something, or goes back to it.
     pub fn find(&mut self, tx: &mut Tx) {
         self.finding.get_or_insert_default();
-        tx.focus_when_shown(FIELD, true);
+        tx.focus_when_shown(FIELD, tx.focus_visible());
     }
 
     /// As if the user had typed this.

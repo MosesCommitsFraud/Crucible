@@ -178,7 +178,7 @@ fn title(issue: &Issue, detail: Option<&IssueDetail>, look: &Look) -> El {
     let edit = detail.is_some_and(|it| it.can.rename).then(|| {
         words::pencil(look, look.texts.edit_title, move |app: &mut App, tx: &mut Tx| {
             app.issues.desk.write(Field::Title, &whole);
-            tx.focus_when_shown(words::TITLE, true);
+            tx.focus_when_shown(words::TITLE, tx.focus_visible());
         })
     });
     row()

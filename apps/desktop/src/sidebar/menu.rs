@@ -61,7 +61,7 @@ impl App {
         self.sidebar = true;
         self.unfold(id);
         self.list.renaming = Some((id, title));
-        tx.focus_when_shown(RENAME, true);
+        tx.focus_when_shown(RENAME, tx.focus_visible());
     }
 
     /// Opens up what hides the row of a thread: its project in the list, or the shelf it lies on.

@@ -27,7 +27,7 @@ impl Browser {
     /// Goes to the field that looks for words in all files.
     pub fn find_contents(&mut self, tx: &mut Tx) {
         (self.contents.on, self.habits.alone) = (true, false);
-        tx.focus_when_shown(NAMES, true);
+        tx.focus_when_shown(NAMES, tx.focus_visible());
     }
 
     /// As if the user had typed this.

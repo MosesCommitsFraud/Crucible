@@ -48,7 +48,7 @@ impl App {
         }
         let Some(thread) = self.thread() else { return };
         self.head.renaming = Some((thread.id, TextEdit::new(&thread.title)));
-        tx.focus_when_shown(TITLE, true);
+        tx.focus_when_shown(TITLE, tx.focus_visible());
     }
 
     /// The menu of a thread closes. It lies above everything, so it is what takes the second press of a double click

@@ -186,9 +186,12 @@ pub fn state(pull: &Pull, look: &Look) -> El {
     let mark = conflicts.then(|| {
         let said = texts.pull_conflicts.replacen("{}", &pull.base, 1);
         let mark = sign((&icons::ALERT_TRIANGLE, look.theme.t.destructive, &said), 12.0, "conflicts");
-        row().absolute(8.0, 8.0).radius(4.0).fill(look.theme.t.background).child(mark)
+        mark.absolute(8.0, 8.0)
     });
-    row().size(size::ICON, size::ICON).child(sign((glyph, color, said), size::ICON, "state")).children(mark)
+    let state = sign((glyph, color, said), size::ICON, "state");
+    // What is behind the list shows between the two, also a picture.
+    let state = if conflicts { state.cutout_circle([14.0, 14.5], 6.5, 7.5) } else { state };
+    row().size(size::ICON, size::ICON).child(state).children(mark)
 }
 
 /// What a line has to know of the list it is in.

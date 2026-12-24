@@ -105,7 +105,7 @@ impl App {
 
     pub fn toggle_folders(&mut self, tx: &mut Tx) {
         self.folders = !self.folders;
-        tx.focus_when_shown(folder_key(self.apart), true);
+        tx.focus_when_shown(folder_key(self.apart), tx.focus_visible());
     }
 }
 

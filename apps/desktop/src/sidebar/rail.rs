@@ -22,6 +22,10 @@ const LETTERS: f32 = 34.0;
 const SIGN: f32 = 15.0;
 const INSIDE: f32 = 3.5;
 const CUT: f32 = 9.5;
+/// Between two tiles, and between one and the line above the projects.
+const GAP: f32 = 8.0;
+/// What the list of projects keeps free at its ends, so that nothing of a tile is cut off there.
+const ENDS: f32 = 6.0;
 /// How strong the colour of letters is on a tile, at rest, under the pointer and when it is chosen.
 const TINT: [f32; 3] = [0.17, 0.27, 0.34];
 
@@ -54,7 +58,12 @@ pub fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Option<
     let add = tile(look, texts.add_project, false, Face::Plain, add.a11y_hidden(), None, None)
         .key("add-project")
         .on_press(|app: &mut App, tx: &mut Tx| app.add_project_from(tx));
-    let line = el().key("line").size(24.0, 1.0).fill(t.sidebar_border);
+    let line =
+        el().key("line").size(24.0, 1.0).fill(t.sidebar_foreground.alpha(t.sidebar_foreground.a * 0.18));
+    let head = look.bar.max(size::HEADER);
+    // The gap above it begins where the mark ends, as that has no tile one could see.
+    let free = (if lights > 0.0 { size::RAIL_TILE } else { head } - PICTURE) / 2.0;
+    let rule = row().key("rule").w_full().justify_center().mt(GAP - free).pb(GAP - ENDS).child(line);
     let active = match scoped.as_slice() {
         [one] => one.to_string(),
         _ => String::new(),
@@ -64,19 +73,17 @@ pub fn rail(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> Option<
         .grow(1.0)
         .h_full()
         .items_center()
-        .child(
-            row().key("head").w_full().h(look.bar.max(size::HEADER)).center().window_drag().children(above),
-        )
+        .child(row().key("head").w_full().h(head).center().window_drag().children(above))
         .children(below)
-        .child(row().key("rule").w_full().h(9.0).justify_center().child(line))
+        .child(rule)
         .child(
             col()
                 .key("projects")
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .py(6.0)
-                .gap(8.0)
+                .py(ENDS)
+                .gap(GAP)
                 .items_center()
                 .scroll(ScrollSpec::default())
                 .role("list")
@@ -247,20 +254,23 @@ fn light(cut: bool, look: &Look) -> El {
         let side = size::RAIL_TILE + 2.0 * by;
         el().absolute((size::RAIL - 1.0 - side) / 2.0, -by).size(side, side).radius(size::RAIL_RADIUS + by)
     };
-    // Its tail fades behind it, and the way it takes stays visible.
     let way = color.alpha(0.16);
-    let ring = around(WIDE + APART)
-        .key("ring")
-        .conic_gradient([0.5, 0.5], 0.0, [(0.0, way), (0.45, way), (0.97, color), (1.0, way)])
-        .looping(LoopSpec::conic_angle(1.8));
-    let ground = around(APART).key("ground").fill(look.theme.rail_edge);
-    let light = el()
-        .key("works")
-        .absolute(0.0, 0.0)
-        .size(size::RAIL - 1.0, size::RAIL_TILE)
-        .child(ring)
-        .child(ground)
-        .a11y_hidden();
+    let light = el().key("works").absolute(0.0, 0.0).size(size::RAIL - 1.0, size::RAIL_TILE).a11y_hidden();
+    let light = if look.theme.scene.is_some() {
+        // Nothing may lie below the tile there, or it would hide the picture. So the light is a piece of an edge.
+        let by = WIDE + APART;
+        let straight = size::RAIL_TILE - 2.0 * size::RAIL_RADIUS;
+        let whole = 4.0 * straight + std::f32::consts::TAU * (size::RAIL_RADIUS + by);
+        let runs = around(by).key("ring").border(WIDE, color).border_dash(whole * 0.3, whole * 0.7);
+        light.child(around(by).key("way").border(WIDE, way)).child(runs.looping(LoopSpec::dash_phase(1.8)))
+    } else {
+        // Its tail fades behind it, and the way it takes stays visible.
+        let ring = around(WIDE + APART)
+            .key("ring")
+            .conic_gradient([0.5, 0.5], 0.0, [(0.0, way), (0.45, way), (0.97, color), (1.0, way)])
+            .looping(LoopSpec::conic_angle(1.8));
+        light.child(ring).child(around(APART).key("ground").fill(look.theme.rail_edge))
+    };
     let corner = [(size::RAIL - 1.0 + size::RAIL_TILE) / 2.0 - INSIDE, INSIDE];
     if cut { light.cutout_circle(corner, CUT - 0.5, CUT + 0.5) } else { light }
 }

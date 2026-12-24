@@ -84,7 +84,7 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         let clear = Button::sign(&icons::X, look.texts.clear_thread_search).kind(Kind::GhostMuted);
         let clear = clear.size(Size::Xs).sign_size(12.0).build(look, |app: &mut App, tx: &mut Tx| {
             app.stop_search();
-            tx.focus(SEARCH, true);
+            tx.focus(SEARCH, tx.focus_visible());
         });
         search.child(clear.key("clear"))
     };

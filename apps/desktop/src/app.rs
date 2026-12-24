@@ -1983,8 +1983,8 @@ impl App {
             | Tab::Pull(..)
             | Tab::Issue(..)
             | Tab::Links => {}
-            Tab::Pulls => tx.focus_when_shown(PULLS_BESIDE, true),
-            Tab::Issues => tx.focus_when_shown(ISSUES_BESIDE, true),
+            Tab::Pulls => tx.focus_when_shown(PULLS_BESIDE, tx.focus_visible()),
+            Tab::Issues => tx.focus_when_shown(ISSUES_BESIDE, tx.focus_visible()),
             Tab::Terminal(_) => self.find_in_terminal(tx),
         }
     }

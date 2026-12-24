@@ -195,9 +195,8 @@ fn face(provider: Option<&str>, at: At, look: &Look) -> El {
         At::Failed => t.destructive,
         At::Stopped => t.muted_foreground.alpha(t.muted_foreground.a * 0.6),
     };
-    let dot = row().key("dot").absolute(14.0, 14.0).size(12.0, 12.0).center().radius(6.0).fill(t.background);
-    let dot = dot.child(el().size(8.0, 8.0).radius(4.0).fill(ink));
-    row()
+    let dot = el().key("dot").absolute(16.0, 16.0).size(8.0, 8.0).radius(4.0).fill(ink);
+    let face = row()
         .key("face")
         .size(24.0, 24.0)
         .center()
@@ -205,8 +204,8 @@ fn face(provider: Option<&str>, at: At, look: &Look) -> El {
         .fill(t.muted)
         .border(1.0, t.border.alpha(t.border.a * 0.7))
         .child(sign)
-        .child(dot)
-        .a11y_hidden()
+        .cutout_circle([20.0, 20.0], 5.5, 6.5);
+    el().key("who").size(24.0, 24.0).child(face).child(dot).a11y_hidden()
 }
 
 /// How it stands and how long it took.

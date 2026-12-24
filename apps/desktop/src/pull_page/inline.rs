@@ -52,9 +52,12 @@ fn faces(settled: &[&Discussion], shown: bool, look: &Look) -> El {
             authors.push(who(&said.author));
         }
     }
+    let last = authors.len().min(FACES).saturating_sub(1);
     let faces = authors.into_iter().take(FACES).enumerate().map(|(at, login)| {
-        let face = row().size(16.0, 16.0).center().radius(8.0).fill(look.theme.t.background);
-        face.key(login.to_owned()).ml(if at == 0 { 0.0 } else { -4.0 }).child(self::face(look, login, 14.0))
+        let face = row().size(16.0, 16.0).center().child(self::face(look, login, 14.0));
+        // The next one lies over it, with some room around.
+        let face = if at < last { face.cutout_circle([20.0, 8.0], 7.5, 8.5) } else { face };
+        face.key(login.to_owned()).ml(if at == 0 { 0.0 } else { -4.0 })
     });
     let parts: Vec<String> = settled.iter().map(|it| part(&it.id)).collect();
     let said = (look.texts.settled_talks)(settled.len());

@@ -111,14 +111,17 @@ fn place(app: &App, project: &Project, chosen: bool, signs: Signs, look: &Look) 
     if let Some(machine) = app.place_of(Thing::Project(id)).filter(|_| app.places_of(id).len() == 1) {
         label = format!("{label} · {machine}");
     }
-    // Its own picture lies on the tile, its letters take the whole of it.
+    // Its own picture lies on the tile unless it can be one, and its letters take the whole of it.
     let (face, sign) = match emblem::letters_of(app, project, look) {
         Some((letters, color)) => {
             // On its own colour as strong as that the letters would be hard to read.
             let ink = if chosen { look.theme.t.sidebar_foreground } else { color };
             (Face::Tinted(color), emblem::written(letters, ink, LETTERS))
         }
-        None => (Face::Plain, emblem(app, project, look, PICTURE)),
+        None => match emblem::tile(app, project) {
+            Some(tile) => (Face::Filled, tile),
+            None => (Face::Plain, emblem(app, project, look, PICTURE)),
+        },
     };
     let badge = state.map(|(sign, _, color)| badge(sign, color));
     let around = signs.works.then(|| light(badge.is_some(), look));
@@ -134,6 +137,8 @@ enum Face {
     /// Nothing. The sign is enough.
     Bare,
     Plain,
+    /// Nothing either, as the picture takes the whole tile.
+    Filled,
     /// The colour of a project that has only letters.
     Tinted(Color),
 }
@@ -161,6 +166,14 @@ fn tile(
     let face = row().key("tile-face").size(side, side).center().radius(size::RAIL_RADIUS).child(sign);
     let face = match (chosen, below) {
         (_, Face::Bare) => face,
+        // It answers the mouse with a shine, and its edge keeps it apart from a bar of the same colour.
+        (_, Face::Filled) => {
+            let shine = el().key("shine").absolute(0.0, 0.0).size(side, side).radius(size::RAIL_RADIUS);
+            let shine = shine.border(1.0, t.foreground.alpha(if chosen { 0.28 } else { 0.12 })).a11y_hidden();
+            let shine = shine.fill(t.foreground.alpha(0.0)).group_fill(t.foreground.alpha(0.08));
+            let face = face.child(shine);
+            if chosen { lifted(face) } else { face }
+        }
         (true, Face::Plain) => lifted(raised(look, face).fill(t.row_active)),
         (true, Face::Tinted(tint)) => lifted(face.fill(tint.alpha(TINT[2])).border(1.0, tint.alpha(TINT[2]))),
         (false, Face::Plain) => face.fill(t.row_hover).group_fill(t.row_active),

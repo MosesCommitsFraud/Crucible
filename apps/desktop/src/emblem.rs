@@ -14,6 +14,8 @@ use crate::agents::coloring::color;
 use crate::app::App;
 use crate::others::Thing;
 
+mod tile;
+
 /// Says which one it is, where the others would be wrong.
 const OWN: [&str; 2] = [".crucible/icon.svg", ".crucible/icon.png"];
 const NAMES: [&str; 11] = [
@@ -62,21 +64,41 @@ const META: u32 = 0x0081fb;
 /// How much of a project's colour lies behind its letters.
 pub const TINT: f32 = 0.17;
 
-/// The folder of a project and the icon in it.
-type Found = (String, Option<PathBuf>);
+/// An icon that was found.
+struct Found {
+    /// The folder of its project, or the file itself.
+    key: String,
+    path: PathBuf,
+    tile: Option<Vec<u8>>,
+}
+
+impl Found {
+    fn read(key: String, path: PathBuf) -> Self {
+        Self { key, tile: tile::read(&path), path }
+    }
+}
 
 /// The icons of the projects. Each is looked for once, away from the window's thread.
 pub struct Emblems {
     start: Option<(ImageCache, Waker)>,
     asked: RefCell<HashSet<String>>,
     images: HashMap<String, Image>,
+    /// Those that have a box, as a whole tile.
+    tiles: HashMap<String, Image>,
     found: (Sender<Found>, Receiver<Found>),
     ready: usize,
 }
 
 impl Default for Emblems {
     fn default() -> Self {
-        Self { start: None, asked: RefCell::default(), images: HashMap::new(), found: channel(), ready: 0 }
+        Self {
+            start: None,
+            asked: RefCell::default(),
+            images: HashMap::new(),
+            tiles: HashMap::new(),
+            found: channel(),
+            ready: 0,
+        }
     }
 }
 
@@ -88,13 +110,7 @@ impl Emblems {
     /// A picture runs nothing, so that this does not wait until the user trusts the project.
     fn get(&self, project: &Project) -> Option<&Image> {
         let (_, waker) = self.start.as_ref()?;
-        // A file that the user chose is another picture than what is found in the folder.
-        let chosen = match &project.icon {
-            Some(ProjectIcon::File { path }) => Some(Path::new(&project.root).join(path)),
-            _ => None,
-        };
-        let key =
-            chosen.as_ref().map_or_else(|| project.root.clone(), |it| it.to_string_lossy().into_owned());
+        let (key, chosen) = place(project);
         if self.asked.borrow_mut().insert(key.clone()) {
             let (key, root) = (key.clone(), project.root.clone());
             let (found, waker) = (self.found.0.clone(), waker.clone());
@@ -104,12 +120,16 @@ impl Emblems {
                     None => find(Path::new(&root)),
                 };
                 if let Some(path) = path {
-                    let _ = found.send((key, Some(path)));
+                    let _ = found.send(Found::read(key, path));
                     waker();
                 }
             });
         }
         self.images.get(&key).filter(|it| it.is_ready() && it.error().is_none())
+    }
+
+    fn tile(&self, project: &Project) -> Option<&Image> {
+        self.tiles.get(&place(project).0).filter(|it| it.is_ready())
     }
 
     /// Pictures of a project, wherever they are in it.
@@ -124,7 +144,7 @@ impl Emblems {
         let (found, waker) = (self.found.0.clone(), waker.clone());
         std::thread::spawn(move || {
             for path in new.into_iter().filter(|it| it.metadata().is_ok_and(|it| is_small(&it))) {
-                let _ = found.send((path.to_string_lossy().into_owned(), Some(path)));
+                let _ = found.send(Found::read(path.to_string_lossy().into_owned(), path));
             }
             waker();
         });
@@ -137,20 +157,42 @@ impl Emblems {
     /// Whether there is one more to show.
     pub fn arrived(&mut self) -> bool {
         if let Some((cache, _)) = &self.start {
-            for (root, path) in self.found.1.try_iter() {
-                if let Some(path) = path {
-                    self.images.insert(root, cache.file_scaled(&path, KEPT, 1.0));
+            for it in self.found.1.try_iter() {
+                self.images.insert(it.key.clone(), cache.file_scaled(&it.path, KEPT, 1.0));
+                if let Some(tile) = it.tile {
+                    let side = tile::TILE as u32;
+                    self.tiles.insert(it.key, cache.rgba(side, side, tile));
                 }
             }
         }
-        let ready = self.images.values().filter(|it| it.is_ready()).count();
+        let ready = self.images.values().chain(self.tiles.values()).filter(|it| it.is_ready()).count();
         std::mem::replace(&mut self.ready, ready) != ready
     }
 
     /// For the made up projects of the demos, as if it had been found.
     #[cfg(debug_assertions)]
     pub fn show(&mut self, root: &str, path: Option<PathBuf>) {
-        let _ = self.found.0.send((root.to_owned(), path));
+        use std::collections::BTreeMap;
+        use std::sync::{Mutex, PoisonError};
+        // Many scenes show the same one, and reading it takes longer than all else in a scene.
+        static READ: Mutex<BTreeMap<PathBuf, Option<Vec<u8>>>> = Mutex::new(BTreeMap::new());
+        if let Some(path) = path {
+            let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
+            let tile = read.entry(path.clone()).or_insert_with(|| tile::read(&path)).clone();
+            let _ = self.found.0.send(Found { key: root.to_owned(), path, tile });
+        }
+    }
+}
+
+/// What the icon of a project is kept as, and the file if the user chose one. That is another picture than what is
+/// found in the folder.
+fn place(project: &Project) -> (String, Option<PathBuf>) {
+    match &project.icon {
+        Some(ProjectIcon::File { path }) => {
+            let path = Path::new(&project.root).join(path);
+            (path.to_string_lossy().into_owned(), Some(path))
+        }
+        _ => (project.root.clone(), None),
     }
 }
 
@@ -231,7 +273,6 @@ fn folders(folder: &Path) -> Vec<PathBuf> {
     entries(folder).into_iter().filter(|it| it.is_dir()).collect()
 }
 
-/// Square, `side` points wide. Its project is named next to it.
 /// Whose picture a project has. Without one of its own it has that of another one of the same repository.
 fn pictured<'a>(app: &'a App, project: &'a Project) -> &'a Project {
     let picture = |it: &Project| match it.icon {
@@ -260,6 +301,7 @@ pub fn letters_of(app: &App, project: &Project, look: &Look) -> Option<(String, 
     }
 }
 
+/// Square, `side` points wide. Its project is named next to it.
 pub fn emblem(app: &App, project: &Project, look: &Look, side: f32) -> El {
     let place = row().key("emblem").size(side, side).center().a11y_hidden();
     let project = pictured(app, project);
@@ -284,6 +326,16 @@ pub fn emblem(app: &App, project: &Project, look: &Look, side: f32) -> El {
     }
     let color = look.theme.named(&project.name);
     lettered(letters(&project.name), color, side).key("emblem")
+}
+
+/// The icon of a project as a whole tile, if it has a box that can be one.
+pub fn tile(app: &App, project: &Project) -> Option<El> {
+    let project = pictured(app, project);
+    let own = matches!(project.icon, Some(ProjectIcon::File { .. }) | None);
+    let here = own && app.others.homes.of(Thing::Project(project.id)).is_none();
+    let image = app.emblems.tile(project).filter(|_| here)?;
+    let tile = el().key("emblem").size(size::RAIL_TILE, size::RAIL_TILE).a11y_hidden();
+    Some(tile.clip_rounded(size::RAIL_RADIUS).pixels_fit(image.pixels(), SurfaceFit::Fit))
 }
 
 /// Letters on a square of their colour, `side` points wide.

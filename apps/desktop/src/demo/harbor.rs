@@ -33,6 +33,28 @@ pub const SCENES: &[Scene] = &[
         show(app, "Sync offline edits on reconnect");
         app.go_in_rail(app.project());
     }),
+    ("harbor-rail-icons", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.go_in_rail(app.project());
+        let icons = [
+            r##"<rect width="64" height="64" rx="14" fill="#f3f2ec"/><circle cx="25" cy="32" r="13" fill="#2455e6"/>
+                <circle cx="39" cy="32" r="13" fill="#2fd5c0" fill-opacity=".85"/>"##,
+            r##"<linearGradient id="a" x2="0" y2="1"><stop stop-color="#3a3f4a"/><stop offset="1" stop-color="#0c0d11"/>
+                </linearGradient><rect x="1" y="1" width="62" height="62" rx="14" fill="url(#a)" stroke="#8a8f99"/>
+                <rect x="13" y="28" width="38" height="22" rx="5" fill="#eceef2"/>
+                <rect x="19" y="17" width="26" height="8" rx="3" fill="#9aa0ac"/>"##,
+            r##"<linearGradient id="a" x2="0" y2="1"><stop stop-color="#ff8a5c"/><stop offset="1" stop-color="#d13a00"/>
+                </linearGradient><rect width="64" height="64" fill="url(#a)"/><path d="M8 0v64M24 0v64M40 0v64M56 0v64
+                M0 8h64M0 24h64M0 40h64M0 56h64" stroke="#ffc49a" stroke-opacity=".5"/>
+                <path d="M17 12h30v40H17z M26 22v20h12V22z" fill="#fff" fill-rule="evenodd"/>"##,
+            r##"<path d="M32 6 58 54H6z" fill="#8b5cf6"/>"##,
+        ];
+        let roots: Vec<_> = app.state.projects.values().map(|it| it.root.clone()).collect();
+        for (at, (root, icon)) in roots.iter().zip(icons).enumerate() {
+            let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">{icon}</svg>"#);
+            app.emblems.show(root, Some(super::previews::kept(&format!("icon-{at}.svg"), svg.as_bytes())));
+        }
+    }),
     ("harbor-rail-alone", |app| {
         show(app, "Sync offline edits on reconnect");
         app.go_in_rail(app.project());

@@ -89,7 +89,7 @@ fn step(window: &mut Window, number: u64, step: Step) {
 
 /// Presses the button and speaks. Gives the number under which the text is awaited.
 fn speak_up(window: &mut Window, fake: &Fake) -> u64 {
-    window.click("/controls/voice");
+    window.click("/trail/voice");
     let asked = fake.asked().pop().unwrap();
     let number = asked.split(' ').nth(1).unwrap().parse().unwrap();
     assert!(asked.starts_with("record "), "{asked}");
@@ -120,7 +120,7 @@ fn what_is_said_stands_where_the_caret_is() {
     });
     let number = speak_up(&mut window, &fake);
     assert!(window.shows("0:00"));
-    window.click("/controls/voice");
+    window.click("/trail/voice");
     assert!(window.shows(texts().voice_transcribing));
     let number = hand_over(&mut window, &fake, number);
     // Writing goes on meanwhile.
@@ -139,7 +139,7 @@ fn loaded(part: &str) -> String {
 fn the_first_press_downloads_and_a_second_one_records() {
     let (mut window, fake) = begin("harbor");
     fake.missing.store(true, Ordering::Relaxed);
-    window.click("/controls/voice");
+    window.click("/trail/voice");
     window.settle();
     assert_eq!(fake.asked(), ["download 1"]);
     // At once it says what is loaded, and how much.
@@ -151,7 +151,7 @@ fn the_first_press_downloads_and_a_second_one_records() {
     assert_eq!(fake.asked(), ["cancel"]);
     assert!(!window.shows(texts().voice_loading));
 
-    window.click("/controls/voice");
+    window.click("/trail/voice");
     // What is left of the first one does not count.
     step(&mut window, 1, Step::Came { done: 1, total: 2 });
     step(&mut window, 3, Step::NotInstalled(Hitch::Space(1_300_000_000)));
@@ -177,7 +177,7 @@ fn escape_discards_and_only_that() {
     assert_eq!(window.rt.state.voice.stage, Stage::Idle);
 
     let number = speak_up(&mut window, &fake);
-    window.click("/controls/voice");
+    window.click("/trail/voice");
     let number = hand_over(&mut window, &fake, number);
     window.press(Key::Escape);
     assert_eq!(fake.asked(), [format!("leave {number}")]);
@@ -217,7 +217,7 @@ fn it_belongs_to_the_draft_it_was_begun_in() {
     window.rt.update(move |app, _| app.open(other));
     window.settle();
     assert!(window.shows(&texts().voice_for.replacen("{}", &title, 1)));
-    window.click("/controls/voice");
+    window.click("/trail/voice");
     let number = hand_over(&mut window, &fake, number);
     step(&mut window, number, Step::Heard("For the first".into()));
     assert_eq!(written(&window), "");
@@ -236,7 +236,7 @@ fn a_new_thread_keeps_its_row_while_something_is_said_for_it() {
     assert_eq!(window.rt.state.listed_unsent().len(), 1);
     // Nothing without words is kept for the next window.
     assert!(window.rt.state.kept_unsent().is_empty());
-    window.click("/controls/voice");
+    window.click("/trail/voice");
     let number = hand_over(&mut window, &fake, number);
     step(&mut window, number, Step::Heard("A new idea".into()));
     assert_eq!(window.rt.state.kept_unsent()[0].text, "A new idea");
@@ -255,7 +255,7 @@ fn a_new_thread_keeps_its_row_while_something_is_said_for_it() {
 fn a_recording_that_failed_is_tried_again_and_a_microphone_too() {
     let (mut window, fake) = begin("harbor");
     let number = speak_up(&mut window, &fake);
-    window.click("/controls/voice");
+    window.click("/trail/voice");
     let number = hand_over(&mut window, &fake, number);
     step(&mut window, number, Step::NotHeard(Failure::Text));
     assert_eq!(window.rt.state.voice.stage, Stage::Failed(Failure::Text));
@@ -266,7 +266,7 @@ fn a_recording_that_failed_is_tried_again_and_a_microphone_too() {
     step(&mut window, number, Step::Heard("Again".into()));
     assert_eq!(written(&window), "Again");
 
-    window.click("/controls/voice");
+    window.click("/trail/voice");
     let number = fake.asked()[0].split(' ').nth(1).unwrap().parse().unwrap();
     step(&mut window, number, Step::Silent(Trouble::Blocked));
     assert!(window.shows(texts().voice_blocked) && window.shows(texts().voice_blocked_why));
@@ -292,14 +292,14 @@ fn the_page_sets_what_is_used() {
     assert_eq!(fake.asked(), ["remove"]);
     window.rt.update(|app, _| app.close_settings());
     window.settle();
-    window.click("/controls/voice");
+    window.click("/trail/voice");
     assert_eq!(fake.asked().pop().unwrap().split(' ').next_back(), Some("Two"));
 
     // Turned off, it lets go of everything and there is no button.
     window.rt.update(|app, _| app.turn_voice(false));
     window.settle();
     assert_eq!(fake.asked(), ["discard"]);
-    assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/controls/voice")));
+    assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/trail/voice")));
     assert!(!window.rt.state.can_dictate());
     assert!(Wanted::default().on);
 }
@@ -328,7 +328,7 @@ fn that_somebody_dictates_is_always_said() {
         assert!(window.shows("0:17"), "{name}");
         let first = window.rt.elements().iter().any(|it| it.path.ends_with("/face/voice"));
         assert_eq!(first, name == "voice-recording-working");
-        window.click("/controls/voice");
+        window.click("/trail/voice");
         window.settle();
         assert!(window.shows(texts().voice_transcribing), "{name}");
     }

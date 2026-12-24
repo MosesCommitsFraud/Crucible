@@ -36,7 +36,10 @@ pub fn composer(app: &App, look: &Look, (width, high): (f32, f32), layer: &mut V
     let asks = app.question().is_some();
     let side = crate::info::side(app);
     let wide = (width - 2.0 * side).min(look.chat);
-    let trail = if asks { answers(app, look) } else { controls(app, look) };
+    // Answers are not dictated, but what goes on can be stopped from there as well.
+    let voice = voice::button(app, look).filter(|_| if asks { app.voice.busy() } else { !app.held() });
+    let trail = row().key("trail").gap(GAP).center_y().children(voice);
+    let trail = trail.child(if asks { answers(app, look) } else { controls(app, look) });
     let chips = row().key("chips").w(0.0).grow(1.0).h(size::SEND).scroll_x().scroll_edge_fade(20.0).child(
         row()
             .key("row")
@@ -106,8 +109,7 @@ fn trail_width(app: &App, look: &Look) -> f32 {
         Some((_, at, all)) => {
             let before = if at > 0 { size::STEP + 6.0 } else { 0.0 };
             let stop = if app.chat.working() { size::STEP + 6.0 } else { 0.0 };
-            // It can be stopped from here as well.
-            let voice = if app.voice.busy() { voice::wide(app) + 6.0 } else { 0.0 };
+            let voice = if app.voice.busy() { voice::wide(app) + GAP } else { 0.0 };
             words(next_says(look.texts, at, all.len())) + 24.0 + before + stop + voice
         }
         None => size::SEND + compact::wide(app, look) + voice::wide(app) + GAP,
@@ -228,7 +230,7 @@ fn controls(app: &App, look: &Look) -> El {
         let sign = crucible_kit::working(look, look.theme.t.muted_foreground);
         return row().key("controls").center_y().child(round(texts.held, size::SEND, None, sign).key("send"));
     }
-    let place = row().key("controls").gap(GAP).center_y().children(voice::button(app, look));
+    let place = row().key("controls").center_y();
     let can = app.can_send() || app.can_hold() || app.sends_spoken();
     if app.open.is_some_and(|it| app.changing(it).is_some()) {
         let says = (texts.update_queued, &icons::CHECK);
@@ -264,8 +266,7 @@ fn controls(app: &App, look: &Look) -> El {
     match compact::toggle(app, look) {
         Some(first) => {
             let ground = look.theme.t.foreground.alpha(0.07);
-            let group = row().key("both").center_y().radius(ROUND).fill(ground);
-            place.child(group.child(first).child(send))
+            place.radius(ROUND).fill(ground).child(first).child(send)
         }
         None => place.child(send),
     }
@@ -329,8 +330,7 @@ fn answers(app: &App, look: &Look) -> El {
         next.disabled(true).cursor(Cursor::Default).opacity(0.64)
     };
     let stop = app.chat.working().then(|| stop(look, size::STEP, |app: &mut App| app.stop()));
-    let voice = voice::button(app, look).filter(|_| app.voice.busy());
-    row().key("controls").gap(6.0).center_y().children(voice).children(before).child(next).children(stop)
+    row().key("controls").gap(6.0).center_y().children(before).child(next).children(stop)
 }
 
 pub fn stop(look: &Look, side: f32, act: impl Fn(&mut App) + 'static) -> El {

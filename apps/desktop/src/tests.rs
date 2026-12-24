@@ -2117,23 +2117,23 @@ fn a_thread_has_one_state() {
     let status = |title| overview::status(&app, titled(&app, title));
     assert_eq!(status("Check the logger"), Status::Permission);
     assert_eq!(status("Contact form"), Status::Failed);
-    assert!(matches!(status("Startseite"), Status::Working(_)));
-    assert!(matches!(status("Abhängigkeiten"), Status::Idle(_)));
+    assert!(matches!(status("Adapt"), Status::Working(_)));
+    assert!(matches!(status("Update"), Status::Idle(_)));
     // What asks for the user, what works on its own, and the rest, all without what is pinned.
     let [_, (_, waiting), (_, working), (_, idle)] = overview::sections(&app);
     let titles = |it: Vec<&Thread>| {
         it.into_iter().map(|it| it.title.split(' ').next().unwrap().to_owned()).collect::<Vec<_>>()
     };
     // The last one has news.
-    assert_eq!(titles(waiting), ["Contact form", "Sidebar"]);
-    assert_eq!(titles(working), ["Startseite"]);
-    assert_eq!(titles(idle), ["Abhängigkeiten"]);
+    assert_eq!(titles(waiting), ["Contact", "Sidebar"]);
+    assert_eq!(titles(working), ["Adapt"]);
+    assert_eq!(titles(idle), ["Update"]);
 }
 
 #[test]
 fn a_snoozed_thread_comes_back_in_time_or_when_it_works() {
     let mut app = scene("new");
-    let id = titled(&app, "Schriften").id;
+    let id = titled(&app, "Serve").id;
     let shelf = |app: &App| overview::shelf(app, &app.state.threads[&id]);
     assert!(shelf(&app) == Shelf::Snoozed);
     let now = app.now;
@@ -2987,7 +2987,7 @@ fn the_palette_opens_threads_and_runs_actions() {
     window.command('k');
     window.rt.settle_all();
     window.frame();
-    window.press(Key::Text("kontakt".into()));
+    window.press(Key::Text("contact".into()));
     window.press(Key::Enter);
     assert!(window.rt.state.palette.is_none());
     assert_eq!(window.rt.state.open, Some(wanted));
@@ -3028,7 +3028,7 @@ fn the_palette_does_what_belongs_to_the_thread() {
         window.settle();
         let app = &window.rt.state;
         let happened = match done {
-            "copied" => clipboard.text().is_some_and(|it| it.starts_with("Behoben.")),
+            "copied" => clipboard.text().is_some_and(|it| it.starts_with("Fixed.")),
             "renaming" => app.list.renaming.as_ref().map(|it| it.0) == app.open,
             _ => app.picker.is_some(),
         };
@@ -3957,7 +3957,7 @@ fn older_turns_open_to_show_what_was_done() {
             app.settings.language = language;
         });
         let turn = window.rt.state.chat.items()[0].turn;
-        assert!(window.shows("Behoben.") && !window.shows("cargo clippy"));
+        assert!(window.shows("Fixed.") && !window.shows("cargo clippy"));
         window.click(&format!("/worked-{turn}/#0/line"));
         window.settle();
         // First what was done in a sentence, then each step, then all of it.

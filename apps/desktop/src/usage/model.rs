@@ -102,7 +102,7 @@ pub fn dialog(app: &App, used: &[Used], slots: &Slots, measure: Measure, look: &
                 .child(text(about).font(font::UI).color(t.muted_foreground)),
         )
         .child(row().key("stats").w_full().gap(24.0).children(stats))
-        .child(chart::chart(app, "model-chart", &own, &[provider.as_str()], slots, measure, look))
+        .child(chart::chart(app, "model-chart", &own, &[provider.as_str()], slots, measure, look, layer))
         .child(row().key("types").w_full().gap(40.0).items_start().children(types))
         .children(speeds)
         .children(without);

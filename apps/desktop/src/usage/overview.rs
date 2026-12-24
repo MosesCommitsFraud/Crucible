@@ -149,10 +149,10 @@ pub fn stats(app: &App, used: &[Used], look: &Look) -> El {
 }
 
 /// The curves of the agents, over the hours or days of the period.
-pub fn curves(app: &App, used: &[Used], slots: &Slots, look: &Look) -> El {
+pub fn curves(app: &App, used: &[Used], slots: &Slots, look: &Look, layer: &mut Vec<El>) -> El {
     let active = active(used);
     let providers: Vec<_> = active.iter().map(|it| it.0.as_str()).collect();
-    chart::chart(app, "chart", used, &providers, slots, app.spending.shown.measure, look)
+    chart::chart(app, "chart", used, &providers, slots, app.spending.shown.measure, look, layer)
 }
 
 /// A line for each agent with its part of the whole, and one for all of them. Each opens what it is made of.
@@ -274,7 +274,25 @@ fn quiet(look: &Look, words: &str) -> El {
 }
 
 /// A part of a bar: how much, what it is, and how strong its ink is.
-type Part = (f64, &'static str, u8);
+pub type Part = (f64, &'static str, u8);
+
+/// How strong the ink of what went in is.
+const INPUT: u8 = 60;
+const READ: u8 = 30;
+const WRITE: u8 = 72;
+
+/// How many tokens of each kind there were.
+pub fn token_kinds(sum: &Sum, texts: &Texts) -> [Part; 5] {
+    let thinking = sum.thinking.min(sum.output);
+    let said = if thinking > 0 { texts.tokens_other_output } else { texts.tokens_output };
+    [
+        (sum.input as f64, texts.tokens_input, INPUT),
+        (sum.cache_read as f64, texts.tokens_cache_read, READ),
+        (sum.cache_write as f64, texts.tokens_cache_write, WRITE),
+        (thinking as f64, texts.tokens_thinking, 44),
+        ((sum.output - thinking) as f64, said, 100),
+    ]
+}
 
 /// One bar with a part for each kind of token. Nothing where nothing was used.
 pub fn kinds_of(sum: &Sum, measure: Measure, look: &Look) -> Option<El> {
@@ -282,28 +300,20 @@ pub fn kinds_of(sum: &Sum, measure: Measure, look: &Look) -> Option<El> {
     let kinds = &sum.kinds;
     // Less than half a cent is not worth a part of its own.
     let other = if sum.unsplit >= 0.005 { sum.unsplit } else { 0.0 };
-    let input = |amount: f64| (amount, texts.tokens_input, 60);
-    let read = |amount: f64| (amount, texts.tokens_cache_read, 30);
-    let write = |amount: f64| (amount, texts.tokens_cache_write, 72);
     let (title, amounts) = match measure {
         Measure::Cost => {
             let output = (kinds.output, texts.tokens_output, 100);
             let other = (other, texts.other_costs, 44);
-            let all = [input(kinds.input), read(kinds.cache_read), write(kinds.cache_write), output, other];
+            let all = [
+                (kinds.input, texts.tokens_input, INPUT),
+                (kinds.cache_read, texts.tokens_cache_read, READ),
+                (kinds.cache_write, texts.tokens_cache_write, WRITE),
+                output,
+                other,
+            ];
             (texts.cost_by_type, all)
         }
-        Measure::Tokens => {
-            let thinking = sum.thinking.min(sum.output);
-            let said = if thinking > 0 { texts.tokens_other_output } else { texts.tokens_output };
-            let all = [
-                input(sum.input as f64),
-                read(sum.cache_read as f64),
-                write(sum.cache_write as f64),
-                (thinking as f64, texts.tokens_thinking, 44),
-                ((sum.output - thinking) as f64, said, 100),
-            ];
-            (texts.tokens_by_type, all)
-        }
+        Measure::Tokens => (texts.tokens_by_type, token_kinds(sum, texts)),
     };
     bar("kinds", quiet(look, title), &amounts, measure, look)
 }

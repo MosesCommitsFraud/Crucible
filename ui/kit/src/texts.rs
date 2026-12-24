@@ -3266,6 +3266,7 @@ texts! {
     naming_words_hint: "alex/ gefolgt von der Nummer des Issues und einer kurzen Beschreibung.", "Use alex/ followed by the issue ID and a short description.";
     options_most: "Bis zu {} Optionen", "Up to {} options";
     limits_left: "übrig", "left";
+    also_show: "Auch zeigen", "Also show";
     limits_used: "verbraucht", "used";
     limits_used_title: "Verbraucht", "Used";
     limit_used: "{} verbraucht", "{} used";

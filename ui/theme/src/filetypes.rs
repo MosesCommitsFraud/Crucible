@@ -18,25 +18,27 @@ impl FileIcon {
     pub fn color(&self, dark: bool) -> Color {
         Color::srgb(if dark { self.dark } else { self.light })
     }
+}
 
-    /// The shape in its colour as a picture, for places that draw a sign in the colour of the words beside it.
-    pub fn picture(&self, dark: bool) -> Option<Pixels> {
-        /// Enough for a sign as high as text, also where a point is two pixels.
-        const SIDE: u32 = 28;
-        thread_local! {
-            static KNOWN: RefCell<HashMap<(&'static str, bool), Option<Pixels>>> = RefCell::default();
-        }
-        let draw = || {
-            let ink = format!("#{:06x}", if dark { self.dark } else { self.light });
-            let (view, body) = (self.icon.view, self.icon.body.replace("currentColor", &ink));
-            let whole = format!(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {view} {view}">{body}</svg>"#
-            );
-            let (wide, high, drawn) = rune::image::svg_rgba(whole.as_bytes(), SIDE).ok()?;
-            Some(Pixels::from_rgba(wide, high, drawn))
-        };
-        KNOWN.with_borrow_mut(|known| known.entry((self.icon.name, dark)).or_insert_with(draw).clone())
+/// A sign as a picture, for places that would draw it in the colour of the words beside it.
+pub fn sign_picture(sign: &'static Icon, ink: Color) -> Option<Pixels> {
+    /// Enough for a sign as high as text, also where a point is two pixels.
+    const SIDE: u32 = 28;
+    thread_local! {
+        static KNOWN: RefCell<HashMap<(&'static str, String), Option<Pixels>>> = RefCell::default();
     }
+    let said = ink.hex();
+    let draw = || {
+        let (view, body) = (sign.view, sign.body.replace("currentColor", &ink.alpha(1.0).hex()));
+        let whole =
+            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {view} {view}">{body}</svg>"#);
+        let (wide, high, mut drawn) = rune::image::svg_rgba(whole.as_bytes(), SIDE).ok()?;
+        for alpha in drawn.iter_mut().skip(3).step_by(4) {
+            *alpha = (f32::from(*alpha) * ink.a).round() as u8;
+        }
+        Some(Pixels::from_rgba(wide, high, drawn))
+    };
+    KNOWN.with_borrow_mut(|known| known.entry((sign.name, said)).or_insert_with(draw).clone())
 }
 
 /// The sign for a file, from its name or a path that ends in it.

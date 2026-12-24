@@ -6,7 +6,7 @@ use crucible_proto::{
     sender_of,
 };
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, Tx, col, el, row, text};
+use rune::{Cursor, El, Icon, Tx, col, el, row, text};
 
 mod long;
 pub mod sender;
@@ -15,20 +15,27 @@ use crate::Chat;
 use crate::attached::{GAP, TIGHT};
 use crate::named::names_any;
 use crate::prose::Names;
+use crate::rows::Row;
 use crate::view::Rows;
 use sender::sent_by_crucible;
 
 /// How much of the column a message of the user may take.
 const WIDEST: f32 = 0.8;
-/// Around the card of a quote.
-const CARD_GAP: f32 = 9.0;
+/// Around a quote.
+const QUOTE_GAP: f32 = 8.0;
+/// The line at the side of a quote, and how round its other side is.
+const QUOTE_LINE: f32 = 2.0;
+const QUOTE_ROUND: f32 = 9.0;
+/// Between a bubble and what is beside it.
+const BESIDE: f32 = 8.0;
 /// Above the card of an excerpt.
 const BELOW: f32 = 10.0;
-/// Between the card and what the user says about it.
+/// Between a quote and what the user says about it.
 const COMMENT_GAP: f32 = 6.0;
 
 impl<S: 'static> Rows<'_, S> {
-    pub(crate) fn user(&self, state: &S, id: ItemId) -> El {
+    /// `joined` says whether another message of the user is directly above and below it.
+    pub(crate) fn user(&self, state: &S, id: ItemId, joined: [bool; 2]) -> El {
         let Some(Item { kind: ItemKind::User { text: said, attachments }, turn, .. }) = self.chat.item(id)
         else {
             return col();
@@ -41,8 +48,9 @@ impl<S: 'static> Rows<'_, S> {
         let said = sender.map_or(said.as_str(), |it| it.1);
         let theme = &self.look.theme;
         let widest = self.wide * WIDEST;
-        let attached = self.attached(state, attachments, widest, !said.is_empty());
-        let below = attached.is_some();
+        let [above, next] = joined;
+        let attached = self.attached(state, attachments, widest, !said.is_empty() || next);
+        let below = attached.is_some() || above;
         let bubble = (!said.is_empty()).then(|| {
             col()
                 .key("bubble")
@@ -51,7 +59,7 @@ impl<S: 'static> Rows<'_, S> {
                 .corners([
                     size::MESSAGE_RADIUS,
                     if below { TIGHT } else { size::MESSAGE_RADIUS },
-                    size::MESSAGE_RADIUS,
+                    if next { TIGHT } else { size::MESSAGE_RADIUS },
                     size::MESSAGE_RADIUS,
                 ])
                 .fill(theme.t.message)
@@ -66,20 +74,33 @@ impl<S: 'static> Rows<'_, S> {
         let tools = row().key("tools").gap(2.0).children(self.edit(state, id, *turn)).children(copy);
         let about = row()
             .key("about")
-            .h(24.0)
-            .pr(4.0)
             .gap(8.0)
             .center_y()
             .group_opacity(0.0, 1.0)
             .children(self.when(id))
             .child(tools);
-        col()
-            .hover_group()
-            .items_end()
-            .children(own.then(|| sent_by_crucible(self.look)))
-            .children(attached.map(|it| it.mb(if said.is_empty() { 0.0 } else { GAP })))
-            .children(bubble)
-            .child(about.mt(4.0))
+        let all = col().hover_group().items_end().children(own.then(|| sent_by_crucible(self.look)));
+        if !next {
+            return all
+                .children(attached.map(|it| it.mb(if said.is_empty() { 0.0 } else { GAP })))
+                .children(bubble)
+                .child(about.h(24.0).pr(4.0).mt(4.0));
+        }
+        // Between two bubbles there is no room, so it stands beside this one.
+        let about = about.shrink().min_w(0.0).flex_wrap().justify_end();
+        let beside =
+            |it: El| row().key("beside").w_full().justify_end().center_y().gap(BESIDE).child(about).child(it);
+        match (attached, bubble) {
+            (Some(attached), Some(bubble)) => all.child(attached.mb(GAP)).child(beside(bubble)),
+            (attached, bubble) => all.children(attached.or(bubble).map(beside)),
+        }
+    }
+
+    /// Whether the user wrote it, and neither another agent nor Crucible.
+    pub(crate) fn is_own(&self, shown: Option<&Row>) -> bool {
+        let Some(Row::User(id)) = shown else { return false };
+        let kind = self.chat.item(*id).map(|it| &it.kind);
+        matches!(kind, Some(ItemKind::User { text, .. }) if sender_of(text).is_none())
     }
 
     /// The bubble, with a sign beside it as long as the agent has not read it.
@@ -119,13 +140,13 @@ impl<S: 'static> Rows<'_, S> {
         col().gap(BELOW).children(words).children(files)
     }
 
-    /// The words, with a card for each part of an answer they refer to.
+    /// The words, with a line for each part of an answer they refer to.
     fn worded(&self, state: &S, id: ItemId, said: &str) -> El {
         let quotes = quotes_in(said);
         if quotes.is_empty() {
             return self.said(state, &id.to_string(), id, said);
         }
-        let mut parts = col().gap(CARD_GAP);
+        let mut parts = col().gap(QUOTE_GAP);
         let mut from = 0;
         for (at, (range, quote)) in quotes.into_iter().enumerate() {
             let before = said[from..range.start].trim();
@@ -133,10 +154,10 @@ impl<S: 'static> Rows<'_, S> {
                 let key = format!("{id}-{at}");
                 self.said(state, &key, id, before).key(key.clone())
             });
-            let card = self.quoted(state, at, &quote);
+            let line = self.quoted(state, at, &quote);
             let comment = (!quote.comment.is_empty()).then(|| self.bare(id, &quote.comment).key("comment"));
             let cited =
-                col().key(format!("cited-{at}")).w_full().gap(COMMENT_GAP).child(card).children(comment);
+                col().key(format!("cited-{at}")).w_full().gap(COMMENT_GAP).child(line).children(comment);
             parts = parts.children(before).child(cited);
             from = range.end;
         }
@@ -149,19 +170,21 @@ impl<S: 'static> Rows<'_, S> {
     fn quoted(&self, state: &S, at: usize, quote: &Quote) -> El {
         let t = &self.look.theme.t;
         let (access, item) = (self.access, quote.item);
-        let (rest, over) = if self.look.theme.dark { (0.35, 0.5) } else { (0.1, 0.14) };
-        let words = text(quote.line()).font(font::UI).color(t.muted_foreground).wrap().wrap_anywhere();
-        let card = col()
+        let words =
+            text(quote.line()).font(font::LINE.lh(19.0)).color(t.muted_foreground).wrap().wrap_anywhere();
+        let words = col().grow(1.0).min_w(0.0).pl(11.0).pr(8.0).py(3.0).child(words.max_lines(2));
+        let side = el().key("side").w(QUOTE_LINE).fill(t.foreground.alpha(0.18));
+        let line = row()
             .key(format!("quote-{at}"))
-            .px(10.0)
-            .py(6.0)
-            .radius(size::CONTROL_RADIUS)
-            .fill(Color::BLACK.alpha(rest))
-            .child(words.max_lines(2));
+            .w_full()
+            .items_stretch()
+            .corners([0.0, QUOTE_ROUND, QUOTE_ROUND, 0.0])
+            .child(side)
+            .child(words);
         if !(access.has_answer)(state, item) {
-            return card;
+            return line;
         }
-        card.hover_fill(Color::BLACK.alpha(over))
+        line.hover_fill(t.foreground.alpha(0.05))
             .cursor(Cursor::Pointer)
             .focusable(true)
             .role("button")

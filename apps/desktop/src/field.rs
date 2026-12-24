@@ -27,7 +27,6 @@ pub fn field(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         return field;
     }
     let mut shown = shown::shown(edit, look, |at| code::header(app, at, look, layer));
-    shown.spans.extend(names(edit));
     let field = field
         .conceal(shown.hidden)
         .replace_ranges(shown.replaced)
@@ -38,10 +37,6 @@ pub fn field(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .pt(shown.around[0])
         .pb(shown.around[1]);
     shown.drawn.into_iter().fold(field, |field, (at, high, what)| field.line_widget(at, high, what))
-}
-
-fn names(edit: &TextEdit) -> impl Iterator<Item = Span> {
-    edit.pills().map(|(it, _)| Span::new(it.start, it.end).weight(500.0))
 }
 
 /// What is written as it was typed, with chips for files and skills. `name` tells the fields of a window apart.
@@ -56,15 +51,14 @@ pub fn plain(app: &App, edit: &TextEdit, name: &str, look: &Look) -> El {
         .color(t.foreground)
         .caret(t.foreground, look.theme.kit.selection())
         .pill_style({
-            let look = look.clone();
-            move |id| chips::look(id, &logos, &look)
+            let pill = chips::look(look);
+            move |_| pill
         })
         .pill_image({
-            let dark = look.theme.dark;
-            move |id| chips::picture(id, dark)
+            let look = look.clone();
+            move |id| chips::picture(id, &logos, &look)
         })
         .pill_copy_text(|id| Some(id.to_owned()))
         .conceal([])
         .text_highlights(crate::cite::comment::places(name, edit))
-        .spans(names(edit).collect::<Vec<_>>())
 }

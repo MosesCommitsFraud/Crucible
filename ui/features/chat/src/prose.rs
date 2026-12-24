@@ -1,9 +1,9 @@
 //! Text with Markdown, as both sides write it.
 
-use crucible_kit::{Button, Kind, Link, Look, Place, Size, diagram, is_web};
-use crucible_theme::{Tokens, file_icon, icons, language_icon};
+use crucible_kit::{Button, Kind, Link, Look, Place, Size, chip, diagram, is_web};
+use crucible_theme::{Tokens, file_icon, font, icons, language_icon};
 use rune::{Color, Cursor, El, Icon, InlineBox, LinkPaint, Span, Tx, col, icon, row, spacer};
-use rune_kit::markdown::{self, CodeFrame, DiagramFrame, Dialect, InlineDecorations};
+use rune_kit::markdown::{self, CodeFrame, DiagramFrame, Dialect, InlineBoxItem, InlineDecorations};
 use rune_kit::{Case, Highlight, Markdown, MarkdownStyle};
 
 use crate::callout::{self, CALLOUT};
@@ -42,6 +42,56 @@ pub(crate) struct Names {
 }
 
 pub type Logo = (&'static Icon, Option<Color>);
+
+/// Where the user names something, and how wide a line is there.
+#[derive(Clone)]
+struct Chips<S> {
+    look: Look,
+    access: Access<S>,
+    names: Names,
+    wide: f32,
+    found: Option<String>,
+}
+
+impl<S: 'static> Chips<S> {
+    /// What stands in place of a name. A pull request or an issue stays a link, as it does with the agent.
+    fn chip(&self, at: usize, name: &str, url: &str) -> Option<(InlineBox, El)> {
+        let link = mentioned(url);
+        let sign = match &link {
+            Some(Link::Web(_) | Link::Number(_)) => return None,
+            Some(Link::Thread(_)) => &icons::MESSAGES_SQUARE,
+            Some(Link::File(place)) if place.path.ends_with(['/', '\\']) => &icons::FOLDER,
+            Some(Link::File(place)) => &file_icon(&place.path).icon,
+            None if url.starts_with(MACHINE) => &icons::SERVER,
+            None if url.starts_with(KEY) => &icons::LOCK,
+            None if url.starts_with(SKILL) => &icons::BOX,
+            None => {
+                let account = url.strip_prefix(MODEL)?.split_once('/')?.0;
+                self.names.logos.iter().find(|it| it.0 == account).map_or(&icons::AGENT, |it| it.1.0)
+            }
+        };
+        let found = self.found.as_ref().is_some_and(|it| name.to_lowercase().contains(&it.to_lowercase()));
+        let (slot, face) = chip::chip(&self.look, sign, name, font::CHAT, self.wide, found);
+        let face = face.key(format!("named-{at}")).label(name.to_owned());
+        let Some(link) = link else {
+            let detail =
+                url.strip_prefix(SKILL).and_then(|it| self.names.skills.iter().find(|own| own.0 == it));
+            let detail = detail.map(|it| it.1.as_str()).filter(|it| !it.is_empty());
+            return Some((
+                slot,
+                match detail {
+                    Some(detail) => face.help(detail.to_owned()),
+                    None => face,
+                },
+            ));
+        };
+        let (follow, offer, offered) = (self.access.follow, self.access.offer_link, link.clone());
+        let face = chip::leads(&self.look, face)
+            .on_press(move |state: &mut S, tx: &mut Tx| follow(state, link.clone(), tx))
+            .on_secondary_press(move |state: &mut S, at, _: &mut Tx| offer(state, offered.clone(), at));
+        Some((slot, face))
+    }
+}
 
 /// How a text is drawn, and the parts of it that are drawn on their own.
 struct Written<S> {
@@ -133,22 +183,13 @@ impl<S: 'static> Written<S> {
             found.into_iter().map(move |it| (it, paint.clone()))
         });
         let mine = self.names.is_some();
-        let Names { skills, logos } =
-            self.names.clone().unwrap_or(Names { skills: Vec::new(), logos: Vec::new() });
-        let logo = move |url: &str| {
-            let account = url.strip_prefix(MODEL)?.split_once('/')?.0;
-            Some(logos.iter().find(|it| it.0 == account).map_or((&icons::AGENT, None), |it| it.1))
-        };
-        let ink = {
-            let logo = logo.clone();
-            move |url: &str| match logo(url) {
-                _ if !mine => sign_ink(url, &t),
-                Some((_, ink)) => Some(ink.unwrap_or(t.foreground)),
-                None if url.starts_with(MACHINE) => Some(t.mention),
-                None => sign_ink(url, &t),
-            }
-        };
-        let ink_of_sign = ink.clone();
+        let chips = self.names.clone().map(|names| Chips {
+            look: self.look.clone(),
+            access: self.access,
+            names,
+            wide: self.wide,
+            found: self.found.as_ref().map(|it| it.0.clone()),
+        });
         let shown = Markdown::new(said)
             // The frame around the code has the look of the block.
             .style(self.style.clone().code_block(Color::TRANSPARENT, Color::TRANSPARENT))
@@ -160,29 +201,29 @@ impl<S: 'static> Written<S> {
                 let named = [SKILL, KEY, MACHINE, MODEL].iter().any(|it| url.starts_with(it));
                 if named { mine } else { mentioned(url).is_some() }
             })
-            .link_help(move |url| {
-                let named = url.strip_prefix(SKILL)?;
-                skills.iter().find(|it| it.0 == named).map(|it| it.1.clone()).filter(|it| !it.is_empty())
-            })
             .link_style(move |url| {
-                let ink = ink(url)?;
+                let ink = sign_ink(url, &t)?;
                 let look = Span::default().color(ink).weight(500.0).underline(Color::TRANSPARENT);
                 Some((look, LinkPaint::new().color(ink)))
             })
-            .on_inline_text(move |ctx, _| {
+            .on_inline_text(move |ctx, said| {
+                if let Some(chips) = &chips {
+                    let named = ctx.links().iter().enumerate().filter_map(|(at, (from, to, url))| {
+                        let (slot, face) = chips.chip(at, said.get(*from..*to)?, url)?;
+                        Some(InlineBoxItem::replace(*from..*to, slot, face).a11y_exclude_replaced(true))
+                    });
+                    return named.fold(InlineDecorations::new(), InlineDecorations::with_inline_box);
+                }
                 let signs = ctx.links().iter().filter_map(|(from, _, url)| {
-                    let ink = ink_of_sign(url)?;
+                    let ink = sign_ink(url, &t)?;
                     let sign = match mentioned(url) {
-                        _ if url.starts_with(MACHINE) => (&icons::SERVER, ink),
-                        _ if url.starts_with(MODEL) => (logo(url)?.0, ink),
                         Some(Link::Thread(_)) => (&icons::MESSAGES_SQUARE, ink),
                         Some(Link::File(place)) if place.path.ends_with(['/', '\\']) => (&icons::FOLDER, ink),
                         Some(Link::File(place)) => {
                             let sign = file_icon(&place.path);
                             (&sign.icon, sign.color(dark))
                         }
-                        None if url.starts_with(KEY) => (&icons::LOCK, ink),
-                        _ => (&icons::BOX, ink),
+                        _ => return None,
                     };
                     Some((*from, sign))
                 });
@@ -194,7 +235,7 @@ impl<S: 'static> Written<S> {
                     all.with_box_at(from, slot, row().w(side + SIGN_GAP).child(sign))
                 })
             })
-            .on_inline_text_key(dark)
+            .on_inline_text_key((dark, self.wide.to_bits(), self.found.clone()))
             .on_link_key(0)
             .on_link_tx(move |state: &mut S, url, tx: &mut Tx| {
                 if let Some(link) = mentioned(url) {
@@ -381,13 +422,11 @@ fn table_key(id: &str, index: usize) -> String {
     format!("table-{id}-{index}")
 }
 
-/// Files, skills and keys have a sign before their name and a colour of their own.
+/// Files and threads that an agent names have a sign before their name and a colour of their own.
 fn sign_ink(url: &str, t: &Tokens) -> Option<Color> {
     match mentioned(url) {
         Some(Link::File(_) | Link::Thread(_)) => Some(t.mention),
-        Some(Link::Web(_) | Link::Number(_)) => None,
-        None if url.starts_with(KEY) => Some(t.success),
-        None => url.starts_with(SKILL).then_some(t.skill),
+        Some(Link::Web(_) | Link::Number(_)) | None => None,
     }
 }
 

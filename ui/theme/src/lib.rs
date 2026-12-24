@@ -34,7 +34,7 @@ use controls::shape;
 pub use css::Tone;
 pub use eight::Eight;
 pub use every::{icon_named, icons_with};
-pub use filetypes::{FileIcon, file_icon, language_icon};
+pub use filetypes::{FileIcon, file_icon, language_icon, sign_picture};
 pub use palette::{Both, CLEAR, LEGIBLE, Rgb};
 use palette::{CODE, TERMINAL};
 pub use roles::{Colors, Role};

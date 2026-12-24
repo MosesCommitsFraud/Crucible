@@ -23,11 +23,29 @@ pub struct Notice {
     pub url: str,
 }
 
+/// GitHub says no more than this at once.
+priv const PAGE: u64 = 50
 /// `projects` are the folders of the projects here, to know which repository each one is.
 pub fn list(common: crucibled.common.Common, repo: crucibled.forge.Repo, all: bool, participating: bool, projects: Vec<(str, str)>) -> Vec<Notice>
     needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
-    let said = crucibled.github.ask(common, repo, ["api", "notifications?all=$all&participating=$participating&per_page=${crucibled.github.MOST}"])?
-    let notices = crucibled.read.all(said, "") { it => read(it) }
+    let notices: Vec<Notice> = []
+    // The pages of a lot are asked for at the same time, each lot only if the one before was full. These are more than
+    // anybody reads through, and the rest is on GitHub.
+    for (first, last) in [(1u64, 1u64), (2u64, 4u64), (5u64, 10u64)] {
+        let asked: Vec<crucibled.github.Asked> = []
+        for page in first..last + 1 { asked.push(crucibled.github.of(["api", "notifications?all=$all&participating=$participating&per_page=$PAGE&page=$page"])) }
+        let full = true
+        for ran in crucibled.github.gh(common, repo, asked) {
+            let said = crucibled.github.json(ran)?
+            let found = crucibled.read.all(said, "") { it => if is_done(it) { .None } else { read(it) } }
+            for it in found {
+                // A new one in the meantime moves the last of a page to the next.
+                if (notices.find_index { one => one.id == it.id }) is .None { notices.push(it.clone()) }
+            }
+            if !said.is_array() || said.len() < PAGE { full = false }
+        }
+        if !full { break }
+    }
     if notices.len() == 0 { return notices }
     let known: Vec<(str, str)> = []
     for (project, root) in projects {
@@ -40,6 +58,9 @@ pub fn list(common: crucibled.common.Common, repo: crucibled.forge.Repo, all: bo
     }
     notices
 }
+
+/// Among all, GitHub also names those that were marked done. They are not unread, but were never read either.
+fn is_done(said: std.json.Value) -> bool { !crucibled.read.is_true(said, "unread") && crucibled.read.some(said, "last_read_at") is .None }
 
 fn read(said: std.json.Value) -> Option<Notice> {
     let .Some(what) = crucibled.read.some(said, "subject.type") else { return .None }
@@ -94,6 +115,13 @@ test "a notification says where it leads" {
     let said = std.json.Value.parse("{\"id\":\"123\",\"unread\":true,\"reason\":\"review_requested\",\"updated_at\":\"2026-12-20T09:00:00Z\",\"subject\":{\"title\":\"Fix it\",\"type\":\"PullRequest\",\"url\":\"https://api.github.com/repos/a/b/pulls/12\"},\"repository\":{\"full_name\":\"a/b\",\"html_url\":\"https://github.com/a/b\"}}") catch { std.json.Bad { .. } => std.json.Value.Null }
     let .Some(it) = read(said) else { assert false; return }
     assert it.why == .ReviewRequested && it.kind == .PullRequest && it.number == Option.Some(12) && it.id == "123" && it.url == "https://github.com/a/b/pull/12" && it.unread
+}
+
+test "what was marked done is told from what was read" {
+    for (said, wanted) in [("{\"unread\":false,\"last_read_at\":null}", true), ("{\"unread\":true,\"last_read_at\":null}", false), ("{\"unread\":false,\"last_read_at\":\"2026-12-20T09:00:00Z\"}", false)] {
+        let it = std.json.Value.parse(said) catch { std.json.Bad { .. } => std.json.Value.Null }
+        assert is_done(it) == wanted
+    }
 }
 
 test "a repository is known by any address of it" {

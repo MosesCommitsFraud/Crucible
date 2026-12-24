@@ -7,8 +7,11 @@ use serde_json::Value;
 
 use crate::forge::{act, ask, instant};
 
-/// More than anybody reads through. The rest is on the forge.
-const MOST: &str = "50";
+/// The forge says no more than this at once.
+const PAGE: usize = 50;
+/// The pages that are asked for at the same time, each lot only if the one before was full. These are more than
+/// anybody reads through, and the rest is on the forge.
+const PAGES: [std::ops::RangeInclusive<usize>; 3] = [1..=1, 2..=4, 5..=10];
 
 /// `projects` are the folders of the projects here, to know which repository each one is.
 pub async fn list(
@@ -17,10 +20,33 @@ pub async fn list(
     participating: bool,
     projects: &[(ProjectId, PathBuf)],
 ) -> Result<Vec<Notice>, Failure> {
-    let path = format!("notifications?all={all}&participating={participating}&per_page={MOST}");
-    let said = ask(folder, &["api", &path]).await?;
-    let mut notices: Vec<_> =
-        said.as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(read).collect();
+    let mut notices: Vec<Notice> = Vec::new();
+    for pages in PAGES {
+        let asked: Vec<_> = pages
+            .map(|page| {
+                let folder = folder.to_owned();
+                let path = format!(
+                    "notifications?all={all}&participating={participating}&per_page={PAGE}&page={page}"
+                );
+                tokio::spawn(async move { ask(&folder, &["api", &path]).await })
+            })
+            .collect();
+        let mut full = true;
+        for page in asked {
+            let said = page.await.map_err(|_| Failure::from(Reason::Unknown))??;
+            let said = said.as_array().map_or(&[][..], Vec::as_slice);
+            for notice in said.iter().filter(|it| !is_done(it)).filter_map(read) {
+                // A new one in the meantime moves the last of a page to the next.
+                if notices.iter().all(|it| it.id != notice.id) {
+                    notices.push(notice);
+                }
+            }
+            full &= said.len() >= PAGE;
+        }
+        if !full {
+            break;
+        }
+    }
     let mut known = Vec::new();
     for (project, root) in projects {
         if let Ok(Some(url)) = crucible_git::origin(root).await
@@ -34,6 +60,11 @@ pub async fn list(
         notice.project = known.iter().find(|it| it.0 == name).map(|it| it.1);
     }
     Ok(notices)
+}
+
+/// Among all, GitHub also names those that were marked done. They are not unread, but were never read either.
+fn is_done(said: &Value) -> bool {
+    said["unread"] == false && said["last_read_at"].is_null()
 }
 
 fn read(said: &Value) -> Option<Notice> {
@@ -129,6 +160,15 @@ mod tests {
         );
         assert_eq!((notice.id.as_str(), notice.url.as_str()), ("123", "https://github.com/a/b/pull/12"));
         assert!(notice.unread);
+    }
+
+    #[test]
+    fn what_was_marked_done_is_told_from_what_was_read() {
+        let said =
+            |unread: bool, read: Option<&str>| serde_json::json!({ "unread": unread, "last_read_at": read });
+        assert!(is_done(&said(false, None)));
+        assert!(!is_done(&said(true, None)));
+        assert!(!is_done(&said(false, Some("2026-12-20T09:00:00Z"))));
     }
 
     #[test]

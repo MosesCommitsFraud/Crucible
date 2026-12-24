@@ -1,5 +1,5 @@
 //! Whether work on this computer waits for memory, processors, the drives or room on them. The limits and when a
-//! warning ends follow T3 Code, see THIRD_PARTY_NOTICES.md.
+//! warning ends follow T3 Code, see tools/licenses.toml.
 
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;

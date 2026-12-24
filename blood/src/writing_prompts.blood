@@ -1,4 +1,4 @@
-/// What the model is asked. The words come from DevBench, see THIRD_PARTY_NOTICES.md. As in Rust
+/// What the model is asked. The words come from DevBench, see tools/licenses.toml. As in Rust
 /// (`apps/daemon/src/writing/prompts.rs`).
 namespace crucibled.writing
 

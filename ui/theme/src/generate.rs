@@ -1,5 +1,5 @@
 //! Makes the colours of a theme from two of them, and keeps those that belong together in step when one is changed.
-//! The rules are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! The rules are those of DevBench, see tools/licenses.toml.
 
 use crate::builtin::Named;
 use crate::css::Tone;

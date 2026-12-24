@@ -1,5 +1,5 @@
 //! The computers as a map: this window at the left, and a line to each of them that says how it is reached. Its
-//! measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! measures are those of DevBench, see tools/licenses.toml.
 
 mod places;
 

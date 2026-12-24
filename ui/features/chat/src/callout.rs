@@ -1,5 +1,5 @@
 //! Quotations that say what they are for, as GitHub writes them (`> [!NOTE]`), and what Claude sets apart as an
-//! insight. After DevBench, see THIRD_PARTY_NOTICES.md.
+//! insight. After DevBench, see tools/licenses.toml.
 
 use crucible_kit::Look;
 use crucible_theme::{font, icons};

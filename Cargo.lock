@@ -424,6 +424,7 @@ dependencies = [
  "crucible-diff",
  "crucible-files",
  "crucible-kit",
+ "crucible-licenses",
  "crucible-proto",
  "crucible-terminal",
  "crucible-theme",
@@ -520,6 +521,17 @@ dependencies = [
  "crucible-theme",
  "rune",
  "rune-kit",
+]
+
+[[package]]
+name = "crucible-licenses"
+version = "0.2.3"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]
@@ -3495,6 +3507,7 @@ version = "0.2.3"
 dependencies = [
  "anyhow",
  "crucible-disk",
+ "crucible-licenses",
  "serde",
  "serde_json",
  "toml",

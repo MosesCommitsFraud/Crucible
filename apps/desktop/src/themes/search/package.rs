@@ -1,6 +1,6 @@
 //! Reads the themes out of the package of an extension, a zip archive that a stranger has made. Its list of files is
 //! looked at first, and then only the files that are needed are unpacked, never to the disk. The limits and the order
-//! of things are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! of things are those of DevBench, see tools/licenses.toml.
 
 use std::collections::HashMap;
 use std::io::Write;

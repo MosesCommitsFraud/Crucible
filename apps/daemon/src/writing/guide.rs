@@ -1,5 +1,5 @@
 //! A guide through the changes of a pull request. The words that the model is asked with and how its answer is put
-//! right come from DevBench, see THIRD_PARTY_NOTICES.md.
+//! right come from DevBench, see tools/licenses.toml.
 
 mod shape;
 

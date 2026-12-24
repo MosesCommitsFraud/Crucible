@@ -1,5 +1,5 @@
 //! Reads a theme of VS Code, whose files may hold comments and need not say what they are. What is looked for in them
-//! is as in DevBench, see THIRD_PARTY_NOTICES.md.
+//! is as in DevBench, see tools/licenses.toml.
 
 use crucible_theme::{Both, Colors, Tone, vscode_tone};
 use serde_json::{Map, Value};

@@ -1,5 +1,5 @@
 //! Notebooks of Jupyter with what was saved in them. Nothing of them is run. How they are read is after DevBench, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use std::cell::RefCell;
 use std::sync::Arc;

@@ -1,5 +1,5 @@
 //! The rows of changes: lines with their numbers, and what stands for the lines left out. Rune's diff view scrolls
-//! them and knows which is where; they look as in T3 Code and DevBench, see THIRD_PARTY_NOTICES.md.
+//! them and knows which is where; they look as in T3 Code and DevBench, see tools/licenses.toml.
 
 pub(crate) mod code;
 pub(crate) mod gaps;

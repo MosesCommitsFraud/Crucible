@@ -1,5 +1,5 @@
 /// The icon of a page. Chromium loads it as the page would and draws it, so that nothing from the web is read here. As in
-/// Rust (`apps/daemon/src/browser/icon.rs`). After T3 Code, see THIRD_PARTY_NOTICES.md.
+/// Rust (`apps/daemon/src/browser/icon.rs`). After T3 Code, see tools/licenses.toml.
 namespace crucibled.browser
 
 /// Longer ones are no icons.

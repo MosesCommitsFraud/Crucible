@@ -184,6 +184,7 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::About, "about/which/version", texts.version),
         (Page::About, "app/rows/welcome", texts.welcome_page),
         (Page::About, "notices", texts.work_of_others),
+        (Page::Licenses, "licenses", texts.open_licenses),
     ];
     // These are there once guides are on, and lead to the switch before.
     let guides = |line: &str| match line {

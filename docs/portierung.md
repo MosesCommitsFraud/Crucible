@@ -77,7 +77,7 @@ Name, Logo und Icon bleiben die von Crucible. Die Marken von T3 Code werden nich
 
 kladde-gpui kennt Claude, Codex und OpenCode. Diese drei hat Crucible auch schon. Alle weiteren Anbieter gibt es bisher nur in TypeScript.
 
-Übernommener oder nachgebauter Code kommt mit Stand und Lizenztext in `THIRD_PARTY_NOTICES.md`. T3 Code, DevBench und RuneBench stehen unter MIT. kladde-gpui hat keine eigene Lizenzdatei und nennt T3 Code als Herkunft einzelner Teile. Das ist vor der Übernahme zu klären.
+Übernommener oder nachgebauter Code kommt mit Stand und Lizenztext in `tools/licenses.toml`. T3 Code, DevBench und RuneBench stehen unter MIT. kladde-gpui hat keine eigene Lizenzdatei und nennt T3 Code als Herkunft einzelner Teile. Das ist vor der Übernahme zu klären.
 
 ## Schritte
 

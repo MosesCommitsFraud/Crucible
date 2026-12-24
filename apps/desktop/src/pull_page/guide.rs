@@ -1,5 +1,5 @@
 //! The guide through what a pull request changes: a list of stops beside the one that is read. It looks and works as in
-//! DevBench, see THIRD_PARTY_NOTICES.md.
+//! DevBench, see tools/licenses.toml.
 
 mod notes;
 mod rail;

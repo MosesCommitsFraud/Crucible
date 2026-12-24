@@ -68,9 +68,8 @@ pub fn run(formats: Option<&str>) -> Result<()> {
         // It is an AppImage itself, and not every system can mount one.
         bundle.env("APPIMAGE_EXTRACT_AND_RUN", "1");
     }
-    for name in ["LICENSE", "THIRD_PARTY_NOTICES.md"] {
-        bundle.args(["--resource", path(&root.join(name))?]);
-    }
+    // The licenses of others are in the window itself.
+    bundle.args(["--resource", path(&root.join("LICENSE"))?]);
     let out = target.join("pakete");
     bundle.arg("--out-dir").arg(&out).current_dir(&root);
     let _ = std::fs::remove_dir_all(&out);

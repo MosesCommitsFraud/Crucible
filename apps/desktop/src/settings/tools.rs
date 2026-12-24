@@ -1,5 +1,5 @@
 //! The page about the MCP servers: those that Crucible gives to every agent, and those the agents have by themselves,
-//! ready to be taken over. The measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! ready to be taken over. The measures are those of DevBench, see tools/licenses.toml.
 
 mod dialog;
 mod found;

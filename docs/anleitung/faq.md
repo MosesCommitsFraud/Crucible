@@ -36,6 +36,12 @@ Setze die Dateien auf den [Stand vor deiner Nachricht](aenderungen.md#zu-einem-f
 
 Nein, nur als Desktop-App.
 
+### Welche fremde Arbeit steckt in Crucible?
+
+Das steht unter Einstellungen › Über › Open-Source-Lizenzen: alle Bibliotheken, Schriften, Icons und Bilder mit ihren Lizenztexten.
+
+![Die Seite mit den Open-Source-Lizenzen und einer Suche darüber](../bilder/lizenzen.webp)
+
 ### Wo melde ich einen Fehler?
 
 In den [Issues](https://github.com/MosesCommitsFraud/Crucible/issues). Kopiere die Version unter Einstellungen › Über und häng das Ende von `crucible logs` an. Entferne vorher, was privat ist.

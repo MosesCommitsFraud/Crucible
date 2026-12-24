@@ -1,5 +1,5 @@
 //! Themes in small: a window and a ball in their colours. Their measures and how the ball is painted are those of
-//! T3 Code, see THIRD_PARTY_NOTICES.md.
+//! T3 Code, see tools/licenses.toml.
 
 use crucible_kit::Look;
 use crucible_theme::scene::Scene;

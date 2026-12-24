@@ -34,7 +34,7 @@ Knöpfe sind nicht mehr flach. Sie haben dieselbe Tiefe wie die Kacheln der Proj
 ## Regeln dafür
 
 - Alles im Chat gilt für Claude Code, Codex und OpenCode. Was ein Anbieter nicht kann, fehlt dort sichtbar und wird nicht nachgestellt.
-- OpenCode steht unter der MIT-Lizenz. Übernommener oder nachgebauter Code kommt mit Stand und Lizenztext in `THIRD_PARTY_NOTICES.md`.
+- OpenCode steht unter der MIT-Lizenz. Übernommener oder nachgebauter Code kommt mit Stand und Lizenztext in `tools/licenses.toml`.
 - Lycoris steht unter der GPL-3.0, Crucible unter MIT. Von dort kommen nur Abläufe und Gestaltung, kein Code. Was fehlt, steht in den Issues #404 bis #409.
 - Orca steht unter der MIT-Lizenz. Was davon übernommen wird, steht in den Issues #414 bis #417.
 - Texte in Crucible vergleichen nicht mit anderen Programmen.

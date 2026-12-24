@@ -1,5 +1,5 @@
 //! What the window itself says at its top right for a few seconds, about threads other than the open one and about
-//! what the user began. The stack and its measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
+//! what the user began. The stack and its measures are those of T3 Code, see tools/licenses.toml.
 
 use std::time::Duration;
 

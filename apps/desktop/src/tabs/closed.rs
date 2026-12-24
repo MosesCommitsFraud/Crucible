@@ -1,4 +1,4 @@
-//! The tabs that were closed last, to open them again. After DevBench, see THIRD_PARTY_NOTICES.md.
+//! The tabs that were closed last, to open them again. After DevBench, see tools/licenses.toml.
 
 use crucible_proto::{Cookies, ThreadId};
 use rune::Tx;

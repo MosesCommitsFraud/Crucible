@@ -1,5 +1,5 @@
 //! Keys, signs of work under way, lines, notes and pages with nothing on them, after T3 Code's own, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use crucible_theme::{font, icons, size};
 use rune::{Color, El, Icon, LoopSpec, Shadow, TextStyle, col, el, icon, row, text};

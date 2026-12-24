@@ -1,6 +1,6 @@
 //! Makes a theme from the colours an extension of VS Code gives its window. What such a file leaves open, or what could
 //! not be read here, follows from its ground and its accent. The rules are those of DevBench, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use crate::builtin::Named;
 use crate::css::Tone;

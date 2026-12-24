@@ -58,6 +58,7 @@ pub fn of(app: &App, page: Page, texts: &Texts) -> String {
         Page::Archive => (texts.threads_known)(
             app.state.threads.values().filter(|it| it.state == ThreadState::Archived).count(),
         ),
+        Page::Licenses => (texts.licenses_count)(crate::licenses::all().works.len()),
         Page::Local | Page::Usage => String::new(),
     }
 }

@@ -1,4 +1,4 @@
-//! How the floating browser is drawn, moved and resized. After DevBench, see THIRD_PARTY_NOTICES.md.
+//! How the floating browser is drawn, moved and resized. After DevBench, see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look, Size as High};
 use crucible_theme::{icons, size};

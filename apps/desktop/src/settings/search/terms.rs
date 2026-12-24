@@ -1,5 +1,5 @@
 //! Other words for what can be set, so that the search finds it by them too. They are those of T3 Code, in both
-//! languages, see THIRD_PARTY_NOTICES.md.
+//! languages, see tools/licenses.toml.
 
 use super::super::Page;
 

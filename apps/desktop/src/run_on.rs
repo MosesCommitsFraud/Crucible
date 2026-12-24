@@ -1,5 +1,5 @@
 //! On which computer a new thread starts, for a project that is on several of them. The words and the order are those of
-//! DevBench, see THIRD_PARTY_NOTICES.md.
+//! DevBench, see tools/licenses.toml.
 
 use crucible_kit::{Look, Texts};
 use crucible_proto::ProjectId;

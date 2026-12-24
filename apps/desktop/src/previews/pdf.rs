@@ -1,4 +1,4 @@
-//! The pages of a PDF, drawn by the system. The measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! The pages of a PDF, drawn by the system. The measures are those of DevBench, see tools/licenses.toml.
 
 #[cfg_attr(windows, path = "pdf/windows.rs")]
 #[cfg_attr(target_os = "macos", path = "pdf/macos.rs")]

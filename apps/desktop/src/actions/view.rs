@@ -1,4 +1,4 @@
-//! The dialog in which an action is written, after T3 Code, see THIRD_PARTY_NOTICES.md.
+//! The dialog in which an action is written, after T3 Code, see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look, Size, Sunk, Texts};
 use crucible_proto::ActionSign;

@@ -76,6 +76,7 @@ mod info;
 mod issue_list;
 mod issue_page;
 mod issues;
+mod licenses;
 mod limited;
 mod link;
 mod link_menu;

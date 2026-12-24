@@ -1,5 +1,5 @@
 //! What the user set about the browser: where links open, what the address bar searches and how a new tab looks. After
-//! DevBench, see THIRD_PARTY_NOTICES.md.
+//! DevBench, see tools/licenses.toml.
 
 use rune::TextEdit;
 use rune_kit::MenuState;

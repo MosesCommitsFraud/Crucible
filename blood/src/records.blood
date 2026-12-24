@@ -1,6 +1,6 @@
 /// What the conversations say that a provider's own program keeps, whoever started them: what they used, and what was
 /// said in them, so that a thread can go on with one. As in Rust (`crates/agent/src/history.rs` and `past.rs`). What is
-/// taken from them and what is left out follows DevBench, see THIRD_PARTY_NOTICES.md.
+/// taken from them and what is left out follows DevBench, see tools/licenses.toml.
 namespace crucibled.records
 
 /// How fast a model answered. Faster costs more.

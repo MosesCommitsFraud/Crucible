@@ -1,5 +1,5 @@
 //! Brings what the microphone gives to the rate of the model. Taken from `pcmResampler.ts` of T3 Code, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use std::f32::consts::PI;
 

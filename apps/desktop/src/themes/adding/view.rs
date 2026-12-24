@@ -1,4 +1,4 @@
-//! The dialog for it, with the measures of DevBench, see THIRD_PARTY_NOTICES.md.
+//! The dialog for it, with the measures of DevBench, see tools/licenses.toml.
 
 use std::path::PathBuf;
 

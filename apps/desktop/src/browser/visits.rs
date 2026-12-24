@@ -1,5 +1,5 @@
 //! The pages the user looked at last, for each project. They stay on this computer. After DevBench, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use crucible_proto::{ProjectId, Time};
 use serde::{Deserialize, Serialize};

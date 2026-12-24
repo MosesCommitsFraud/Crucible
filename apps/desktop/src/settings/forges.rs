@@ -1,5 +1,5 @@
 //! What source control goes through on the computer: Git, and the servers repositories are on. The measures and the
-//! words are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! words are those of DevBench, see tools/licenses.toml.
 
 mod github;
 

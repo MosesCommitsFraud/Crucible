@@ -1,5 +1,5 @@
 //! What stands in place of a page: where one can go from an empty tab, and why a page did not come. After DevBench,
-//! see THIRD_PARTY_NOTICES.md.
+//! see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look, Size, Texts, empty as nothing};
 use crucible_proto::{BrowserInput, BrowserPage};

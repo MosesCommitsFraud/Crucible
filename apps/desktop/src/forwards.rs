@@ -1,5 +1,5 @@
 //! Ports of other computers that programs on this one reach, each because the user asked for it. After T3 Code, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

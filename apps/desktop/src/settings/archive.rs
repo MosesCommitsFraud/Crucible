@@ -1,5 +1,5 @@
 //! The page about archived threads: each group of them belongs to a project, and from here they come back or go for
-//! good. It follows `ArchivedThreadsPanel.tsx` of DevBench, see THIRD_PARTY_NOTICES.md.
+//! good. It follows `ArchivedThreadsPanel.tsx` of DevBench, see tools/licenses.toml.
 
 use std::cmp::Reverse;
 

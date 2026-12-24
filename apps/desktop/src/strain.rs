@@ -1,6 +1,6 @@
 //! Tells that a computer agents work on is short of memory, of room or of processors: a sign at the foot of the
 //! sidebar with what that means. The user puts it away for a while or until it is over. When it is told and the words
-//! follow T3 Code, see THIRD_PARTY_NOTICES.md.
+//! follow T3 Code, see tools/licenses.toml.
 
 use std::time::Duration;
 

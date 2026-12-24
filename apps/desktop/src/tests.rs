@@ -6434,7 +6434,7 @@ fn restoring_the_settings_names_what_goes_and_asks_the_daemon_too() {
 
 #[test]
 fn every_line_the_search_of_the_settings_leads_to_exists() {
-    for page in Page::ALL {
+    for page in Page::ALL.into_iter().chain([Page::Licenses]) {
         let window = Window::sized((1280.0, 6000.0), |app| {
             // The daemon has said everything that some of the lines wait for.
             *app = scene("environments");

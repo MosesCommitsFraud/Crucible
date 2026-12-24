@@ -6,7 +6,7 @@ use rune::{El, Icon, TextEdit};
 
 use super::{archive, browser, chat, diffs, general, looks, projects, providers, repos, threads, trees};
 use crate::app::App;
-use crate::{about, access, environments, local, shortcuts, usage};
+use crate::{about, access, environments, licenses, local, shortcuts, usage};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Page {
@@ -30,6 +30,8 @@ pub enum Page {
     Access,
     Secrets,
     About,
+    /// Whose work is in Crucible. The page about it leads there.
+    Licenses,
     Archive,
     /// The graphics cards and models of this computer. The palette and the search lead there.
     Local,
@@ -77,6 +79,11 @@ impl Page {
         Self::Archive,
     ];
 
+    /// The page that leads to it, which the list shows in its place.
+    pub(super) fn above(self) -> Option<Self> {
+        (self == Self::Licenses).then_some(Self::About)
+    }
+
     pub(super) fn group(self) -> Group {
         match self {
             Self::General | Self::Appearance | Self::Chat | Self::Voice | Self::Diffs | Self::Shortcuts => {
@@ -91,7 +98,7 @@ impl Page {
             | Self::Usage => Group::Agents,
             Self::Projects | Self::SourceControl | Self::Storage => Group::Code,
             Self::Environments | Self::Access | Self::Secrets | Self::Local => Group::Connections,
-            Self::About | Self::Archive => Group::Program,
+            Self::About | Self::Licenses | Self::Archive => Group::Program,
         }
     }
 
@@ -117,6 +124,7 @@ impl Page {
             Self::Secrets => texts.secrets_page,
             Self::Local => texts.local_models,
             Self::About => texts.about_page,
+            Self::Licenses => texts.open_licenses,
             Self::Archive => texts.archive_page,
             Self::Usage => texts.usage,
         }
@@ -143,7 +151,7 @@ impl Page {
             Self::Access => &icons::SHIELD_CHECK,
             Self::Secrets => &icons::KEY_ROUND,
             Self::Local => &icons::CHIP,
-            Self::About => &icons::INFO_CIRCLE,
+            Self::About | Self::Licenses => &icons::INFO_CIRCLE,
             Self::Archive => &icons::ARCHIVE,
             Self::Usage => &icons::USAGE,
         }
@@ -178,6 +186,7 @@ impl Page {
             Self::Secrets => super::secrets::page(app, look, layer),
             Self::Local => local::page(app, look, layer),
             Self::About => about::page(app, look, layer),
+            Self::Licenses => licenses::page(app, look),
             Self::Archive => archive::page(app, look, high, layer),
             Self::Usage => usage::page(app, look, room, layer),
         }
@@ -218,6 +227,7 @@ impl App {
         self.picks.clear();
         self.popped = None;
         self.archive = Default::default();
+        self.licenses = Default::default();
         if matches!(page, Page::Threads | Page::Agents | Page::SourceControl | Page::Storage | Page::Secrets)
         {
             self.ask_writing();

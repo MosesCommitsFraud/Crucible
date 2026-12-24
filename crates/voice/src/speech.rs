@@ -1,5 +1,5 @@
 //! Finds where something is said, and cuts long recordings into pieces the model can take. Cutting where it is
-//! quietest is taken from Hex, see THIRD_PARTY_NOTICES.md.
+//! quietest is taken from Hex, see tools/licenses.toml.
 
 use crate::RATE;
 

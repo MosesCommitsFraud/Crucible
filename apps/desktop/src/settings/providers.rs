@@ -1,5 +1,5 @@
 //! The page about the agents: all accounts in a list, everything about one of them beside it, and how the daemon looks
-//! after their programs. The measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! after their programs. The measures are those of DevBench, see tools/licenses.toml.
 
 mod adding;
 mod coloring;

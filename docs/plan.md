@@ -1109,7 +1109,7 @@ Ziele, erst zum Teil gemessen ([Ergebnisse](messungen.md)). S2 prüft die UI-Wer
 **Entschieden am 12.12.2026**
 
 - **Name:** Crucible bleibt.
-- **Repo und Lizenz:** öffentlich, MIT, `Copyright (c) 2026 Moritz Schäfer`. Hinweise aus übernommenem MIT-Code stehen in `THIRD_PARTY_NOTICES.md`.
+- **Repo und Lizenz:** öffentlich, MIT, `Copyright (c) 2026 Moritz Schäfer`. Hinweise aus übernommenem MIT-Code stehen in `tools/licenses.toml`.
 - **Plattformen:** App und Daemon für Windows und Linux. macOS wird später überlegt, deshalb bleibt plattformabhängiger Code in eigenen Modulen.
 
 - **Logo:** Zeichen „Schmelze“, Schriftzug im Runen-Stil. Dateien liegen unter `design/final/`.

@@ -1,5 +1,5 @@
 //! What the agents used and what is left of their limits, on one page. Its measures are those of T3 Code and
-//! DevBench, see THIRD_PARTY_NOTICES.md.
+//! DevBench, see tools/licenses.toml.
 
 mod asking;
 mod breakdown;

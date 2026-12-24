@@ -1,5 +1,5 @@
 //! What makes up a theme: one colour for every role. The roles and their names in files are those of T3 Code, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use serde::ser::{Serialize, SerializeMap, Serializer};
 

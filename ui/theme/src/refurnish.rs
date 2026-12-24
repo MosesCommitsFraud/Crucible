@@ -1,5 +1,5 @@
 //! The icons taken from [refurnish](https://github.com/maria-rcks/refurnish), in a box of 16 units. Some it draws itself
-//! (MIT), the others are from the beta set of [Pierre](https://pierre.co) (Apache 2.0), see THIRD_PARTY_NOTICES.md. The
+//! (MIT), the others are from the beta set of [Pierre](https://pierre.co) (Apache 2.0), see tools/licenses.toml. The
 //! names are those that [`crate::lucide`] has for the same thing.
 
 use rune::Icon;

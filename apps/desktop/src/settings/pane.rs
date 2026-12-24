@@ -124,6 +124,8 @@ impl App {
         }
         if listed && !self.page_search.text.is_empty() {
             self.stop_searching_settings();
+        } else if let (false, Some(above)) = (self.page_list, self.page.and_then(Page::above)) {
+            self.show_page(above);
         } else if listed || self.page == Some(Page::Usage) {
             self.close_settings();
         } else {
@@ -135,6 +137,10 @@ impl App {
     fn go_back_in_settings(&mut self) {
         if self.shows_account() {
             self.agents.step = false;
+            return;
+        }
+        if let Some(above) = self.page.and_then(Page::above) {
+            self.show_page(above);
             return;
         }
         self.binding = Default::default();
@@ -175,7 +181,11 @@ fn bar(
     } else if split || listed {
         vec![word(texts.settings).font(font::TITLE).pl(10.0).shrink().role("heading"), spacer()]
     } else {
-        let from = if app.shows_account() { texts.providers } else { texts.settings };
+        let from = match page.above() {
+            Some(above) => above.name(texts),
+            None if app.shows_account() => texts.providers,
+            None => texts.settings,
+        };
         let back = row()
             .key("back")
             .h(size::STEP)
@@ -243,7 +253,14 @@ fn shown(
         let says = Some(summary::below_title(app, page, texts)).filter(|it| !it.is_empty());
         let says = says.map(|it| text(it).key("says").font(font::UI).color(t.muted_foreground).truncate());
         let about = col().key("about").min_w(0.0).shrink().gap(2.0);
-        about.child(title.role("heading").truncate()).children(says)
+        let about = about.child(title.role("heading").truncate()).children(says);
+        let Some(above) = page.above() else { return about };
+        let back = {
+            let said = texts.back_to.replacen("{}", above.name(texts), 1);
+            let back = Button::sign(&icons::CHEVRON_LEFT, &said).kind(Kind::GhostMuted);
+            back.build(look, move |app: &mut App| app.show_page(above)).key("back").ml(-6.0)
+        };
+        row().key("above").min_w(0.0).shrink().gap(GAP).center_y().child(back).child(about)
     });
     let slot = (name.is_some() || restore.is_some()).then(|| {
         let slot = row().key("slot").w(rows).min_h(SLOT).px(SIDE).gap(GAP).center_y();
@@ -291,6 +308,7 @@ fn list(
     layer: &mut Vec<El>,
 ) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
+    let page = page.above().unwrap_or(page);
     let searching = !app.page_search.text.trim().is_empty();
     // What stands above the lines, and the room below them.
     let (line, apart) = stretch(high - look.bar - SLOT - 5.0 * GAP);

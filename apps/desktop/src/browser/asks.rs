@@ -1,5 +1,5 @@
 //! What a page asks for, shown above it: its dialogs, a login, files, the options of a menu, and where to put what
-//! it gives. After DevBench, see THIRD_PARTY_NOTICES.md.
+//! it gives. After DevBench, see tools/licenses.toml.
 
 use std::fs::File;
 use std::io::Write;

@@ -1,6 +1,6 @@
 //! What was said in the conversations that a provider's own program keeps, so that a thread can go on with one of
 //! them. The records are only read. What is taken from them and what is left out follows DevBench, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read};

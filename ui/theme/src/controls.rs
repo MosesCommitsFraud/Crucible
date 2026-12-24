@@ -1,4 +1,4 @@
-//! How the components of rune-kit look: the sizes, edges and grounds of T3 Code's own, see THIRD_PARTY_NOTICES.md.
+//! How the components of rune-kit look: the sizes, edges and grounds of T3 Code's own, see tools/licenses.toml.
 
 use rune::{Color, TextStyle};
 use rune_kit::{

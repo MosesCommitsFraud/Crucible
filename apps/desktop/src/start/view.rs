@@ -1,4 +1,4 @@
-//! How the first page looks. Its measures and words are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! How the first page looks. Its measures and words are those of DevBench, see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look, Size, spinner};
 use crucible_proto::Account;

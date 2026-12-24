@@ -1,5 +1,5 @@
 //! Tells when a thread needs the user or is done and cannot be seen: through the system, with a sound and inside
-//! the window. What is told and when follows T3 Code and DevBench, see THIRD_PARTY_NOTICES.md.
+//! the window. What is told and when follows T3 Code and DevBench, see tools/licenses.toml.
 
 use crucible_kit::{Look, Texts};
 use crucible_proto::{Event, Request, ThreadId, Turn, TurnState};

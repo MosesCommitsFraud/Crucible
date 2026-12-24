@@ -22,7 +22,7 @@ pub struct Drive {
 pub struct Strain { pub disk: str = "no", pub since: Option<u64> = Option.None }
 
 /// `free` of `total` bytes. It ends only once there is clearly more room, so that a warning does not flicker. This limit
-/// and when it ends follow T3 Code, see THIRD_PARTY_NOTICES.md.
+/// and when it ends follow T3 Code, see tools/licenses.toml.
 priv fn strain(last: Option<(Strain, u64)>, free: u64, total: u64, now: u64) -> Strain {
     let before = if last is .Some((it, at)) && now.saturating_sub(at) <= GAP { it.clone() } else { Strain {} }
     let (badly, somewhat) = (std.num.min(5 * GB, total / 20), std.num.min(20 * GB, total / 20 * 3))

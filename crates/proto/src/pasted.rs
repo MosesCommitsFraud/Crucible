@@ -1,6 +1,6 @@
 //! Keys that were pasted into a message. In their place it names a file that only the user can read, so that the
 //! agent can use one without it ever being said. How keys look and the words for the agent are those of T3 Code, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use std::ops::Range;
 

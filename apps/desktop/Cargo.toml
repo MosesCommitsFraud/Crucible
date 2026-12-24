@@ -41,7 +41,10 @@ rune-update = { workspace = true, features = ["win-install"] }
 windows.workspace = true
 
 [build-dependencies]
+anyhow.workspace = true
+crucible-licenses.workspace = true
 rune-update = { workspace = true, features = ["win-resources"] }
+serde_json.workspace = true
 
 # Read by `rune bundle`, which `cargo xtask pakete` runs.
 [package.metadata.rune.bundle]

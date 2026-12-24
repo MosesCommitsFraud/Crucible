@@ -1,5 +1,5 @@
 //! The two short sounds that say that a thread is done or needs the user. They are those of T3 Code, see
-//! THIRD_PARTY_NOTICES.md.
+//! tools/licenses.toml.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;

@@ -1,5 +1,5 @@
 //! The card of a collection: one ball for light and one for dark, and above the one that is pointed at a fan with all
-//! that can be chosen for it. The measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
+//! that can be chosen for it. The measures are those of DevBench, see tools/licenses.toml.
 
 use crucible_kit::Look;
 use crucible_theme::font;

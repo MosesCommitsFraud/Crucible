@@ -1,4 +1,4 @@
-//! A theme as it is written down. The format is that of DevBench and T3 Code, see THIRD_PARTY_NOTICES.md, so that a
+//! A theme as it is written down. The format is that of DevBench and T3 Code, see tools/licenses.toml, so that a
 //! theme made there can be used here and the other way round. Files of earlier versions of Crucible hold eight
 //! colours for each version and are still read.
 

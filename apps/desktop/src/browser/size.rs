@@ -1,5 +1,5 @@
 //! How large a page takes itself to be: as its place, or a size of its own such as that of a phone. The devices are those
-//! of Chromium's developer tools, chosen as in DevBench, see THIRD_PARTY_NOTICES.md.
+//! of Chromium's developer tools, chosen as in DevBench, see tools/licenses.toml.
 
 use serde::{Deserialize, Serialize};
 

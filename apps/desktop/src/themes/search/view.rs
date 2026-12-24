@@ -1,4 +1,4 @@
-//! The part of the dialog that searches, with the measures of DevBench, see THIRD_PARTY_NOTICES.md.
+//! The part of the dialog that searches, with the measures of DevBench, see tools/licenses.toml.
 
 use crucible_kit::{Button, Kind, Look, Size, spinner, well};
 use crucible_theme::{font, icons, size};

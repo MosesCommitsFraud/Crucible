@@ -2,7 +2,7 @@
 
 pub mod source;
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_proto::SecretStore;
 use crucible_theme::{font, icons, programs};
 use rune::{El, LiveRegion, TextEdit, Tx, col, icon, row, text};
@@ -118,6 +118,7 @@ fn form_dialog(app: &App, form: &Form, look: &Look, layer: &mut Vec<El>) {
             .on_edit(move |app: &mut App| of(app.secrets.form.get_or_insert_default()))
             .on_submit(|app: &mut App, _| app.keep_secret_store())
             .build(&kit)
+            .sunk_line(look)
             .key(key)
             .w_full();
         let edit = if wrong.is_some() { edit.border(1.0, t.destructive) } else { edit };

@@ -1,6 +1,6 @@
 //! The picker for the color of an account, beside its name.
 
-use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_proto::Account;
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, TextStyle, Tx, col, row};
@@ -94,8 +94,7 @@ fn picker(mixing: &Coloring, given: bool, look: &Look) -> El {
         .key("hex")
         .w_full()
         .radius(size::SMALL_RADIUS)
-        .fill(ground(look))
-        .border(1.0, t.input);
+        .sunk(look);
     let add = (!given).then(|| {
         let add = Button::new(texts.add_accent_now).size(Size::Compact);
         let add = add.build(look, |app: &mut App| {

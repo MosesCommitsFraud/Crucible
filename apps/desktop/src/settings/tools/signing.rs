@@ -84,7 +84,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             .width(None)
             .on_edit(|app: &mut App| &mut app.set_up.signs.address)
             .on_submit(|app: &mut App, _| app.finish_mcp_sign_in());
-        let input = drawn(input, ADDRESS, false, look).h(32.0);
+        let input = drawn(input, ADDRESS, look);
         let input = if waits { input.opacity(0.6).inert() } else { input };
         let field = col().key("address").w_full().gap(6.0).child(label(texts.mcp_address, look)).child(input);
         col()

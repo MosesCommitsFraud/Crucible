@@ -1,6 +1,6 @@
 //! What agents may do in the browser, where links open, what the address bar searches and how a new tab looks.
 
-use crucible_kit::{Look, Size as High, ground, well};
+use crucible_kit::{Look, Size as High, Sunk, well};
 use crucible_theme::font;
 use rune::{El, Tx, row, text};
 use rune_kit::{ControlSize, Switch, TextInput};
@@ -229,9 +229,7 @@ fn search(app: &App, look: &Look) -> El {
         .build(&look.theme.kit)
         .key("written")
         .w(SEARCH)
-        .h(28.0)
-        .fill(ground(look))
-        .border(1.0, look.theme.t.input);
+        .sunk_line(look);
     let field =
         row().key("field").child(field).on_focus_within_change(|app: &mut App, within, _: &mut Tx| {
             if !within {

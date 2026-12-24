@@ -204,10 +204,9 @@ fn search(app: &App, look: &Look) -> El {
     let well = well(look)
         .key("search")
         .w_full()
-        .h(32.0)
+        .h(28.0)
         .pl(9.0)
         .pr(4.0)
-        .focus_within_ring(3.0, 0.0, t.ring.alpha(t.ring.a * 0.24))
         .child(glass)
         .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(field));
     if typed.text.is_empty() {

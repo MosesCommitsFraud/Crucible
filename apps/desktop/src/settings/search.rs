@@ -304,6 +304,10 @@ impl App {
             // Without words it goes back, as anywhere else in the settings.
             let had_words = !self.page_search.text.is_empty();
             (self.page_search, self.page_hit, self.page_searching) = (TextEdit::new(""), 0, true);
+            // One goes on writing there, though the list below it is another one now.
+            if had_words {
+                tx.focus_when_shown(SEARCH, false);
+            }
             return had_words;
         }
         let found = found(self, texts);

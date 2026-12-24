@@ -217,7 +217,7 @@ pub fn agents(app: &App, used: &[Used], look: &Look, room: f32) -> El {
             .min_h(30.0)
             .gap(16.0)
             .center_y()
-            .child(row().w(NAME).child(about))
+            .child(row().key("who").w(NAME).child(about))
             .child(row().key("bar").w(0.0).grow(1.0).children(bar))
             .child(value("part", shown.unwrap_or_default(), PART, t.muted_foreground))
             .child(value("cost", costs, COST, priced))

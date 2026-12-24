@@ -207,7 +207,7 @@ fn colours_are_found_by_what_follows_from_them() {
     window.click("/contrast/about");
     window.press(Key::Escape);
     window.settle();
-    assert!(open(&window) && window.rt.state.page.is_none());
+    assert!(open(&window) && window.rt.state.page_list, "from the page to the list of them");
 }
 
 #[test]

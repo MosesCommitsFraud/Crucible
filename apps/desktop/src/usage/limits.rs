@@ -310,7 +310,7 @@ fn meter(
     let window = text(pool.name.clone()).key("window").font(font::TINY).color(t.muted_foreground);
     let end = col().key("end").w(AGAIN).items_end().children(again).child(window);
     let row = row().key("meter").w_full().min_h(56.0).py(3.0).gap(16.0).center_y();
-    row.child(col().w(NAME).items_start().child(about)).child(bars).child(end)
+    row.child(col().key("who").w(NAME).items_start().child(about)).child(bars).child(end)
 }
 
 /// The windows of an agent that do not run out first, and when some of the first comes back.

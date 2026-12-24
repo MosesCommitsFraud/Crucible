@@ -70,6 +70,9 @@ fn a_fan_is_reached_and_left_by_the_keyboard() {
     assert!(window.rt.elements().iter().any(|it| it.focused && it.path.ends_with(OPENER)));
     window.press(Key::Escape);
     window.settle();
+    assert!(window.rt.state.page_list && window.rt.state.page.is_some());
+    window.press(Key::Escape);
+    window.settle();
     assert!(window.rt.state.page.is_none());
 }
 

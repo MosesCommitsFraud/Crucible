@@ -79,7 +79,7 @@ fn usage_is_told_apart_by_model_and_by_time() {
         elements.iter().filter(|it| !it.exiting && it.path.ends_with("/when")).count()
     };
     assert!(days(&window) > 20, "a line for each day something happened");
-    window.click("/end/period");
+    window.click("/usage-period-trigger/period");
     window.settle();
     window.press_on("the last day", |it| it.role.starts_with("menuitem") && it.path.ends_with("/0"));
     window.settle();
@@ -95,14 +95,14 @@ fn an_agent_opens_what_its_use_is_made_of() {
     let mut window = tall("usage");
     let texts = texts();
     assert!(!window.shows(texts.cost_by_type));
-    window.click("/agent-claude/line/name");
+    window.click("/agent-claude/line/who/name");
     window.settle();
     assert!(window.shows(texts.cost_by_type) && window.shows(texts.tokens_by_type));
     // Only one is open, and all of them have a line together.
-    window.click("/every/line/name");
+    window.click("/every/line/who/name");
     window.settle();
     assert!(there(&window, "/every/parts") && !there(&window, "/agent-claude/parts"));
-    window.click("/every/line/name");
+    window.click("/every/line/who/name");
     window.settle();
     assert!(!window.shows(texts.cost_by_type));
 }
@@ -114,10 +114,10 @@ fn an_agent_shows_the_window_that_runs_out_first_and_opens_the_others() {
     let opus = format!("{} · Opus", texts.limit_week);
     // What only some models have to keep to stops no others.
     assert!(!window.shows(&opus));
-    window.click("/limits-claude/meter/about");
+    window.click("/limits-claude/meter/who/about");
     window.settle();
-    assert!(window.shows(&opus) && there(&window, "/limits-claude/others/window-0"));
-    window.click("/limits-claude/meter/about");
+    assert!(window.shows(&opus) && there(&window, "/limits-claude/others/window-1"));
+    window.click("/limits-claude/meter/who/about");
     window.settle();
     assert!(!window.shows(&opus));
 }
@@ -126,7 +126,7 @@ fn an_agent_shows_the_window_that_runs_out_first_and_opens_the_others() {
 fn what_speed_cost_is_told_where_answers_came_faster() {
     let texts = texts();
     let mut window = tall("usage");
-    window.click("/every/line/name");
+    window.click("/every/line/who/name");
     window.settle();
     let shown = |window: &Window| window.shows(texts.cost_by_speed) && window.shows(texts.speed_premium);
     assert!(shown(&window) && window.shows(texts.extra_fast) && !window.shows(texts.extra_ultrafast));
@@ -312,6 +312,8 @@ fn the_usage_shows_the_limits_a_subscription_reported_last() {
     let texts = texts();
     let percent = |it: u8| format!("{it}{}", texts.percent);
     assert!(window.shows(texts.limit_five_hours) && window.shows(&percent(16)) && window.shows(&percent(54)));
+    window.click("/limits-claude/meter/who/about");
+    window.settle();
     assert!(window.shows(&format!("{} · Opus", texts.limit_week)));
     // The same the other way round.
     window.rt.update(|app, _| app.settings.shows_used = true);
@@ -364,13 +366,13 @@ fn several_accounts_of_one_agent_share_a_window() {
         *app = scene("limits");
         let codex = app.accounts.iter().find(|it| it.id == "codex").unwrap().clone();
         let mut other = crucible_proto::Account { id: "codex-2".into(), name: "Work".into(), ..codex };
-        other.limits[0].used = Some(0.52);
+        other.limits[1].used = Some(0.66);
         app.accounts.push(other);
     });
     window.settle();
     let texts = texts();
-    // The middle of 88 and 48, with a bar for each of them.
-    assert!(window.shows(&format!("68{}", texts.percent)) && window.shows("Work"));
+    // The middle of 54 and 34, with a bar for each of them.
+    assert!(window.shows(&format!("44{}", texts.percent)) && window.shows("Work"));
     window.rect("the second bar", |it| it.path.ends_with("/limits-codex/meter/bars/bar-1"));
 }
 
@@ -516,7 +518,10 @@ fn records_are_read_when_the_person_allows_it_and_no_longer_when_not() {
         let sum = &window.rt.state.spending.here.elsewhere.as_ref().unwrap().uses[0];
         assert_eq!((sum.turns, sum.output, sum.cost), (2, 140, Some(4.0)));
         // From now on the settings of the agent have a switch for it.
-        window.rt.update(|app, _| app.show_page(Page::Agents));
+        window.rt.update(|app, _| {
+            app.show_page(Page::Agents);
+            app.agents.step = true;
+        });
         window.settle();
         window.click("/usage-access/choice");
         window.until(|app| uses(app) == 0);

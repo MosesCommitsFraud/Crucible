@@ -63,7 +63,7 @@ fn a_theme_of_ones_own_is_made_shared_and_kept() {
 
 #[test]
 fn light_and_dark_have_themes_of_their_own() {
-    let mut window = Window::sized((1200.0, 2600.0), |app| *app = scene("settings"));
+    let mut window = Window::sized((1700.0, 2600.0), |app| *app = scene("settings"));
     window.click("/pictures/row-1/Iris/foot");
     window.settle();
     let theme = window.rt.state.settings.theme;

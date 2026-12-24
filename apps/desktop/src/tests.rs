@@ -865,7 +865,7 @@ fn the_way_leads_back_and_on_again() {
 fn a_skill_is_switched_off_for_a_claude_account() {
     let texts = texts();
     // Tall enough that the skills are in sight.
-    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("agents"));
+    let mut window = Window::sized((1700.0, 2000.0), |app| *app = scene("agents"));
     window.settle();
     assert_eq!(window.rt.state.accounts[0].provider, "claude");
     let review = |window: &Window| {
@@ -882,7 +882,7 @@ fn a_skill_is_switched_off_for_a_claude_account() {
 #[test]
 fn an_mcp_server_that_wants_a_sign_in_offers_one() {
     let texts = texts();
-    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("agents"));
+    let mut window = Window::sized((1700.0, 2000.0), |app| *app = scene("agents"));
     window.settle();
     // Only linear waits for a sign-in.
     let of_servers = |it: &ElementInfo| it.path.contains("/servers/") && it.path.ends_with("/sign-in");
@@ -897,7 +897,7 @@ fn an_mcp_server_that_wants_a_sign_in_offers_one() {
 #[test]
 fn a_plugin_of_claude_code_is_switched_off_and_on() {
     let texts = texts();
-    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("agents"));
+    let mut window = Window::sized((1700.0, 2000.0), |app| *app = scene("agents"));
     window.settle();
     let helper = |window: &Window| {
         window
@@ -1041,7 +1041,7 @@ fn the_machine_shows_its_graphics_cards_and_local_models() {
 #[test]
 fn an_account_limits_how_many_of_its_subagents_work_at_once() {
     let texts = texts();
-    let mut window = Window::sized((1100.0, 2100.0), |app| *app = scene("agents"));
+    let mut window = Window::sized((1700.0, 2100.0), |app| *app = scene("agents"));
     window.settle();
     let account = window.rt.state.accounts[0].id.clone();
     let limit = |window: &Window| window.rt.state.agents.task_limits.as_ref().unwrap().get(&account).copied();
@@ -1088,7 +1088,7 @@ fn a_team_template_is_saved_and_removed() {
 #[test]
 fn a_model_is_put_into_a_class() {
     let texts = texts();
-    let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("agents"));
+    let mut window = Window::sized((1700.0, 2000.0), |app| *app = scene("agents"));
     window.settle();
     let account = window.rt.state.accounts[0].clone();
     let (first, second) = (account.models[0].id.clone(), account.models[1].id.clone());
@@ -1112,7 +1112,7 @@ fn a_model_is_put_into_a_class() {
 #[test]
 fn an_mcp_server_is_switched_off_for_an_account() {
     let texts = texts();
-    let mut window = Window::new(|app| *app = scene("agents"));
+    let mut window = Window::sized((1700.0, 820.0), |app| *app = scene("agents"));
     window.settle();
     assert!(window.shows(texts.server_switched_off));
     let docs = |window: &Window| {
@@ -1589,7 +1589,7 @@ fn the_pages_of_the_settings_are_one_stop_for_tab() {
     let mut stops = Vec::new();
     for _ in 0..60 {
         let at = press(&mut window, Key::Tab);
-        if at.contains("/scrolled/pages/") {
+        if at.contains("/pages/") {
             stops.push(at);
         } else if !stops.is_empty() {
             break;
@@ -1877,14 +1877,14 @@ fn a_page_of_the_settings_the_keyboard_is_on_stands_out() {
     let focused = |window: &Window| window.rt.elements().into_iter().find(|it| it.focused);
     for _ in 0..60 {
         window.press(Key::Tab);
-        if focused(&window).is_some_and(|it| it.path.contains("/scrolled/pages/")) {
+        if focused(&window).is_some_and(|it| it.path.contains("/pages/")) {
             break;
         }
     }
     // A list rings none of its rows by itself. Both the page that is shown and the one below it have one.
     for _ in 0..2 {
         let on = focused(&window).expect("a page has the keyboard");
-        assert!(on.path.contains("/scrolled/pages/"), "{}", on.path);
+        assert!(on.path.contains("/pages/"), "{}", on.path);
         assert_eq!(rings(&window), [on.path]);
         window.press(Key::Down);
         window.settle();
@@ -2693,6 +2693,8 @@ fn another_account_is_added_signed_in_and_removed() {
 
         // One that nobody signed in to goes again.
         window.settle();
+        window.click("/bar/back");
+        window.settle();
         window.click("/add");
         window.settle();
         window.rt.update(|app, tx| app.sign_in_anew(tx));
@@ -2712,7 +2714,7 @@ fn another_account_is_added_signed_in_and_removed() {
         for account in &mut window.rt.state.accounts {
             account.problem = account.own.then(|| "not signed in".to_owned());
         }
-        window.click("/Agents");
+        window.click("/bar/back");
         window.settle();
         window.click(&format!("/all/{account}"));
         window.frame();
@@ -4007,9 +4009,13 @@ fn threads_have_a_second_line_and_open_with_their_number() {
 
     window.command(',');
     window.settle();
+    window.click("/group-General/General");
+    window.settle();
     window.click("/two-lines/choice");
     window.settle();
     assert!(window.rt.state.settings.two_lines);
+    window.press(Key::Escape);
+    window.settle();
     window.press(Key::Escape);
     window.settle();
     assert_eq!(height(&window, listed[0]), size::THREAD);
@@ -4401,7 +4407,7 @@ fn a_project_on_another_computer_works_in_the_same_window() {
 #[test]
 fn a_provider_shows_its_mcp_servers_and_skills() {
     let texts = texts();
-    let mut window = Window::sized((1280.0, 1600.0), |app| *app = scene("agents"));
+    let mut window = Window::sized((1700.0, 1600.0), |app| *app = scene("agents"));
     window.settle();
     assert!(window.shows("docs") && window.shows("spawn npx ENOENT") && window.shows(texts.server_sign_in));
     assert!(window.shows(&(texts.tools_count)(2)) && window.shows("/release-notes"));
@@ -6182,24 +6188,23 @@ fn an_account_shows_its_details_beside_the_list() {
 
 #[test]
 fn settings_are_sorted_by_kind_and_put_back_to_the_usual() {
-    let mut window = Window::sized((1280.0, 1400.0), |app| *app = scene("settings-changed"));
+    // Its text is larger, so it takes a wide window to have the list beside the page.
+    let mut window = Window::sized((1900.0, 1400.0), |app| *app = scene("settings-changed"));
     window.settle();
-    // Every page stands below the word for its kind, the first and the last kind need none.
+    // The pages stand by their kind, and only room tells the kinds apart.
     let top = |window: &Window, key: &str| window.rect(key, |it| it.path.ends_with(&format!("/{key}")))[1];
     let order = [
         "group-General/Appearance",
-        "group-Agents/heading",
         "group-Agents/Agents",
-        "group-Code/heading",
         "group-Code/Projects",
         "group-Code/SourceControl",
-        "group-Connections/heading",
         "group-Connections/Environments",
         "group-Program/About",
     ];
     let places: Vec<_> = order.iter().map(|it| top(&window, it)).collect();
     assert!(places.windows(2).all(|it| it[0] < it[1]), "{places:?}");
-    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/group-General/heading")));
+    let apart = |one: usize| places[one + 1] - places[one];
+    assert!(apart(1) > apart(2), "{places:?}");
 
     window.rt.update(|app, _| app.folds.interface = true);
     window.settle();

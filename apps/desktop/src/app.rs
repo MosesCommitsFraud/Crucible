@@ -467,6 +467,8 @@ pub struct App {
     pub picture_menu: Option<crate::picture_menu::PictureMenu>,
     pub link_menu: Option<crate::link_menu::LinkMenu>,
     pub lost: crate::lost::Lost,
+    /// What the user did while a connection was lost, until it is there again.
+    pub unanswered: Vec<crate::unanswered::Unanswered>,
     pub helper: crate::helper::Helper,
     /// The message that waits for its images.
     pub held: Option<crate::held::Held>,
@@ -877,6 +879,7 @@ impl App {
             picture_menu: None,
             link_menu: None,
             lost: crate::lost::Lost::default(),
+            unanswered: Vec::new(),
             helper: crate::helper::Helper::default(),
             held: None,
             commenting: None,
@@ -1727,6 +1730,7 @@ impl App {
     fn daemon_answers(&mut self) {
         self.connection = Connection::Connected;
         self.problem.take_if(|it| crate::reason::is_lost(it));
+        self.say_unanswered(None);
     }
 
     fn update(&mut self, update: Update) {
@@ -1763,6 +1767,7 @@ impl App {
                 self.daemon.counted = true;
                 self.terminals_of(None, terminals);
             }
+            Update::Unanswered { call, sent } => self.note_unanswered(None, &call, sent),
             Update::Disconnected { .. } => self.connection = Connection::Lost,
             Update::Event { seq, event } => self.happened(seq, event),
         }

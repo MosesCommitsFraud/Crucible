@@ -281,6 +281,7 @@ impl App {
                 self.renewal_goes_on(address, Some(&version));
             }
             Update::Broken(broken) => other.reach = Reach::Lost(broken.detail),
+            Update::Unanswered { call, sent } => self.note_unanswered(Some(address), &call, sent),
             Update::Disconnected { reason } => {
                 other.reach = Reach::Lost(reason);
                 other.tries += 1;
@@ -294,6 +295,7 @@ impl App {
                 self.ask_hosts_of(Some(address));
                 self.ask_kin();
                 self.resumed(Some(address));
+                self.say_unanswered(Some(address));
             }
             Update::Snapshot { overview, .. } => {
                 (other.reach, other.tries) = (Reach::Connected, 0);
@@ -305,6 +307,7 @@ impl App {
                 self.ask_hosts_of(Some(address));
                 self.ask_kin();
                 self.refreshed(Some(address));
+                self.say_unanswered(Some(address));
             }
             Update::Event { seq, event } => {
                 match &event {

@@ -1780,6 +1780,11 @@ async fn serve(
         tokio::select! {
             update = updates.recv() => {
                 let Some(update) = update else { return };
+                if matches!(update, Update::Unanswered { .. }) {
+                    // It says nothing about whether there is a connection.
+                    report(update.into());
+                    continue;
+                }
                 let lost = matches!(update, Update::Disconnected { .. });
                 replacing &= lost;
                 report(update.into());

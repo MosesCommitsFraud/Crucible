@@ -521,3 +521,49 @@ fn the_inbox_opens_from_wherever_the_user_is() {
         assert!(!window.shows("Someone asks for you"));
     }
 }
+
+#[test]
+fn what_a_lost_connection_left_open_is_said_once_it_is_back() {
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    let (thread, project) = (window.rt.state.open.unwrap(), ProjectId::new());
+    let lost = |window: &mut Window, call: Call, sent| {
+        window.rt.update(|app, _| app.hear(Update::Unanswered { call: Box::new(call), sent }.into()));
+        window.settle();
+    };
+    let commit = || Call::Commit { thread, message: "Sort the list".into(), write: false };
+    let within = Call::Within { repository: "lib".into(), ask: Box::new(commit()) };
+    // It went out the first time, whatever became of the second.
+    lost(&mut window, within, true);
+    lost(&mut window, commit(), false);
+    lost(&mut window, Call::Push { thread }, false);
+    // Whoever only asked misses nothing.
+    lost(&mut window, Call::Repository { project }, true);
+    lost(&mut window, Call::Accounts, false);
+    assert!(window.rt.state.toasts.entries().is_empty(), "there is nothing to look at yet");
+    window.rt.update(|app, _| app.hear(Update::Resumed.into()));
+    window.settle();
+    let texts = texts();
+    let about = [(texts.perhaps_done, texts.commit), (texts.never_sent, texts.push)]
+        .map(|(words, what)| words.replacen("{}", what, 1))
+        .join("\n");
+    assert!(window.shows(texts.was_lost) && window.shows(&about));
+    assert_eq!(window.rt.state.toasts.entries().len(), 1);
+
+    // It is said once, and stays until it is closed.
+    window.rt.update(|app, _| app.hear(Update::Resumed.into()));
+    window.settle();
+    assert_eq!(window.rt.state.toasts.entries().len(), 1);
+    window.click("/close");
+    window.settle();
+    assert!(window.rt.state.toasts.entries().is_empty());
+}
+
+#[test]
+fn a_lost_connection_without_anything_open_needs_no_word() {
+    let mut window = Window::new(|app| *app = scene("conversation"));
+    for update in [Update::Disconnected { reason: "gone".into() }, Update::Resumed] {
+        window.rt.update(|app, _| app.hear(update.into()));
+        window.settle();
+    }
+    assert!(window.rt.state.toasts.entries().is_empty());
+}

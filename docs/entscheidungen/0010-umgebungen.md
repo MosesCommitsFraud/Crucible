@@ -16,6 +16,7 @@ Stand 20.12.2026. Anlass: Projekte und Threads sollen auch auf einem anderen Rec
 - Was eine Anmelde-Shell vorher ausgibt, wird bis zu einer Kennzeile übersprungen.
 - Den Suchpfad für die Agenten nimmt `relay` aus der Anmelde-Shell des Nutzers, weil ein Befehl über SSH ihn nicht bekommt.
 - Bricht die Verbindung ab, wird sie mit wachsendem Abstand neu versucht, höchstens alle 30 Sekunden.
+- Befehle an den Daemon, etwa eine Nachricht, schickt das Fenster nach einem Abbruch noch einmal, und der Daemon führt jeden nur einmal aus. Alles andere, etwa Commit, Push oder Merge, wiederholt es nicht von selbst. Ist die Verbindung wieder da, sagt ein Hinweis, was davon nie hinausging und was vielleicht nicht ankam. Er bleibt, bis man ihn schließt. Das gilt auch für den Daemon auf diesem Rechner. Abgebrochene Abfragen nennt er nicht.
 
 ## Der Schlüssel des Rechners
 

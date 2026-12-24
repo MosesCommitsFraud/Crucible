@@ -77,6 +77,14 @@ impl App {
         self.toasts.step(ToastEvent::Shown { key: title, options, secs, now });
     }
 
+    /// Stays until the user closes it. One about something else leaves it there.
+    pub fn say_until_closed(&mut self, title: String, about: String) {
+        let now = self.seconds();
+        let key = about.clone();
+        let options = Toast::Words { title, about: Some(about), tone: Tone::Warning };
+        self.toasts.step(ToastEvent::Shown { key, options, secs: None, now });
+    }
+
     /// Says what was copied by keys or from the palette, where nothing else shows it. One takes the place of the other.
     pub fn say_copied(&mut self, title: &str, about: String) {
         let options = Toast::Words { title: title.to_owned(), about: Some(about), tone: Tone::Good };

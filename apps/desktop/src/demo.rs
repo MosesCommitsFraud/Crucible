@@ -298,6 +298,15 @@ const OWN: &[Scene] = &[
         conversation(app, TurnState::Finished);
         app.say_done(app.texts(app.language.as_deref()).server_removed, "files");
     }),
+    ("toast-unanswered", |app| {
+        conversation(app, TurnState::Finished);
+        let thread = app.open.expect("the conversation is open");
+        let commit = Call::Commit { thread, message: String::new(), write: true };
+        for (call, sent) in [(commit, true), (Call::Push { thread }, false)] {
+            app.hear(Update::Unanswered { call: Box::new(call), sent }.into());
+        }
+        app.hear(Update::Resumed.into());
+    }),
     ("toasts", |app| toasts(app, &[Why::Failed, Why::Limit, Why::Question, Why::Done])),
     ("quit-hint", |app| {
         conversation(app, TurnState::Finished);

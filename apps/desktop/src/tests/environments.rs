@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crucible_client::Update;
 use crucible_client::ssh::{Found, Host, Keys, Trouble};
 use crucible_proto::{
-    Event, Load, ProjectId, Reason, Repository, Shape, ThreadId, Time, Turn, TurnId, TurnState,
+    Call, Event, Load, ProjectId, Reason, Repository, Shape, ThreadId, Time, Turn, TurnId, TurnState,
 };
 use rune::{Key, TextEdit};
 
@@ -386,4 +386,21 @@ fn a_computer_that_does_not_answer_says_why_and_is_tried_again() {
     window.settle();
     assert!(window.shows(&of(texts.daemon_silent)));
     assert_eq!(window.rt.state.others.get("laptop").unwrap().tries, 2);
+}
+
+#[test]
+fn what_another_computer_left_open_waits_for_that_computer() {
+    let mut window = Window::new(|app| *app = scene("environments"));
+    window.settle();
+    let hear = |window: &mut Window, address: &str, update: Update| {
+        window.rt.update(|app, _| app.hear(News::Other(address.into(), Box::new(update))));
+        window.settle();
+    };
+    let push = Call::Push { thread: ThreadId::new() };
+    hear(&mut window, "laptop", Update::Unanswered { call: Box::new(push), sent: true });
+    window.rt.update(|app, _| app.hear(Update::Resumed.into()));
+    window.settle();
+    assert!(window.rt.state.toasts.entries().is_empty(), "this computer has nothing to do with it");
+    hear(&mut window, "laptop", Update::Resumed);
+    assert!(window.shows(&texts().was_lost_to.replacen("{}", "laptop", 1)));
 }

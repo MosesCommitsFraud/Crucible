@@ -139,8 +139,8 @@ pub struct Layout {
 const USUAL: [&[&str]; 4] = [
     &["projectIcon", "projectName", "spacer", "time"],
     &["title"],
-    &["environment", "spacer", "terminals", "subagents", "pullRequest", "issues", "agents"],
-    &["branch", "step"],
+    &["environment", "branch", "spacer", "terminals", "subagents", "pullRequest", "issues", "agents"],
+    &["step"],
 ];
 
 impl Default for Layout {
@@ -410,7 +410,7 @@ mod tests {
         let [first, second] = layout.nested(|_| true);
         assert_eq!(parts(&first.unwrap()), [Part::PullRequest]);
         let second = parts(&second.unwrap());
-        assert_eq!(second[..2], [Part::Environment, Part::Spacer]);
+        assert_eq!(second[..3], [Part::Environment, Part::Branch, Part::Spacer]);
         assert_eq!(second.last(), Some(&Part::Agent));
     }
 }

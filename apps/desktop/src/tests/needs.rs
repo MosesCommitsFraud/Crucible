@@ -47,7 +47,7 @@ fn a_row_says_what_its_thread_waits_for() {
     assert!(said(&window, "Cache search").starts_with(texts().plan_short));
     assert!(said(&window, "Upgrade to Node").starts_with("The connection"));
     // One that only has news says where it is.
-    assert_eq!(said(&window, "Rewrite the quickstart"), "fieldnotes");
+    assert_eq!(said(&window, "Rewrite the quickstart"), "fieldnotes · main");
 }
 
 #[test]

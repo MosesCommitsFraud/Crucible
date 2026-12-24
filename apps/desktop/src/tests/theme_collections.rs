@@ -8,7 +8,7 @@ use crate::themes::{Choice, both};
 
 /// Two for light and four for dark, numbered from one.
 fn page() -> Window {
-    Window::sized((1280.0, 1400.0), |app| {
+    Window::sized((1100.0, 1400.0), |app| {
         *app = scene("theme-variants");
         app.settings.theme = both(Named::Crucible);
     })

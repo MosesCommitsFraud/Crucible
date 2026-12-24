@@ -95,7 +95,7 @@ fn light_and_dark_have_themes_of_their_own() {
     assert_eq!(window.rt.state.settings.theme, both(Named::Crucible));
 
     // A copy says whose it is, and can be changed before it is kept.
-    window.click("/pictures/row-1/Ember/foot/acts/copy");
+    window.click("/pictures/row-0/Ember/foot/acts/copy");
     window.settle();
     let copy = window.rt.state.themes.draft.as_ref().unwrap();
     assert_eq!(copy.name.text, texts().copy_of.replace("{}", "Ember"));

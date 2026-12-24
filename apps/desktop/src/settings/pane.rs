@@ -13,20 +13,32 @@ use super::{Page, restore, summary};
 use crate::app::App;
 use crate::{header, sidebar, usage};
 
-/// From this width on the list stands beside the page, and from this one if the threads stand there as well.
-const SPLIT: f32 = 1024.0;
-const SPLIT_BESIDE_THREADS: f32 = 1280.0;
+/// From this width on the list stands beside the page.
+const SPLIT: f32 = 880.0;
 /// With less than this the threads make way.
 const LEAST: f32 = 560.0;
-const LIST: f32 = 240.0;
+/// How wide the list is beside a page: this share of both, within these bounds.
+const LIST: (f32, f32, f32) = (0.22, 256.0, 296.0);
+/// How high a line of it is, and how far apart its groups are, as far as the window has room.
+const LINE: (f32, f32) = (32.0, 44.0);
+const APART: (f32, f32) = (12.0, 28.0);
+/// The same alone, where each line also says what is set.
+const LINE_ALONE: f32 = 40.0;
 /// How wide the rows get: alone, and beside the list.
 const ALONE: f32 = 640.0;
-const BESIDE: f32 = 992.0;
+const BESIDE: f32 = 1088.0;
 /// Between the rows and the edges.
 const SIDE: f32 = 16.0;
 /// The row below the bar: the search, or what can be done with all of the page.
 const SLOT: f32 = 36.0;
 const GAP: f32 = 8.0;
+
+/// How high the lines of the list are and how far apart its groups, so that all of it fills a window this high.
+fn stretch(high: f32) -> (f32, f32) {
+    let (lines, gaps) = (Page::ALL.len() as f32, (Group::ALL.len() - 1) as f32);
+    let line = ((high - gaps * APART.0) / lines).floor().clamp(LINE.0, LINE.1);
+    (line, ((high - lines * line) / gaps).floor().clamp(APART.0, APART.1))
+}
 
 /// Whether the settings need the room of the threads too.
 pub fn takes_all(app: &App) -> bool {
@@ -45,25 +57,26 @@ pub fn pane(
 ) -> Option<El> {
     let page = app.page?;
     let alone = page == Page::Usage;
-    let split = !alone && wide >= if sidebar::shown(app) { SPLIT_BESIDE_THREADS } else { SPLIT };
+    let split = !alone && wide >= SPLIT;
     app.split.set(split);
     let listed = !alone && !split && app.page_list;
     // What opens from a row lies above the pane it is in.
     let mut above_all = Vec::new();
     let body = if listed {
-        list(app, page, look, None)
+        list(app, page, look, None, high)
     } else {
-        let list = split.then(|| list(app, page, look, Some(LIST)));
-        let room = if split { wide - LIST } else { wide };
+        let beside = (wide * LIST.0).clamp(LIST.1, LIST.2).round();
+        let list = split.then(|| list(app, page, look, Some(beside), high));
+        let room = if split { wide - beside } else { wide };
         let shown = shown(app, page, look, (room, high, split), calm, &mut above_all);
         row().key("body").w_full().grow(1.0).min_h(0.0).children(list).child(shown)
     };
     let label = if alone { look.texts.usage } else { look.texts.settings };
     let bar = bar(app, page, look, (wide, split, listed), (lights, buttons), &mut above_all);
-    let whole = look
-        .theme
-        .sheet
-        .under(col().key("settings"))
+    // A picture shows through as it does below the threads. Else this covers the chat.
+    let whole = col().key("settings");
+    let whole = if look.theme.scene.is_some() { whole } else { look.theme.sheet.under(whole) };
+    let whole = whole
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
@@ -127,16 +140,19 @@ fn bar(
     let (t, texts) = (&look.theme.t, look.texts);
     let start = if sidebar::shown(app) { SIDE } else { sidebar::signs(app, lights) };
     let end = header::inset(buttons);
-    let close = Button::sign(&icons::X, texts.close)
-        .kind(Kind::GhostMuted)
-        .build(look, App::close_settings)
-        .key("close");
+    // The settings are left the way they were entered, or by going to a thread. The usage says it.
+    let close = (page == Page::Usage).then(|| {
+        Button::sign(&icons::X, texts.close)
+            .kind(Kind::GhostMuted)
+            .build(look, App::close_settings)
+            .key("close")
+    });
     let word =
         |it: &str| text(it.to_owned()).key("name").font(font::UI_MEDIUM).color(t.foreground).truncate();
     let said = if page == Page::Usage {
         vec![usage::header(app, look, wide - start - end - size::STEP, layer)]
     } else if split || listed {
-        vec![word(texts.settings).shrink().role("heading"), spacer()]
+        vec![word(texts.settings).font(font::TITLE).pl(10.0).shrink().role("heading"), spacer()]
     } else {
         let from = if app.shows_account() { texts.providers } else { texts.settings };
         let back = row()
@@ -170,7 +186,7 @@ fn bar(
         .center_y()
         .window_drag()
         .children(said)
-        .child(close)
+        .children(close)
 }
 
 /// A page with what can be done with all of it.
@@ -202,17 +218,17 @@ fn shown(
     });
     // Beside the list nothing else says which page this is.
     let name = split.then(|| {
-        text(page.name(texts))
-            .key("title")
-            .font(font::UI_MEDIUM)
-            .color(t.foreground)
-            .role("heading")
-            .truncate()
+        let title = text(page.name(texts)).key("title").font(font::PAGE).color(t.foreground);
+        let says = Some(summary::below_title(app, page, texts)).filter(|it| !it.is_empty());
+        let says = says.map(|it| text(it).key("says").font(font::UI).color(t.muted_foreground).truncate());
+        let about = col().key("about").min_w(0.0).shrink().gap(2.0);
+        about.child(title.role("heading").truncate()).children(says)
     });
     let slot = (name.is_some() || restore.is_some()).then(|| {
-        let slot = row().key("slot").w(rows).h(SLOT).px(SIDE).gap(GAP).center_y();
-        let slot = slot.children(name.map(|it| it.shrink())).child(spacer()).children(restore);
-        row().key("slot-place").w_full().pt(GAP).justify_center().child(slot)
+        let slot = row().key("slot").w(rows).min_h(SLOT).px(SIDE).gap(GAP).center_y();
+        let slot = slot.children(name).child(spacer()).children(restore);
+        let place = row().key("slot-place").w_full().pt(GAP).justify_center();
+        if split { place.pb(2.0 * GAP) } else { place }.child(slot)
     });
     let scrolled = col()
         .key("page")
@@ -232,16 +248,23 @@ fn shown(
 }
 
 /// All pages, or what the search found: `beside` the page and this wide, or alone with what is set on each.
-fn list(app: &App, page: Page, look: &Look, beside: Option<f32>) -> El {
+fn list(app: &App, page: Page, look: &Look, beside: Option<f32>, high: f32) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let searching = !app.page_search.text.trim().is_empty();
+    // What stands above the lines, and the room below them.
+    let (line, apart) = stretch(high - look.bar - SLOT - 5.0 * GAP);
+    let line = if beside.is_some() { line } else { line.max(LINE_ALONE) };
     let entry = |it: Page| {
         let on = beside.is_some() && it == page;
         let ink = if on { t.foreground } else { t.foreground.alpha(0.88) };
-        let name = text(it.name(texts)).key("name").font(font::LINE).color(ink).truncate();
+        let name = text(it.name(texts))
+            .key("name")
+            .font(if on { font::UI_MEDIUM } else { font::UI })
+            .color(ink)
+            .truncate();
         // Beside its page nobody has to be told what is set there.
         let ends = beside.is_none().then(|| {
-            let says = text(summary::of(app, it, texts)).key("says").font(font::SMALL);
+            let says = text(summary::of(app, it, texts)).key("says").font(font::LINE);
             let says = says.color(t.muted_foreground).truncate().shrink().pl(16.0);
             let sign = icon(&icons::CHEVRON_RIGHT, 14.0).color(t.muted_foreground).a11y_hidden();
             [says, sign]
@@ -249,9 +272,9 @@ fn list(app: &App, page: Page, look: &Look, beside: Option<f32>) -> El {
         let line = row()
             .key(format!("{it:?}"))
             .w_full()
-            .h(32.0)
+            .h(line)
             .px(10.0)
-            .gap(10.0)
+            .gap(12.0)
             .center_y()
             .radius(size::CONTROL_RADIUS)
             .hover(t.foreground.alpha(0.05))
@@ -280,7 +303,7 @@ fn list(app: &App, page: Page, look: &Look, beside: Option<f32>) -> El {
         col()
             .key("pages")
             .w_full()
-            .gap(10.0)
+            .gap(apart)
             .role("list")
             .label(texts.settings)
             .focus_group()
@@ -317,7 +340,7 @@ fn field(app: &App, searching: bool, look: &Look) -> El {
         .label(texts.search_settings)
         .placeholder(texts.search)
         .width(None)
-        .text_style(font::LINE)
+        .text_style(font::UI)
         .on_edit(|app: &mut App| {
             app.page_hit = 0;
             &mut app.page_search

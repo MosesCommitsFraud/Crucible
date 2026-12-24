@@ -27,6 +27,8 @@ const LOW: f32 = 48.0;
 /// Between its edge and what is in it.
 const EDGE: f32 = 8.0;
 const GAP: f32 = 4.0;
+/// Between the ground under what stands beside the button to send, and what is on it.
+const INSET: f32 = 2.0;
 /// How round what can be pressed in it is.
 pub const ROUND: f32 = 10.0;
 
@@ -38,8 +40,15 @@ pub fn composer(app: &App, look: &Look, (width, high): (f32, f32), layer: &mut V
     let wide = (width - 2.0 * side).min(look.chat);
     // Answers are not dictated, but what goes on can be stopped from there as well.
     let voice = voice::button(app, look).filter(|_| if asks { app.voice.busy() } else { !app.held() });
-    let trail = row().key("trail").gap(GAP).center_y().children(voice);
-    let trail = trail.child(if asks { answers(app, look) } else { controls(app, look) });
+    let trail = row().key("trail").center_y().children(voice);
+    let trail = if asks {
+        trail.gap(GAP).child(answers(app, look))
+    } else {
+        // What stands together shares a ground.
+        let ground = look.theme.t.foreground.alpha(0.07);
+        let trail = if shares(app) { trail.padding(INSET).radius(ROUND).fill(ground) } else { trail };
+        trail.child(controls(app, look))
+    };
     let chips = row().key("chips").w(0.0).grow(1.0).h(size::SEND).scroll_x().scroll_edge_fade(20.0).child(
         row()
             .key("row")
@@ -117,8 +126,18 @@ fn trail_width(app: &App, look: &Look) -> f32 {
             let voice = if app.voice.busy() { voice::wide(app) + GAP } else { 0.0 };
             words(next_says(look.texts, at, all.len())) + 24.0 + before + stop + voice
         }
-        None => size::SEND + compact::wide(app, look) + voice::wide(app) + GAP,
+        None => size::SEND + compact::wide(app, look) + voice::wide(app),
     }
+}
+
+/// Whether anything stands beside the button to send.
+fn shares(app: &App) -> bool {
+    !app.held() && (app.voice.on() || app.compactable().is_some())
+}
+
+/// How big that button is, so that the line stays as high as it is.
+fn side(app: &App) -> f32 {
+    if shares(app) { size::SEND - 2.0 * INSET } else { size::SEND }
 }
 
 /// The box around what is written.
@@ -235,18 +254,18 @@ fn controls(app: &App, look: &Look) -> El {
         let sign = crucible_kit::working(look, look.theme.t.muted_foreground);
         return row().key("controls").center_y().child(round(texts.held, size::SEND, None, sign).key("send"));
     }
-    let place = row().key("controls").center_y();
+    let (place, side) = (row().key("controls").center_y(), side(app));
     let can = app.can_send() || app.can_hold() || app.sends_spoken();
     if app.open.is_some_and(|it| app.changing(it).is_some()) {
         let says = (texts.update_queued, &icons::CHECK);
-        return place.child(send(look, says, can, |app: &mut App| app.send()));
+        return place.child(send(look, side, says, can, |app: &mut App| app.send()));
     }
     if app.can_resume() {
         let says = (texts.resume_thread, &icons::PLAYER_PLAY_FILLED);
-        return place.child(send(look, says, true, |app: &mut App| app.send()));
+        return place.child(send(look, side, says, true, |app: &mut App| app.send()));
     }
     if working && !can {
-        return place.child(stop(look, size::SEND, |app: &mut App| app.stop()));
+        return place.child(stop(look, side, |app: &mut App| app.stop()));
     }
     let asleep = app.elsewhere().and_then(App::wakeable).is_some();
     let compacts = app.compactable().filter(|_| app.compacts_first());
@@ -260,7 +279,7 @@ fn controls(app: &App, look: &Look) -> El {
     } else {
         (texts.queue, &icons::LIST_PLUS)
     };
-    let mut send = send(look, (says, glyph), can, |app: &mut App| app.send());
+    let mut send = send(look, side, (says, glyph), can, |app: &mut App| app.send());
     if let Some(blocked) = app.keys_block(texts) {
         send = send.label(blocked).help(blocked);
     } else if let Some(help) = compacts {
@@ -269,10 +288,7 @@ fn controls(app: &App, look: &Look) -> El {
         send = send.help(help).on_press_with(OTHER_WAY, |app: &mut App| app.send_as(app.delivery(true)));
     }
     match compact::toggle(app, look) {
-        Some(first) => {
-            let ground = look.theme.t.foreground.alpha(0.07);
-            place.radius(ROUND).fill(ground).child(first).child(send)
-        }
+        Some(first) => place.child(first.h(side)).child(send),
         None => place.child(send),
     }
 }
@@ -296,11 +312,17 @@ fn other_way(app: &App, texts: &Texts) -> Option<String> {
     Some(keys.map_or_else(|| help.clone(), |keys| help.replacen("{shortcut}", &keys, 1)))
 }
 
-pub fn send(look: &Look, (says, glyph): (&str, &'static Icon), can: bool, act: fn(&mut App)) -> El {
+pub fn send(
+    look: &Look,
+    side: f32,
+    (says, glyph): (&str, &'static Icon),
+    can: bool,
+    act: fn(&mut App),
+) -> El {
     let t = &look.theme.t;
     let ink = if can { t.primary_foreground } else { t.muted_foreground };
     let sign = icon(glyph, size::ICON).key("sign").color(ink).a11y_hidden();
-    let face = round(says, size::SEND, can.then_some(t.primary), sign).key("send");
+    let face = round(says, side, can.then_some(t.primary), sign).key("send");
     if can { look.theme.strong(face).on_press(act) } else { face.fill(t.foreground.alpha(0.12)) }
 }
 
@@ -346,8 +368,14 @@ pub fn stop(look: &Look, side: f32, act: impl Fn(&mut App) + 'static) -> El {
 
 /// The one button of the field. Without a `fill` it cannot be pressed.
 fn round(label: &str, side: f32, fill: Option<Color>, sign: El) -> El {
-    let face =
-        row().size(side, side).center().radius(ROUND).role("button").label(label).help(label).child(sign);
+    let face = row()
+        .size(side, side)
+        .center()
+        .radius(ROUND - (size::SEND - side) / 2.0)
+        .role("button")
+        .label(label)
+        .help(label)
+        .child(sign);
     let Some(fill) = fill else { return face.disabled(true).cursor(Cursor::Default) };
     let light = Shadow { y: 1.0, color: Color::WHITE.alpha(0.16), inset: true, ..Shadow::default() };
     let below = Shadow { y: 1.0, blur: 2.0, color: fill.alpha(0.24), ..Shadow::default() };

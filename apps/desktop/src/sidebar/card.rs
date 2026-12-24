@@ -5,13 +5,15 @@ use crucible_theme::{font, icons};
 use rune::{Color, El, TextStyle, col, icon, row, text};
 use rune_kit::{HoverCard, Placement};
 
-use super::facts::of_thread;
+use super::facts::{Facts, of_thread};
 use super::row::anchor;
 use crate::app::App;
 use crate::emblem::{self, emblem};
 use crate::others::Thing;
 use crate::overview::{self, Status};
 
+/// So many pull requests are named.
+const MOST: usize = 4;
 /// The title is closer than elsewhere, as it may take several lines.
 const TITLE: TextStyle = TextStyle { line_height: 15.0, ..font::SMALL_MEDIUM };
 /// A sentence that may take two lines.
@@ -33,10 +35,19 @@ pub fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
     let sign = |glyph| icon(glyph, 12.0).color(t.muted_foreground);
     let title = if thread.title.is_empty() { texts.new_thread } else { &thread.title };
     let project = overview::project(app, thread);
-    let shared = || app.repositories.get(&thread.project?)?.as_ref()?.branch.clone();
     let drifted = app.has_drifted(thread);
-    let ran_on = thread.ran_on.clone().filter(|_| drifted);
-    let branch = thread.branch.clone().or(ran_on).or_else(shared);
+    let facts = Facts::of(app, thread);
+    let branch = facts.branch.map(str::to_owned);
+    let pulls = facts.pulls.iter().take(MOST).map(|it| {
+        let (glyph, ink, ..) = crate::pull::signs_of(it.number, it.state, it.checks, look);
+        let said = format!("#{} {}", it.number, it.title);
+        line(&format!("pull-{}", it.number), icon(glyph, 12.0).color(ink), said.trim_end().to_owned(), false)
+    });
+    let more = (facts.pulls.len().saturating_sub(MOST)) + facts.ended;
+    let more = (more > 0).then(|| {
+        let said = format!("{}: +{more}", texts.linked_pulls);
+        line("pulls-more", sign(&icons::GIT_PULL_REQUEST_ARROW), said, true)
+    });
     let folder =
         thread.branch.is_some().then(|| thread.workdir.rsplit(['/', '\\']).find(|it| !it.is_empty()));
     let model = app.account_of(thread).map(|of| {
@@ -77,6 +88,8 @@ pub fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
         .children(branch.map(|it| line("branch", sign(&icons::GIT_BRANCH), it, true)))
         .children(folder.flatten().map(|it| line("folder", sign(&icons::FOLDER_GIT_2), it.to_owned(), true)))
         .children(drifted)
+        .children(pulls)
+        .children(more)
         .children(model)
         .children(run)
         .children(failed);

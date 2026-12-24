@@ -1,17 +1,18 @@
-//! The button that says which model gets the message, and the window it opens.
+//! The buttons that say which model gets the message and what it is told, each with a menu of its own.
 
 use crucible_kit::{Look, Texts, well};
 use crucible_proto::Extra;
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, FocusGroupAxis, Tx, col, icon, row, text};
+use rune::{Color, Cursor, El, Tx, col, icon, row, spacer, text};
 use rune_kit::{Placement, Popover};
 
-use super::options::{Group, reasoning, speeds, step};
-use super::{Picker, Wish, column, current, gauge, models, picked, rail, short_name};
+use super::options::{everything, reasoning, speeds, step};
+use super::{Picker, Wish, current, gauge, models, picked, rail, short_name, told};
 use crate::app::App;
 use crate::emblem::account_sign;
+use crate::usage;
 
-/// Of the agents and their models. What the model can be told is beside them.
+/// Of the agents and their models.
 const MODELS: f32 = 360.0;
 /// It stays the same whatever is listed. More than that scrolls.
 const HEIGHT: f32 = 346.0;
@@ -36,13 +37,16 @@ struct Said {
 
 fn said(app: &App, texts: &Texts) -> Option<(Said, String)> {
     let model = current(app)?;
-    let group = reasoning(app).filter(|it| it.extra.is_none());
+    // Whatever it can be told is behind this button, so there is one as soon as there is anything.
+    let group = reasoning(app).or_else(|| everything(app).into_iter().next());
     let level = group.as_ref().map_or(0, |it| it.chosen(&app.setup()));
     let effort = group.as_ref().map(|it| it.name(current(app), it.choices[level].as_deref(), texts));
-    let step = group.as_ref().and_then(|it| step(&it.choices, level));
+    let step = group.as_ref().filter(|it| it.extra.is_none()).and_then(|it| step(&it.choices, level));
+    // A speed that stands there already is not said twice.
+    let speeds = speeds(app).filter(|_| group.as_ref().is_some_and(|it| it.extra != Some(Extra::Speed)));
     // A faster one costs more, so it is always in sight.
     let speed = app.setup().extras.get(&Extra::Speed).filter(|it| *it != "default").cloned();
-    let speed = speed.zip(speeds(app)).map(|(it, group)| group.name(current(app), Some(&it), texts));
+    let speed = speed.zip(speeds).map(|(it, group)| group.name(current(app), Some(&it), texts));
     let others = app.others();
     let names = std::iter::once(model).chain(others.iter().filter_map(|(account, setup)| {
         account.models.iter().find(|it| Some(&it.id) == setup.model.as_ref())
@@ -55,6 +59,9 @@ fn said(app: &App, texts: &Texts) -> Option<(Said, String)> {
 const SIDE: f32 = 8.0;
 const GAP: f32 = 6.0;
 const SIGN: f32 = 14.0;
+/// The mark of a faster answer, and between it and its word.
+const BOLT: f32 = 12.0;
+const CLOSE: f32 = 3.0;
 /// The most of the names, with room for words and without.
 const MOST: f32 = 160.0;
 const LEAST: f32 = 110.0;
@@ -68,18 +75,16 @@ pub fn wide(app: &App, look: &Look, worded: bool) -> f32 {
     let signs = app.others().len().min(NAMED) as f32 * (SIGN - 4.0);
     let effort =
         said.effort.as_deref().map_or(0.0, |it| if worded { button(words(it)) } else { button(0.0) });
-    button(words(&said.names).min(if worded { MOST } else { LEAST }))
-        + signs
-        + effort
-        + said.speed.map_or(0.0, |_| 12.0 + GAP)
+    let speed = said.speed.map_or(0.0, |it| BOLT + GAP + if worded { words(&it) + CLOSE } else { 0.0 });
+    button(words(&said.names).min(if worded { MOST } else { LEAST })) + signs + effort + speed
 }
 
-/// Which model gets the message, and how hard it thinks. Both open the same window, each at its part of it.
+/// Which model gets the message, and beside it how hard that thinks. Each has a menu of its own.
 pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Vec<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     let Some((said, names)) = said(app, texts) else { return Vec::new() };
     let shown = app.picker.as_ref().filter(|it| it.wish == Wish::Message);
-    let open = shown.is_some();
+    let (lists, tells) = (shown.filter(|it| !it.tells), shown.is_some_and(|it| it.tells));
     let others = app.others();
     let accounts = app.account().into_iter().chain(others.iter().map(|it| it.0)).take(NAMED + 1);
     let signs = accounts.enumerate().map(|(at, it)| {
@@ -87,53 +92,57 @@ pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Vec<
         let sign = account_sign(app, it, t.background, look, SIGN).key(format!("agent-{at}"));
         sign.ml(if at == 0 { 0.0 } else { -4.0 })
     });
-    let ink = if open { t.foreground } else { t.muted_foreground };
-    let word = |it: String| text(it).font(font::SMALL).color(ink).group_color(t.foreground);
-    let button = || {
+    let ink = |open: bool| if open { t.foreground } else { t.muted_foreground };
+    let word = |it: String, open: bool| text(it).font(font::SMALL).color(ink(open)).group_color(t.foreground);
+    let button = |open: bool| {
         let face = row().h(size::TARGET).px(SIDE).gap(GAP).min_w(0.0).center_y().radius(size::CONTROL_RADIUS);
         let face = face.hover_group().hover_fill(t.accent).cursor(Cursor::Pointer);
         face.role("button").focusable(true).expanded(open)
     };
-    // Without an effort the model says itself that it is a fast one.
-    let bolt = || icon(&icons::BOLT, 12.0).key("speed").color(ink).a11y_hidden();
-    let fast = said.speed.is_some();
-    let alone = (fast && said.effort.is_none()).then(bolt);
+    let popover = |key: &str, open: bool, label: &str| {
+        Popover::new(key)
+            .label(label)
+            .open(open)
+            .placement(Placement::TopEnd)
+            .boundary(crate::view::BELOW_BAR)
+            .padding(0.0)
+            .on_key(App::picker_key)
+            .on_close(App::close_picker)
+    };
+    let open = lists.is_some();
     let most = if worded { MOST } else { LEAST };
-    let trigger = button()
+    let trigger = button(open)
         .shrink()
         .label(format!("{}: {names}", texts.model))
         .child(row().key("signs").children(signs))
-        .child(word(said.names).key("model").truncate().max_w(most).shrink())
-        .children(alone)
+        .child(word(said.names, open).key("model").truncate().max_w(most).shrink())
         .on_press(move |app: &mut App, tx: &mut Tx| if open { app.close_picker() } else { app.pick(tx) });
-    let mut popover = Popover::new("picker")
-        .trigger(trigger)
-        .label(texts.choose_model)
-        .open(open)
-        .placement(Placement::TopEnd)
-        .boundary(crate::view::BELOW_BAR)
-        .padding(0.0)
-        .width(MODELS + column::WIDTH + 2.0)
-        .on_key(App::picker_key)
-        .on_close(App::close_picker);
-    // What opens from the window lies above it.
-    let mut above = Vec::new();
-    if let Some(picker) = shown {
-        popover = popover.child(body(app, picker, look, &mut above));
+    let mut models = popover("picker", open, texts.choose_model).trigger(trigger).width(MODELS + 2.0);
+    if let Some(picker) = lists {
+        models = models.child(body(app, picker, look));
     }
-    let trigger = popover.build(&look.theme.kit, layer);
-    layer.extend(above);
+    let models = models.build(&look.theme.kit, layer);
     let speed = said.speed.as_ref().map(|it| format!(", {}: {it}", texts.extra_speed));
     let effort = said.effort.map(|it| {
         let label = format!("{}: {it}{}", texts.effort, speed.unwrap_or_default());
-        let sign = gauge(said.step, SIGN, ink).group_color(t.foreground);
-        let words = worded.then(|| word(it).key("said"));
-        let effort = button().key("effort-trigger").label(label.clone()).help(label);
-        effort.child(sign.key("sign")).children(words).children(fast.then(bolt)).on_press(
-            move |app: &mut App, tx: &mut Tx| if open { app.close_picker() } else { app.pick_effort(tx) },
-        )
+        let sign = gauge(said.step, SIGN, ink(tells)).group_color(t.foreground);
+        let bolt = icon(&icons::BOLT, BOLT).key("sign").color(ink(tells)).group_color(t.foreground);
+        let fast = said.speed.map(|it| {
+            let words = worded.then(|| word(it, tells).key("said"));
+            row().key("speed").gap(CLOSE).center_y().child(bolt.a11y_hidden()).children(words)
+        });
+        let words = worded.then(|| word(it, tells).key("said"));
+        let trigger = button(tells).label(label.clone()).help(label);
+        let trigger = trigger.child(sign.key("sign")).children(words).children(fast).on_press(
+            move |app: &mut App, tx: &mut Tx| if tells { app.close_picker() } else { app.pick_effort(tx) },
+        );
+        let mut menu = popover("effort", tells, texts.effort).trigger(trigger).width(told::WIDTH + 2.0);
+        if tells {
+            menu = menu.child(told::told(app, look));
+        }
+        menu.build(&look.theme.kit, layer)
     });
-    std::iter::once(trigger).chain(effort).collect()
+    std::iter::once(models).chain(effort).collect()
 }
 
 /// The same window for something in the settings, with only the models. `none` is said where nothing is chosen.
@@ -203,71 +212,29 @@ fn agents(app: &App, picker: &Picker, look: &Look) -> El {
         .child(models::models(app, picker, look))
 }
 
-fn body(app: &App, picker: &Picker, look: &Look, layer: &mut Vec<El>) -> El {
-    let models = agents(app, picker, look).h_full();
-    let choices = row()
-        .key("body")
-        .w_full()
-        .h(HEIGHT)
-        // A low window leaves less room than that.
-        .min_h(0.0)
-        .shrink()
-        .child(models)
-        .child(column::column(app, look, layer));
+fn body(app: &App, picker: &Picker, look: &Look) -> El {
+    let models = agents(app, picker, look).h(HEIGHT).shrink();
     // The line around the window lies on what is in it.
-    col().w_full().min_h(0.0).shrink().padding(1.0).child(choices).children(foot(app, look))
+    col().w_full().min_h(0.0).shrink().padding(1.0).child(models).children(foot(app, look))
 }
 
-/// How fast the model answers and what the agent may do without asking.
-/// How fast the model answers, where that can be chosen.
+/// What is left for the chosen model, where its agent has said it.
 fn foot(app: &App, look: &Look) -> Option<El> {
-    let t = &look.theme.t;
-    let speeds = speeds(app)?;
-    let foot = row().key("foot").w_full().h(45.0).px(12.0).center_y().fill(faint(t.muted, 0.4));
-    let foot = foot.border_sides([1.0, 0.0, 0.0, 0.0], faint(t.border, 0.7));
-    Some(foot.child(speed(app, speeds, look)))
-}
-
-fn speed(app: &App, group: Group, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let chosen = group.chosen(&app.setup());
-    let last = group.choices.len().saturating_sub(1);
-    let round = |here: bool| if here { 6.0 } else { 0.0 };
-    let (extra, title) = (group.extra, group.title(texts));
-    let parts = group.choices.iter().cloned().enumerate().map(|(at, id)| {
-        let on = at == chosen;
-        let name = group.name(current(app), id.as_deref(), texts);
-        let ink = if on { t.foreground } else { t.muted_foreground };
-        let fast =
-            (at > 0).then(|| icon(&icons::BOLT, 12.0).color(ink).group_color(t.foreground).a11y_hidden());
-        row()
-            .key(group.line_key(id.as_ref()))
-            .h(size::TARGET)
-            .px(8.0)
-            .gap(4.0)
-            .center()
-            .clip_corners([round(at == 0), round(at == last), round(at == last), round(at == 0)])
-            .fill(if on { faint(t.input, 0.72) } else { Color::TRANSPARENT })
-            .hover_group()
-            .role("radio")
-            .label(name.clone())
-            .checked(on)
-            .focusable(true)
-            .focus_ring(2.0, -2.0, t.ring)
-            .cursor(Cursor::Pointer)
-            .children(fast)
-            .child(text(name).font(font::SMALL).color(ink).group_color(t.foreground))
-            .on_press(move |app: &mut App| app.choose_in(extra, id.clone()))
-    });
-    row()
-        .key("speed")
-        .padding(2.0)
-        .radius(size::CONTROL_RADIUS)
-        .fill(faint(t.input, 0.4))
-        .role("radiogroup")
-        .label(title)
-        .focus_group()
-        .focus_group_axis(FocusGroupAxis::Both)
-        .no_focus_follows()
-        .children(parts)
+    let (account, model) = app.account().zip(current(app))?;
+    let now = (app.clock)();
+    let limit = usage::limit_for(&app.limits_of(&account.id), &model.name)?.clone();
+    let (percent, tone) = usage::remaining(&limit, app.settings.shows_used, now, look);
+    let what = if app.settings.shows_used { texts.limit_used } else { texts.limit_left };
+    let said = format!("{} {}", usage::named(&limit, texts), what.replacen("{}", &percent, 1));
+    let again = limit.resets.filter(|it| *it > now);
+    let again = again.map(|it| texts.limit_resets_in.replacen("{}", &usage::span(it - now, texts), 1));
+    let small = |it: String| text(it).font(font::even(font::SMALL));
+    let foot = row().key("foot").w_full().h(33.0).px(12.0).gap(8.0).center_y().fill(faint(t.muted, 0.4));
+    Some(
+        foot.border_sides([1.0, 0.0, 0.0, 0.0], faint(t.border, 0.7))
+            .child(small(said).key("left").color(tone.unwrap_or(t.muted_foreground)).truncate().shrink())
+            .child(spacer())
+            .children(again.map(|it| small(it).key("again").color(t.muted_foreground))),
+    )
 }

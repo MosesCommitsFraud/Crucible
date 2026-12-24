@@ -150,7 +150,8 @@ pub fn composer(app: &App, look: &Look) -> El {
         .build(&look.theme.kit)
         .key(FIELD);
     let said = if sending { texts.posting } else { texts.comment_send };
-    let send = crate::composer::send(look, (said, &icons::ARROW_UP), can, App::send_issue_comment);
+    let send =
+        crate::composer::send(look, size::SEND, (said, &icons::ARROW_UP), can, App::send_issue_comment);
     let unfolded = app.issues.comment.focused || !app.issues.comment.text.trim().is_empty();
     talk::dock("issue-composer", field, row().child(send), unfolded, look)
 }

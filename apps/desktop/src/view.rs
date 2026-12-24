@@ -48,6 +48,8 @@ pub const CHAT: Access<App> = Access {
     offer_picture: App::offer_picture,
     follow: App::follow_link,
     offer_link: App::offer_link,
+    hover_link: App::hover_link,
+    numbers: App::has_numbers,
     retry: App::retry,
     open_agent: |app, item, _| app.open_helper(item),
     title_of: |app, thread| app.state.threads.get(&thread).map(|it| it.title.as_str()),
@@ -175,10 +177,16 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         _ => slide.beside("panel-place", Edge::Trailing, room - width, panel),
     };
     let card = col().key("card").grow(1.0).min_w(0.0).min_h(0.0).h_full();
-    let card = look.theme.main.under(card).child(if app.breakage.is_some() {
+    // The settings are as clear as the threads beside them, so what they stand in front of makes way.
+    let (ground, hides) = match app.page {
+        Some(_) => (look.theme.sheet, look.theme.scene.is_some()),
+        None => (look.theme.main, false),
+    };
+    let card = ground.under(card).child(if app.breakage.is_some() {
         broken::page(app, &look)
     } else {
-        row().key("panes").w_full().h_full().children(chat).children(panel)
+        let panes = row().key("panes").w_full().h_full().children(chat).children(panel);
+        if hides { panes.opacity(0.0) } else { panes }
     });
     let calm = cx.is_reduced_motion();
     let pane = settings::pane(app, &look, (room, cx.window_size().1), (lights, buttons), calm, &mut layer);
@@ -227,6 +235,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     previews::full_dialog(app, &look, cx.window_size(), &mut layer);
     crate::picture_menu::overlay(app, &look, &mut layer);
     crate::link_menu::overlay(app, &look, &mut layer);
+    crate::peek::card(app, &look, &mut layer);
     attach::diagram_dialog(app, &look, cx.window_size(), &mut layer);
     crate::html::dialog(app, &look, cx.window_size(), &mut layer);
     crate::pull_list::hints::overlays(app, &look, &mut layer);

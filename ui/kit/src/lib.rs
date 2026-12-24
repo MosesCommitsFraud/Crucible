@@ -222,7 +222,7 @@ pub fn chips<H: IntoPressHandler<M>, M>(
                     .a11y_hidden(),
             )
             .children(count.map(|it| {
-                text(it.to_string()).key("count").font(font::SMALL).color(theme.muted).a11y_hidden()
+                text(it.to_string()).key("count").font(font::even(font::UI)).color(theme.muted).a11y_hidden()
             }));
         let face =
             if on { raised(look, face) } else { face.border(1.0, theme.line).hover_fill(theme.raised) };

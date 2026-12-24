@@ -262,28 +262,34 @@ fn badge(sign: &'static Icon, color: Color) -> El {
 fn light(cut: bool, look: &Look) -> El {
     const WIDE: f32 = 2.0;
     const APART: f32 = 1.0;
+    /// In how many steps the tail fades, and how much of the way it is long.
+    const PIECES: usize = 20;
+    const TAIL: f32 = 0.6;
+    /// How many seconds it takes for the way.
+    const AROUND: f64 = 2.2;
     let color = look.theme.t.info_foreground;
     let around = |by: f32| {
         let side = size::RAIL_TILE + 2.0 * by;
         el().absolute((size::RAIL - 1.0 - side) / 2.0, -by).size(side, side).radius(size::RAIL_RADIUS + by)
     };
-    let way = color.alpha(0.16);
+    // Pieces of an edge, as nothing may lie below the tile: it would hide the picture of a theme. Each is shorter than
+    // the one below it, and all end where the light is. So its tail fades, and it is as fast around the corners.
+    let edge = |alpha: f32| around(WIDE + APART).border(WIDE, color.alpha(color.a * alpha));
+    let straight = size::RAIL_TILE - 2.0 * size::RAIL_RADIUS;
+    let whole = 4.0 * straight + std::f32::consts::TAU * (size::RAIL_RADIUS + APART + WIDE / 2.0);
+    let bright = |piece: usize| (piece as f32 / PIECES as f32).powf(1.6) * 0.96;
+    let pieces = (1..=PIECES).map(|it| {
+        let long = whole * TAIL * (PIECES + 1 - it) as f32 / PIECES as f32;
+        // What it adds to those below it.
+        let adds = 1.0 - (1.0 - bright(it)) / (1.0 - bright(it - 1));
+        let piece = edge(adds).key(format!("ring-{it}")).border_dash(long, whole - long);
+        piece.looping(LoopSpec::dash_phase(AROUND))
+    });
     let light = el().key("works").absolute(0.0, 0.0).size(size::RAIL - 1.0, size::RAIL_TILE).a11y_hidden();
-    let light = if look.theme.scene.is_some() {
-        // Nothing may lie below the tile there, or it would hide the picture. So the light is a piece of an edge.
-        let by = WIDE + APART;
-        let straight = size::RAIL_TILE - 2.0 * size::RAIL_RADIUS;
-        let whole = 4.0 * straight + std::f32::consts::TAU * (size::RAIL_RADIUS + by);
-        let runs = around(by).key("ring").border(WIDE, color).border_dash(whole * 0.3, whole * 0.7);
-        light.child(around(by).key("way").border(WIDE, way)).child(runs.looping(LoopSpec::dash_phase(1.8)))
-    } else {
-        // Its tail fades behind it, and the way it takes stays visible.
-        let ring = around(WIDE + APART)
-            .key("ring")
-            .conic_gradient([0.5, 0.5], 0.0, [(0.0, way), (0.45, way), (0.97, color), (1.0, way)])
-            .looping(LoopSpec::conic_angle(1.8));
-        light.child(ring).child(around(APART).key("ground").fill(look.theme.rail_edge))
-    };
+    // The pattern of an edge runs against the clock, so all of it is seen in a mirror.
+    let tail =
+        el().key("tail").absolute(0.0, 0.0).size(size::RAIL - 1.0, size::RAIL_TILE).scale_xy(-1.0, 1.0);
+    let light = light.child(edge(0.16).key("way")).child(tail.children(pieces));
     let corner = [(size::RAIL - 1.0 + size::RAIL_TILE) / 2.0 - INSIDE, INSIDE];
     if cut { light.cutout_circle(corner, CUT - 0.5, CUT + 0.5) } else { light }
 }

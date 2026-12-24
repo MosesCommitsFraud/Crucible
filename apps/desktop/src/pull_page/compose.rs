@@ -150,7 +150,13 @@ pub fn bar(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, layer: &mut
     let posting = matches!(app.pulls.acting, Some(PullAct::Comment { .. }));
     let said = if posting { texts.posting } else { texts.comment_send };
     let can = written && app.pulls.acting.is_none();
-    let send = crate::composer::send(look, (said, &icons::ARROW_UP), can, App::send_pull_comment);
+    let send = crate::composer::send(
+        look,
+        crucible_theme::size::SEND,
+        (said, &icons::ARROW_UP),
+        can,
+        App::send_pull_comment,
+    );
     let ending = if written { ending(app, pull, detail, look) } else { None };
     let acts = row().children(ending).child(review).child(send);
     dock("compose", field, acts, unfolded, look)

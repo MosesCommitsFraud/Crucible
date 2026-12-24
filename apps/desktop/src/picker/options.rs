@@ -84,17 +84,15 @@ fn offer(model: &Model, extra: Extra) -> Option<Group> {
     Some(Group { extra: Some(extra), choices: (!named).then_some(None).into_iter().chain(choices).collect() })
 }
 
-/// What stands first in the column: how hard the model thinks, or else whether it does.
+/// What stands first in the menu: how hard the model thinks, or else whether it does.
 pub fn reasoning(app: &App) -> Option<Group> {
     let efforts = Some(efforts_of(app)).filter(|it| !it.is_empty());
     efforts.map(|choices| Group { extra: None, choices }).or_else(|| offer(current(app)?, Extra::Thinking))
 }
 
-/// What the column has a line for each below that.
-pub fn others(app: &App) -> Vec<Group> {
-    let Some(model) = current(app) else { return Vec::new() };
-    let thinking = if efforts_of(app).is_empty() { None } else { offer(model, Extra::Thinking) };
-    thinking.into_iter().chain(offer(model, Extra::Window)).collect()
+/// All that the chosen model can be told.
+pub fn everything(app: &App) -> Vec<Group> {
+    app.account().zip(current(app)).map(|it| groups(it.0, it.1)).unwrap_or_default()
 }
 
 /// All that a model can be told, the most important first.
@@ -105,7 +103,7 @@ pub fn groups(account: &Account, model: &Model) -> Vec<Group> {
     efforts.into_iter().chain(extras.into_iter().filter_map(|it| offer(model, it))).collect()
 }
 
-/// Faster costs more, so it has a place of its own at the bottom.
+/// Faster costs more, so the button says it.
 pub fn speeds(app: &App) -> Option<Group> {
     offer(current(app)?, Extra::Speed)
 }

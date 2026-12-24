@@ -8,6 +8,8 @@ pub enum Link {
     File(Place),
     /// Another thread, by its id.
     Thread(String),
+    /// A pull request or an issue as people write it: `#12`, or `owner/name#12` for one of another repository.
+    Number(String),
 }
 
 /// A place in a file as compilers, agents and people write it: `src/main.rs:42`, `src/main.rs:42:7` or

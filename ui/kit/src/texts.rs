@@ -3593,6 +3593,7 @@ texts! {
     restore_settings_sure: "Standardeinstellungen wiederherstellen?", "Restore default settings?";
     restore_settings_why: "Dadurch wird zurückgesetzt: {}.", "This will reset: {}.";
     clear_search: "Suche leeren", "Clear search";
+    general_summary: "Mitteilungen, Seitenleiste und Sprache", "Notifications, sidebar and language";
     chat_summary: "Senden, Folgenachrichten", "Send shortcut, follow-ups";
     diffs_summary: "Anordnung, Farben", "Layout, colors";
     agents_summary: "Agenten, Konten, Modelle", "Agents, accounts, models";

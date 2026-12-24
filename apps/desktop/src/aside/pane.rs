@@ -215,7 +215,7 @@ fn composer(app: &App, look: &Look, thread: &Thread) -> El {
             Delivery::Steer => (texts.steer, &icons::CORNER_UP_RIGHT),
             Delivery::Queue | Delivery::Fresh => (texts.queue, &icons::LIST_PLUS),
         };
-        composer::send(look, says, app.can_send_aside(), |app: &mut App| {
+        composer::send(look, size::SEND, says, app.can_send_aside(), |app: &mut App| {
             app.send_aside(app.delivery_aside(false));
         })
     };

@@ -92,6 +92,8 @@ pub struct Scene {
     pub rail: Ground,
     pub side: Ground,
     pub main: Ground,
+    /// What stands in the place of the main part for a while, as clear as the side beside it.
+    pub sheet: Ground,
     /// What is told apart from the main part by looking through frosted glass: a panel, the terminals.
     pub panel: Ground,
     pub composer: Color,
@@ -108,14 +110,16 @@ impl Scene {
     pub fn of(it: Named) -> Option<Self> {
         let Glass { tint, picture, .. } = it.glass()?;
         let black = |share: f32| Color::BLACK.alpha(share);
-        let (side, main) = match it {
+        let (side, main, sheet) = match it {
             Named::Cloudbreaker => (
                 Ground::plain(black(0.48)),
                 Ground { into: Some((0.0, black(0.25))), ..Ground::plain(black(0.48)) },
+                black(0.48),
             ),
             _ => (
                 Ground { into: Some((0.75, black(0.08))), ..Ground::plain(black(0.44)) },
                 Ground::plain(Color::TRANSPARENT),
+                black(0.32),
             ),
         };
         let glass = Color::srgb(tint.ground);
@@ -125,6 +129,7 @@ impl Scene {
             rail: Ground::plain(black(0.62)),
             side,
             main,
+            sheet: Ground::plain(sheet),
             panel: Ground { blur: BLUR, ..Ground::plain(glass.alpha(0.5)) },
             composer: Color::srgb(0x0a0a0a).alpha(0.72),
             glass,

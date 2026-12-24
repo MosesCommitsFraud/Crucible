@@ -149,8 +149,9 @@ impl App {
         let of = LinkKey { project, issue: true, number };
         self.heard_ahead(of);
         if self.issues.viewing != Some((project, number)) {
-            if let Ok(detail) = found {
-                self.keep_issue_ahead(of, detail, (self.clock)());
+            match found {
+                Ok(detail) => self.keep_issue_ahead(of, detail, (self.clock)()),
+                Err(_) => self.is_no_such(of),
             }
             return;
         }

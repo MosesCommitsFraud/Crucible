@@ -571,6 +571,8 @@ pub struct App {
     pub listed: Option<Listed>,
     pub pulls: Pulls,
     pub ahead: crate::ahead::Ahead,
+    /// The pull request or issue whose number the pointer is on.
+    pub peek: Option<crate::peek::Peek>,
     pub history: crate::history::History,
     pub stand: crate::stand::Stand,
     pub releases: crate::releases::Releases,
@@ -928,6 +930,7 @@ impl App {
             listed: None,
             pulls: Pulls::default(),
             ahead: crate::ahead::Ahead::default(),
+            peek: None,
             history: crate::history::History::default(),
             stand: crate::stand::Stand::default(),
             releases: crate::releases::Releases::default(),
@@ -1332,6 +1335,7 @@ impl App {
         self.keep_pulls(now, tx);
         self.keep_issues(now, tx);
         self.keep_ahead(now, tx);
+        self.keep_peek(now, tx);
         self.keep_news(now, tx);
         self.keep_lists(now, tx);
         self.keep_guides(now, tx);

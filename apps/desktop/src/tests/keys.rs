@@ -114,7 +114,7 @@ fn a_model_is_taken_by_the_keys_that_are_set() {
     window.press(Key::Function(7));
     window.settle();
     assert_eq!(window.rt.state.setup().model.as_deref(), Some("sonnet 5.5"));
-    assert!(window.shows(texts().effort_high));
+    assert!(window.rt.state.picker.is_none());
 }
 
 #[test]

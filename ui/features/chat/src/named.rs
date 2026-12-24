@@ -18,6 +18,8 @@ pub(crate) const SKILL: &str = "skill:";
 pub(crate) const KEY: &str = "key:";
 pub(crate) const MACHINE: &str = "machine:";
 pub(crate) const MODEL: &str = "model:";
+/// A pull request or an issue, as `#12` or `owner/name#12`.
+pub(crate) const NUMBER: &str = "number:";
 
 /// Who wrote a text, since only the user names files with `@` and skills with `$`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -27,11 +29,12 @@ pub(crate) enum Writer {
     User(Vec<String>),
 }
 
-/// `tables` says whether they are set apart, and `math` whether formulas are drawn.
-pub(crate) fn transform(writer: Writer, tables: bool, math: bool) -> InputTransform {
-    let key = (writer.clone(), tables, math);
+/// `tables` says whether they are set apart, `math` whether formulas are drawn, and `numbers` whether `#12` stands for
+/// a pull request or an issue.
+pub(crate) fn transform(writer: Writer, tables: bool, math: bool, numbers: bool) -> InputTransform {
+    let key = (writer.clone(), tables, math, numbers);
     let all = move |text: &str| {
-        let own = edits(text, &writer, tables);
+        let own = edits(text, &writer, tables, numbers);
         if math { own } else { without_formulas(text, own) }
     };
     InputTransform::new(all).key(key)
@@ -51,14 +54,14 @@ fn without_formulas(text: &str, own: Vec<InputEdit>) -> Vec<InputEdit> {
     all
 }
 
-/// Whether the user names any file, skill or key in it.
-pub(crate) fn names_any(text: &str, skills: &[(String, String)]) -> bool {
+/// Whether the user names any file, skill, key or number in it.
+pub(crate) fn names_any(text: &str, skills: &[(String, String)], numbers: bool) -> bool {
     let named = || Writer::User(skills.iter().map(|it| it.0.clone()).collect());
-    let may = text.contains(['@', '$']) || !kept_keys_in(text).is_empty();
-    may && !edits(text, &named(), false).is_empty()
+    let may = text.contains(['@', '$']) || numbers && text.contains('#') || !kept_keys_in(text).is_empty();
+    may && !edits(text, &named(), false, numbers).is_empty()
 }
 
-fn edits(text: &str, writer: &Writer, tables: bool) -> Vec<InputEdit> {
+fn edits(text: &str, writer: &Writer, tables: bool, numbers: bool) -> Vec<InputEdit> {
     let mut found = Vec::new();
     let keys = if *writer == Writer::Agent { Vec::new() } else { kept_keys_in(text) };
     let mut lines = lines(text).peekable();
@@ -80,7 +83,7 @@ fn edits(text: &str, writer: &Writer, tables: bool) -> Vec<InputEdit> {
             set_apart(text, line.start..end, TABLE, &mut found);
             continue;
         }
-        in_line(text, line, writer, &keys, &mut found);
+        in_line(text, line, (writer, numbers), &keys, &mut found);
     }
     found
 }
@@ -157,7 +160,7 @@ fn longest_wave(text: &str) -> usize {
 fn in_line(
     text: &str,
     line: Range<usize>,
-    writer: &Writer,
+    (writer, numbers): (&Writer, bool),
     keys: &[(Range<usize>, KeptKey)],
     found: &mut Vec<InputEdit>,
 ) {
@@ -213,9 +216,51 @@ fn in_line(
                     at += length;
                 }
             }
+            '#' if numbers => {
+                if let Some(whole) = numbered(text, line.clone(), start) {
+                    let said = &text[whole.clone()];
+                    found.push(InputEdit::new(whole.clone(), link(said, &format!("{NUMBER}{said}"))));
+                    at = whole.end;
+                }
+            }
             _ => {}
         }
     }
+}
+
+/// What stands before a single digit that is one of these and no place in a row.
+const KINDS: [&str; 7] = ["pr", "prs", "pull", "request", "issue", "issues", "requests"];
+
+/// Where a pull request or an issue is named whose sign is `at`, together with its repository if that is said.
+fn numbered(text: &str, line: Range<usize>, at: usize) -> Option<Range<usize>> {
+    let rest = &text[at + 1..line.end];
+    let digits = rest.len() - rest.trim_start_matches(|it: char| it.is_ascii_digit()).len();
+    let after = rest[digits..].chars().next();
+    let ends = after.is_none_or(|it| !it.is_alphanumeric() && !"_-/#".contains(it));
+    if !(1..=7).contains(&digits) || rest.starts_with('0') || !ends {
+        return None;
+    }
+    let before = &text[line.start..at];
+    // The words of a link lead somewhere already.
+    let opened = before.rfind('[').is_some_and(|it| !before[it..].contains(']'));
+    if opened && rest.find(']').is_some_and(|it| rest[it + 1..].starts_with('(')) {
+        return None;
+    }
+    let start = before.rfind(|it: char| it.is_whitespace() || "([,;:".contains(it));
+    let start = start.map_or(0, |it| it + before[it..].chars().next().map_or(1, char::len_utf8));
+    let place = &before[start..];
+    if !place.is_empty() {
+        let part = |it: &str| {
+            !it.is_empty() && it.chars().all(|it| it.is_ascii_alphanumeric() || "-_.".contains(it))
+        };
+        let known = place.split_once('/').is_some_and(|(owner, name)| part(owner) && part(name));
+        return known.then(|| line.start + start..at + 1 + digits);
+    }
+    let kind = || {
+        let word = before.trim_end().rsplit(|it: char| !it.is_alphanumeric()).next().unwrap_or_default();
+        KINDS.contains(&word.to_lowercase().as_str())
+    };
+    (digits > 1 || kind()).then(|| at..at + 1 + digits)
 }
 
 fn is_path(name: &str) -> bool {
@@ -245,7 +290,7 @@ mod tests {
 
     fn shown(text: &str, writer: &Writer, tables: bool) -> String {
         let mut shown = text.to_owned();
-        for it in edits(text, writer, tables).into_iter().rev() {
+        for it in edits(text, writer, tables, true).into_iter().rev() {
             shown.replace_range(it.range, &it.replacement);
         }
         shown
@@ -276,7 +321,28 @@ mod tests {
         for same in ["me@example.org", "@someone", "`$review`", "$reviews"] {
             assert_eq!(shown(same), same);
         }
-        assert!(names_any("a @b/c", &[]) && !names_any("a $review", &[]));
+        assert!(names_any("a @b/c", &[], false) && !names_any("a $review", &[], false));
+    }
+
+    #[test]
+    fn a_number_names_a_pull_request_or_an_issue() {
+        let shown = |it| shown(it, &Writer::Agent, true);
+        assert_eq!(shown("Fixes #41."), "Fixes [\\#41](<number:#41>).");
+        assert_eq!(shown("(#7, PR #7)"), "(#7, PR [\\#7](<number:#7>))");
+        assert_eq!(shown("In a-b/c.d#12"), "In [a\\-b\\/c\\.d\\#12](<number:a-b/c.d#12>)");
+        for same in [
+            "the #1 reason",
+            "# 12",
+            "#12px",
+            "#0a0a0a",
+            "a#12",
+            "[Fix #12](https://a.b/12)",
+            "https://a.b/c/#12",
+            "`#12`",
+        ] {
+            assert_eq!(shown(same), same);
+        }
+        assert!(names_any("see #12", &[], true) && !names_any("see #12", &[], false));
     }
 
     #[test]
@@ -285,7 +351,7 @@ mod tests {
         let said = format!("Use {} now", KeptKey { name: "MY_KEY".into(), file }.written());
         let user = Writer::User(Vec::new());
         assert_eq!(shown(&said, &user, true), "Use [MY\\_KEY](<key:MY_KEY>) now");
-        assert!(names_any(&said, &[]) && !shown(&said, &Writer::Agent, true).contains(KEY));
+        assert!(names_any(&said, &[], false) && !shown(&said, &Writer::Agent, true).contains(KEY));
     }
 
     #[test]
@@ -315,6 +381,6 @@ mod tests {
         for same in ["> A quotation", "```\n> [!TIP]\n```", "★ Insight"] {
             assert_eq!(shown(same), same);
         }
-        assert!(edits("★ Insight ─────\nOne", &Writer::User(Vec::new()), true).is_empty());
+        assert!(edits("★ Insight ─────\nOne", &Writer::User(Vec::new()), true, true).is_empty());
     }
 }

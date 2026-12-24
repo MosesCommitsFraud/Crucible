@@ -1,9 +1,9 @@
 //! The search and the models it finds, or those of the agent chosen at the side.
 
 use crucible_kit::{KeepsFocus, Look, keycaps};
-use crucible_proto::{Account, Model};
+use crucible_proto::{Account, Limit, Model};
 use crucible_theme::{font, icons};
-use rune::{Cursor, El, Mods, ScrollSpec, TextStyle, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, Mods, ScrollSpec, TextStyle, col, icon, row, spacer, text};
 use rune_kit::TextInput;
 
 use super::window::faint;
@@ -13,6 +13,7 @@ use crate::app::App;
 use crate::choice;
 use crate::emblem::account_sign;
 use crate::shortcuts::Shortcut;
+use crate::usage;
 
 /// Of a model in the list.
 const HIGH: f32 = 32.0;
@@ -39,8 +40,18 @@ pub fn models(app: &App, picker: &Picker, look: &Look) -> El {
         row().key("nothing").w_full().padding(8.0).justify_center().child(none)
     });
     let count = found.len();
+    // Asked for once for each agent, as it goes through all that was reported.
+    let mut limits: Vec<(&str, Vec<Limit>)> = Vec::new();
+    for (account, _) in &found {
+        if limits.iter().all(|it| it.0 != account.id) {
+            limits.push((&account.id, app.limits_of(&account.id)));
+        }
+    }
     let lines = found.into_iter().enumerate();
-    let lines = lines.map(|(at, (account, model))| line(app, picker, at, account, model, look));
+    let lines = lines.map(|(at, (account, model))| {
+        let limits = limits.iter().find(|it| it.0 == account.id).map_or(&[][..], |it| &it.1);
+        line(app, picker, (at, account, model), usage::limit_for(limits, &model.name), look)
+    });
     let more = app.shows_more().map(|all| {
         let said = if all { texts.show_less } else { texts.more_models };
         let more = row()
@@ -90,8 +101,14 @@ pub fn models(app: &App, picker: &Picker, look: &Look) -> El {
         .child(list)
 }
 
-/// A model with its star and the keys that choose it.
-fn line(app: &App, picker: &Picker, at: usize, account: &Account, model: &Model, look: &Look) -> El {
+/// A model with what is left of its limit, its star and the keys that choose it.
+fn line(
+    app: &App,
+    picker: &Picker,
+    (at, account, model): (usize, &Account, &Model),
+    limit: Option<&Limit>,
+    look: &Look,
+) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let pointed = picker.search.focused && picker.at() == at;
     let message = picker.wish == Wish::Message;
@@ -124,6 +141,14 @@ fn line(app: &App, picker: &Picker, at: usize, account: &Account, model: &Model,
         .on_press(move |app: &mut App| app.star(home.as_deref(), &of.0, &of.1));
     let keys = (at < 9 && message).then(|| app.shortcuts.keycaps(Shortcut::Take(at as u8 + 1), texts));
     let keys = keys.flatten().map(|it| row().key("keys").child(keycaps(look, &[it.join("+")])).a11y_hidden());
+    let uses = app.settings.shows_used;
+    let limit = limit.map(|it| {
+        let (percent, tone) = usage::remaining(it, uses, (app.clock)(), look);
+        let says = if uses { texts.limit_used } else { texts.limit_left };
+        let says = format!("{} {}", usage::named(it, texts), says.replacen("{}", &percent, 1));
+        let ink = tone.unwrap_or(t.muted_foreground);
+        text(percent).key("limit").font(font::even(font::SMALL)).color(ink).label(says.clone()).help(says)
+    });
     let name = TextStyle::new(14.0, 400.0).lh(19.25);
     let line = row()
         .key(line_key(at))
@@ -146,8 +171,8 @@ fn line(app: &App, picker: &Picker, at: usize, account: &Account, model: &Model,
             chosen.then(|| icon(&icons::CHECK, 14.0).key("chosen").color(t.muted_foreground).a11y_hidden()),
         )
         .child(spacer())
-        .child(row().key("marks").gap(6.0).center_y().child(star).children(keys))
+        .child(row().key("marks").gap(6.0).center_y().child(star).children(limit).children(keys))
         .on_press_with(Mods { shift: true, ..Mods::default() }, move |app: &mut App| app.toggle_other(at))
-        .on_press(move |app: &mut App, tx: &mut Tx| app.take(at, tx));
+        .on_press(move |app: &mut App| app.take(at));
     if pointed { line.fill(t.foreground.alpha(0.09)) } else { line }
 }

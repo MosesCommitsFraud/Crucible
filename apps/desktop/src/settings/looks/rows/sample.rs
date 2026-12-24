@@ -6,7 +6,7 @@ use crucible_theme::icons;
 
 use crate::app::App;
 use crate::overview::{Status, Wants};
-use crate::sidebar::facts::Facts;
+use crate::sidebar::facts::{Facts, Tied};
 
 const MINUTE: Time = 60_000;
 
@@ -232,12 +232,17 @@ impl Sample {
             step: matches!(self.state, State::Works).then_some("cargo test"),
             terminals: false,
             helpers: self.helpers,
-            pull: self.pull.map(|(number, state)| (number, state, Checks::default())),
+            pulls: self.pull.map(|(number, state)| tied(number, state)).into_iter().collect(),
+            ended: 0,
             issues: Vec::new(),
             account: app.accounts.first(),
             now: app.now,
         }
     }
+}
+
+fn tied(number: u64, state: PullState) -> Tied {
+    Tied { number, title: String::new(), state, checks: Checks::default(), linked: None }
 }
 
 pub fn title(at: usize, texts: &Texts) -> &'static str {

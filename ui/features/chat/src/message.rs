@@ -176,7 +176,7 @@ impl<S: 'static> Rows<'_, S> {
         let skills = (self.access.skills)(state).iter();
         let skills = skills.filter(|it| said.contains(&format!("${}", it.name)));
         let skills: Vec<_> = skills.map(|it| (it.name.clone(), it.detail.clone())).collect();
-        if is_marked(said) || names_any(said, &skills) {
+        if is_marked(said) || names_any(said, &skills, self.numbers) {
             let style = theme.markdown().text(theme.text);
             let accounts = models_in(said).into_iter().map(|it| it.1.account);
             let logos = accounts.filter_map(|it| Some(((self.access.logo)(state, &it)?, it)));

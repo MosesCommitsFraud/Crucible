@@ -86,7 +86,8 @@ pub fn transcript<S: 'static>(
                             Row::Page(_) => (access.page_lane)(state, room - 2.0 * GUTTER),
                             _ => look.chat,
                         };
-                        let rows = Rows { chat, look: &look, wide, now, access };
+                        let rows =
+                            Rows { chat, look: &look, wide, now, numbers: (access.numbers)(state), access };
                         let mut content = match shown {
                             Row::Page(id) => rows.page(state, *id, lane.min(room - 2.0 * GUTTER)),
                             _ => rows.row(state, shown, closes),
@@ -149,6 +150,8 @@ pub(crate) struct Rows<'a, S> {
     /// How wide a row is.
     pub(crate) wide: f32,
     pub(crate) now: Time,
+    /// Whether `#12` stands for a pull request or an issue.
+    pub(crate) numbers: bool,
     pub(crate) access: Access<S>,
 }
 

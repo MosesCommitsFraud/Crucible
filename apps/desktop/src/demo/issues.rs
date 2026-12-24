@@ -142,7 +142,7 @@ fn answer(app: &mut App, all: &[Issue], more: bool) {
     }
 }
 
-fn all() -> Vec<Issue> {
+pub fn all() -> Vec<Issue> {
     let tag = |name: &str, color| Label { name: name.into(), color: Some(color), about: String::new() };
     let issue = |repository: &str, number: u64, title: &str, author: &str, tags: Vec<Label>| Issue {
         number,

@@ -9,7 +9,7 @@ use crate::settings::Page;
 use crate::themes::{Choice, both};
 
 fn page() -> Window {
-    Window::sized((1280.0, 1000.0), |app| {
+    Window::sized((1100.0, 1000.0), |app| {
         *app = scene("settings");
         app.page = Some(Page::Appearance);
     })
@@ -262,7 +262,7 @@ fn the_editor_can_be_moved_resized_and_made_small() {
     window.settle();
     let place = |window: &Window| window.rect("editor", |it| it.path.ends_with("/theme-editor"));
     let [x, y, wide, high] = place(&window);
-    assert_eq!((x + wide, y + high), (1280.0 - 16.0, 1000.0 - 16.0));
+    assert_eq!((x + wide, y + high), (1100.0 - 16.0, 1000.0 - 16.0));
     let pull = |window: &mut Window, from: (f32, f32), to: (f32, f32)| {
         window.rt.pointer_move(from.0, from.1);
         window.rt.pointer_down(from.0, from.1);

@@ -23,6 +23,10 @@ impl App {
     pub fn offer_link(&mut self, link: Link, at: PointerPress) {
         let link = match link {
             Link::File(Place { path, line }) => Link::File(Place { path: self.inside(&path), line }),
+            Link::Number(said) => match self.number_address(&said) {
+                Some(address) => Link::Web(address),
+                None => return,
+            },
             link => link,
         };
         let root = self.thread().map(|it| it.workdir.clone()).unwrap_or_default();
@@ -30,7 +34,7 @@ impl App {
     }
 
     pub fn offer_link_in(&mut self, root: &str, link: Link, at: PointerPress) {
-        if !matches!(link, Link::Thread(_)) {
+        if !matches!(link, Link::Thread(_) | Link::Number(_)) {
             self.link_menu = Some(LinkMenu { link, at, root: root.into() });
         }
     }
@@ -130,7 +134,7 @@ pub fn overlay(app: &App, look: &Look, layer: &mut Vec<El>) {
     let items = match &menu.link {
         Link::Web(address) => of_address(app, address, look),
         Link::File(place) => of_file(app, &menu.root, place, look),
-        Link::Thread(_) => return,
+        Link::Thread(_) | Link::Number(_) => return,
     };
     items
         .into_iter()

@@ -53,6 +53,10 @@ pub enum Progress {
 
 /// Failures in a row, without a single byte in between, after which it gives up.
 const TRIES: u32 = 4;
+/// The same once something came in: the network is there, and may only be gone for a minute or two.
+const TRIES_LATER: u32 = 9;
+/// The longest wait between two tries, in times of the first.
+const LONGEST: u32 = 30;
 /// How often progress is told.
 const EVERY: Duration = Duration::from_millis(100);
 /// Left free on the drive.
@@ -206,7 +210,7 @@ impl Store {
         }
         file.set_len(done)?;
         file.seek(SeekFrom::Start(done))?;
-        let mut failed = 0;
+        let (mut failed, mut tries) = (0, TRIES);
         let mut told: Option<Instant> = None;
         let mut buffer = vec![0; 256 * 1024];
         tell(done);
@@ -247,11 +251,15 @@ impl Store {
             if done == part.bytes {
                 break;
             }
-            failed = if done > before { 0 } else { failed + 1 };
-            if failed == TRIES {
+            if done > before {
+                (failed, tries) = (0, TRIES_LATER);
+            } else {
+                failed += 1;
+            }
+            if failed == tries {
                 return Err(Error::Network(problem));
             }
-            let wait = Instant::now() + self.patience * 2u32.pow(failed);
+            let wait = Instant::now() + self.patience * 2u32.pow(failed).min(LONGEST);
             while Instant::now() < wait {
                 stop_if(cancel)?;
                 std::thread::sleep(self.patience.min(Duration::from_millis(50)));

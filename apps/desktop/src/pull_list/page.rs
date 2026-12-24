@@ -4,8 +4,8 @@ use crucible_kit::{Button, EMPTY, Kind, Look, Segments, Size, centered, spinner}
 use crucible_proto::LinkKey;
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, Cursor, El, Key, KeyEvent, LineCap, LoopSpec, Path, ScrollSpec, Shape, TextEdit, Tx, canvas_with,
-    col, el, icon, row, spacer, text,
+    Color, Cursor, El, Key, KeyEvent, LineCap, Path, ScrollSpec, Shape, TextEdit, Tx, canvas_with, col, el,
+    icon, row, spacer, text,
 };
 use rune_kit::TextInput;
 

@@ -567,6 +567,9 @@ pub enum Given {
 const LARGEST: usize = 11 * 1024 * 1024;
 /// How many notifications the forge is told of at the same time.
 const NOTICES_AT_ONCE: usize = 5;
+/// GitHub takes 180 such changes in a minute and refuses the rest. More than this are therefore told of slowly.
+const NOTICES_IN_A_HURRY: usize = 150;
+const NOTICES_PACE: std::time::Duration = std::time::Duration::from_millis(1800);
 
 pub type Report = Arc<dyn Fn(News) + Send + Sync>;
 
@@ -2146,24 +2149,38 @@ async fn serve(
                 Some(Wish::ActOnNotices(ids, act)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let mut done = Ok(());
+                        let (mut done, mut left, mut why) = (Vec::new(), Vec::new(), None);
+                        let slowly = ids.len() > NOTICES_IN_A_HURRY;
                         // The daemon starts a program for each of them.
                         for few in ids.chunks(NOTICES_AT_ONCE) {
+                            let next = tokio::time::Instant::now() + NOTICES_PACE;
                             let calls = few.iter().map(|id| {
                                 let (client, notice) = (client.clone(), id.clone());
                                 tokio::spawn(
                                     async move { client.call(Call::ActOnNotice { notice, act }).await },
                                 )
                             });
-                            for call in calls.collect::<Vec<_>>() {
-                                match call.await {
-                                    Ok(Ok(_)) => {}
-                                    Ok(Err(error)) => done = Err(error.into()),
-                                    Err(_) => done = Err(Reason::Unknown.into()),
-                                }
+                            for (id, call) in few.iter().zip(calls.collect::<Vec<_>>()) {
+                                let failure = match call.await {
+                                    Ok(Ok(_)) => {
+                                        done.push(id.clone());
+                                        continue;
+                                    }
+                                    Ok(Err(error)) => error.into(),
+                                    Err(_) => Reason::Unknown.into(),
+                                };
+                                left.push(id.clone());
+                                why = Some(failure);
+                            }
+                            if slowly {
+                                tokio::time::sleep_until(next).await;
                             }
                         }
-                        report(News::NoticesChanged(ids, done));
+                        // One that failed must not bring back the others.
+                        report(News::NoticesChanged(done, Ok(())));
+                        if let Some(why) = why {
+                            report(News::NoticesChanged(left, Err(why)));
+                        }
                     });
                 }
                 Some(Wish::Issues(project, asked)) => {

@@ -33,13 +33,13 @@ pub use explorer::{explorer, left_for_files, tree_item, tree_style};
 pub use file::{change_bars, counts, file_name, file_sign, said_counts, split_path};
 pub use link::{Link, Place, is_web, link_at};
 pub use mark::{
-    EMPTY, alert, alert_button, centered, empty, empty_page, keycaps, separator, skeleton, spinner,
+    EMPTY, alert, alert_button, centered, empty, empty_page, glyph, keycaps, separator, skeleton, spinner,
 };
 pub use segments::Segments;
 pub use sources::image_sources;
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
-pub use time::{clock, duration, on_the_clock};
+pub use time::{clock, duration, on_the_clock, so_far};
 pub use zoom::{zoom_button, zoom_scale, zoom_strip};
 
 /// What every part of the interface is drawn with.

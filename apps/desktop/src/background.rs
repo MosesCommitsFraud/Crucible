@@ -1,6 +1,6 @@
 //! What goes on beside the conversation: commands and subagents.
 
-use crucible_kit::{Look, duration};
+use crucible_kit::{Look, so_far};
 use crucible_proto::{Background, ToolClass};
 use crucible_theme::{font, icons, size};
 use rune::{El, Icon, TextStyle, icon, row, spacer, text};
@@ -32,9 +32,7 @@ fn all(app: &App) -> &[Background] {
 
 /// How long it has gone on.
 fn took(app: &App, task: &Background, look: &Look) -> Option<String> {
-    // Whole seconds, so that it does not jitter.
-    let took = (app.now.saturating_sub(task.since) / 1000).max(1) * 1000;
-    (task.since > 0).then(|| duration(look.texts, took))
+    (task.since > 0).then(|| so_far(look.texts, app.now.saturating_sub(task.since)))
 }
 
 /// What goes on: the one command or subagent itself, or how many there are.

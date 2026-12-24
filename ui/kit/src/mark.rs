@@ -34,6 +34,12 @@ pub fn spinner(look: &Look, side: f32, color: Color) -> El {
         .label(look.texts.loading)
 }
 
+/// Any sign, of which the ring for work under way turns as a [`spinner`] does. What it means is said beside it.
+pub fn glyph(sign: &'static Icon, side: f32, color: Color) -> El {
+    let shown = icon(sign, side).color(color).a11y_hidden();
+    if std::ptr::eq(sign, &icons::SPINNER) { shown.looping(LoopSpec::rotation(1.0)) } else { shown }
+}
+
 /// Stands in for a line or a card that is still to come.
 pub fn skeleton(look: &Look, high: f32) -> El {
     let ground = look.theme.t.muted_foreground.alpha(0.15);
@@ -52,7 +58,7 @@ pub fn separator(look: &Look) -> El {
 pub fn alert(
     look: &Look,
     tone: Tone,
-    glyph: &'static Icon,
+    shown: &'static Icon,
     title: &str,
     words: &str,
     actions: impl IntoIterator<Item = El>,
@@ -97,7 +103,7 @@ pub fn alert(
         .fill(fill)
         .border(1.0, edge)
         .role("alert")
-        .child(icon(glyph, size::ICON).key("sign").color(sign).a11y_hidden())
+        .child(glyph(shown, size::ICON, sign).key("sign"))
         .child(
             col()
                 .key("words")

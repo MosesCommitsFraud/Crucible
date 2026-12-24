@@ -121,11 +121,13 @@ impl App {
         for notice in self.notices_mut().into_iter().flatten() {
             if notice.unread && marked.contains(&notice.id) {
                 notice.unread = false;
-                read.push(notice.id.clone());
+                read.push((notice.id.clone(), notice.updated));
             }
         }
         if !read.is_empty() {
-            self.act_on_notices(read, NoticeAct::Read);
+            let ids = read.iter().map(|it| it.0.clone()).collect();
+            self.inbox.read.extend(read);
+            self.act_on_notices(ids, NoticeAct::Read);
             self.count_unread();
         }
     }

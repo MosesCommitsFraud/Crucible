@@ -1,6 +1,6 @@
 //! A workflow: its phases, who works in them, and the program that says so.
 
-use crucible_kit::{Button, Kind, Size, Step, Texts, duration};
+use crucible_kit::{Button, Kind, Size, Step, Texts, duration, so_far};
 use crucible_proto::{Flow, FlowAgent, FlowPhase, ItemId, ItemKind, ToolState};
 use crucible_theme::{font, icons};
 use rune::{El, col, icon, row, text};
@@ -76,7 +76,8 @@ impl<S: 'static> Rows<'_, S> {
         let name =
             text(agent.name.clone()).key("name").font(font::SMALL_MEDIUM).color(t.foreground).truncate();
         let end = agent.ended.or((agent.state == Some(ToolState::Running)).then_some(self.now));
-        let took = agent.started.zip(end).map(|(from, to)| duration(texts, to.saturating_sub(from)));
+        let lasted = if agent.ended.is_some() { duration } else { so_far };
+        let took = agent.started.zip(end).map(|(from, to)| lasted(texts, to.saturating_sub(from)));
         let took = took.map(|it| text(it).key("took").font(font::SMALL).color(t.muted_foreground));
         let about = [Some(state.to_owned()), agent.model.clone()].into_iter().flatten().collect::<Vec<_>>();
         row()

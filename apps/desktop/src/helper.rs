@@ -1,7 +1,7 @@
 //! A subagent that its agent keeps to itself, in a tab: what is known of its work, only to read.
 
 use crucible_chat::{Access, Agent, Around, Chat, GUTTER, transcript};
-use crucible_kit::{Look, duration};
+use crucible_kit::{Look, duration, so_far};
 use crucible_proto::{ItemId, ToolState};
 use crucible_theme::{font, icons, size};
 use rune::{El, col, icon, row, spacer, text};
@@ -79,7 +79,8 @@ fn bar(app: &App, agent: &Agent<'_>, look: &Look) -> El {
         ToolState::Cancelled => texts.cancelled,
         ToolState::Done => texts.todo_done,
     };
-    let took = agent.took.map(|it| format!(" · {}", duration(texts, it))).unwrap_or_default();
+    let lasted = if agent.state == ToolState::Running { so_far } else { duration };
+    let took = agent.took.map(|it| format!(" · {}", lasted(texts, it))).unwrap_or_default();
     let quiet = |it: String| text(it).font(font::UI).color(t.muted_foreground);
     let name = account.map(|it| text(it.name.clone()).key("name").font(font::UI_MEDIUM).color(t.foreground));
     let bar = row()

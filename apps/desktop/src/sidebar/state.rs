@@ -3,7 +3,7 @@
 use crucible_kit::Look;
 use crucible_proto::Thread;
 use crucible_theme::{font, icons};
-use rune::{Color, El, Icon, TextStyle, icon, row, text};
+use rune::{Color, El, Icon, TextStyle, row, text};
 
 use super::facts::Facts;
 use crate::app::App;
@@ -119,7 +119,7 @@ impl Signs {
         let fits = room.left - needs >= room.name;
         let word = |it: String| text(it).font(font::SMALL_MEDIUM).color(color);
         let shown = place()
-            .child(icon(glyph, side).key("glyph").color(color))
+            .child(crucible_kit::glyph(glyph, side, color).key("glyph"))
             .children(fits.then(|| word(said.to_owned()).key("word")))
             .children(time.map(|it| word(it).key("time")));
         if fits {

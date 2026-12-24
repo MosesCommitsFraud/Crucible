@@ -5175,6 +5175,43 @@ fn a_branch_is_checked_out_and_made_below_the_field() {
 }
 
 #[test]
+fn a_notice_marked_done_only_comes_back_with_something_new() {
+    let mut app = App::new();
+    app.inbox.held = true;
+    let notice = |id: &str, updated| crucible_proto::Notice {
+        id: id.into(),
+        unread: true,
+        why: crucible_proto::NoticeWhy::Checks,
+        kind: crucible_proto::NoticeKind::Other,
+        title: "Checks failed".into(),
+        repository: "anna/project".into(),
+        project: None,
+        number: None,
+        updated: Some(updated),
+        url: String::new(),
+    };
+    let old = || Ok(vec![notice("1", 5), notice("2", 5)]);
+    app.inbox_known(false, false, old());
+    app.finish_notice("1");
+    app.read_notice("2");
+    app.keep_inbox(Time::MAX);
+    assert!(app.inbox.leaving.is_none());
+    // The forge has heard of it, but an answer from before comes only now.
+    app.notices_changed(&["1".into()], Ok(()));
+    app.inbox_known(false, false, old());
+    assert!(app.sifted().map(|it| it.id.as_str()).eq(["2"]) && app.unread_notices() == 0);
+    // Something new happened to both.
+    app.inbox_known(false, false, Ok(vec![notice("1", 6), notice("2", 6)]));
+    assert_eq!(app.unread_notices(), 2);
+    // What the forge refused is there again.
+    app.finish_notice("1");
+    app.keep_inbox(Time::MAX);
+    app.notices_changed(&["1".into()], Err(crucible_proto::Reason::Unknown.into()));
+    app.inbox_known(false, false, Ok(vec![notice("1", 6)]));
+    assert_eq!(app.unread_notices(), 1);
+}
+
+#[test]
 fn a_notice_marked_done_can_be_brought_back_and_one_leads_to_its_issue() {
     with_daemon(|profile| {
         let folder = tempfile::tempdir().unwrap();

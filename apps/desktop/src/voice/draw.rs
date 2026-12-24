@@ -95,9 +95,11 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
         Stage::Recording { since } => {
             let seconds = (app.clock)().saturating_sub(*since) / 1000;
             let note = whose(goes(&format!("{}:{:02}", seconds / 60, seconds % 60)));
+            // The name of the thread needs the room of the older half.
+            let bars = if note.detail.is_some() { BARS / 2 } else { BARS };
             let dot = el().size(6.0, 6.0).radius(3.0).fill(look.theme.t.destructive);
             let dot = dot.role("img").label(texts.voice_recording);
-            Note { sign: dot, ..note }.about(levels(app, look)).acts(away(texts.voice_escape))
+            Note { sign: dot, ..note }.about(levels(app, look, bars)).acts(away(texts.voice_escape))
         }
         Stage::Transcribing => {
             let says = if app.voice.sends() { texts.voice_sends } else { texts.voice_transcribing };
@@ -152,11 +154,11 @@ pub fn why(hitch: Hitch, look: &Look) -> String {
 }
 
 /// How loud it was in the last seconds, the newest at the right. After `VoiceLevelLine.tsx` of T3 Code.
-fn levels(app: &App, look: &Look) -> El {
+fn levels(app: &App, look: &Look, bars: usize) -> El {
     let ink: Color = look.theme.t.foreground;
     let quiet = BARS - app.voice.levels.len().min(BARS);
     let levels: Vec<f32> = std::iter::repeat_n(0.0, quiet).chain(app.voice.levels.iter().copied()).collect();
-    let wide = (BARS - 1) as f32 * APART + THICK;
+    let wide = (bars - 1) as f32 * APART + THICK;
     canvas_with(move |[wide, high], _| {
         // Where there is less room, the oldest go.
         let shown = (((wide - THICK) / APART) as usize + 1).min(levels.len());

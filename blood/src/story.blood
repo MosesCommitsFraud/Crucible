@@ -149,6 +149,11 @@ pub fn Engine.hear(mut e: Engine, thread: str, move heard: crucibled.state.Heard
             return
         }
     }
+    if heard is .Item { kind: .Tool(tool), .. } {
+        let opened = crucibled.created.addresses(tool)
+        let project: Option<str> = if e.state.threads.get_view(thread) is .Some(kept) { kept.it.project.clone() } else { .None }
+        if opened.len() > 0 && project is .Some(project) { e.own.errands.push(crucibled.errands.Errand.tool(0, 0, thread, "link_opened", std.text.join(opened, "\n"), project)) }
+    }
     let goals: crucibled.state.Goals = if e.member(thread) is .Some(it) { it.goals() } else { .Unknown }
     let decision = e.state.hear(now(), mut e.ids, goals, thread, heard)
     e.keep(decision)

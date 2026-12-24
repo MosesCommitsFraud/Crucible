@@ -107,6 +107,22 @@ def links(d, one):
     linked()
 
 
+def opened(d, thread):
+    """What a command of the agent opened is linked, and after each turn it is seen what became of it."""
+    d.send(thread, "opens")
+    d.until(lambda: d.threads[thread].get("links"), "it is linked")
+    d.note("what it opened", [{**it, "at": 0} for it in d.threads[thread]["links"]])
+    said = os.path.join(d.top, "asked.says")
+    with open(said, "w") as file:
+        json.dump([["pr view 7", 0, json.dumps({"number": 7, "title": "Done", "url": "https://github.com/o/r/pull/7", "state": "MERGED", "baseRefName": "main", "headRefName": "topic"}), ""]], file)
+    d.send(thread, "Hello")
+    d.until(lambda: d.threads[thread]["links"][0]["item"]["pull"]["state"] == "Merged", "it is merged")
+    d.note("what became of it", [{**it, "at": 0} for it in d.threads[thread]["links"]])
+    os.remove(said)
+    if os.path.exists(d.asked_gh):
+        os.remove(d.asked_gh)
+
+
 def writes(d, one, child):
     bad = (("change_pull_request", {}), ("change_pull_request", {"number": 7}), ("change_pull_request", {"number": 7, "state": "gone"}), ("review_pull_request", {"number": 7}), ("review_pull_request", {"number": 7, "head": "c0ffee"}),
            ("review_pull_request", {"number": 7, "head": "c0ffee", "verdict": "comment"}), ("review_pull_request", {"number": 7, "head": "c0ffee", "verdict": "approve", "comments": [{"path": "a", "text": "x"}]}),
@@ -169,6 +185,7 @@ def story(d):
     for it in (one, alone):
         d.send(it, "Hello")
         d.token(it)
+    opened(d, d.new(7))
     d.lists(one, "of a thread")
     d.use(one, "create_issue", title="x", body="x")
     for it in ("forge-write", "agents"):

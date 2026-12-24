@@ -162,7 +162,8 @@ fn threads(app: &App, query: &Query, texts: &Texts) -> Kind {
 /// How well it fits, and why if its title does not say so.
 fn thread(app: &App, thread: &Thread, query: &Query, texts: &Texts) -> Option<(Fit, Option<Why>)> {
     let project = overview::project(app, thread).map_or("", |it| it.name.as_str());
-    let pull = app.list.pulls.get(&thread.id);
+    let pull = app.pull_of(thread);
+    let pull = pull.as_ref();
     let number = pull.map(|it| it.number.to_string()).unwrap_or_default();
     let fields = [
         Field { inside: true, ..Field::new(&thread.title, 1.0) },

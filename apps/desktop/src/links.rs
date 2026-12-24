@@ -25,6 +25,8 @@ use crate::tabs::Tab;
 
 /// How often those in sight are asked for again, and how many at once.
 const AGAIN: Time = 2 * 60_000;
+/// The same while only the list of threads shows how they stand.
+const SELDOM: Time = 10 * 60_000;
 const ASKED: usize = 20;
 
 #[derive(Default)]
@@ -160,19 +162,54 @@ impl App {
         Some(LinkKey { project: self.project()?, issue: false, number })
     }
 
-    /// Asks for the links of the open thread while they are in sight.
-    pub fn keep_links(&mut self, now: Time, tx: &mut Tx) {
-        let Some(thread) = self.open.filter(|_| self.beside() && self.panel.shown == Tab::Links) else {
-            return;
+    /// The pull request that is on the branch of the thread's folder, if it is that of the thread. Several threads may
+    /// work in the same folder: then it is only that of those that opened it, which are linked to it.
+    pub fn branch_pull(&self, thread: &Thread) -> Option<&Pull> {
+        let pull = self.list.pulls.get(&thread.id)?;
+        let linked = |it: &Linked| {
+            it.key() == LinkKey { project: it.project, issue: false, number: pull.number }
+                && Some(it.project) == thread.project
         };
-        if let Some((_, at)) = self.links.asked.filter(|it| it.0 == thread && now < it.1 + AGAIN) {
-            tx.wake_after(std::time::Duration::from_millis(at + AGAIN - now));
+        let shares = |it: &Thread| {
+            it.id != thread.id
+                && it.workdir == thread.workdir
+                && it.state != ThreadState::Archived
+                && self.home_of(Thing::Thread(it.id)) == self.home_of(Thing::Thread(thread.id))
+        };
+        let own = thread.branch.is_some()
+            || thread.links.iter().any(linked)
+            || !self.state.threads.values().any(shares);
+        own.then_some(pull)
+    }
+
+    /// The pull request that stands for the thread where there is only room for one: that of its branch, or else the
+    /// one that was linked last.
+    pub fn pull_of(&self, thread: &Thread) -> Option<Pull> {
+        let last = || {
+            thread.links.iter().rev().find_map(|it| match self.linked_item(it.key())? {
+                LinkedItem::Pull(it) => Some(*it),
+                LinkedItem::Issue(_) => None,
+            })
+        };
+        self.branch_pull(thread).cloned().or_else(last)
+    }
+
+    /// Asks for the links of the open thread, more often while they are in sight.
+    pub fn keep_links(&mut self, now: Time, tx: &mut Tx) {
+        let Some(thread) = self.open else { return };
+        let shown = self.beside() && self.panel.shown == Tab::Links;
+        if !shown && !self.own_links().any(|it| is_open(&it.item)) {
+            return;
+        }
+        let again = if shown { AGAIN } else { SELDOM };
+        if let Some((_, at)) = self.links.asked.filter(|it| it.0 == thread && now < it.1 + again) {
+            tx.wake_after(std::time::Duration::from_millis(at + again - now));
             return;
         }
         self.links.asked = Some((thread, now));
         let Some(link) = &self.link else { return };
         let mut keys: Vec<_> = self.own_links().filter(|it| is_open(&it.item)).map(Linked::key).collect();
-        keys.extend(self.branch_link());
+        keys.extend(self.branch_link().filter(|_| shown));
         keys.truncate(ASKED);
         for key in &keys {
             if key.issue {

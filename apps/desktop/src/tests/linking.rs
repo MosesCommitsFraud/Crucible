@@ -245,3 +245,35 @@ fn one_that_nobody_looked_at_is_linked_once_it_is_known() {
         assert!(!window.rt.state.is_linked(thread, other));
     });
 }
+
+#[test]
+fn a_pull_request_is_only_that_of_the_thread_that_opened_it() {
+    let mut window = shown("harbor");
+    window.rt.update(|app, _| {
+        let project = app.state.projects.values().find(|it| it.name == "harbor").unwrap().id;
+        let mut ours = app.state.threads.values_mut().filter(|it| it.project == Some(project));
+        let (one, other) = (ours.next().unwrap(), ours.next().unwrap());
+        for it in [&mut *one, &mut *other] {
+            (it.branch, it.state) = (None, ThreadState::Active);
+            it.workdir = "/srv/shared".into();
+            it.links.clear();
+        }
+        let (one, other) = (one.id, other.id);
+        let pull = |number| Pull { number, ..Pull::default() };
+        app.list.pulls.insert(one, pull(7));
+        app.list.pulls.insert(other, pull(7));
+        let of = |app: &App, id| app.branch_pull(&app.state.threads[&id]).map(|it| it.number);
+        assert_eq!((of(app, one), of(app, other)), (None, None), "nobody knows whose it is");
+
+        let item = |number| LinkedItem::Pull(Box::new(pull(number)));
+        let link = |number| crucible_proto::Linked { project, item: item(number), at: 0 };
+        app.state.threads.get_mut(&one).unwrap().links = vec![link(7)];
+        app.state.threads.get_mut(&other).unwrap().links = vec![link(8), link(9)];
+        assert_eq!((of(app, one), of(app, other)), (Some(7), None));
+        assert_eq!(app.pull_of(&app.state.threads[&other]).map(|it| it.number), Some(9));
+
+        // In a folder of its own there is nobody else.
+        app.state.threads.get_mut(&other).unwrap().workdir = "/srv/own".into();
+        assert_eq!(of(app, other), Some(7));
+    });
+}

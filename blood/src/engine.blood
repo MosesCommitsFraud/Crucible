@@ -305,6 +305,10 @@ fn Engine.step(mut e: Engine, given: Option<crucibled.store.Given>, move decisio
             let begins = turn.on_its_own && !turn.compacts && !(e.state.turns.get_view(turn.thread) is .Some(last) && last.it.id == turn.id)
             if begins { e.moments.push(Moment { thread: turn.thread.clone(), turn: turn.id.clone(), ends: false }) }
             if turn.ended is .Some(_) { e.worked = true }
+            if turn.ended is .Some(_) && e.state.threads.get_view(turn.thread) is .Some(kept) {
+                let open = crucibled.own.open_links(kept.it.links)
+                if open != "" { e.own.errands.push(crucibled.errands.Errand.tool(0, 0, turn.thread, "refresh_links", open, "")) }
+            }
             if turn.ended is .Some(_) { e.moments.push(Moment { thread: turn.thread.clone(), turn: turn.id.clone(), ends: true }) }
         }
         match event {

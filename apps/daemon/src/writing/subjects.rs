@@ -42,6 +42,11 @@ pub async fn look_up(said: &str, root: &Path) -> Option<String> {
     (!found.is_empty()).then(|| found.join("\n\n"))
 }
 
+/// The numbers of the pull requests among them that are in this repository.
+pub fn pulls(addresses: &[String], home: &Remote) -> Vec<u64> {
+    all(addresses, home).into_iter().filter(|it| it.pull).map(|it| it.number).collect()
+}
+
 async fn subject(of: &Linked, root: &Path) -> Option<(String, String)> {
     if of.pull {
         let detail = crate::forge::detail(root, of.number).await.ok()?;

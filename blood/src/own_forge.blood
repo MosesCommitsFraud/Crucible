@@ -253,6 +253,60 @@ priv fn link(common: crucibled.common.Common, thread: str, project: str, kind: s
     let _ = common.ask(.Run { body })?
 }
 
+/// Links the pull requests that a command of the agent opened, if they are on the server of the project.
+fn link_opened(common: crucibled.common.Common, thread: str, project: str, opened: str) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .About(about) = common.ask(.About { project: project.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
+    let repo = crucibled.forge.Repo.open(common, about)
+    let .Some(home) = repo.place else { return }
+    for it in crucibled.linked.Linked.all(opened, home) {
+        if crucibled.servers.detail(common, repo, it.number)?.pull is .Some(pull) { link(common, thread, project, "pull", std.json.encode(pull))? }
+    }
+}
+
+/// So many are looked at after a turn.
+priv const LOOKED_AT: u64 = 5
+
+/// The linked pull requests that were open when somebody last looked, the latest first: the project and the number of each
+/// in a line.
+pub fn open_links(links: Vec<crucibled.model.Linked>) -> str {
+    let all: Vec<str> = []
+    for i in 0..links.len() {
+        let link = links[links.len() - 1 - i]
+        let item = crucibled.wire.parsed(link.item)
+        let .Some(pull) = item.root().get("pull") else { continue }
+        let state = if pull.get("state") is .Some(it) { it.as_str() ?? "" } else { "" }
+        let number = if pull.get("number") is .Some(it) { it.as_u64() ?? 0 } else { 0 }
+        if (state == "Open" || state == "Draft") && all.len() < LOOKED_AT { all.push("${link.project} $number") }
+    }
+    std.text.join(all, "\n")
+}
+
+/// Keeps what became of them, as the agent may have merged some.
+fn refresh_links(common: crucibled.common.Common, thread: str, open: str) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    for line in std.text.lines(open) {
+        let .Some((project, number)) = crucibled.git.cut(line, " ") else { continue }
+        let number = std.text.parse_u64(number) catch { std.Malformed { .. } | std.Overflow { .. } => continue }
+        let .About(about) = common.ask(.About { project: project.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
+        let .Some(pull) = crucibled.servers.detail(common, crucibled.forge.Repo.open(common, about), number)?.pull else { continue }
+        link(common, thread, project, "pull", std.json.encode(pull))?
+    }
+}
+
+test "only open pull requests are looked at after a turn" {
+    let links: Vec<crucibled.model.Linked> = []
+    for item in ["{\"pull\":{\"number\":1,\"state\":\"Open\"}}", "{\"pull\":{\"number\":2,\"state\":\"Merged\"}}", "{\"issue\":{\"number\":3}}", "{\"pull\":{\"number\":4,\"state\":\"Draft\"}}"] {
+        links.push(crucibled.model.Linked { project: "p", item: item.clone() })
+    }
+    assert open_links(links) == "p 4\np 1"
+}
+
+/// Links the pull request that was just opened for the branch of the thread. It is open all the same if that fails.
+pub fn link_own(common: crucibled.common.Common, thread: str, project: str, repo: crucibled.forge.Repo) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if crucibled.servers.pull(common, repo) is .Pull(pull) {
+        link(common, thread, project, "pull", std.json.encode(pull)) catch { crucibled.Refusal { message, .. } => crucibled.log.note(common.log, "thread $thread: its pull request was not linked: $message") }
+    }
+}
+
 /// Has a guide written, and says how that began.
 priv fn begin_guide(common: crucibled.common.Common, of: crucibled.guides.Guiding, about: crucibled.forge.About, number: u64) -> (str, Option<crucibled.guides.Work>)
     needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
@@ -310,7 +364,9 @@ priv fn open_pull(common: crucibled.common.Common, thread: str, project: str, gi
     let .About(about) = common.ask(.About { project: project.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
     // The server can only show what it has.
     crucibled.moves.push(common, place)?
-    crucibled.servers.open_from(common, crucibled.forge.About { folder: place.folder.clone(), ..about }, place.base, title, body, given.yes("draft"))?
+    let here = crucibled.forge.About { folder: place.folder.clone(), ..about }
+    crucibled.servers.open_from(common, here, place.base, title, body, given.yes("draft"))?
+    link_own(common, thread, project, crucibled.forge.Repo.open(common, here))
 }
 
 /// Does what an agent wants of the server, and says what came of it.

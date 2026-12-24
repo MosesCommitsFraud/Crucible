@@ -90,7 +90,7 @@ fn wanted(app: &App) -> Vec<&Thread> {
         shelf(app, it) == Shelf::Settled
             && page.project.is_none_or(|project| it.project == Some(project))
             && page.period.has(at(it), app.now)
-            && page.pull.is_none_or(|with| app.list.pulls.contains_key(&it.id) == with)
+            && page.pull.is_none_or(|with| app.pull_of(it).is_some() == with)
             && on(it)
     };
     let mut threads: Vec<_> = app.state.threads.values().filter(wanted).collect();

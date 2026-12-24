@@ -197,6 +197,9 @@ pub async fn serve(home: Home, providers: Providers) -> Result<()> {
         home.own_tools.clone(),
     )?;
     log::info!("version {} is ready", env!("CARGO_PKG_VERSION"));
+    if home.own_tools.is_none() {
+        log::warn!("agents go without Crucible's own tools: there is no `crucible` beside this program");
+    }
     let closing = tokio::spawn(close_left(engine.clone(), terminals.clone()));
     let (browsers, machines, clones) = (engine.browsers(), engine.machines(), engine.clones());
     let common = Common {

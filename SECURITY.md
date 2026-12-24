@@ -4,7 +4,7 @@ Crucible startet Agenten, die auf deinem Rechner Befehle ausführen und Dateien 
 
 ## Eine Lücke melden
 
-Bitte **nicht** als öffentliches Issue. Öffne im Repository den Tab [Security](https://github.com/MosesCommitsFraud/Crucible/security) und wähle „Report a vulnerability“. Die Meldung sehen nur du und die Betreuer.
+Bitte **nicht** als öffentliches Issue. Öffne im Repository den Tab [Security and quality](https://github.com/MosesCommitsFraud/Crucible/security) und wähle „Report a vulnerability“. Die Meldung sehen nur du und die Betreuer.
 
 Fehlt der Knopf, öffne ein [Issue](https://github.com/MosesCommitsFraud/Crucible/issues/new), das nur um einen privaten Kontakt bittet und keine Einzelheiten nennt.
 

@@ -29,7 +29,7 @@ Es läuft mit Claude Code, Codex, OpenCode, fx, Grok Build, Kiro, Antigravity, M
 - **Deine Abos.** Crucible verkauft keine Tokens. Es nutzt die Agenten, bei denen du schon angemeldet bist, auch mit mehreren Konten.
 - **Agenten arbeiten weiter.** Sie laufen in einem Daemon. Du kannst das Fenster schließen und später nachsehen.
 - **Der ganze Weg an einem Ort.** Issue, Agent, Diff, Commit, Pull Request, Checks und Merge, ohne die App zu wechseln.
-- **Nichts geht verloren.** Vor jeder Runde sichert Crucible den Stand der Dateien. Ein Klick bringt ihn zurück.
+- **Nichts geht verloren.** Vor jeder Runde sichert Crucible den Stand der Dateien. Du kannst jederzeit dorthin zurück.
 - **Schnell.** Das Fenster ist nativ in Rust gebaut, ohne Browser-Engine. Wie schnell es ist, steht in den [Messungen](docs/messungen.md).
 - **Offen.** Der Quelltext steht unter der [MIT-Lizenz](LICENSE).
 

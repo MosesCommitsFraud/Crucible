@@ -28,7 +28,7 @@ pub fn sign(
         Status::Limited => (&icons::CIRCLE_ALERT_FILLED, texts.limited, t.warning_foreground),
         Status::Failed => (&icons::CIRCLE_ALERT_FILLED, texts.status_failed, t.destructive_foreground),
         Status::Working(_) => {
-            (&icons::CIRCLE_DASHED, if goal { texts.works_on_goal } else { texts.works }, t.info_foreground)
+            (&icons::SPINNER, if goal { texts.works_on_goal } else { texts.works }, t.info_foreground)
         }
         Status::Idle(_) if unread => (&icons::CIRCLE_CHECK_FILLED, texts.status_done, t.success_foreground),
         Status::Idle(_) => return None,

@@ -92,21 +92,11 @@ impl Surface {
             Self::Browser | Self::Terminal | Self::Files => true,
         }
     }
-
-    pub fn why_not(self, texts: &'static Texts) -> Option<&'static str> {
-        match self {
-            Self::Changes => Some(texts.only_in_repositories),
-            Self::Pull => Some(texts.no_pull_on_branch),
-            Self::Pulls | Self::Issues => Some(texts.only_in_projects),
-            Self::Subagents => Some(texts.no_subagents_here),
-            Self::Links | Self::Side => Some(texts.after_first_message),
-            Self::Browser | Self::Terminal | Self::Files => None,
-        }
-    }
 }
 
 impl App {
-    fn surfaces(&self) -> Vec<Surface> {
+    /// What there is to open right now.
+    pub(super) fn surfaces(&self) -> Vec<Surface> {
         Surface::ALL.into_iter().filter(|it| it.works(self)).collect()
     }
 

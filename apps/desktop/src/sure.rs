@@ -142,21 +142,27 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         _ => more(threads.len()),
     };
     let mut lines = Vec::new();
-    let (title, why, harmless) = match &app.doubt {
+    let (title, why, act) = match &app.doubt {
         None => return,
         Some(Doubt::Unpin(threads)) => {
             let title = about(threads, texts.unpin_named, texts.unpin_threads);
-            (title, if threads.len() == 1 { texts.unpin_why } else { texts.unpin_all_why }.to_owned(), true)
+            (
+                title,
+                if threads.len() == 1 { texts.unpin_why } else { texts.unpin_all_why }.to_owned(),
+                texts.unpin,
+            )
         }
         Some(Doubt::Archive(threads)) => {
             let title = about(threads, texts.archive_named, texts.archive_threads);
             (
                 title,
                 if threads.len() == 1 { texts.archive_why } else { texts.archive_all_why }.to_owned(),
-                true,
+                texts.archive,
             )
         }
-        Some(Doubt::Pages(_)) => (texts.close_browser.to_owned(), texts.close_browser_why.to_owned(), false),
+        Some(Doubt::Pages(_)) => {
+            (texts.close_browser.to_owned(), texts.close_browser_why.to_owned(), texts.close)
+        }
         Some(Doubt::Project(project)) => {
             // Another window may have removed it meanwhile.
             let Some(project) = app.state.projects.get(project) else { return };
@@ -171,28 +177,30 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
                     .flatten()
                     .map(|it| text(it).font(font::SMALL).color(look.theme.t.foreground).wrap()),
             );
-            (title.replacen("{}", &project.name, 1), why.to_owned(), false)
+            (title.replacen("{}", &project.name, 1), why.to_owned(), texts.remove)
         }
         Some(Doubt::Terminals(ids, _)) => match &ids[..] {
             [id] => {
                 let title = texts.close_named.replace("{}", &app.terminal_name(*id, texts));
-                (title, texts.close_terminal_why.to_owned(), false)
+                (title, texts.close_terminal_why.to_owned(), texts.close)
             }
             _ => {
                 let names: Vec<_> =
                     ids.iter().map(|it| texts.quoted.replace("{}", &app.terminal_name(*it, texts))).collect();
                 let title = texts.close_terminals.replace("{}", &ids.len().to_string());
-                (title, texts.close_terminals_why.replace("{}", &names.join(", ")), false)
+                (title, texts.close_terminals_why.replace("{}", &names.join(", ")), texts.close)
             }
         },
     };
+    // Nothing is lost by the first two.
+    let harmless = matches!(app.doubt, Some(Doubt::Unpin(_) | Doubt::Archive(_)));
     Confirm {
         key: "sure",
         title: &title,
         why: &why,
         lines,
         cancel: (texts.cancel, |app: &mut App| app.doubt = None),
-        act: Some((texts.confirm, App::sure)),
+        act: Some((act, App::sure)),
         harmless,
     }
     .show(look, layer);

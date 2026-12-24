@@ -13,16 +13,12 @@ use crate::terminals::Spot;
 const WIDE: f32 = 320.0;
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let t = &look.theme.t;
-    let title = text(look.texts.open_surface).key("title").font(font::UI_MEDIUM).color(t.foreground);
-    let rows = Surface::ALL.map(|it| line(app, look, it, layer));
+    let rows: Vec<_> = app.surfaces().into_iter().map(|it| line(app, look, it, layer)).collect();
     let list = col()
         .key("list")
         .w_full()
         .max_w(WIDE)
         .py(24.0)
-        .gap(12.0)
-        .child(row().w_full().justify_center().child(title.role("heading")))
         .child(col().key("surfaces").w_full().gap(2.0).children(rows));
     let place = row().w_full().justify_center().child(list);
     let scrolled = col().key("scroll").w_full().min_h(0.0).shrink().scroll(ScrollSpec::default());
@@ -57,13 +53,6 @@ fn line(app: &App, look: &Look, surface: Surface, layer: &mut Vec<El>) -> El {
         .child(icon(surface.sign(), size::ICON).color(t.foreground).a11y_hidden())
         .child(text(name).font(font::UI).color(t.foreground).truncate().grow(1.0));
     let caps = keycaps(look, &[surface.letter().to_string()]).key("key").a11y_hidden();
-    if !surface.works(app) {
-        let line = line.child(caps).opacity(0.5).role("button").label(name).aria_disabled(true);
-        return match surface.why_not(texts) {
-            Some(why) => line.help(why),
-            None => line,
-        };
-    }
     let choice = match surface {
         Surface::Terminal => Some(programs(app, look, layer)),
         Surface::Browser => profiles(app, look, layer),

@@ -1,5 +1,5 @@
-//! How a dialog that asks for something is put together: what it is about at its top, and its buttons on a band at
-//! its foot. The measures are those of T3 Code, see THIRD_PARTY_NOTICES.md.
+//! How a dialog that asks for something is put together: what it is about at its top, and its buttons below a line at
+//! its foot.
 
 use crucible_kit::{Button, Kind, Look};
 use crucible_theme::{font, icons, size};
@@ -7,6 +7,9 @@ use rune::{Color, El, KeyEvent, ScrollSpec, Transition, Tx, col, row, text};
 use rune_kit::Dialog;
 
 use crate::app::App;
+
+/// What everything keeps to the edge.
+const PAD: f32 = 16.0;
 
 /// Opens a dialog. What is behind it blurs, as it does behind the settings.
 pub fn over(dialog: Dialog, look: &Look, layer: &mut Vec<El>) {
@@ -78,13 +81,13 @@ impl Sheet<'_> {
     fn sign(&self, look: &Look) -> El {
         let close = Button::sign(&icons::X, look.texts.close).kind(Kind::GhostMuted).build(look, self.back);
         // Where the window is too narrow for the dialog, the corner is further left.
-        row().key("corner").absolute(0.0, 9.0).w_full().pr(13.0).justify_end().child(close.key("close"))
+        row().key("corner").absolute(0.0, 9.0).w_full().pr(9.0).justify_end().child(close.key("close"))
     }
 
     fn low(mut self, dialog: Dialog, close: Option<El>, look: &Look, layer: &mut Vec<El>) {
-        let buttons = row().key("buttons").w_full().px(24.0).py(16.0).gap(8.0).justify_end().flex_wrap();
+        let buttons = row().key("buttons").w_full().px(PAD).py(12.0).gap(8.0).justify_end().flex_wrap();
         let buttons = buttons.children(std::mem::take(&mut self.buttons));
-        let body = self.body.take().map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(4.0));
+        let body = self.body.take().map(|it| it.key("content").w_full().px(PAD).pt(4.0).pb(4.0));
         let head = self.head(body.is_some(), look);
         // In a window too low for all of it, what is asked for scrolls between the two.
         let part =
@@ -97,13 +100,13 @@ impl Sheet<'_> {
     /// Has more to fill in than may fit: the head stays while the rest scrolls, and a sign at its corner closes it.
     pub fn long(mut self, look: &Look, layer: &mut Vec<El>) {
         let close = self.sign(look);
-        let body = self.body.take().map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(24.0));
+        let body = self.body.take().map(|it| it.key("content").w_full().px(PAD).pt(4.0).pb(PAD));
         let scrolls = col().key("scrolls").w_full().shrink().min_h(0.0).scroll(ScrollSpec::default());
         let head = self.head(true, look);
         let content =
             col().w_full().shrink().min_h(0.0).child(head).child(scrolls.children(body)).child(close);
         let dialog = self.frame(Dialog::new(self.key, self.title)).body_scrollable(false).child(content);
-        let dialog = if self.buttons.is_empty() { dialog } else { self.with_band(dialog, look) };
+        let dialog = if self.buttons.is_empty() { dialog } else { self.with_band(dialog) };
         over(dialog, look, layer);
     }
 
@@ -127,15 +130,14 @@ impl Sheet<'_> {
         };
         let line = || row().w_full().h(1.0).fill(edge);
         let body = self.body.take().map(|it| {
-            let held = col().key("content").w_full().px(24.0).py(20.0).fill(fill).child(it);
+            let held = col().key("content").w_full().px(PAD).py(20.0).fill(fill).child(it);
             // In a window too low for all of it, this scrolls.
             let part =
                 col().key("part").w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(held);
             col().w_full().shrink().min_h(0.0).child(line()).child(part).child(line())
         });
         let buttons = std::mem::take(&mut self.buttons);
-        let buttons =
-            row().key("buttons").w_full().px(24.0).py(16.0).gap(8.0).justify_end().children(buttons);
+        let buttons = row().key("buttons").w_full().px(PAD).py(12.0).gap(8.0).justify_end().children(buttons);
         let content = col().w_full().shrink().min_h(0.0).child(self.head(true, look).child(steps));
         let content = content.children(body).child(buttons).children(close);
         over(self.frame(Dialog::new(self.key, self.title)).child(content), look, layer);
@@ -156,10 +158,10 @@ impl Sheet<'_> {
         col()
             .key("head")
             .w_full()
-            .px(24.0)
-            .pt(24.0)
-            .pb(if more { 12.0 } else { 24.0 })
-            .gap(8.0)
+            .px(PAD)
+            .pt(PAD)
+            .pb(if more { 8.0 } else { PAD })
+            .gap(6.0)
             .child(match sign {
                 Some(sign) => {
                     row().key("named").w_full().gap(8.0).center_y().child(sign).child(title.shrink())
@@ -186,16 +188,15 @@ impl Sheet<'_> {
 
     fn show_below(mut self, head: El, dialog: Dialog, look: &Look, layer: &mut Vec<El>) {
         let dialog = self.frame(dialog);
-        let body = self.body.take().map(|it| it.key("content").w_full().px(24.0).pt(4.0).pb(24.0));
+        let body = self.body.take().map(|it| it.key("content").w_full().px(PAD).pt(4.0).pb(PAD));
         let dialog = dialog.child(col().w_full().child(head).children(body));
-        over(self.with_band(dialog, look), look, layer);
+        over(self.with_band(dialog), look, layer);
     }
 
     /// Its buttons, closer together than a dialog is around everything else.
-    fn with_band(&mut self, dialog: Dialog, look: &Look) -> Dialog {
-        let t = &look.theme.t;
+    fn with_band(&mut self, dialog: Dialog) -> Dialog {
         let buttons = std::mem::take(&mut self.buttons);
-        let buttons = row().key("buttons").w_full().my(-8.0).gap(8.0).justify_end().children(buttons);
-        dialog.footer(buttons).footer_fill(t.muted.alpha(t.muted.a * 0.72))
+        let buttons = row().key("buttons").w_full().my(-4.0).gap(8.0).justify_end().children(buttons);
+        dialog.footer(buttons)
     }
 }

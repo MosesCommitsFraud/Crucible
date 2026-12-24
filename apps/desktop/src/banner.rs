@@ -10,6 +10,8 @@ use crate::{bringing_back, clear, drifted, goal, handing, held, hero, limited, r
 /// Which of several is on the pill. What the agent does at the moment stands between the last two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rank {
+    /// Something the user wanted did not work.
+    Fails,
     /// The thread cannot go on.
     Stops,
     /// The message is on its way.
@@ -90,7 +92,12 @@ impl Note {
         let said = self.title(look);
         // What it is about loses its end first.
         let alone = self.detail.is_none() && self.about.is_none();
-        let said = if alone { said.truncate().shrink().help(self.said.clone()) } else { said };
+        let said = match self.rank {
+            // All of it matters.
+            Rank::Fails => said.wrap().wrap_anywhere().max_lines(6).selectable(true).shrink(),
+            _ if alone => said.truncate().shrink().help(self.said.clone()),
+            _ => said,
+        };
         let full = self.detail.clone().unwrap_or_default();
         let detail = self.words(look).map(|it| it.truncate().max_w(DETAIL).shrink().help(full));
         let what = row().key("what").min_w(0.0).shrink().min_h(size::TARGET).gap(8.0).center_y();
@@ -138,6 +145,8 @@ impl Note {
 /// All there are, the most urgent first.
 pub fn notes(app: &App, look: &Look) -> Vec<Note> {
     let notes = [
+        crate::trouble::note(app, look),
+        crate::agents::note::note(app, look),
         limited::note(app, look),
         held::note(app, look),
         hero::missing(app, look),

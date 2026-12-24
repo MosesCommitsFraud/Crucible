@@ -1,6 +1,7 @@
 //! What stands above the field: one thing at a time, and the rest once it is open.
 
 use super::{Window, scene, texts};
+use crate::reason::own;
 use rune::{Key, TextEdit};
 
 fn there(window: &Window, end: &str) -> bool {
@@ -21,6 +22,53 @@ fn the_rest_is_listed_once_the_pill_is_open() {
     window.click("/face/fold");
     window.settle();
     assert!(!there(&window, "/lines/tasks"));
+}
+
+#[test]
+fn a_press_anywhere_else_closes_it_and_still_does_what_it_is_for() {
+    let mut window = Window::new(|app| *app = scene("harbor-pill"));
+    window.settle();
+    window.click("/lines/tasks");
+    window.settle();
+    assert!(there(&window, "/lines/tasks"), "a press inside changes nothing");
+    window.click("/line/text/input");
+    window.press(Key::Text("Go".into()));
+    window.settle();
+    assert!(!there(&window, "/lines/tasks") && window.rt.state.draft().text == "Go");
+}
+
+#[test]
+fn an_error_is_said_once() {
+    let said = |window: &Window, what: &str| {
+        window.rt.elements().iter().filter(|it| !it.exiting && it.path.ends_with(what)).count()
+    };
+    // The failed turn says it itself.
+    let mut window = Window::new(|app| *app = scene("harbor-failed"));
+    window.settle();
+    assert_eq!((said(&window, "/reason"), said(&window, "/problem")), (1, 0));
+    // What the user did and did not work stands on the pill until it is put away, even while something is asked.
+    for name in ["harbor-failed", "harbor-approval"] {
+        let mut window = Window::new(|app| {
+            *app = scene(name);
+            app.problem = Some(own(&"The folder is gone."));
+        });
+        window.settle();
+        assert!(window.shows("The folder is gone.") && there(&window, "/problem"));
+        assert!(!there(&window, "/problem-place"));
+        window.click("/problem/acts/dismiss");
+        window.settle();
+        assert!(!window.shows("The folder is gone."));
+    }
+}
+
+#[test]
+fn what_goes_on_is_one_small_line_until_it_is_opened() {
+    let mut window = Window::new(|app| *app = scene("harbor-working"));
+    window.settle();
+    assert!(there(&window, "/head/line") && !there(&window, "/list/parts"));
+    window.click("/head/line");
+    window.settle();
+    assert!(there(&window, "/list/parts"));
 }
 
 #[test]

@@ -8,6 +8,7 @@ use crucible_theme::icons;
 use rune::{El, Icon, ScrollSpec, Spring, col, row};
 
 use crate::Chat;
+use crate::rows::Row;
 use crate::view::Rows;
 
 /// How far the parts of a step are indented.
@@ -16,6 +17,30 @@ const INDENT: f32 = 16.0;
 const HIGHEST: f32 = 288.0;
 
 impl<S: 'static> Rows<'_, S> {
+    /// Whether these are the last steps of an agent that still works, where something else says what it does.
+    pub(crate) fn is_going_on(&self, ids: &[ItemId]) -> bool {
+        let steps = self.chat.rows.iter().rev().find(|it| !matches!(it, Row::Working(_)));
+        let failed = |id: &ItemId| self.tool_of(*id).is_some_and(|it| it.state == ToolState::Failed);
+        let is_last = matches!(steps, Some(Row::Steps(last)) if last == ids);
+        !self.access.says_status && self.chat.working() && is_last && !ids.last().is_some_and(failed)
+    }
+
+    /// Those, as one small line until somebody wants to see them.
+    pub(crate) fn activity(&self, state: &S, key: String, ids: &[ItemId]) -> El {
+        let open = self.chat.is_open(&key, false);
+        let line = self.disclosure(key, self.look.texts.activity.to_owned(), open).key("head");
+        col().w_full().child(line).children(open.then(|| self.each(state, ids)))
+    }
+
+    /// Each step by itself. While they go on, the newest is what matters.
+    fn each(&self, state: &S, ids: &[ItemId]) -> El {
+        let parts = ids.iter().map(|id| self.step(state, *id, true).key(format!("in-{id}")));
+        let goes_on = ids.iter().any(|id| self.runs(*id));
+        let scroll = if goes_on { ScrollSpec::stick_bottom() } else { ScrollSpec::default() };
+        let parts = col().key("parts").w_full().px(2.0).gap(4.0).children(parts);
+        col().key("list").w_full().max_h(HIGHEST).scroll(scroll).child(parts)
+    }
+
     /// Closed it is one sentence; while it goes on, that is about what happens right now.
     pub(crate) fn steps(&self, state: &S, key: String, ids: &[ItemId]) -> El {
         if let [id] = ids {
@@ -39,13 +64,7 @@ impl<S: 'static> Rows<'_, S> {
             inner: false,
             open: Some(open),
         };
-        let body = open.then(|| {
-            let parts = ids.iter().map(|id| self.step(state, *id, true).key(format!("in-{id}")));
-            // While it goes on, the newest is what matters.
-            let scroll = if now.is_some() { ScrollSpec::stick_bottom() } else { ScrollSpec::default() };
-            let parts = col().key("parts").w_full().px(2.0).gap(4.0).children(parts);
-            col().key("list").w_full().max_h(HIGHEST).scroll(scroll).child(parts)
-        });
+        let body = open.then(|| self.each(state, ids));
         self.opening(head, key, body, INDENT)
     }
 

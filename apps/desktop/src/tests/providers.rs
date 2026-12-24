@@ -420,7 +420,7 @@ fn what_is_wrong_with_the_agent_of_a_thread_is_said_over_it() {
     window.settle();
     let name = window.rt.state.account().unwrap().name.clone();
     let title = texts.is_unauthenticated.replacen("{}", &name, 1);
-    assert!(window.shows(&title) && window.shows(texts.setup_signs_in));
+    assert!(window.shows(&title) && window.shows(texts.open_provider_setup));
     window.click("/dismiss");
     window.settle();
     assert!(!there(&window, "/provider-note"));

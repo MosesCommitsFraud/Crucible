@@ -1,7 +1,7 @@
 //! What is said about a whole turn: how long it took and how it ended.
 
 use crucible_kit::{Look, button, clock, duration, shimmer};
-use crucible_proto::{COMPACTS_IDLE, Item, ItemId, ItemKind, Time, Turn, TurnId, TurnState};
+use crucible_proto::{COMPACTS_IDLE, Item, ItemKind, Time, Turn, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, col, el, icon, row, spacer, text};
 
@@ -12,48 +12,51 @@ impl<S: 'static> Rows<'_, S> {
         self.chat.conversation.as_ref()?.1.turns.iter().find(|it| it.id == id)
     }
 
-    /// Opens what a turn did, as a whole or from a message on that came in between.
-    pub(crate) fn worked(&self, key: String, turn: TurnId, after: Option<ItemId>) -> El {
+    /// Opens what a turn did.
+    pub(crate) fn worked(&self, key: String, turn: TurnId) -> El {
         let open = self.chat.is_open(&key, false);
+        let ended = self.turn(turn).and_then(|it| it.ended);
+        let line = self.disclosure(key, self.worked_for(turn), open);
+        match ended {
+            Some(at) => line.help(clock(self.look.texts, at, self.now)),
+            None => line,
+        }
+    }
+
+    /// A small quiet line that shows more once it is pressed.
+    pub(crate) fn disclosure(&self, key: String, said: String, open: bool) -> El {
         let (theme, write) = (&self.look.theme, self.access.write);
-        let said = self.worked_for(turn, after);
         let chevron = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
-        let when = after.map_or_else(|| self.turn(turn).and_then(|it| it.ended), |_| None);
-        let when = when.map(|it| self.time(it).group_opacity(0.0, 1.0).a11y_hidden());
-        self.about(&said, open)
+        let words = text(said.clone()).key("words").font(font::even(font::SMALL)).color(theme.muted);
+        let line = row()
+            .key("line")
+            .h(size::TARGET)
+            .px(4.0)
+            .gap(4.0)
+            .center_y()
+            .radius(size::SMALL_ROW_RADIUS)
             .hover_group()
+            .hover(theme.t.foreground.alpha(0.05))
             .role("button")
-            .label(said.clone())
+            .label(said)
             .expanded(open)
             .focusable(true)
             .cursor(Cursor::Pointer)
-            .child(icon(chevron, 14.0).key("chevron").color(theme.muted).a11y_hidden())
-            .child(spacer())
-            .children(when)
-            .on_press(move |state: &mut S| write(state).toggle(&key, false))
+            .child(words.group_color(theme.text))
+            .child(icon(chevron, 12.0).key("chevron").color(theme.muted).a11y_hidden())
+            .on_press(move |state: &mut S| write(state).toggle(&key, false));
+        row().w_full().child(line)
     }
 
-    fn worked_for(&self, id: TurnId, after: Option<ItemId>) -> String {
+    fn worked_for(&self, id: TurnId) -> String {
         let texts = self.look.texts;
         let turn = self.turn(id);
-        let ended = turn.and_then(|it| it.ended);
-        let took = |from: Option<Time>, to: Option<Time>| {
-            Some(to?.saturating_sub(from?)).filter(|it| *it > 0).map(|it| duration(texts, it))
+        let took = turn.and_then(|it| Some(it.ended?.saturating_sub(it.started))).filter(|it| *it > 0);
+        let (with, without) = match turn.map(|it| it.state) {
+            Some(TurnState::Stopped) => (texts.you_stopped_after, texts.you_stopped),
+            _ => (texts.worked_for, texts.worked),
         };
-        let said = |took: Option<String>, with: &str, without: &str| {
-            took.map_or_else(|| without.to_owned(), |it| with.replace("{}", &it))
-        };
-        if let Some(after) = after {
-            let is_next =
-                |it: &&Item| it.turn == id && it.id > after && matches!(it.kind, ItemKind::User { .. });
-            let next = self.chat.items().iter().find(is_next).and_then(|it| it.id.made());
-            return said(took(after.made(), next.or(ended)), texts.went_on_for, texts.went_on);
-        }
-        let took = took(turn.map(|it| it.started), ended);
-        match turn.map(|it| it.state) {
-            Some(TurnState::Stopped) => said(took, texts.you_stopped_after, texts.you_stopped),
-            _ => said(took, texts.worked_for, texts.worked),
-        }
+        took.map_or_else(|| without.to_owned(), |it| with.replace("{}", &duration(texts, it)))
     }
 
     /// How long the turn under way has lasted.
@@ -61,29 +64,9 @@ impl<S: 'static> Rows<'_, S> {
         let started = self.turn(id).map_or(self.now, |it| it.started);
         // Whole seconds, so that it does not jitter.
         let took = (self.now.saturating_sub(started) / 1000).max(1) * 1000;
-        self.about(&self.look.texts.working_for.replace("{}", &duration(self.look.texts, took)), false)
-            .h(37.0)
-    }
-
-    /// A line above what a turn did.
-    fn about(&self, said: &str, bright: bool) -> El {
-        let theme = &self.look.theme;
-        let line = theme.t.border;
-        let words = text(said.to_owned()).key("words").font(font::CHAT).color(if bright {
-            theme.text
-        } else {
-            theme.muted
-        });
-        row()
-            .w_full()
-            .h(35.75)
-            .pt(4.0)
-            .pb(8.0)
-            .px(4.0)
-            .gap(4.0)
-            .center_y()
-            .border_sides([0.0, 0.0, 1.0, 0.0], line.alpha(line.a * 0.6))
-            .child(words.group_color(theme.text))
+        let said = self.look.texts.working_for.replace("{}", &duration(self.look.texts, took));
+        let words = text(said).key("words").font(font::even(font::SMALL)).color(self.look.theme.muted);
+        row().w_full().h(size::TARGET).px(4.0).center_y().child(words)
     }
 
     pub(crate) fn working(&self) -> El {
@@ -117,7 +100,7 @@ impl<S: 'static> Rows<'_, S> {
                 let said = reason.map_or_else(String::new, |it| format!(": {it}"));
                 self.line(Some(&icons::ALERT_CIRCLE), &format!("{}{said}", texts.turn_interrupted))
             }
-            _ => self.line(None, &self.worked_for(id, None)),
+            _ => self.line(None, &self.worked_for(id)),
         }
     }
 

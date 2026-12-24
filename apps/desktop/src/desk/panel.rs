@@ -59,7 +59,7 @@ pub fn split(
     let panel = look.theme.beside.under(panel).child(strip(app, on, look, start, frame.buttons)).child(page);
     // The list, which says what went wrong otherwise, is out of sight then.
     if alone {
-        return panel.children(crate::trouble::banner(app, look, wide, false));
+        return panel.children(crate::trouble::banner(app, look, wide));
     }
     // The line between both takes one point of it.
     let room = room - 1.0;

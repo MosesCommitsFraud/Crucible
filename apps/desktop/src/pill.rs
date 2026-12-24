@@ -9,6 +9,9 @@ use crate::app::App;
 use crate::banner::{Note, Rank, notes, plain};
 use crate::{approval, background, beneath, plan, question, stash, wishes};
 
+/// A step is named once it has taken this long, in milliseconds.
+const LASTS: u64 = 1_500;
+
 /// How high it is while closed, and how far above the field.
 pub const HIGH: f32 = 32.0;
 const GAP: f32 = 8.0;
@@ -52,7 +55,13 @@ impl App {
 fn shown<'a>(app: &'a App, look: &Look) -> Shown<'a> {
     let request = app.to_answer();
     if request.is_some() {
-        return Shown { request, face: None, rest: Vec::new() };
+        // What went wrong is not hidden by what is asked.
+        let wrong = [crate::trouble::note(app, look), crate::agents::note::note(app, look)];
+        return Shown {
+            request,
+            face: None,
+            rest: wrong.into_iter().flatten().map(|it| it.line(look)).collect(),
+        };
     }
     let mut notes = notes(app, look);
     let works = activity(app, look);
@@ -108,11 +117,15 @@ pub fn pill(app: &App, look: &Look, field: &str, (wide, high): (f32, f32), layer
             .flatten()
             .filter(|_| open)
             .map(|it| col().key("others").w_full().px(8.0).child(it.line(look)));
+        let ruled = open || !shown.rest.is_empty();
+        let wrong = (!shown.rest.is_empty())
+            .then(|| col().key("wrong").w_full().px(8.0).py(4.0).children(shown.rest));
         let pill = surface(look)
             .w(WIDE.min(most))
             .children(inside)
             .children(others)
-            .children(open.then(|| rule(look)));
+            .children(wrong)
+            .children(ruled.then(|| rule(look)));
         Some(pill.child(head))
     } else {
         shown.face.map(|face| {
@@ -125,7 +138,14 @@ pub fn pill(app: &App, look: &Look, field: &str, (wide, high): (f32, f32), layer
             let face = row().key("face").min_w(0.0).center_y().child(face.face(look).grow(1.0));
             let face = face.children(any.then(|| fold(look, open)));
             let pill = surface(look).children(list).children(open.then(|| rule(look)));
-            if open { pill.w(NARROW.min(most)).child(face.w_full()) } else { pill.max_w(most).child(face) }
+            if !open {
+                return pill.max_w(most).child(face);
+            }
+            // A press anywhere else closes it, and still does what it is for.
+            pill.w(NARROW.min(most)).child(face.w_full()).on_any_press(|app: &mut App, _, at, _| {
+                let inside = (0.0..=at.w).contains(&at.x) && (0.0..=at.h).contains(&at.y);
+                app.pill_open &= inside;
+            })
         })
     };
     let stash = stash.map(|it| surface(look).key("stash-pill").child(it));
@@ -250,7 +270,9 @@ fn activity(app: &App, look: &Look) -> Option<Note> {
     let turn = app.open.filter(|_| app.chat.working()).and_then(|it| app.state.active_turn(it))?;
     // Whole seconds, so that it does not jitter.
     let took = (app.now.saturating_sub(turn.started) / 1000).max(1) * 1000;
-    let note = Note::new("working", plain(look, &icons::CLOCK), texts.works);
+    let does = app.chat.lasting(texts, app.now, LASTS);
+    let note =
+        Note::new("working", plain(look, &icons::CLOCK), does.unwrap_or_else(|| texts.works.to_owned()));
     let note = Note { sign: working(look, look.theme.t.muted_foreground), ..note };
     Some(note.detail(duration(texts, took)))
 }

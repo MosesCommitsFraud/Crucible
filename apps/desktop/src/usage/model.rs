@@ -94,7 +94,9 @@ pub fn dialog(app: &App, used: &[Used], slots: &Slots, measure: Measure, look: &
                         .gap(8.0)
                         .center_y()
                         .child(emblem::agent(provider, look, 20.0))
-                        .child(text(model.clone()).font(font::DIALOG).color(t.foreground).truncate().shrink())
+                        .child(
+                            text(model.clone()).font(font::HEADLINE).color(t.foreground).truncate().shrink(),
+                        )
                         .child(spacer())
                         .child(close),
                 )

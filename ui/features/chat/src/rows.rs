@@ -57,8 +57,8 @@ pub(crate) enum Row {
     Compacts(TurnId),
     /// From here on, the agent worked without a message.
     OnItsOwn(TurnId),
-    /// What a turn did on the way to its answer, or only what it did after a message that came in between.
-    Worked(TurnId, Option<ItemId>),
+    /// What a turn did on the way to its answer.
+    Worked(TurnId),
     /// How long the turn under way has lasted.
     Since(TurnId),
     /// The agent works, but nothing shown so far says so.
@@ -84,7 +84,7 @@ impl Row {
             Self::Ended(turn) => format!("ended-{turn}"),
             Self::OnItsOwn(turn) => format!("own-{turn}"),
             Self::Compacts(turn) => format!("compacts-{turn}"),
-            Self::Worked(turn, after) => worked(*turn, *after),
+            Self::Worked(turn) => worked(*turn),
         }
     }
 
@@ -128,17 +128,14 @@ impl Row {
             | Self::Ended(turn)
             | Self::OnItsOwn(turn)
             | Self::Compacts(turn)
-            | Self::Worked(turn, _) => Some(*turn),
+            | Self::Worked(turn) => Some(*turn),
         }
     }
 }
 
-/// The key of the row that opens what a turn did, from its beginning or after a message that came in between.
-pub(crate) fn worked(turn: TurnId, after: Option<ItemId>) -> String {
-    match after {
-        Some(after) => format!("worked-{turn}-{after}"),
-        None => format!("worked-{turn}"),
-    }
+/// The key of the row that opens what a turn did.
+pub(crate) fn worked(turn: TurnId) -> String {
+    format!("worked-{turn}")
 }
 
 /// Turns that are over show what was asked and answered. The way there is one line, unless it is `opened`. Only a
@@ -168,7 +165,7 @@ pub(crate) fn fold(
                 let from = shown.len();
                 fold_turn(group, turn, &opened, &mut shown);
                 // The line about the whole turn says already that the user stopped it.
-                let said = shown[from..].contains(&Row::Worked(turn, None));
+                let said = shown[from..].contains(&Row::Worked(turn));
                 if said && state(turn) == Some(TurnState::Stopped) {
                     shown.pop_if(|it| matches!(it, Row::Ended(_)));
                 }
@@ -196,20 +193,18 @@ fn fold_turn(group: Vec<Row>, turn: TurnId, opened: impl Fn(&str) -> bool, shown
                     | Row::Flow(_)
             )
     };
-    // What the user wrote last, unless the turn began with it, and whether the way from there has its line yet.
-    let (mut after, mut folded) = (None, false);
+    let open = opened(&worked(turn));
+    let mut folded = false;
     for (place, row) in group.into_iter().enumerate() {
-        if let Row::User(id) = row
-            && place > 0
-        {
-            (after, folded) = (Some(id), false);
-        }
         let stays = stays(place, &row);
         if !stays && !folded {
-            shown.push(Row::Worked(turn, after));
+            shown.push(Row::Worked(turn));
             folded = true;
         }
-        if stays || opened(&worked(turn, after)) {
+        if stays && !open && matches!(row, Row::User(_)) && shown.last() == Some(&Row::Worked(turn)) {
+            // What the user wrote in between stays with what they wrote first.
+            shown.insert(shown.len() - 1, row);
+        } else if stays || open {
             shown.push(row);
         }
     }

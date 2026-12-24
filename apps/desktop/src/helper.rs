@@ -28,7 +28,7 @@ impl Default for Helper {
 }
 
 const HELPER: Access<App> = Access {
-    says_since: true,
+    says_status: true,
     read: |app| &app.helper.chat,
     write: |app| &mut app.helper.chat,
     can_go_back: |_| false,

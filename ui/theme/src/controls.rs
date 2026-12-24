@@ -179,7 +179,7 @@ fn measures(kit: &mut Kit, t: &Tokens, dark: bool) {
     kit.metrics.popover = Some(PopoverMetrics { border_color: Some(hair), ..PopoverMetrics::kit(kit) });
     kit.metrics.dialog = Some(DialogMetrics {
         radius: size::DIALOG_RADIUS,
-        padding: 24.0,
+        padding: 16.0,
         title: Some(font::DIALOG),
         fill: Some(t.background),
         border_width: 1.0,

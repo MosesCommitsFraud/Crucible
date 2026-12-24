@@ -25,7 +25,7 @@ pub struct Step<'a> {
 
 impl Step<'_> {
     /// From the edge of a step to its sign, and to what opens below it.
-    pub const EDGE: f32 = 6.0;
+    pub const EDGE: f32 = 4.0;
     pub const INNER_EDGE: f32 = 4.0;
 
     pub fn build<M>(self, look: &Look, on_press: impl IntoPressHandler<M>) -> El {

@@ -7,7 +7,7 @@ use rune::{El, ScrollSpec, col};
 use crate::app::App;
 use crate::sheet::Sheet;
 
-const WIDTH: f32 = 512.0;
+const WIDTH: f32 = 400.0;
 
 /// What a button says and does.
 type Choice<'a> = (&'a str, fn(&mut App));

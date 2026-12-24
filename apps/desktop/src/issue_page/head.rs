@@ -173,7 +173,7 @@ pub fn state(app: &App, issue: &Issue, detail: Option<&IssueDetail>, look: &Look
 }
 
 fn title(issue: &Issue, detail: Option<&IssueDetail>, look: &Look) -> El {
-    let name = headline(&issue.title, font::DIALOG, look).key("name").role("heading");
+    let name = headline(&issue.title, font::HEADLINE, look).key("name").role("heading");
     let whole = issue.title.clone();
     let edit = detail.is_some_and(|it| it.can.rename).then(|| {
         words::pencil(look, look.texts.edit_title, move |app: &mut App, tx: &mut Tx| {

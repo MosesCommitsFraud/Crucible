@@ -19,8 +19,14 @@ use crate::rows::Row;
 use crate::view::Rows;
 use sender::sent_by_crucible;
 
-/// How much of the column a message of the user may take.
+/// How much of the column a message of the user may take, and the room around its words.
 const WIDEST: f32 = 0.8;
+const PADDING: f32 = 12.0;
+
+/// How wide a line of a message of the user may be, in a column that is `wide`.
+pub(crate) fn line_width(wide: f32) -> f32 {
+    wide * WIDEST - 2.0 * PADDING
+}
 /// Around a quote.
 const QUOTE_GAP: f32 = 8.0;
 /// The line at the side of a quote, and how round its other side is.
@@ -55,7 +61,7 @@ impl<S: 'static> Rows<'_, S> {
             col()
                 .key("bubble")
                 .max_w(widest)
-                .padding(12.0)
+                .padding(PADDING)
                 .corners([
                     size::MESSAGE_RADIUS,
                     if below { TIGHT } else { size::MESSAGE_RADIUS },
@@ -63,7 +69,7 @@ impl<S: 'static> Rows<'_, S> {
                     size::MESSAGE_RADIUS,
                 ])
                 .fill(theme.t.message)
-                .child(self.folded(id, said, widest - 24.0, self.parts(state, id, said)))
+                .child(self.folded(id, said, line_width(self.wide), self.parts(state, id, said)))
         });
         let bubble = self.waiting(id, bubble);
         let words = cited_quotes(said);

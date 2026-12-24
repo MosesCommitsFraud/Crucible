@@ -9,7 +9,7 @@ mod press;
 pub mod shown;
 
 use crucible_kit::Look;
-use rune::{El, Span, TextEdit, text_input};
+use rune::{El, TextEdit, text_input};
 
 use crate::app::App;
 
@@ -26,7 +26,7 @@ pub fn field(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     if !app.settings.rich_text || edit.text.len() > MOST {
         return field;
     }
-    let mut shown = shown::shown(edit, look, |at| code::header(app, at, look, layer));
+    let shown = shown::shown(edit, look, |at| code::header(app, at, look, layer));
     let field = field
         .conceal(shown.hidden)
         .replace_ranges(shown.replaced)

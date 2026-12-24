@@ -57,6 +57,7 @@ impl<S: 'static> Chips<S> {
     /// What stands in place of a name. A pull request or an issue stays a link, as it does with the agent.
     fn chip(&self, at: usize, name: &str, url: &str) -> Option<(InlineBox, El)> {
         let link = mentioned(url);
+        let name = &name.replace(named::JOINER, "");
         let sign = match &link {
             Some(Link::Web(_) | Link::Number(_)) => return None,
             Some(Link::Thread(_)) => &icons::MESSAGES_SQUARE,
@@ -65,6 +66,8 @@ impl<S: 'static> Chips<S> {
             None if url.starts_with(MACHINE) => &icons::SERVER,
             None if url.starts_with(KEY) => &icons::LOCK,
             None if url.starts_with(SKILL) => &icons::BOX,
+            // A folder that is not said in full leads nowhere.
+            None if url.ends_with(['/', '\\']) => &icons::FOLDER,
             None => {
                 let account = url.strip_prefix(MODEL)?.split_once('/')?.0;
                 self.names.logos.iter().find(|it| it.0 == account).map_or(&icons::AGENT, |it| it.1.0)
@@ -72,7 +75,7 @@ impl<S: 'static> Chips<S> {
         };
         let found = self.found.as_ref().is_some_and(|it| name.to_lowercase().contains(&it.to_lowercase()));
         let (slot, face) = chip::chip(&self.look, sign, name, font::CHAT, self.wide, found);
-        let face = face.key(format!("named-{at}")).label(name.to_owned());
+        let face = face.key(format!("named-{at}")).a11y_hidden();
         let Some(link) = link else {
             let detail =
                 url.strip_prefix(SKILL).and_then(|it| self.names.skills.iter().find(|own| own.0 == it));
@@ -187,7 +190,7 @@ impl<S: 'static> Written<S> {
             look: self.look.clone(),
             access: self.access,
             names,
-            wide: self.wide,
+            wide: crate::message::line_width(self.wide),
             found: self.found.as_ref().map(|it| it.0.clone()),
         });
         let shown = Markdown::new(said)
@@ -210,7 +213,7 @@ impl<S: 'static> Written<S> {
                 if let Some(chips) = &chips {
                     let named = ctx.links().iter().enumerate().filter_map(|(at, (from, to, url))| {
                         let (slot, face) = chips.chip(at, said.get(*from..*to)?, url)?;
-                        Some(InlineBoxItem::replace(*from..*to, slot, face).a11y_exclude_replaced(true))
+                        Some(InlineBoxItem::replace(*from..*to, slot, face))
                     });
                     return named.fold(InlineDecorations::new(), InlineDecorations::with_inline_box);
                 }

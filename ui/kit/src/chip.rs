@@ -48,11 +48,7 @@ pub fn chip(
     (InlineBox::new(wide + 2.0 * APART, HIGH).baseline(BASE), face)
 }
 
-/// The same where a press leads somewhere.
+/// The same where a press leads somewhere. For the keyboard and a screen reader the words behind it are the link.
 pub fn leads(look: &Look, face: El) -> El {
-    face.hover_fill(look.theme.t.foreground.alpha(SENT_OVER))
-        .cursor(Cursor::Pointer)
-        .role("link")
-        .focusable(true)
-        .focus_ring(1.0, 0.0, look.focus)
+    face.hover_fill(look.theme.t.foreground.alpha(SENT_OVER)).cursor(Cursor::Pointer)
 }

@@ -58,7 +58,7 @@ fn shown<'a>(app: &'a App, look: &Look) -> Shown<'a> {
         // That somebody dictates and what went wrong are not hidden by what is asked.
         let wrong = [crate::trouble::note(app, look), crate::agents::note::note(app, look)];
         let wrong = wrong.into_iter().flatten().map(|it| it.line(look));
-        let rest = voice::note(app, look).map(|it| it.line(look)).into_iter().chain(wrong).collect();
+        let rest = voice::note(app, look).map(|it| it.face(look)).into_iter().chain(wrong).collect();
         return Shown { request, face: None, rest };
     }
     let mut notes = notes(app, look);

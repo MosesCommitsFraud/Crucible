@@ -1,6 +1,6 @@
 //! With which model, and in whose words, titles, branches, commits and pull requests are written.
 
-use crucible_kit::{Look, Texts, ground};
+use crucible_kit::{Look, Sunk, Texts, ground};
 use crucible_proto::{Chosen, Naming, OwnWriting, Style, Writing};
 use crucible_theme::{font, size};
 use rune::{El, Tx, col, row};
@@ -346,9 +346,7 @@ fn prefix(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .build(&look.theme.kit)
         .key("prefix-field")
         .w(215.0)
-        .h(32.0)
-        .fill(ground(look))
-        .border(1.0, look.theme.t.input);
+        .sunk_line(look);
     line_with(look, texts.branch_prefix, Some(texts.branch_prefix_detail), Some(signs))
         .key("prefix")
         .hover_group()
@@ -385,7 +383,6 @@ impl Field<'_> {
 /// A field of a few lines below what it is about.
 fn area(app: &App, look: &Look, say: Say, label: &str, hint: &str) -> El {
     const WIDEST: f32 = 672.0;
-    let t = &look.theme.t;
     let mut kit = look.theme.kit.clone();
     kit.metrics.text_area = Some(TextAreaMetrics { style: font::UI, padding: 0.0 });
     let edit = app.said.get(say);
@@ -404,7 +401,8 @@ fn area(app: &App, look: &Look, say: Say, label: &str, hint: &str) -> El {
         .py(6.0)
         .radius(size::CONTROL_RADIUS)
         .fill(ground(look))
-        .border(1.0, if edit.focused { look.focus } else { t.input })
+        .border(1.0, look.theme.calm.edge)
+        .focus_within_ring(1.0, -1.0, look.theme.calm.ring)
         .child(words.grow(1.0));
     row()
         .key("say")

@@ -1,6 +1,6 @@
 //! Saving a plan as a file beside the code it is about.
 
-use crucible_kit::{Button, Kind, Look, Size, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_proto::{Failure, RequestId, RequestKind, ThreadId};
 use crucible_theme::font;
 use rune::{El, TextEdit, col, text};
@@ -79,8 +79,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .build(&look.theme.kit)
         .key("path")
         .w_full()
-        .fill(ground(look))
-        .border(1.0, t.input);
+        .sunk_line(look);
     let input = if saving.busy { input.opacity(0.6).inert() } else { input };
     let name = text(texts.plan_path).key("name").font(font::SMALL_MEDIUM).color(t.foreground);
     let button = |name, kind| Button::new(name).kind(kind).size(Size::Sm).enabled(!saving.busy);

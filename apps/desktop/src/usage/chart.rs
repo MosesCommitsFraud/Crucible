@@ -1,15 +1,19 @@
-//! A curve for each agent over the hours or days, and what one of them says under the pointer.
+//! A curve for each agent over the hours or days, and where the pointer is in it.
 
 use crucible_kit::Look;
-use crucible_theme::{font, size};
-use rune::{Color, El, LineCap, Path, Shadow, Shape, TextStyle, canvas_with, col, el, row, text};
+use crucible_theme::font;
+use rune::{
+    Color, Curve, Easing, El, LineCap, Path, Shape, Side, TextStyle, Transition, canvas_with, col, el, row,
+    text,
+};
 
 use super::Measure;
 use super::figures::{Slots, count, money};
 use super::overview::{provider_color, provider_name};
 use super::sums::{Used, by_slot};
 use crate::app::App;
-use crate::emblem;
+
+mod day;
 
 const HIGH: f32 = 200.0;
 /// The numbers beside the lines, and the room between both.
@@ -19,6 +23,8 @@ const BESIDE: f32 = 8.0;
 const ABOVE: f32 = 8.0 / 260.0;
 /// About as many lines as there are.
 const LINES: f64 = 4.0;
+/// How long one measure takes to make way for the other.
+const FADES: Curve = Curve::tween(0.16, Easing::EASE_OUT);
 const AXIS: TextStyle = TextStyle::new(10.0, 400.0).lh(14.0);
 
 /// Where in a chart the pointer is.
@@ -26,8 +32,6 @@ const AXIS: TextStyle = TextStyle::new(10.0, 400.0).lh(14.0);
 pub struct Pointed {
     chart: &'static str,
     slot: usize,
-    x: f32,
-    y: f32,
     wide: f32,
 }
 
@@ -88,7 +92,12 @@ fn curve(points: &[[f32; 2]]) -> Path {
     })
 }
 
+fn fades(it: El) -> El {
+    it.transition(Transition::opacity()).transition_motion(FADES, FADES)
+}
+
 /// `key` tells it from another chart that is open at the same time.
+#[expect(clippy::too_many_arguments, reason = "each is one thing that the chart shows")]
 pub fn chart(
     app: &App,
     key: &'static str,
@@ -97,6 +106,7 @@ pub fn chart(
     slots: &Slots,
     measure: Measure,
     look: &Look,
+    layer: &mut Vec<El>,
 ) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let sums: Vec<Vec<f64>> = providers
@@ -120,6 +130,8 @@ pub fn chart(
         let line = row().key(format!("at-{it}")).absolute(0.0, height(value) * HIGH - 7.0).w(NUMBERS);
         line.justify_end().child(words)
     });
+    let numbers = fades(el().key(format!("in-{measure:?}")).absolute(0.0, 0.0).w_full().h_full())
+        .children(numbers.collect::<Vec<_>>());
     let heights: Vec<f32> = (0..=lines).map(|it| height(it as f64 * step)).collect();
     // The largest is drawn first, so that the others are in front of it.
     let mut curves: Vec<(f64, Color, Vec<f32>)> = providers
@@ -155,63 +167,17 @@ pub fn chart(
     let pointed = app.spending.pointed.as_ref().filter(|it| it.chart == key && it.slot <= last);
     let mark = pointed.map(|it| {
         let x = it.wide * it.slot as f32 / last as f32 - 0.5;
-        el().key("mark").absolute(x, ABOVE * HIGH).w(1.0).h(HIGH * (1.0 - ABOVE)).fill(t.muted_foreground)
+        el().key(format!("{key}-mark"))
+            .absolute(x, ABOVE * HIGH)
+            .w(1.0)
+            .h(HIGH * (1.0 - ABOVE))
+            .fill(t.muted_foreground)
     });
-    let told = pointed.map(|it| {
-        let rows = providers.iter().zip(&sums).map(|(provider, sums)| {
-            let name = row()
-                .gap(6.0)
-                .center_y()
-                .child(emblem::agent(provider, look, 12.0))
-                .child(text(provider_name(provider, look)).font(font::SMALL).color(t.muted_foreground));
-            let value = text(said(sums[it.slot])).font(font::even(font::SMALL)).color(t.foreground);
-            row().key(format!("of-{provider}")).w_full().gap(12.0).justify_between().child(name).child(value)
-        });
-        let all: f64 = sums.iter().map(|sums| sums[it.slot]).sum();
-        let total = row()
-            .key("total")
-            .w_full()
-            .mt(4.0)
-            .pt(5.0)
-            .gap(12.0)
-            .justify_between()
-            .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
-            .child(text(texts.total).font(font::SMALL).color(t.muted_foreground))
-            .child(text(said(all)).font(font::even(font::SMALL)).color(t.foreground));
-        let high = 55.0 + 16.0 * providers.len() as f32;
-        let below = if it.y + 12.0 + high <= HIGH { it.y + 12.0 } else { it.y - 12.0 - high };
-        let right = it.x + 12.0 + TOLD <= it.wide;
-        let place = col()
-            .key("told")
-            .absolute(if right { it.x + 12.0 } else { it.x - 12.0 - TOLD }, below.clamp(0.0, HIGH - high))
-            .w(TOLD);
-        let place = if right { place.items_start() } else { place.items_end() };
-        place.child(
-            col()
-                .min_w(144.0)
-                .px(11.0)
-                .py(9.0)
-                .radius(size::CARD_RADIUS)
-                .fill(t.popover)
-                .backdrop_blur(12.0)
-                .border(1.0, t.border.alpha(t.border.a * 0.5))
-                .box_shadow(Shadow {
-                    y: 10.0,
-                    blur: 15.0,
-                    spread: -3.0,
-                    color: Color::BLACK.alpha(0.1),
-                    ..Shadow::default()
-                })
-                .child(
-                    text(slots.whole_name(it.slot, texts))
-                        .font(font::SMALL)
-                        .color(t.muted_foreground)
-                        .mb(4.0),
-                )
-                .children(rows)
-                .child(total),
-        )
-    });
+    layer.extend(pointed.map(|it| {
+        let own: Vec<_> = used.iter().filter(|used| slots.place(used.at) == Some(it.slot)).copied().collect();
+        let side = if it.slot <= last / 2 { Side::Right } else { Side::Left };
+        day::card(app, &own, slots.whole_name(it.slot, texts), (format!("{key}-mark"), side), look)
+    }));
     // Whoever does not see the curves gets what they say in one sentence for each agent.
     let label = providers
         .iter()
@@ -228,8 +194,8 @@ pub fn chart(
         .role("img")
         .label(label)
         .child(
-            row()
-                .key("curves")
+            // Those of the other measure fade away meanwhile.
+            fades(row().key(format!("curves-{measure:?}")))
                 .absolute(0.0, 0.0)
                 .w_full()
                 .h_full()
@@ -238,10 +204,9 @@ pub fn chart(
                 .a11y_hidden(),
         )
         .children(mark)
-        .children(told)
         .on_pointer_move_local(move |app: &mut App, it, _| {
             let slot = (it.x / it.w.max(1.0) * last as f32).round().clamp(0.0, last as f32) as usize;
-            app.spending.pointed = Some(Pointed { chart: key, slot, x: it.x, y: it.y, wide: it.w });
+            app.spending.pointed = Some(Pointed { chart: key, slot, wide: it.w });
         })
         .on_hover_change(move |app: &mut App, inside, _| {
             if !inside && app.spending.pointed.as_ref().is_some_and(|it| it.chart == key) {
@@ -257,7 +222,7 @@ pub fn chart(
             row()
                 .w_full()
                 .gap(BESIDE)
-                .child(el().key("numbers").w(NUMBERS).h(HIGH).children(numbers).a11y_hidden())
+                .child(el().key("numbers").w(NUMBERS).h(HIGH).child(numbers).a11y_hidden())
                 .child(plot),
         )
         .child(
@@ -272,9 +237,6 @@ pub fn chart(
                 .a11y_hidden(),
         )
 }
-
-/// How much room what is told may take.
-const TOLD: f32 = 220.0;
 
 #[cfg(test)]
 mod tests {

@@ -1,10 +1,11 @@
-//! Buttons, toggles and badges in the kinds and sizes of T3 Code's own, see THIRD_PARTY_NOTICES.md.
+//! Buttons, toggles and badges in the kinds and sizes of T3 Code's own, see THIRD_PARTY_NOTICES.md. They are flat: what
+//! tells them apart is a little of the colour of the text, not an edge or a shadow.
 
-use crucible_theme::{Tokens, font, icons, size};
+use crucible_theme::{Theme, font, icons, size};
 use rune::color::{extended_srgb_decode, extended_srgb_encode};
-use rune::{Color, Cursor, El, Icon, IntoPressHandler, Shadow, TextStyle, icon, row, text};
+use rune::{Color, Cursor, Curve, Easing, El, Icon, IntoPressHandler, Shadow, TextStyle, icon, row, text};
 
-use crate::{KeepsFocus, Look, keycaps};
+use crate::{KeepsFocus, Look, keycaps, spinner};
 
 /// What a button is for, which decides how strongly it stands out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,12 +54,12 @@ pub enum Size {
     Compact,
     /// 28.
     Sm,
-    /// 32.
+    /// 28, with more room between a picture and the words.
     #[default]
     Usual,
-    /// 36.
+    /// 32.
     Lg,
-    /// 40.
+    /// 36.
     Xl,
 }
 
@@ -70,10 +71,9 @@ impl Size {
         match self {
             Self::Micro => 20.0,
             Self::Xs => 24.0,
-            Self::Compact | Self::Sm => 28.0,
-            Self::Usual => 32.0,
-            Self::Lg => 36.0,
-            Self::Xl => 40.0,
+            Self::Compact | Self::Sm | Self::Usual => 28.0,
+            Self::Lg => 32.0,
+            Self::Xl => 36.0,
         }
     }
 
@@ -82,19 +82,28 @@ impl Size {
         let usual = size::CONTROL_RADIUS;
         match self {
             Self::Micro => (6.0, 6.0, 4.0, 12.0, font::TINY_MEDIUM),
-            Self::Xs => (8.0, 6.0, usual, 14.0, font::SMALL_MEDIUM),
-            Self::Compact => (8.0, 6.0, 6.0, 14.0, font::UI_MEDIUM),
-            Self::Sm => (10.0, 6.0, usual, 16.0, font::UI_MEDIUM),
-            Self::Usual => (12.0, 8.0, usual, 16.0, font::UI_MEDIUM),
-            Self::Lg => (14.0, 8.0, usual, 16.0, font::UI_MEDIUM),
-            Self::Xl => (16.0, 8.0, usual, 18.0, TextStyle::new(16.0, 500.0).lh(24.0)),
+            Self::Xs => (8.0, 6.0, usual, 14.0, font::LINE_MEDIUM),
+            Self::Compact => (8.0, 6.0, 6.0, 14.0, font::LINE_MEDIUM),
+            Self::Sm => (10.0, 6.0, usual, 16.0, font::LINE_MEDIUM),
+            Self::Usual => (10.0, 8.0, usual, 16.0, font::LINE_MEDIUM),
+            Self::Lg => (12.0, 8.0, usual, 16.0, font::LINE_MEDIUM),
+            Self::Xl => (14.0, 8.0, usual, 18.0, font::LINE_MEDIUM),
         }
     }
 }
 
-/// How a control is painted: at rest, and what changes under the pointer or while it is on.
+/// A colour that a control goes to under the pointer, and back.
+const HOVER: Curve = Curve::tween(0.1, Easing::EASE_OUT);
+
+/// `share` of how much of `color` there is.
+fn part(color: Color, share: f32) -> Color {
+    color.alpha(color.a * share)
+}
+
+/// How a control is painted: at rest, under the pointer, and while it is on.
 struct Paint {
     fill: Color,
+    near: Color,
     on: Color,
     edge: Color,
     edge_on: Color,
@@ -104,11 +113,12 @@ struct Paint {
 }
 
 impl Paint {
-    fn of(kind: Kind, t: &Tokens, dark: bool) -> Self {
+    fn of(kind: Kind, theme: &Theme) -> Self {
+        let (t, calm, dark) = (&theme.t, &theme.calm, theme.dark);
         let clear = Color::TRANSPARENT;
-        let share = |c: Color, share: f32| c.alpha(c.a * share);
-        let plain = |ink: Color, ink_on: Color, sign: Color, on: Color| Paint {
-            fill: clear,
+        let flat = |[fill, near, on]: [Color; 3], [ink, ink_on, sign]: [Color; 3]| Paint {
+            fill,
+            near,
             on,
             edge: clear,
             edge_on: clear,
@@ -116,76 +126,36 @@ impl Paint {
             ink_on,
             sign,
         };
-        let strong = |fill: Color, ink: Color| Paint {
-            fill,
-            on: share(fill, 0.90),
-            edge: fill,
-            edge_on: fill,
-            ink,
-            ink_on: ink,
-            sign: ink,
-        };
-        let (ground, ground_on) = if dark {
-            (share(t.input, 0.32), share(t.input, 0.64))
-        } else {
-            (t.popover, share(t.accent, 0.50))
-        };
+        let edged = |it: Paint| Paint { edge: calm.edge, edge_on: calm.edge, ..it };
+        let strong = |fill: Color, ink: Color| flat([fill, part(fill, 0.88), part(fill, 0.88)], [ink; 3]);
+        let quiet = [clear, calm.rest, calm.held];
+        let (text, muted) = (t.foreground, t.muted_foreground);
         match kind {
             Kind::Main => strong(t.primary, t.primary_foreground),
             Kind::Destructive => strong(t.destructive, Color::WHITE),
-            Kind::Outline => Paint {
-                fill: ground,
-                on: ground_on,
-                edge: t.input,
-                edge_on: t.input,
-                ink: t.foreground,
-                ink_on: t.foreground,
-                sign: t.muted_foreground,
-            },
-            Kind::DestructiveOutline => Paint {
-                fill: ground,
-                on: share(t.destructive, 0.04),
-                edge: t.input,
-                edge_on: share(t.destructive, 0.32),
-                ink: t.destructive_foreground,
-                ink_on: t.destructive_foreground,
-                sign: t.destructive_foreground,
-            },
-            Kind::WarningOutline => Paint {
-                fill: t.warning_surface,
-                on: share(t.warning, if dark { 0.24 } else { 0.16 }),
-                edge: share(t.warning, 0.32),
-                edge_on: share(t.warning, 0.40),
-                ink: t.warning_foreground,
-                ink_on: t.warning_foreground,
-                sign: t.warning_foreground,
-            },
-            Kind::Secondary => Paint {
-                fill: t.secondary,
-                on: share(t.secondary, 0.90),
-                edge: clear,
-                edge_on: clear,
-                ink: t.secondary_foreground,
-                ink_on: t.secondary_foreground,
-                sign: t.secondary_foreground,
-            },
-            Kind::Ghost => plain(t.foreground, t.foreground, t.muted_foreground, t.accent),
-            Kind::GhostMuted => plain(t.muted_foreground, t.foreground, t.muted_foreground, t.accent),
-            Kind::GhostDestructive => plain(t.muted_foreground, t.destructive, t.muted_foreground, t.accent),
+            Kind::Outline => edged(flat([calm.rest, calm.held, calm.held], [text, text, muted])),
+            Kind::Secondary => edged(flat([calm.rest, calm.held, calm.held], [text; 3])),
+            Kind::DestructiveOutline => edged(flat(
+                [calm.rest, part(t.destructive, 0.10), part(t.destructive, 0.16)],
+                [t.destructive_foreground; 3],
+            )),
+            Kind::WarningOutline => {
+                let near = part(t.warning, if dark { 0.24 } else { 0.16 });
+                edged(flat([t.warning_surface, near, near], [t.warning_foreground; 3]))
+            }
+            Kind::Ghost => flat(quiet, [text, text, muted]),
+            Kind::GhostMuted => flat(quiet, [muted, text, muted]),
+            Kind::GhostDestructive => flat(quiet, [muted, t.destructive, muted]),
             Kind::GhostWarning => {
-                let rest = share(t.warning_foreground, 0.64);
-                plain(rest, t.warning_foreground, rest, share(t.warning, 0.24))
+                let (rest, near) = (part(t.warning_foreground, 0.64), part(t.warning, 0.24));
+                flat([clear, near, near], [rest, t.warning_foreground, rest])
             }
             Kind::Glass => Paint {
-                fill: share(t.background, 0.80),
-                on: share(t.background, 0.80),
-                edge: share(t.border, 0.60),
+                edge: part(t.border, 0.60),
                 edge_on: t.border,
-                ink: t.foreground,
-                ink_on: t.foreground,
-                sign: t.muted_foreground,
+                ..flat([part(t.background, 0.80); 3], [text, text, muted])
             },
-            Kind::Link => plain(t.foreground, t.foreground, t.foreground, clear),
+            Kind::Link => flat([clear; 3], [text; 3]),
         }
     }
 }
@@ -211,6 +181,7 @@ pub struct Button<'a> {
     help: Option<&'a str>,
     ink: Option<Color>,
     sign: Option<f32>,
+    turns: bool,
 }
 
 impl<'a> Button<'a> {
@@ -225,6 +196,7 @@ impl<'a> Button<'a> {
             before: None,
             cap: None,
             enabled: true,
+            turns: false,
             on: false,
             round: false,
             help: None,
@@ -280,6 +252,12 @@ impl<'a> Button<'a> {
         self
     }
 
+    /// Its picture gives way to the turning ring while what it asked for is on its way.
+    pub fn turns(mut self, turns: bool) -> Self {
+        self.turns = turns;
+        self
+    }
+
     /// Whether it is pressed in, or what it opens is open.
     pub fn on(mut self, on: bool) -> Self {
         self.on = on;
@@ -317,7 +295,7 @@ impl<'a> Button<'a> {
     /// Without a press, for whoever wraps it in something that opens.
     pub fn face(self, look: &Look) -> El {
         let theme = &look.theme;
-        let paint = Paint::of(self.kind, &theme.t, theme.dark);
+        let paint = Paint::of(self.kind, theme);
         let (padding, gap, radius, side, style) = self.size.measures();
         let side = self.sign.unwrap_or(side);
         let radius = if self.round || self.kind == Kind::Glass { self.size.height() / 2.0 } else { radius };
@@ -329,6 +307,9 @@ impl<'a> Button<'a> {
         };
         let sign = self.ink.unwrap_or(sign);
         let picture = |glyph: &'static Icon, key: &str, side: f32| {
+            if self.turns {
+                return spinner(look, side.min(14.0), sign).key(key.to_owned()).a11y_hidden();
+            }
             let drawn = icon(glyph, side).key(key.to_owned()).color(sign).a11y_hidden();
             // The ghosts that get their colour under the pointer give it to the picture too.
             let own = paint.ink == paint.ink_on || self.ink.is_some();
@@ -374,15 +355,6 @@ impl<'a> Button<'a> {
         let face = if bare { face.w(high) } else { face.px(padding) };
         let face = if self.kind == Kind::Main && !self.on { theme.strong(face) } else { face };
         let face = match self.kind {
-            Kind::Main | Kind::Destructive if self.enabled && !self.on => {
-                let light =
-                    Shadow { y: 1.0, color: Color::WHITE.alpha(0.16), inset: true, ..Shadow::default() };
-                let below = Shadow { y: 1.0, blur: 2.0, color: fill.alpha(0.24), ..Shadow::default() };
-                face.box_shadow(light).box_shadow(below)
-            }
-            Kind::Outline | Kind::DestructiveOutline | Kind::WarningOutline if self.enabled && !self.on => {
-                face.shadow(1.0, 2.0, Color::BLACK.alpha(0.05))
-            }
             Kind::Glass => {
                 let soft = Shadow { y: 1.0, blur: 3.0, color: Color::BLACK.alpha(0.10), ..Shadow::default() };
                 face.backdrop_blur(if theme.dark { 16.0 } else { 12.0 }).box_shadow(soft)
@@ -396,13 +368,19 @@ impl<'a> Button<'a> {
         if !self.enabled {
             return face.opacity(0.64).disabled(true);
         }
-        face.keeps_focus().cursor(Cursor::Pointer).hover_fill(paint.on).hover_border(paint.edge_on)
+        // What is on stays as strong under the pointer.
+        let near = if self.on { paint.on } else { paint.near };
+        face.keeps_focus()
+            .cursor(Cursor::Pointer)
+            .hover_motion(HOVER, HOVER)
+            .hover_fill(near)
+            .hover_border(paint.edge_on)
     }
 
     pub fn build<M>(self, look: &Look, on_press: impl IntoPressHandler<M>) -> El {
         let enabled = self.enabled;
         let face = self.face(look);
-        if enabled { face.press_scale(0.97).on_press(on_press) } else { face }
+        if enabled { face.on_press(on_press) } else { face }
     }
 }
 
@@ -424,19 +402,14 @@ pub fn toggle<M>(
     on: bool,
     on_press: impl IntoPressHandler<M>,
 ) -> El {
-    let theme = &look.theme;
-    let t = &theme.t;
-    let high = 32.0;
-    let share = |c: Color, share: f32| c.alpha(c.a * share);
+    let (t, calm) = (&look.theme.t, &look.theme.calm);
+    let high = 28.0;
     let ink = if kind == ToggleKind::Pill && !on { t.muted_foreground } else { t.foreground };
-    let fill = match (on, kind) {
-        (true, ToggleKind::Outline) if theme.dark => t.input,
-        (true, _) => share(t.input, 0.64),
-        (false, ToggleKind::Outline) if theme.dark => share(t.input, 0.32),
-        (false, ToggleKind::Outline) => t.background,
-        (false, _) => Color::TRANSPARENT,
+    let (rest, near) = match kind {
+        ToggleKind::Outline => (calm.rest, calm.held),
+        ToggleKind::Plain | ToggleKind::Pill => (Color::TRANSPARENT, calm.rest),
     };
-    let style = if kind == ToggleKind::Pill { font::UI } else { font::UI_MEDIUM };
+    let style = if kind == ToggleKind::Pill { font::LINE } else { font::LINE_MEDIUM };
     let face = row()
         .h(high)
         .min_w(high)
@@ -444,8 +417,8 @@ pub fn toggle<M>(
         .gap(8.0)
         .center()
         .radius(if kind == ToggleKind::Pill { high / 2.0 } else { size::CONTROL_RADIUS })
-        .fill(fill)
-        .border(1.0, if kind == ToggleKind::Outline { t.input } else { Color::TRANSPARENT })
+        .fill(if on { calm.held } else { rest })
+        .border(1.0, if kind == ToggleKind::Outline { calm.edge } else { Color::TRANSPARENT })
         .role("button")
         .label(said.to_owned())
         .a11y_selected(on)
@@ -453,7 +426,7 @@ pub fn toggle<M>(
         .keeps_focus()
         .children(glyph.map(|it| icon(it, size::ICON).key("sign").color(ink.alpha(0.80)).a11y_hidden()))
         .children(words.map(|it| text(it.to_owned()).key("words").font(style).color(ink).a11y_hidden()));
-    let face = if on { face } else { face.hover_fill(t.accent) };
+    let face = if on { face } else { face.hover_motion(HOVER, HOVER).hover_fill(near) };
     face.on_press(on_press)
 }
 
@@ -465,7 +438,7 @@ pub fn sign_toggle<M>(
     on: bool,
     on_press: impl IntoPressHandler<M>,
 ) -> El {
-    let t = &look.theme.t;
+    let (t, calm) = (&look.theme.t, &look.theme.calm);
     let face = row()
         .size(28.0, 28.0)
         .center()
@@ -477,7 +450,7 @@ pub fn sign_toggle<M>(
         .cursor(Cursor::Pointer)
         .keeps_focus()
         .child(icon(glyph, 14.0).key("sign").color(t.foreground.alpha(0.80)).a11y_hidden());
-    let face = if on { face.fill(t.accent) } else { face.hover_fill(t.accent) };
+    let face = if on { face.fill(calm.held) } else { face.hover_motion(HOVER, HOVER).hover_fill(calm.rest) };
     face.on_press(on_press)
 }
 
@@ -541,20 +514,57 @@ pub fn badge(look: &Look, tone: Tone, words: &str, small: bool) -> El {
         .child(text(words.to_owned()).key("words").font(style).color(ink))
 }
 
+/// One of a few things to choose from, drawn as a card with a fine edge. The chosen one is filled.
+pub fn choice(look: &Look, card: El, chosen: bool) -> El {
+    let (t, calm) = (&look.theme.t, &look.theme.calm);
+    let card = card
+        .radius(size::CONTROL_RADIUS)
+        .border(1.0, if calm.edge.a > 0.0 { calm.edge } else { t.border })
+        .role("radio")
+        .checked(chosen);
+    if chosen { card.fill(calm.held) } else { card.hover_motion(HOVER, HOVER).hover_fill(calm.rest) }
+}
+
+/// Stands at the end of the chosen one where there is room.
+pub fn chosen_sign(look: &Look) -> El {
+    icon(&icons::CHECK, size::ICON).key("chosen").color(look.theme.t.foreground).a11y_hidden()
+}
+
 /// The ground of everything something is written into or chosen in.
 pub fn well(look: &Look) -> El {
+    let calm = &look.theme.calm;
     row()
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .fill(ground(look))
-        .border(1.0, look.theme.t.input)
-        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() })
+        .fill(calm.rest)
+        .border(1.0, calm.edge)
+        .focus_within_ring(1.0, -1.0, calm.ring)
 }
 
 /// Only its colour, for what brings a shape of its own.
 pub fn ground(look: &Look) -> Color {
-    let t = &look.theme.t;
-    if look.theme.dark { t.input.alpha(t.input.a * 0.32) } else { t.background }
+    look.theme.calm.rest
+}
+
+/// The fields of rune-kit stand on the colour of the window, which would not be seen without an edge.
+pub trait Sunk {
+    /// On the ground of every other field.
+    fn sunk(self, look: &Look) -> Self;
+    /// The same for one that has a single line, as high as a button.
+    fn sunk_line(self, look: &Look) -> Self;
+}
+
+impl Sunk for El {
+    fn sunk(self, look: &Look) -> Self {
+        let (theme, calm) = (&look.theme, &look.theme.calm);
+        let it = self.fill(calm.rest);
+        // The kit draws the edge of a contrast theme itself, and another one around what is wrong.
+        if calm.edge.a > 0.0 && theme.kit.forced.is_none() { it.border(1.0, calm.edge) } else { it }
+    }
+
+    fn sunk_line(self, look: &Look) -> Self {
+        self.sunk(look).h(28.0)
+    }
 }
 
 /// The closed face of a list of choices: what is chosen, and an arrow.
@@ -566,18 +576,20 @@ pub fn field(look: &Look, words: &str, wide: f32, open: bool) -> El {
 pub fn field_after(look: &Look, picture: Option<El>, words: &str, wide: f32, open: bool) -> El {
     let t = &look.theme.t;
     let arrow = t.muted_foreground.alpha(t.muted_foreground.a * 0.7);
+    let calm = &look.theme.calm;
     let face = well(look)
         .w(wide)
         .h(28.0)
-        .px(9.0)
+        .px(10.0)
         .gap(6.0)
         .cursor(Cursor::Pointer)
-        .focus_ring(2.0, 0.0, look.focus)
+        .hover_motion(HOVER, HOVER)
+        .focus_ring(1.0, -1.0, calm.ring)
         .children(picture)
         .child(
             text(words.to_owned())
                 .key("value")
-                .font(font::UI)
+                .font(font::LINE)
                 .color(t.foreground)
                 .truncate()
                 .grow(1.0)
@@ -585,5 +597,5 @@ pub fn field_after(look: &Look, picture: Option<El>, words: &str, wide: f32, ope
         )
         // Its strokes keep away from its own edge.
         .child(icon(&icons::CHEVRON_DOWN, 14.0).color(arrow).a11y_hidden().mr(-3.0));
-    if open { face } else { face.hover(t.accent) }
+    if open { face.fill(calm.held) } else { face.hover_fill(calm.held) }
 }

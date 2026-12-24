@@ -111,6 +111,8 @@ pub struct Shown {
     pub period: Period,
     /// The kinds of agents that are left out.
     pub hidden: BTreeSet<String>,
+    /// The windows that stay in sight below the one of their agent that runs out first.
+    pub windows: BTreeSet<String>,
 }
 
 /// A computer, by its address if it is not this one.
@@ -161,6 +163,8 @@ pub struct Spending {
     limit: Option<String>,
     /// The agent whose other windows are shown, and the one that shows what its use is made of.
     pub windows: Option<String>,
+    /// The agent whose windows are chosen, and where that was asked for.
+    also: Option<(String, rune::PointerPress)>,
     pub agent: Option<String>,
     /// The reset credits of accounts.
     pub credits: credits::Credits,
@@ -420,7 +424,7 @@ fn spent(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
         .gap(16.0)
         .children(messages)
         .child(overview::stats(app, &used, look))
-        .child(overview::curves(app, &used, &slots, look))
+        .child(overview::curves(app, &used, &slots, look, layer))
         .child(overview::agents(app, &used, look, room))
         .child(breakdown::section(app, &used, &slots, measure, look))
 }

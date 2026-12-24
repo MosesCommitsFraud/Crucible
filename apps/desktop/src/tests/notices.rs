@@ -14,6 +14,7 @@ use crate::quitting::Quits;
 use crate::settings::{Hours, Page, Settings};
 use crate::sounds::Sound;
 use crate::sure::{Doubt, Sure};
+use crate::toasts::Tone;
 
 /// What a window would tell the system.
 fn listen(app: &mut App) -> Rc<RefCell<Vec<Say>>> {
@@ -302,6 +303,34 @@ fn toasts_go_when_they_are_closed_or_unwanted() {
     assert!(window.rt.state.toasts.entries().is_empty());
     window.rt.update(|app, _| work.end(app, TurnState::Finished));
     assert!(window.rt.state.toasts.entries().is_empty());
+}
+
+#[test]
+fn a_toast_takes_no_more_room_than_it_needs_for_a_success() {
+    let mut window = Window::new(|app| {
+        *app = scene("working");
+        set_clock(app);
+    });
+    let part = |window: &Window, end: &str| {
+        let toast = window.rt.state.toasts.entries().last().unwrap().id;
+        let end = format!("/toast-{toast}{end}");
+        window.rect(&end, |it| it.path.ends_with(&end))
+    };
+    window.rt.update(|app, _| app.say("Saved".into(), None, Tone::Good));
+    window.settle();
+    let [left, top, short, high] = part(&window, "");
+    assert!(short < 180.0, "{short}");
+    // What closes it is a part of its line.
+    let [x, y, wide, tall] = part(&window, "/content/close");
+    assert!(x > left && x + wide < left + short && y >= top && y + tall <= top + high);
+
+    window.rt.update(|app, _| app.say("Not saved".into(), Some("The disk is full".into()), Tone::Warning));
+    window.settle();
+    let [other, _, whole, _] = part(&window, "");
+    assert!(whole > 300.0, "{whole}");
+    assert!((other + whole - left - short).abs() < 1.0, "both end at the same edge");
+    let [title, about] = ["title", "about"].map(|it| part(&window, &format!("/content/said/{it}")));
+    assert_eq!(title[0], about[0], "the second line stands beside the sign too");
 }
 
 #[test]

@@ -5,7 +5,7 @@ use std::ops::Range;
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size};
 use crucible_proto::{ItemId, ItemKind, with_key_names, without_quotes, without_sender};
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, Curve, El, Key, KeyEvent, Shadow, Tx, col, el, row, text};
+use rune::{Cursor, Curve, El, Key, KeyEvent, Tx, col, el, row, text};
 
 use crate::rows::Row;
 use crate::table::bare;
@@ -248,24 +248,18 @@ fn card(look: &Look, (said, answer): &(String, Option<&str>)) -> El {
         let words = plain(it);
         text(words).key("answer").font(font::UI).color(t.muted_foreground).wrap().max_lines(3).mt(4.0)
     });
-    col()
+    let card = col()
         .key("card")
         .w(320.0)
         .px(12.0)
         .py(12.0)
-        .radius(size::CARD_RADIUS)
+        .radius(size::POPUP_RADIUS)
         .fill(t.popover)
         .backdrop_blur(12.0)
         .border(1.0, t.border)
-        .box_shadow(Shadow {
-            y: 20.0,
-            blur: 25.0,
-            spread: -5.0,
-            color: rune::Color::BLACK.alpha(0.25),
-            ..Shadow::default()
-        })
         .child(text(one_line(title)).key("title").font(font::UI_MEDIUM).color(t.foreground).truncate())
-        .children(answer)
+        .children(answer);
+    look.theme.kit.elevate(card, &look.theme.kit.elevation.floating)
 }
 
 fn one_line(text: &str) -> String {

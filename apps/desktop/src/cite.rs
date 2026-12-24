@@ -4,8 +4,8 @@ pub mod comment;
 
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{ItemId, LONGEST_QUOTE, NamedThread, Quote, ThreadId};
-use crucible_theme::{icons, size};
-use rune::{Cx, El, Tx, row};
+use crucible_theme::icons;
+use rune::{Color, Cx, El, Shadow, Tx, row};
 
 use crucible_chat::{Chat, End, Selected};
 
@@ -153,6 +153,13 @@ pub fn tools(app: &App, look: &Look, cx: &Cx<App>, layer: &mut Vec<El>) {
     layer.push(bar(look, [x, y]).children(cite).children(ask));
 }
 
+/// How round the bar is.
+const BAR_ROUND: f32 = 12.0;
+
+fn shadow(y: f32, blur: f32, spread: f32, dark: f32) -> Shadow {
+    Shadow { y, blur, spread, color: Color::BLACK.alpha(dark), ..Shadow::default() }
+}
+
 fn bar(look: &Look, [x, y]: [f32; 2]) -> El {
     let t = &look.theme.t;
     row()
@@ -162,9 +169,11 @@ fn bar(look: &Look, [x, y]: [f32; 2]) -> El {
         .label(look.texts.selection_actions)
         .padding(4.0)
         .gap(2.0)
-        .radius(size::CONTROL_RADIUS)
+        .radius(BAR_ROUND)
         .fill(t.popover)
-        .border(1.0, t.border)
+        .border(1.0, t.foreground.alpha(0.08))
+        .box_shadow(shadow(10.0, 28.0, -10.0, 0.45))
+        .box_shadow(shadow(2.0, 6.0, -2.0, 0.2))
         .keeps_text_selection()
 }
 

@@ -32,7 +32,9 @@ Stand 20.12.2026. Anlass: Die Einstellungen wachsen. Sie sollen sich lesen wie e
   - Verbindungen: Umgebungen.
 - Die Seite der Agenten heißt „Anbieter“, weil sie unter „Agenten“ steht und die Programme und Konten zeigt, nicht die Arbeit.
 - Die Suche über alle Seiten bleibt und kennt auch die neuen Zeilen.
-- Die Liste der Seiten ist für Tab ein einziger Halt, an der gezeigten Seite. ↓ und ↑ gehen von Seite zu Seite, Eingabe zeigt sie. Dasselbe gilt für die Treffer der Suche.
+- Die Liste der Seiten ist für Tab ein einziger Halt, an der gezeigten Seite. ↓ und ↑ gehen von Seite zu Seite, Eingabe zeigt sie. In der Suche gehen ↓ und ↑ von Treffer zu Treffer, während die Tastatur im Feld bleibt. Eingabe führt zur Zeile auf ihrer Seite, und mit Tab kommt man zu den Schaltern der Treffer.
+- Die Treffer der Suche sind die Zeilen selbst (**vom Nutzer gewünscht**, 24.12.2026): nach Seiten geordnet, mit ihrer Zahl, und Schalter und Auswahl wirken gleich dort. Die Überschrift einer Seite führt zu ihr. Neben der Liste stehen die Treffer an der Stelle der Seite, sonst an der Stelle der Liste. Was gerade nicht als Zeile auf seiner Seite steht, etwa in einem zugeklappten Teil, führt stattdessen dorthin.
+- Wo nur Liste oder Seite Platz hat, kommt die eine von ihrer Seite her und die andere geht: 160 ms hinein, 120 ms hinaus (**vom Nutzer gewünscht**, 24.12.2026). Verlangt das System weniger Bewegung, wird nur überblendet.
 
 ## Zeilen
 

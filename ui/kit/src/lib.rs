@@ -1,6 +1,7 @@
 //! Texts and building blocks shared by the parts of the interface.
 
 mod attached;
+pub mod chip;
 mod control;
 mod diagram;
 mod dropdown;
@@ -23,8 +24,8 @@ use rune::{Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyl
 
 pub use attached::{file, framed, full, picture};
 pub use control::{
-    Button, Kind, Size, ToggleKind, Tone, badge, field, field_after, ground, label_ink, sign_toggle, toggle,
-    well,
+    Button, Kind, Size, Sunk, ToggleKind, Tone, badge, choice, chosen_sign, field, field_after, ground,
+    label_ink, sign_toggle, toggle, well,
 };
 pub use diagram::diagram;
 pub use dropdown::{dropdown, pictured};
@@ -103,7 +104,8 @@ pub fn lit(_look: &Look, surface: El, color: Color) -> El {
 /// A button that opens something stands out like a pressed one while that is open, and is only seen on hover
 /// otherwise.
 pub fn toggled(look: &Look, surface: El, on: bool) -> El {
-    if on { raised(look, surface) } else { surface.hover_fill(look.theme.raised) }
+    let calm = &look.theme.calm;
+    if on { surface.fill(calm.held).border(1.0, calm.edge) } else { surface.hover_fill(calm.rest) }
 }
 
 /// A surface that is only told apart by its colour and an edge, such as a button or the chosen tab. It keeps its own
@@ -187,7 +189,7 @@ impl KeepsFocus for El {
     }
 }
 
-/// Filters as a row of chips, such as „Offen“ and „Geschlossen“: the chosen one raised, the others with an edge.
+/// Filters as a row of chips, such as „Offen“ and „Geschlossen“: the chosen one is stronger.
 /// Behind each stands its count in grey, where it is known. A press on one calls `pick` with where it stands.
 pub fn chips<H: IntoPressHandler<M>, M>(
     look: &Look,
@@ -196,7 +198,7 @@ pub fn chips<H: IntoPressHandler<M>, M>(
     chosen: usize,
     pick: impl Fn(usize) -> H,
 ) -> El {
-    let theme = &look.theme;
+    let (theme, calm) = (&look.theme, &look.theme.calm);
     let chip = |(at, (name, count)): (usize, &(&str, Option<usize>))| {
         let on = at == chosen;
         let said = match count {
@@ -217,15 +219,19 @@ pub fn chips<H: IntoPressHandler<M>, M>(
             .keeps_focus()
             .child(
                 text((*name).to_owned())
-                    .font(font::UI_MEDIUM)
+                    .font(font::LINE_MEDIUM)
                     .color(if on { theme.text } else { theme.muted })
                     .a11y_hidden(),
             )
             .children(count.map(|it| {
-                text(it.to_string()).key("count").font(font::even(font::UI)).color(theme.muted).a11y_hidden()
+                text(it.to_string())
+                    .key("count")
+                    .font(font::even(font::LINE))
+                    .color(theme.muted)
+                    .a11y_hidden()
             }));
         let face =
-            if on { raised(look, face) } else { face.border(1.0, theme.line).hover_fill(theme.raised) };
+            face.border(1.0, calm.edge).fill(if on { calm.held } else { calm.rest }).hover_fill(calm.held);
         face.on_press(pick(at))
     };
     row()

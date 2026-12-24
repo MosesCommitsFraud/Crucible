@@ -123,6 +123,81 @@ fn an_agent_shows_the_window_that_runs_out_first_and_opens_the_others() {
 }
 
 #[test]
+fn another_window_stays_below_the_first_once_it_is_chosen() {
+    let mut window = tall("limits");
+    let texts = texts();
+    let opus = format!("{} · Opus", texts.limit_week);
+    window.click_secondary("/limits-claude/meter");
+    window.settle();
+    assert!(window.shows(texts.also_show));
+    let choice = |it: &rune::ElementInfo| {
+        it.role.starts_with("menuitem") && it.label.as_deref().or(it.text.as_deref()) == Some(&*opus)
+    };
+    window.press_on("the window", choice);
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!window.shows(texts.also_show) && window.shows(&opus));
+    assert_eq!(window.rt.state.spending.windows, None);
+    // It is kept for the next time, and goes the same way.
+    let kept = serde_json::to_string(&window.rt.state.spending.shown).unwrap();
+    assert!(kept.contains("claude:seven_day_opus"), "{kept}");
+    window.click_secondary("/limits-claude/meter");
+    window.settle();
+    window.press_on("the window", choice);
+    window.press(Key::Escape);
+    window.settle();
+    assert!(!window.shows(&opus));
+}
+
+#[test]
+fn the_card_at_a_limit_says_all_of_its_account() {
+    let mut window = tall("limits");
+    let texts = texts();
+    window.rt.update(|app, _| {
+        let claude = app.accounts.iter_mut().find(|it| it.id == "claude").unwrap();
+        claude.plan = Some("Max".into());
+    });
+    let [x, y, wide, high] =
+        window.rect("the bar", |it| it.path.contains("/limits-claude/") && it.path.ends_with("/bar-0"));
+    window.rt.pointer_move(x + wide / 2.0, y + high / 2.0);
+    window.settle();
+    let said: Vec<_> =
+        window.rt.elements().into_iter().filter(|it| !it.exiting && it.path.contains("/windows/")).collect();
+    let lines = |end: &str| said.iter().filter(|it| it.path.ends_with(end)).count();
+    assert_eq!((lines("/window-0"), lines("/window-1"), lines("/window-2"), lines("/even")), (1, 1, 1, 1));
+    assert!(window.shows("Max") && window.shows(texts.this_machine) && window.shows(texts.even_pace));
+}
+
+#[test]
+fn a_day_of_the_chart_says_what_it_cost_and_what_for() {
+    let mut window = tall("usage");
+    let texts = texts();
+    let [x, y, wide, high] =
+        window.rect("the chart", |it| it.path.ends_with("/plot") && it.path.contains("/chart/"));
+    window.rt.pointer_move(x + wide - 2.0, y + high / 2.0);
+    window.settle();
+    let told = |window: &Window, end: &str| {
+        window
+            .rt
+            .elements()
+            .iter()
+            .any(|it| !it.exiting && it.path.contains("/told/") && it.path.contains(end))
+    };
+    assert!(
+        ["/head/total", "/agents/of-", "/kinds/kind-", "/models/model-0"].iter().all(|it| told(&window, it))
+    );
+    assert!(window.shows(texts.tokens_input));
+    // Beside the pointer, within the window, and no lower than the chart.
+    let [left, top, own, tall] = window.rect("the card", |it| it.path.ends_with("/told"));
+    assert!(left + own <= x + wide && top >= 8.0 && top + tall <= y + high + 1.0, "{left} {top} {tall}");
+    // The same whichever measure the curves show.
+    window.click("/stats/tokens");
+    window.rt.pointer_move(x + 2.0, y + high / 2.0);
+    window.settle();
+    assert!(told(&window, "/head/total"));
+}
+
+#[test]
 fn what_speed_cost_is_told_where_answers_came_faster() {
     let texts = texts();
     let mut window = tall("usage");

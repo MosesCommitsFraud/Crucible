@@ -1,6 +1,6 @@
 //! The graphics cards of this computer, and the programs that run models on them.
 
-use crucible_kit::{Look, button, icon_button, working};
+use crucible_kit::{Look, Sunk, button, icon_button, working};
 use crucible_proto::ModelAct;
 use crucible_theme::{font, icons};
 use rune::{El, Tx, col, el, icon, row, text};
@@ -128,6 +128,7 @@ fn groups(app: &App, look: &Look) -> Vec<El> {
                 .on_edit(|app: &mut App| &mut app.machine.pull)
                 .on_submit(|app: &mut App, _| app.pull_model())
                 .build(&theme.kit)
+                .sunk_line(look)
                 .key("name");
             let ready = !app.machine.pull.text.trim().is_empty()
                 && app.machine.acting.is_none()
@@ -250,6 +251,7 @@ fn llama(app: &App, running: Option<&crucible_proto::LlamaRunning>, look: &Look)
         .on_edit(|app: &mut App| &mut app.machine.llama_model)
         .on_submit(|app: &mut App, _| app.llama(true))
         .build(&theme.kit)
+        .sunk_line(look)
         .key("model");
     let ready = free && !app.machine.llama_model.text.trim().is_empty();
     let start = if busy {

@@ -1,6 +1,6 @@
 //! Texts on such a page: as they read, and the fields to write them anew.
 
-use crucible_kit::{Button, Kind, Look, Segments, Size};
+use crucible_kit::{Button, Kind, Look, Segments, Size, Sunk};
 use crucible_proto::Remark;
 use crucible_theme::{icons, size};
 use rune::{El, IntoPressHandler, Key, KeyEvent, TextStyle, Tx, col, row};
@@ -57,6 +57,7 @@ pub fn title(app: &App, on: On, label: &str, look: &Look) -> El {
             key.key == Key::Escape && !app.is_acting(on) && app.desk_mut(on).writing.take().is_some()
         })
         .build(&look.theme.kit)
+        .sunk_line(look)
         .key(TITLE);
     let cancel = Button::new(texts.cancel).kind(Kind::Ghost).size(Size::Xs).enabled(!saving);
     let words = if saving { texts.saving } else { texts.save };

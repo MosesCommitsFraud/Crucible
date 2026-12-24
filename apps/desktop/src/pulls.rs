@@ -24,7 +24,7 @@ use crate::reason;
 use crate::toasts::Tone;
 
 /// How long a press waits for the second one that confirms it, and how long it says that something was copied.
-const SURE: Time = 3_000;
+pub const SURE: Time = 3_000;
 const COPIED: Time = 2_000;
 /// From how far down on the name of the pull request is out of sight, and how much there has to be below. The head
 /// gets lower then, and without this much it would grow back at once.

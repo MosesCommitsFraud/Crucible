@@ -3,16 +3,19 @@
 use crucible_kit::{Button, Kind, Look, Size, Tone, badge, spinner};
 use crucible_proto::{
     LinkKey, MergeAct, MergeBox, MergeState, Merging, Pull, PullAct, PullDetail, PullFacet, PullState,
+    Reviewed,
 };
 use crucible_theme::icons;
 use rune::{El, Icon, Tx, icon, row};
 use rune_kit::{Menu, MenuItem, Placement};
 
-use super::approve::approve;
-use super::asks;
+use super::approve::{approve, has_approved};
+use super::stands::whole;
+use super::{Stand, asks};
 use crate::app::App;
 use crate::desk::On;
 use crate::issue_page::linked_from;
+use crate::pull_list::need::Need;
 use crate::pulls::{Armed, Start};
 use crate::views::{GAP, rule};
 
@@ -51,18 +54,37 @@ pub fn actions(
         row().key("private").gap(4.0).center_y().child(lock).child(words)
     });
     let key = key(app);
+    // While the sentence below the name is in sight, they stand in it.
+    let calls = app.pulls.scrolled.then(|| calls(app, pull, detail, look, wide, wide >= 480.0));
     row()
         .key("acts")
         .gap(4.0)
         .center_y()
         .children(private)
         .children(key.and_then(|it| linked_from(app, it, look)))
-        .children(detail.and_then(|it| approve(app, pull, it, !can_merge(pull, it), wide >= 480.0, look)))
-        .children(first(app, pull, detail, look, wide))
+        .children(calls.into_iter().flatten())
         .children(
             (waits_for_all(pull) && !is_own(app)).then(|| places(app, pull, look, wide >= 560.0, layer)),
         )
         .child(more(app, pull, detail, look, layer))
+}
+
+/// What most people do next: say what they think of it, and what brings it further. `words` stand on the buttons
+/// where there is room.
+pub fn calls(
+    app: &App,
+    pull: &Pull,
+    detail: Option<&PullDetail>,
+    look: &Look,
+    wide: f32,
+    words: bool,
+) -> Vec<El> {
+    // Whoever is asked for a review says what they think of it first.
+    let asked = Need::of(&whole(app, pull, detail)) == Some(Need::Review)
+        && !detail.is_some_and(|it| has_approved(app, it));
+    let approve = detail.and_then(|it| approve(app, pull, it, asked || !can_merge(pull, it), words, look));
+    let main = !asked || approve.is_none();
+    approve.into_iter().chain(first(app, pull, detail, look, (wide, words), main)).collect()
 }
 
 fn key(app: &App) -> Option<LinkKey> {
@@ -87,9 +109,16 @@ fn can_merge(pull: &Pull, detail: &PullDetail) -> bool {
     pull.state == PullState::Open && !pull.conflicts && detail.merge.as_deref().is_some_and(free)
 }
 
-/// The next step: what most people want of it as it is now.
-fn first(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, wide: f32) -> Option<El> {
-    let (texts, words) = (look.texts, wide >= 480.0);
+/// The next step: what most people want of it as it is now. `main` is whether merging is what comes next here.
+fn first(
+    app: &App,
+    pull: &Pull,
+    detail: Option<&PullDetail>,
+    look: &Look,
+    (wide, words): (f32, bool),
+    main: bool,
+) -> Option<El> {
+    let texts = look.texts;
     match pull.state {
         PullState::Merged => return Some(badge(look, Tone::Info, texts.pulls_merged, false).key("state")),
         PullState::Closed => return Some(badge(look, Tone::Error, texts.pulls_closed, false).key("state")),
@@ -124,7 +153,7 @@ fn first(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, wide:
         return Some(badge(look, Tone::Info, said, false).key("first"));
     }
     let way = way(app, merge)?;
-    let passed = detail.checks.iter().all(|it| super::Stand::of(it).rank() == 3);
+    let passed = detail.checks.iter().all(|it| Stand::of(it).rank() == 3);
     let by_itself = !passed && merge.can_auto;
     let (armed, act) = if by_itself {
         (Armed::Auto, MergeAct::Auto(way))
@@ -143,7 +172,11 @@ fn first(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look, wide:
         (_, false) => texts.merge,
     };
     let glyph = if asks { &icons::CHECK } else { &icons::GIT_MERGE };
-    let merge = button(said, glyph).kind(Kind::Main).enabled(!busy);
+    // Merging over what is in the way is not what comes next.
+    let clear =
+        pull.review != Some(Reviewed::Refused) && !detail.checks.iter().any(|it| Stand::of(it).failed());
+    let kind = if main && (clear || by_itself) { Kind::Main } else { Kind::Outline };
+    let merge = button(said, glyph).kind(kind).enabled(!busy);
     let merge = merge.build(look, move |app: &mut App, tx: &mut Tx| {
         if app.arm_pull(armed, tx) {
             app.merge_on_page(act);

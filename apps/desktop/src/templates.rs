@@ -1,7 +1,7 @@
 //! Team templates of the user's own: made from one of the fixed ones with other classes of model, for all
 //! projects or one.
 
-use crucible_kit::{Look, button, icon_button};
+use crucible_kit::{Look, Sunk, button, icon_button};
 use crucible_proto::{Call, Failure, ModelClass, ProjectId, Team, TeamTemplate, ThreadId};
 use crucible_theme::{font, icons};
 use rune::{El, TextEdit, Tx, row, text};
@@ -169,6 +169,7 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
         .on_edit(|app: &mut App| &mut app.templates.name)
         .on_submit(|app: &mut App, _| app.save_template())
         .build(&theme.kit)
+        .sunk_line(look)
         .key("field");
     let bases = Team::ALL.map(|it| team_name(it, look));
     let base_at = Team::ALL.iter().position(|it| *it == app.templates.base).unwrap_or(1);

@@ -428,8 +428,7 @@ fn form(app: &App, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let form = &app.releases.form;
     let framed = |key: &str, input: El| {
-        let frame = row().key(key.to_owned()).w_full().px(8.0).py(4.0).radius(size::CONTROL_RADIUS);
-        frame.border(1.0, theme.line).child(input.grow(1.0))
+        crucible_kit::well(look).key(key.to_owned()).w_full().px(8.0).child(input.grow(1.0))
     };
     let field = |edit: &TextEdit, label: &str| {
         TextArea::new(edit).plain().label(label).placeholder(label).width(None)

@@ -6,7 +6,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, TextStyle, Tx, col, icon, row, spacer, text};
 use rune_kit::{Placement, Popover};
 
-use super::{SIDE, actions, named, small, summary, who};
+use super::{SIDE, actions, named, small, stands, summary, who};
 use crate::app::App;
 use crate::desk::{Field, On, words};
 use crate::overview;
@@ -59,7 +59,11 @@ pub fn head(
             .child(meta(app, pull, look).mr(APART))
             .children(branches(app, pull, detail.filter(|_| warns), look, layer).map(|it| it.mr(APART)))
             .child(size_of(app, pull, detail.filter(|_| warns), look));
-        col().key("about").w_full().pt(8.0).px(SIDE).pb(12.0).gap(10.0).child(title).child(facts)
+        col().key("about").w_full().pt(8.0).px(SIDE).pb(12.0).gap(10.0).children([
+            title,
+            facts,
+            stands::stands(app, pull, detail, look, wide),
+        ])
     };
     col().key("head").w_full().child(above).child(body)
 }

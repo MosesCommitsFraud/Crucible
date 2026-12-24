@@ -23,6 +23,21 @@ pub struct Place {
     pub line: Option<String>,
 }
 
+/// What was found on one page, in the order in which the keyboard goes through it.
+pub struct Found {
+    pub page: Page,
+    /// The page itself fits at least as well as what can be set on it.
+    pub whole: bool,
+    pub lines: Vec<Place>,
+}
+
+impl Found {
+    /// How many stops it has for the keyboard.
+    pub fn stops(&self) -> usize {
+        usize::from(self.whole) + self.lines.len()
+    }
+}
+
 impl Place {
     /// Other words for it, in English and in German.
     pub fn terms(&self) -> [&'static str; 2] {
@@ -249,7 +264,7 @@ fn rank(place: &Place, english: &str, texts: &Texts, search: &str) -> Option<u8>
 }
 
 /// What fits the words, the best first, or nothing while there are none.
-pub(super) fn found(app: &App, texts: &Texts) -> Vec<Place> {
+fn found(app: &App, texts: &Texts) -> Vec<Place> {
     let search = app.page_search.text.to_lowercase();
     let search = search.split_whitespace().collect::<Vec<_>>().join(" ");
     if search.is_empty() {
@@ -260,6 +275,30 @@ pub(super) fn found(app: &App, texts: &Texts) -> Vec<Place> {
     let mut ranked: Vec<_> = ranked.collect();
     ranked.sort_by_key(|it| Reverse(it.0));
     ranked.into_iter().map(|it| it.1).collect()
+}
+
+/// The same by page, the page of what fits best first.
+pub(super) fn by_page(app: &App, texts: &Texts) -> Vec<Found> {
+    let mut pages: Vec<Found> = Vec::new();
+    for it in found(app, texts) {
+        let at = pages.iter().position(|known| known.page == it.page).unwrap_or_else(|| {
+            pages.push(Found { page: it.page, whole: it.line.is_none(), lines: Vec::new() });
+            pages.len() - 1
+        });
+        let lines = &mut pages[at].lines;
+        // A line may be known by several names.
+        if it.line.is_some() && lines.iter().all(|known| known.line != it.line) {
+            lines.push(it);
+        }
+    }
+    pages
+}
+
+/// All of it one after the other.
+fn stops(app: &App, texts: &Texts) -> Vec<Place> {
+    let whole = |page: Page| Place { page, name: page.name(texts).to_owned(), line: None };
+    let pages = by_page(app, texts).into_iter();
+    pages.flat_map(|it| it.whole.then(|| whole(it.page)).into_iter().chain(it.lines)).collect()
 }
 
 impl App {
@@ -294,6 +333,9 @@ impl App {
 
     pub(super) fn search_settings(&mut self, tx: &mut Tx) {
         self.page_searching = true;
+        if !self.split.get() {
+            self.page_stepped |= !self.page_list;
+        }
         self.page_list = true;
         tx.focus_when_shown(SEARCH, false);
     }
@@ -310,7 +352,7 @@ impl App {
             }
             return had_words;
         }
-        let found = found(self, texts);
+        let found = stops(self, texts);
         let (count, at) = (found.len(), self.page_hit.min(found.len().saturating_sub(1)));
         if count == 0 {
             return false;

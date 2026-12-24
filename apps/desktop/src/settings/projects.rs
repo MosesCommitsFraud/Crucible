@@ -1,7 +1,7 @@
 //! The page about projects: all of them in a list, or what one is called, how it looks and what belongs to it. The
 //! measures are those of DevBench, see THIRD_PARTY_NOTICES.md.
 
-use crucible_kit::{Button, Kind, Look, Size, empty_page, ground};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, empty_page};
 use crucible_proto::{Command, Project, ProjectAction, ProjectIcon, ProjectId};
 use crucible_theme::{HUES, font, icons, size};
 use rune::{Color, Cursor, El, TextEdit, TextStyle, Tx, col, icon, row, text};
@@ -142,9 +142,7 @@ fn name(app: &App, look: &Look) -> El {
         .build(&look.theme.kit)
         .key("project-name")
         .w(NAME)
-        .h(28.0)
-        .fill(ground(look))
-        .border(1.0, look.theme.t.input);
+        .sunk_line(look);
     // What was typed counts as soon as one is somewhere else.
     let field =
         row().key("field").child(field).on_focus_within_change(|app: &mut App, within, _: &mut Tx| {

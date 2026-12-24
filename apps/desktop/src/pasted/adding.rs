@@ -1,6 +1,6 @@
 //! The dialog that adds a key to a message on purpose, typed or read from a password manager.
 
-use crucible_kit::{Button, Kind, Look};
+use crucible_kit::{Button, Kind, Look, Sunk};
 use crucible_proto::{FoundKey, SecretReference, is_key_name, key_in};
 use crucible_theme::font;
 use rune::{El, LiveRegion, TextEdit, Tx, col, row, text};
@@ -110,12 +110,14 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             .secure()
             .on_change(|app: &mut App, _: &mut Tx| app.key_typed())
             .build(&kit)
+            .sunk_line(look)
             .key(VALUE),
         Some(_) => input(&adding.place, texts.key_value, "op://vault/item/field", |it| {
             it.misplaced = false;
             &mut it.place
         })
         .build(&kit)
+        .sunk_line(look)
         .key("new-key-place"),
     };
     let value = if adding.misplaced { value.border(1.0, t.destructive) } else { value };
@@ -141,7 +143,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         it.named = true;
         &mut it.name
     });
-    let name = name.build(&kit).key("new-key-name").w_full();
+    let name = name.build(&kit).sunk_line(look).key("new-key-name").w_full();
     let problem = app.new_key_problem(adding.name.text.trim()).map(|it| said(it(texts), t.muted_foreground));
     let name = col().key("name").w_full().gap(6.0).child(named(texts.name)).child(name).children(problem);
     let back = |app: &mut App| app.pasted.adding = None;

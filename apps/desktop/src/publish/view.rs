@@ -1,11 +1,10 @@
 //! The dialog that leads through it, one step after the other.
 
-use crucible_kit::{Button, Kind, Look, Size, centered, ground, working};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, centered, choice, chosen_sign, ground, working};
 use crucible_proto::{ForgeHost, HostKind, Published};
 use crucible_theme::{font, icons, marks, programs, size};
 use rune::{
-    Color, Cursor, El, Icon, IntoPressHandler, LiveRegion, Shadow, TextEdit, TextStyle, col, icon, row,
-    spacer, text,
+    Color, Cursor, El, Icon, IntoPressHandler, LiveRegion, TextEdit, TextStyle, col, icon, row, spacer, text,
 };
 use rune_kit::{SegmentedControl, TextInput};
 
@@ -16,7 +15,7 @@ use crate::steps;
 
 const WIDTH: f32 = 576.0;
 /// Two cards side by side, between the edges of the dialog.
-const CARD: f32 = (WIDTH - 2.0 * 25.0 - GAP) / 2.0;
+const CARD: f32 = (WIDTH - 2.0 * 17.0 - GAP) / 2.0;
 const GAP: f32 = 12.0;
 const MONO: TextStyle = TextStyle::new(14.0, 400.0).mono().lh(20.0);
 const MONO_SMALL: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
@@ -110,33 +109,16 @@ fn titled(key: &str, said: &str, field: El, look: &Look) -> El {
 
 /// One of a few things to choose from, drawn as a card.
 fn card<M>(chosen: bool, look: &Look, press: impl IntoPressHandler<M>) -> El {
-    let theme = &look.theme;
-    let t = &theme.t;
     let face = row()
         .w(CARD)
         .gap(12.0)
         .px(12.0)
         .center_y()
-        .radius(size::CONTROL_RADIUS)
         .cursor(Cursor::Pointer)
-        .role("radio")
-        .checked(chosen)
         .focusable(true)
         .focus_ring(2.0, -2.0, look.focus)
         .on_press(press);
-    match (theme.dark, chosen) {
-        (true, true) => face.fill(t.primary.alpha(0.1)).border(1.0, t.primary.alpha(0.3)),
-        (true, false) => face.fill(Color::WHITE.alpha(0.035)).hover_fill(t.accent),
-        (false, true) => face.fill(t.background).border(2.0, t.primary).box_shadow(Shadow {
-            y: 1.0,
-            blur: 2.0,
-            color: Color::BLACK.alpha(0.08),
-            ..Shadow::default()
-        }),
-        (false, false) => {
-            face.fill(t.background).border(1.0, t.border).hover_fill(t.muted.alpha(t.muted.a * 0.5))
-        }
-    }
+    choice(look, face, chosen)
 }
 
 fn hosts(publishing: &Publishing, look: &Look) -> El {
@@ -155,7 +137,8 @@ fn hosts(publishing: &Publishing, look: &Look) -> El {
                 .label(kind.name())
                 .py(12.0)
                 .child(sign(kind, 20.0, t.foreground))
-                .child(named(it));
+                .child(named(it))
+                .children(chosen.then(|| chosen_sign(look)));
         }
         let set_up = Button::new(texts.setup_required).kind(Kind::WarningOutline).size(Size::Micro);
         // It is lower than what can be hit well.
@@ -172,12 +155,7 @@ fn hosts(publishing: &Publishing, look: &Look) -> El {
             .on_press(App::set_up_forge)
             .child(set_up.face(look).role("presentation").a11y_hidden());
         let face = row().key(key).w(CARD).gap(12.0).px(12.0).py(12.0).center_y();
-        let face = face.radius(size::CONTROL_RADIUS);
-        let face = if theme.dark {
-            face.fill(Color::WHITE.alpha(0.035))
-        } else {
-            face.fill(t.background).border(1.0, t.border)
-        };
+        let face = face.radius(size::CONTROL_RADIUS).border(1.0, t.border);
         face.child(sign(kind, 20.0, t.muted_foreground).opacity(0.64))
             .child(named(it).opacity(0.64))
             .child(set_up)
@@ -224,9 +202,10 @@ fn repository(publishing: &Publishing, look: &Look) -> El {
         .radius(size::SMALL_ROW_RADIUS)
         .clip_rounded(size::SMALL_ROW_RADIUS)
         .fill(ground(look))
-        .border(1.0, t.input)
+        .border(1.0, look.theme.calm.edge)
+        .focus_within_ring(1.0, -1.0, look.theme.calm.ring)
         .child(before)
-        .child(row().w(1.0).h_full().fill(t.input))
+        .child(row().w(1.0).h_full().fill(t.border))
         .child(row().grow(1.0).min_w(0.0).h_full().px(4.0).center_y().child(name.grow(1.0)));
     let seen = |public: bool, glyph: &'static Icon, said: &str, detail: &str| {
         let words = col()
@@ -245,6 +224,7 @@ fn repository(publishing: &Publishing, look: &Look) -> El {
         .py(10.0)
         .child(icon(glyph, 16.0).color(t.muted_foreground).a11y_hidden())
         .child(words)
+        .children((publishing.public == public).then(|| chosen_sign(look)))
     };
     let cards = row()
         .key("cards")
@@ -259,6 +239,7 @@ fn repository(publishing: &Publishing, look: &Look) -> El {
     let more = row()
         .key("more")
         .min_h(size::TARGET)
+        .radius(size::CONTROL_RADIUS)
         .gap(4.0)
         .center_y()
         .cursor(Cursor::Pointer)
@@ -283,8 +264,9 @@ fn repository(publishing: &Publishing, look: &Look) -> El {
         let half = |key: &str, said: &str, field: El| {
             col().key(key.to_owned()).w(CARD).gap(6.0).child(label(said, look)).child(field)
         };
-        let remote =
-            input(&publishing.remote, texts.publish_remote, REMOTE, App::publish_remote).build(&theme.kit);
+        let remote = input(&publishing.remote, texts.publish_remote, REMOTE, App::publish_remote)
+            .build(&theme.kit)
+            .sunk_line(look);
         let ways = SegmentedControl::new(&["SSH", "HTTPS"], Some(usize::from(publishing.https)))
             .key("ways")
             .label(texts.publish_protocol)
@@ -347,13 +329,8 @@ fn repository(publishing: &Publishing, look: &Look) -> El {
 
 /// Around something that is only told.
 fn told(look: &Look) -> El {
-    let theme = &look.theme;
     let face = row().w_full().px(12.0).py(8.0).gap(8.0).center_y().radius(size::CONTROL_RADIUS);
-    if theme.dark {
-        face.fill(Color::WHITE.alpha(0.035))
-    } else {
-        face.fill(theme.t.muted.alpha(theme.t.muted.a * 0.4)).border(1.0, theme.t.input)
-    }
+    face.fill(look.theme.calm.rest).border(1.0, look.theme.calm.edge)
 }
 
 fn summary(publishing: &Publishing, done: &Published, look: &Look) -> El {

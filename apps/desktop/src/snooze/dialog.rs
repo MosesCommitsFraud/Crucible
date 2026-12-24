@@ -1,9 +1,9 @@
 //! Where a time of the user's own is chosen.
 
-use crucible_kit::{Button, Kind, Look, Texts, dropdown, field};
+use crucible_kit::{Button, Kind, Look, Sunk, Texts, dropdown, field};
 use crucible_proto::{ThreadId, Time};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Key, KeyEvent, LocalTime, Shadow, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, Key, KeyEvent, LocalTime, Tx, col, icon, row, spacer, text};
 use rune_kit::{
     DateLabels, DatePicker, DatePickerState, DateValue, NumberField, NumberFieldState, Placement, Popover,
     SegmentedControl, SelectOption, TimeField, TimeFieldState, TimeValue, Weekday, headless::Select,
@@ -15,9 +15,9 @@ use crate::settings::{Page, Place};
 use crate::sheet::Sheet;
 
 const WIDTH: f32 = 448.0;
-/// The two fields beside each other.
-const FIELD: f32 = 193.0;
 const GAP: f32 = 12.0;
+/// The two fields beside each other fill the dialog between its edges.
+const FIELD: f32 = (WIDTH - 2.0 * 16.0 - GAP) / 2.0;
 const UNITS: [Time; 3] = [MINUTE, HOUR, DAY];
 /// Where the times are set that are offered at once.
 const OPTIONS: &str = "snooze/rows/snooze-options";
@@ -154,35 +154,28 @@ fn named(look: &Look, name: &str, field: El) -> El {
     col().key(name.to_owned()).w(FIELD).gap(8.0).child(label).child(field)
 }
 
-/// What a field is filled with.
-fn ground(look: &Look) -> Color {
-    let t = &look.theme.t;
-    if look.theme.dark { t.input.alpha(t.input.a * 0.32) } else { t.popover }
-}
-
 fn date(app: &App, chosen: &Custom, look: &Look, layer: &mut Vec<El>) -> El {
     let (theme, t, texts) = (&look.theme, &look.theme.t, look.texts);
     let open = chosen.calendar.is_some();
-    let said = text(written(chosen.date, texts)).key("value").font(font::UI_MEDIUM).color(t.foreground);
+    let said = text(written(chosen.date, texts)).key("value").font(font::LINE_MEDIUM).color(t.foreground);
     let face = row()
         .key("snooze-day")
         .w(FIELD)
-        .h(32.0)
-        .px(11.0)
+        .h(28.0)
+        .px(10.0)
         .gap(8.0)
         .center_y()
         .justify_between()
         .radius(size::CONTROL_RADIUS)
-        .fill(ground(look))
-        .border(1.0, t.input)
-        .box_shadow(Shadow { y: 1.0, blur: 2.0, color: Color::BLACK.alpha(0.05), ..Shadow::default() })
-        .hover(t.accent)
+        .fill(crucible_kit::ground(look))
+        .border(1.0, look.theme.calm.edge)
+        .hover_fill(look.theme.calm.held)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{}: {}", texts.choose_date, written(chosen.date, texts)))
         .expanded(open)
         .focusable(true)
-        .focus_ring(2.0, 0.0, look.focus)
+        .focus_ring(1.0, -1.0, look.theme.calm.ring)
         .child(said)
         .child(icon(&icons::CALENDAR, size::ICON).color(t.muted_foreground).a11y_hidden())
         .on_press(|app: &mut App| {
@@ -259,7 +252,6 @@ fn time(chosen: &Custom, look: &Look) -> El {
         .leading_icon(false)
         // Its parts are as high as a line and two points, and are to be hit.
         .text_style(font::UI.lh(size::TARGET - 2.0))
-        .height(32.0)
         .width(Some(FIELD))
         .invalid(chosen.wrong)
         .on_edit(|app: &mut App| {
@@ -268,9 +260,7 @@ fn time(chosen: &Custom, look: &Look) -> El {
         })
         .on_change(|app: &mut App, _| app.change_snooze(|_| {}))
         .build(&look.theme.kit);
-    let t = &look.theme.t;
-    let field = if chosen.wrong { field } else { field.fill(ground(look)).border(1.0, t.input) };
-    named(look, texts.time, field)
+    named(look, texts.time, field.sunk_line(look))
 }
 
 fn amount(chosen: &Custom, look: &Look) -> El {
@@ -289,6 +279,7 @@ fn amount(chosen: &Custom, look: &Look) -> El {
         // It would keep Enter for itself.
         .on_key(press)
         .build(&look.theme.kit)
+        .sunk_line(look)
         .key("snooze-amount");
     named(look, texts.snooze_for, row().w(FIELD).child(field.grow(1.0)))
 }
@@ -300,7 +291,7 @@ fn unit(app: &App, chosen: &Custom, look: &Look, layer: &mut Vec<El>) -> El {
         names.iter().enumerate().map(|(at, it)| SelectOption::new(at.to_string(), *it)).collect();
     let current = chosen.unit.to_string();
     let state = app.picks.get(UNIT).copied().unwrap_or_default();
-    let face = field(look, names[chosen.unit], FIELD, state.is_open()).h(32.0);
+    let face = field(look, names[chosen.unit], FIELD, state.is_open());
     let select = Select::new(UNIT)
         .options(options)
         .label(texts.unit)

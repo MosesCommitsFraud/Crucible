@@ -39,6 +39,7 @@ mod projects;
 pub mod providers;
 mod repos;
 mod restore;
+mod results;
 mod scope;
 mod search;
 mod seconds;

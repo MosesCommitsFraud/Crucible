@@ -1,9 +1,9 @@
 //! The dialog in which an action is written, after T3 Code, see THIRD_PARTY_NOTICES.md.
 
-use crucible_kit::{Button, Kind, Look, Size, Texts};
+use crucible_kit::{Button, Kind, Look, Size, Sunk, Texts};
 use crucible_proto::ActionSign;
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Icon, KeyEvent, TextEdit, Tx, col, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, KeyEvent, TextEdit, Tx, col, icon, row, spacer, text};
 use rune_kit::{Placement, Popover, Switch, TextArea, TextInput};
 
 use super::Editing;
@@ -67,7 +67,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
     Sheet {
         key: "action",
         title: if known { texts.edit_action } else { texts.new_action },
-        why: texts.action_detail,
+        why: "",
         width: WIDTH,
         body: Some(form(editing, look, layer)),
         buttons,
@@ -106,6 +106,7 @@ fn form(editing: &Editing, look: &Look, layer: &mut Vec<El>) -> El {
             })
             .on_submit(|app: &mut App, _| app.save_action())
             .build(&theme.kit)
+            .sunk_line(look)
     };
     let name = input(&editing.name, texts.action_name, texts.action_test, |it| &mut it.name).key(NAME);
     let name = row()
@@ -129,9 +130,29 @@ fn form(editing: &Editing, look: &Look, layer: &mut Vec<El>) -> El {
     let page = input(&editing.page, texts.action_page, "http://localhost:5173", |it| &mut it.page);
     let rest = &editing.rest;
     let has_page = !editing.page.text.trim().is_empty();
-    let switch = |key: &str, said: &str, on: bool, works: bool, press: fn(&mut Editing)| {
-        toggle(key, said, on, works, press, look)
-    };
+    let switch =
+        |key: &str, said: &str, on: bool, press: fn(&mut Editing)| toggle(key, said, on, press, look);
+    // What would do nothing as things stand is not offered.
+    let opens = has_page.then(|| {
+        switch("opens-page", texts.action_opens_page, rest.opens_page, |it| {
+            it.rest.opens_page = !it.rest.opens_page;
+        })
+    });
+    let first = rest
+        .on_worktree
+        .then(|| switch("first", texts.action_first, rest.first, |it| it.rest.first = !it.rest.first));
+    let switches = col()
+        .key("switches")
+        .w_full()
+        .children(opens)
+        .child(switch("on-worktree", texts.action_on_worktree, rest.on_worktree, |it| {
+            it.rest.on_worktree = !it.rest.on_worktree;
+        }))
+        .children(first)
+        .child(switch("on-settle", texts.action_on_settle, rest.on_settle, |it| {
+            it.rest.on_settle = !it.rest.on_settle;
+        }))
+        .child(switch("ends", texts.action_ends, rest.ends, |it| it.rest.ends = !it.rest.ends));
     let problem = editing.problem.map(|it| {
         text(it.said(texts)).key("problem").font(font::UI).color(theme.t.destructive).role("alert").wrap()
     });
@@ -142,63 +163,37 @@ fn form(editing: &Editing, look: &Look, layer: &mut Vec<El>) -> El {
         .child(field("keys", texts.action_keys, keys(editing, look), Some(texts.action_keys_detail)))
         .child(field("command", texts.action_command, framed(command, 70.0, look), None))
         .child(field("page", texts.action_page, page.key("action-page"), Some(texts.action_page_detail)))
-        .child(switch("on-worktree", texts.action_on_worktree, rest.on_worktree, true, |it| {
-            it.rest.on_worktree = !it.rest.on_worktree;
-        }))
-        .child(switch("first", texts.action_first, rest.first, rest.on_worktree, |it| {
-            it.rest.first = !it.rest.first;
-        }))
-        .child(switch("on-settle", texts.action_on_settle, rest.on_settle, true, |it| {
-            it.rest.on_settle = !it.rest.on_settle;
-        }))
-        .child(switch("ends", texts.action_ends, rest.ends, true, |it| it.rest.ends = !it.rest.ends))
-        .child(switch("opens-page", texts.action_opens_page, rest.opens_page, has_page, |it| {
-            it.rest.opens_page = !it.rest.opens_page;
-        }))
+        .child(switches)
         .children(problem)
 }
 
 /// A line with a switch at its end, all of which can be pressed.
-fn toggle(key: &str, said: &str, on: bool, works: bool, press: fn(&mut Editing), look: &Look) -> El {
+fn toggle(key: &str, said: &str, on: bool, press: fn(&mut Editing), look: &Look) -> El {
     let theme = &look.theme;
     let switch = Switch::new(on)
         .key("switch")
         .label(said)
         .hide_label()
-        .disabled(!works)
         .on_toggle(move |app: &mut App| change(app, press))
         .build(&theme.kit)
         .min_h(size::TARGET);
-    let face = row()
+    row()
         .key(key.to_owned())
         .w_full()
-        .px(12.0)
-        .py(6.0)
-        .gap(12.0)
+        .min_h(36.0)
+        .gap(16.0)
         .center_y()
-        .radius(size::CONTROL_RADIUS)
-        .child(text(said.to_owned()).font(font::UI).color(theme.t.foreground).wrap().grow(1.0).shrink())
-        .child(switch);
-    let face = card(face, false, look).opacity(if works { 1.0 } else { 0.6 });
-    if works { face.cursor(Cursor::Pointer).on_press(move |app: &mut App| change(app, press)) } else { face }
-}
-
-fn card(face: El, chosen: bool, look: &Look) -> El {
-    let t = &look.theme.t;
-    match (look.theme.dark, chosen) {
-        (true, true) => face.fill(t.primary.alpha(0.1)).border(1.0, t.primary.alpha(0.3)),
-        (true, false) => face.fill(Color::WHITE.alpha(0.035)),
-        (false, true) => face.fill(t.primary.alpha(0.1)).border(1.0, t.primary.alpha(0.7)),
-        (false, false) => face.border(1.0, t.border.alpha(t.border.a * 0.7)),
-    }
+        .cursor(Cursor::Pointer)
+        .child(text(said.to_owned()).font(font::LINE).color(theme.t.foreground).wrap().grow(1.0).shrink())
+        .child(switch)
+        .on_press(move |app: &mut App| change(app, press))
 }
 
 fn signs(editing: &Editing, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let trigger = Button::sign(glyph(editing.rest.sign), texts.choose_icon)
         .kind(Kind::Outline)
-        .size(Size::Lg)
-        .sign_size(18.0)
+        .size(Size::Sm)
         .face(look)
         .expanded(editing.picking)
         .on_press(|app: &mut App| change(app, |it| it.picking = !it.picking));
@@ -227,8 +222,8 @@ fn signs(editing: &Editing, look: &Look, layer: &mut Vec<El>) -> El {
                 .child(icon(glyph(sign), size::ICON).color(t.foreground).a11y_hidden())
                 .child(text(named(sign, texts)).font(font::SMALL).color(t.foreground))
                 .on_press(move |app: &mut App| change(app, |it| it.pick(sign)));
-            let face = card(face, chosen, look);
-            if chosen { face } else { face.hover_fill(t.foreground.alpha(0.06)) }
+            let calm = &look.theme.calm;
+            if chosen { face.fill(calm.held) } else { face.hover_fill(calm.rest) }
         };
         let grid = row()
             .key("signs")
@@ -259,5 +254,6 @@ fn keys(editing: &Editing, look: &Look) -> El {
             app.editing.as_mut().is_some_and(|it| it.record(key, texts, tx))
         })
         .build(&look.theme.kit)
+        .sunk_line(look)
         .key("action-keys")
 }

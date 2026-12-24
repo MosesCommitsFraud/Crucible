@@ -19,6 +19,11 @@ pub enum Approval {
     Given,
 }
 
+/// Whether the user has said yes to it already.
+pub fn has_approved(app: &App, detail: &PullDetail) -> bool {
+    app.pulls.approval == Approval::Given || approved_by_user(detail)
+}
+
 /// `calls` says that nothing else in the row asks for attention.
 pub fn approve(
     app: &App,
@@ -50,7 +55,7 @@ pub fn approve(
         });
         return Some(button.key("approve"));
     }
-    if app.pulls.approval == Approval::Given || approved_by_user(detail) {
+    if has_approved(app, detail) {
         let said = texts.you_approved;
         let t = &look.theme.t;
         let shown = row()

@@ -39,7 +39,7 @@ priv fn longer(text: str) -> Option<str> fails { std.json.Bad } {
 
 test "only a time that is missing is written" {
     let alone = "{\n  \"cleanupPeriodDays\": 365\n}\n"
-    assert longer("")? == Option.Some(alone) && longer("{}\n")? == Option.Some(alone)
+    assert longer("")? == Option.Some(alone.clone()) && longer("{}\n")? == Option.Some(alone)
     let theirs = "{\r\n  \"z\": 1,\r\n  \"a\": {\"cleanupPeriodDays\": 5}\r\n}"
     assert longer(theirs)? == Option.Some("{\n  \"cleanupPeriodDays\": 365,${theirs[1..theirs.len()]}")
     for theirs in ["{\"cleanupPeriodDays\": 7}", "{\"cleanupPeriodDays\": null}"] { assert longer(theirs)? is .None }

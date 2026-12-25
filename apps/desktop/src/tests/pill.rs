@@ -345,3 +345,19 @@ fn it_grows_and_shrinks_in_its_place() {
         assert!(moved > 5, "it was there at once");
     }
 }
+
+#[test]
+fn how_long_it_works_stands_beside_what_it_does() {
+    let mut window = Window::new(|app| {
+        *app = scene("harbor-working");
+        app.pill_open = false;
+    });
+    // The pill is just as wide as its words, and at some sizes rounding makes them a little wider.
+    for step in 0..=50_u8 {
+        let scale = 1.0 + f32::from(step) * 0.025;
+        window.rt.set_system_text_scale(scale);
+        window.settle();
+        let high = window.rect("the face", |it| !it.exiting && it.path.ends_with("/face/working"))[3];
+        assert!(high <= crate::pill::HIGH + 0.5, "{high} at {scale}");
+    }
+}

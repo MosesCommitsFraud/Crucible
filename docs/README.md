@@ -30,6 +30,7 @@ The [releases](https://github.com/MosesCommitsFraud/Crucible/releases) say what 
 | [Development](development.md) | build, check, make pictures and packages |
 | [Porting](porting.md) | what comes next and which models apply |
 | [Plan](plan.md) | scope, architecture, providers, security and updates |
+| [Virtual machines](vms.md) | the plan for VMs from templates, and what was measured |
 | [Decisions](decisions/) | why something looks or works the way it does |
 | [Blood](blood.md) | the second version of the daemon |
 | [Measurements](measurements.md) | how fast the window is and what the daemon needs when idle |

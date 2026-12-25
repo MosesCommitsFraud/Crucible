@@ -15,6 +15,8 @@ struct Client {
     leaving: bool,
     /// It knows what terminals are.
     shows: bool,
+    /// It wants to know when more is known about the agents.
+    asks_again: bool,
     /// Requests about the agents that wait until those were looked at again.
     waits: Vec<(u64, crucibled.agents.Told)>,
 }
@@ -40,6 +42,7 @@ priv fn Client.hear(mut c: Client, common: crucibled.common.Common, about: cruci
             let agreed = hello.agree(theirs)?
             c.decoder.set_limit(agreed.max_payload)
             c.shows = agreed.capabilities.contains("terminals")
+            c.asks_again = agreed.capabilities.contains("accounts")
             c.greeted = true
             crucibled.log.note(engine.log, "${theirs.program} ${theirs.version} connected")
             continue
@@ -234,6 +237,13 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         while listener.is_ready() { welcome(mut listener, mut port, mut clients)? }
         let next = agents.wake(mut port, mut engine)
         for client in mut clients { client.told_of(mut agents) }
+        if agents.learned() {
+            for client in mut clients {
+                if !client.asks_again || client.told is .None { continue }
+                crucibled.messages.accounts_changed(mut client.out)
+                client.write()
+            }
+        }
         if clients.len() > 0 && agents.look_after(engine.state.terms.chores, crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if hands.wake(mut agents, mut port, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if crucibled.own.wake(agents, mut engine) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
@@ -424,6 +434,7 @@ fn welcome(mut listener: crucibled.win.Listener, mut port: crucibled.win.Port, m
         told: .None,
         leaving: false,
         shows: false,
+        asks_again: false,
         waits: [],
     })
 }

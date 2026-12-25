@@ -316,6 +316,9 @@ pub struct Accounts {
     priv kept: Kept,
     /// When all of them were looked at the last time.
     pub checked: Option<u64>,
+    /// The models each had last, as they are in their file.
+    priv models: std.Map<str, Vec<crucibled.speech.Model>>,
+    priv log: str,
 }
 
 /// What is in a file of settings. One that is not there or cannot be read counts as empty, and is not written over.
@@ -340,7 +343,7 @@ fn Accounts.open(folder: str, log: str, places: Places) -> Accounts needs { std.
             },
         }
     }
-    let a = Accounts { all: [], folder: folder.clone(), kept, checked: .None }
+    let a = Accounts { all: [], folder: folder.clone(), kept, checked: .None, models: std.Map.new(), log: log.clone() }
     for kind in ALL { a.all.push(a.account(id_of(kind), kind, name_of(kind), false, .None, places)) }
     if text_of("$folder\\accounts.json", log) is .Some(text) {
         let known: Vec<Known> = std.json.decode<Vec<Known>>(text) catch {
@@ -354,7 +357,35 @@ fn Accounts.open(folder: str, log: str, places: Places) -> Accounts needs { std.
             a.all.push(a.account(it.id, kind, it.name, true, it.acp, places))
         }
     }
+    a.recall()
     a
+}
+
+/// Offers the models of last time. The programs take a while to say which there are, above all right after the computer
+/// has started.
+fn Accounts.recall(mut a: Accounts) needs { std.sys.Fs, std.sys.Clock } {
+    let .Some(text) = text_of("${a.folder}\\models.json", a.log) else { return }
+    // Without them, the programs only have to be waited for.
+    a.models = std.json.decode<std.Map<str, Vec<crucibled.speech.Model>>>(text) catch { std.json.Bad { .. } => return }
+    for at in 0..a.all.len() {
+        let models = a.models.get(a.all[at].id) ?? []
+        if a.all[at].program is .Some(_) && models.len() > 0 { a.all[at].found.models = models }
+    }
+}
+
+/// Writes down which models there are now.
+fn Accounts.keep_models(mut a: Accounts) needs { std.sys.Fs, std.sys.Clock } {
+    let models: std.Map<str, Vec<crucibled.speech.Model>> = std.Map.new()
+    for it in a.all {
+        // Whoever has no version was not looked at yet, or is not there.
+        let known = it.found.version is .Some(_) && it.found.problem is .None && it.found.models.len() > 0
+        let last = if known { it.found.models.clone() } else { a.models.get(it.id) ?? [] }
+        if last.len() > 0 { models.insert(it.id.clone(), last) }
+    }
+    let text = std.json.encode(models)
+    if text == std.json.encode(a.models) { return }
+    put("${a.folder}\\models.json", text) catch { crucibled.Refusal { message, .. } => crucibled.log.note(a.log, message) }
+    a.models = models
 }
 
 fn kind_of(provider: str) -> Option<crucibled.speech.Kind> {

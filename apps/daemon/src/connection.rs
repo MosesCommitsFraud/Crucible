@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crucible_client::Profile;
 use crucible_client::connection::{ConnectionError, Reader, Writer, greet};
 use crucible_client::transport::Server;
-use crucible_proto::hello::TERMINALS;
+use crucible_proto::hello::{ACCOUNTS, TERMINALS};
 use crucible_proto::message::{Outcome, Status};
 use crucible_proto::{
     Call, Channel, ClientMessage, Failure, FailureKind, Frame, IssueQuery, IssueTemplate, Reason, Reply,
@@ -62,7 +62,8 @@ pub async fn serve(stream: Server, common: Common) -> Result<(), ConnectionError
     log::info!("{} {} connected", client.program, client.version);
     let (outgoing, queue) = mpsc::channel(OUTGOING);
     let lists = agreed.capabilities.contains(TERMINALS);
-    let reading = read(reader, &common, lists, outgoing);
+    let notes = agreed.capabilities.contains(ACCOUNTS);
+    let reading = read(reader, &common, (lists, notes), outgoing);
     let writing = write(writer, queue);
     tokio::pin!(writing);
     let end = tokio::select! {
@@ -91,7 +92,7 @@ async fn write(mut writer: Writer<Server>, mut queue: mpsc::Receiver<Out>) -> Re
 async fn read(
     mut reader: Reader<Server>,
     common: &Common,
-    wants_terminals: bool,
+    (wants_terminals, wants_accounts): (bool, bool),
     outgoing: mpsc::Sender<Out>,
 ) -> Result<End, ConnectionError> {
     let Common { engine, terminals, attachments, clones, installs, browsers, machines, profile } = common;
@@ -1273,7 +1274,8 @@ async fn read(
         // Only now, so that events follow the answer they belong to.
         if let Some(stream) = subscription {
             let list = wants_terminals.then(|| terminals.list());
-            forwarding = Some(Box::pin(forward(stream, list, outgoing.clone())));
+            let accounts = wants_accounts.then(crucible_agent::process::changes);
+            forwarding = Some(Box::pin(forward(stream, list, accounts, outgoing.clone())));
         }
         if let Some((channel, view)) = shown {
             let showing = showing.spawn(show(view.clone(), Channel(channel), outgoing.clone()));
@@ -1428,6 +1430,7 @@ async fn show(view: Arc<View>, channel: Channel, outgoing: mpsc::Sender<Out>) {
 async fn forward(
     mut stream: Subscription,
     mut terminals: Option<watch::Receiver<Vec<Terminal>>>,
+    mut accounts: Option<watch::Receiver<u64>>,
     outgoing: mpsc::Sender<Out>,
 ) {
     for (seq, event) in stream.backlog {
@@ -1447,6 +1450,14 @@ async fn forward(
             }
             std::future::pending().await
         };
+        let known = async {
+            if let Some(accounts) = &mut accounts
+                && accounts.changed().await.is_ok()
+            {
+                return;
+            }
+            std::future::pending().await
+        };
         let message = tokio::select! {
             event = stream.live.recv() => match event {
                 Ok((seq, event)) => ServerMessage::Event { seq, event: Box::new(event) },
@@ -1458,6 +1469,7 @@ async fn forward(
                 Err(RecvError::Closed) => return,
             },
             terminals = news => ServerMessage::Terminals { terminals },
+            () = known => ServerMessage::AccountsChanged,
         };
         if outgoing.send(Out::Message(message)).await.is_err() {
             return;

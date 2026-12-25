@@ -945,6 +945,12 @@ impl Engine {
         self.accounts().await
     }
 
+    /// All accounts as their programs said they are.
+    pub async fn detected(&self) -> Result<Vec<Account>, Failure> {
+        let providers = self.ask(|reply| Message::Providers { reply }).await?;
+        Ok(providers.values().map(|it| it.account()).collect())
+    }
+
     /// The accounts of the programs themselves, as they were last looked at.
     pub async fn programs(&self) -> Result<Vec<Account>, Failure> {
         let providers = self.ask(|reply| Message::Providers { reply }).await?;
@@ -2850,6 +2856,7 @@ pub fn start(
     let (sender, mut receiver) = mpsc::channel(1024);
     let (live, _) = broadcast::channel(LIVE_EVENTS);
     let logins = Logins::open(profile, &mut providers)?;
+    let recalled = crate::recalled::Recalled::open(profile, &providers);
     let secrets = crate::secrets::Secrets::open(profile);
     let key_files = crate::secrets::files::KeyFiles::new(profile);
     let signing = crate::signing::SignIns::open(profile);
@@ -2993,6 +3000,7 @@ pub fn start(
         listed,
     };
     engine.look_after_secrets();
+    tokio::spawn(recalled.keep(engine.clone()));
     tokio::spawn(key_files.look_after());
     Ok((engine, stopped))
 }

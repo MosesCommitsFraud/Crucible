@@ -33,7 +33,7 @@ pub fn Hello.new(program: str, version: str) -> Hello {
         oldest: OLDEST,
         program: program.clone(),
         version: version.clone(),
-        capabilities: ["terminals"],
+        capabilities: ["terminals", "accounts"],
         max_payload: crucibled.frame.MAX_PAYLOAD,
         built: .None,
     }

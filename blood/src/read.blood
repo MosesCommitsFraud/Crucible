@@ -57,7 +57,7 @@ pub fn each(v: std.json.Value, path: str, seen: |std.json.Value| -> ()) {
 }
 
 /// What `read` makes of everything in the list.
-pub fn all<T>(v: std.json.Value, path: str, read: |std.json.Value| -> Option<T>) -> Vec<T> {
+pub fn all<T>(v: std.json.Value, path: str, read: |std.json.Value| -> Option<T> from {}) -> Vec<T> {
     let all: Vec<T> = []
     each(v, path) { it => if read(it) is .Some(one) { all.push(move one) } }
     all

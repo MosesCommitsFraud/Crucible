@@ -80,7 +80,7 @@ class Daemon(turns["Daemon"]):
             pass
         answer.pop("id")
         text = json.dumps([call, more, without], ensure_ascii=False)
-        if call == "pull_detail" and "ok" not in answer:
+        if call in ("pull_detail", "take_pull") and "ok" not in answer:
             # One gives up what it still asks then, which may be written down a little later.
             time.sleep(1)
         questions = self.questions()

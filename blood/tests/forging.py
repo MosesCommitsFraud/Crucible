@@ -68,7 +68,11 @@ class Daemon(together["Daemon"]):
         # What one asks at the same time, the other asks only after a good answer.
         if not said["ok"]["failed"]:
             self.questions(tool)
-        elif os.path.exists(self.asked_gh):
+            return
+        if tool in ("read_pull_request", "link_pull_request"):
+            # One gives up what it still asks then, which may be written down a little later.
+            time.sleep(1)
+        if os.path.exists(self.asked_gh):
             os.remove(self.asked_gh)
 
 

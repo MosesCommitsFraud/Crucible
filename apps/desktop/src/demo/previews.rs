@@ -9,7 +9,7 @@ use crate::others::Thing;
 
 /// A file that is in no project.
 pub const OUTSIDE: &str =
-    if cfg!(windows) { "C:/Users/anna/Downloads/notes.md" } else { "/home/anna/Downloads/notes.md" };
+    if cfg!(windows) { "C:/Users/user/Downloads/notes.md" } else { "/home/user/Downloads/notes.md" };
 
 /// Opens a file with these bytes.
 pub fn open(app: &mut App, name: &str, bytes: &[u8]) {

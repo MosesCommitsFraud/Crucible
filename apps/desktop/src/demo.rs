@@ -1004,7 +1004,7 @@ const OWN: &[Scene] = &[
     }),
     ("file-outside-afar", |app| {
         previews::afar(app);
-        app.open_file("/home/anna/notes.md", None, &mut Tx::default());
+        app.open_file("/home/user/notes.md", None, &mut Tx::default());
     }),
     ("files-unlisted", |app| {
         files(app, None);

@@ -86,7 +86,7 @@ fn a_file_outside_the_project_is_shown_and_not_changed() {
 fn nothing_outside_is_brought_from_another_computer() {
     let mut window = Window::new(|app| *app = scene("file-outside-afar"));
     window.settle();
-    assert!(window.shows(texts().because_outside_project) && window.shows("/home/anna/notes.md"));
+    assert!(window.shows(texts().because_outside_project) && window.shows("/home/user/notes.md"));
     assert!(!window.shows(texts().because_no_file));
     // No program here can open it.
     assert!(!there(&window, "/in-editor") && !there(&window, "/in-folder"));
@@ -94,7 +94,7 @@ fn nothing_outside_is_brought_from_another_computer() {
         follow(&mut window, path, None);
         assert!(window.shows(texts().because_outside_project), "{path}");
     }
-    let refused = window.rt.state.whose_file("/home/anna/notes.md");
+    let refused = window.rt.state.whose_file("/home/user/notes.md");
     assert_eq!(refused, None);
 }
 

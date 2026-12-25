@@ -130,7 +130,7 @@ mod tests {
 
     #[test]
     fn a_link_leads_into_the_folder_or_out_of_it() {
-        let home = Path::new("C:\\Users\\anna");
+        let home = Path::new("C:\\Users\\user");
         let of = |path| placed("C:\\code\\app", Some(home), path);
         for (path, there) in [
             ("src/a.rs", "src/a.rs"),
@@ -142,8 +142,8 @@ mod tests {
             ("src/../../b.md", "C:/code/b.md"),
             ("C:/code/app/../b.md", "C:/code/b.md"),
             ("C:/code/apps/b.md", "C:/code/apps/b.md"),
-            ("/C:/Users/b.md", "C:/Users/b.md"),
-            ("~/Downloads/b.md", "C:/Users/anna/Downloads/b.md"),
+            ("/C:/Users/me/b.md", "C:/Users/me/b.md"),
+            ("~/Downloads/b.md", "C:/Users/user/Downloads/b.md"),
             ("C:/../../b.md", "C:/b.md"),
             ("\\\\box\\share\\b.md", "//box/share/b.md"),
         ] {

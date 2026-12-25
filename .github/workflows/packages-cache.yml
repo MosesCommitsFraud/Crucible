@@ -1,0 +1,46 @@
+name: Cache of the packages
+
+# Pull requests and tags only read the caches of main, and nothing else builds packages there. So this builds them
+# once whenever the libraries change, and packages.yml starts from what it keeps.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/packages-cache.yml
+      - Cargo.lock
+      - rust-toolchain.toml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-cache
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  keep:
+    name: Keep (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The same as in packages.yml.
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        id: cache
+        with:
+          shared-key: build
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # What the microphone is reached through.
+      - if: runner.os == 'Linux' && steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update -q && sudo apt-get install -q -y libasound2-dev
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo xtask pakete

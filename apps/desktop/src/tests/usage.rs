@@ -112,6 +112,8 @@ fn an_agent_shows_the_window_that_runs_out_first_and_opens_the_others() {
     let mut window = tall("limits");
     let texts = texts();
     let opus = format!("{} · Opus", texts.limit_week);
+    // Whichever of the session and the week runs out first, the other is in sight as well.
+    assert!(window.shows(texts.limit_five_hours) && window.shows(texts.limit_week));
     // What only some models have to keep to stops no others.
     assert!(!window.shows(&opus));
     window.click("/limits-claude/meter/who/about");
@@ -120,6 +122,22 @@ fn an_agent_shows_the_window_that_runs_out_first_and_opens_the_others() {
     window.click("/limits-claude/meter/who/about");
     window.settle();
     assert!(!window.shows(&opus));
+}
+
+#[test]
+fn the_session_is_in_sight_beside_a_week_that_runs_out_first() {
+    let mut window = tall("harbor-usage-limits");
+    let texts = texts();
+    // 39 % of the week and 62 % of the session.
+    assert!(
+        window.shows(&format!("39{}", texts.percent)) && there(&window, "/limits-claude/others/window-0")
+    );
+    let session = texts.limit_left.replacen("{}", &format!("62{}", texts.percent), 1);
+    assert!(window.shows(texts.limit_five_hours) && window.shows(&session));
+    // Everything is there, so there is nothing to open.
+    window.click("/limits-claude/meter/who/about");
+    window.settle();
+    assert_eq!(window.rt.state.spending.windows, None);
 }
 
 #[test]
@@ -195,6 +213,47 @@ fn a_day_of_the_chart_says_what_it_cost_and_what_for() {
     window.rt.pointer_move(x + 2.0, y + high / 2.0);
     window.settle();
     assert!(told(&window, "/head/total"));
+}
+
+#[test]
+fn the_card_at_the_chart_never_lags_behind_what_it_says() {
+    let mut window = tall("harbor-usage-cost");
+    // Days with nothing, and with one or several models, make it higher and lower.
+    window.rt.update(|app, _| {
+        let uses = &mut app.spending.here.elsewhere.as_mut().unwrap().uses;
+        let first = uses[0].at;
+        uses.retain(|it| (it.at - first) / 86_400_000 % 3 != 1 || it.account == "codex");
+        uses.retain(|it| (it.at - first) / 86_400_000 % 4 != 2);
+    });
+    window.settle();
+    let [x, y, wide, high] =
+        window.rect("the chart", |it| it.path.ends_with("/plot") && it.path.contains("/chart/"));
+    let mut heights = std::collections::BTreeSet::new();
+    for step in [0, 9, 3, 22, 5, 6, 7, 8, 28, 14, 2, 1, 10, 11, 12, 13, 25, 26] {
+        window.rt.pointer_move(x + wide * step as f32 / 29.0, y + high / 2.0);
+        for frame in 0..3 {
+            window.rt.frame(1.0 / 60.0);
+            let elements = window.rt.elements();
+            let card = elements.iter().find(|it| !it.exiting && it.path.ends_with("/told"));
+            let Some([left, top, own, tall]) = card.map(|it| it.rect) else { panic!("no card at {step}") };
+            heights.insert(tall as i32);
+            for it in elements.iter().filter(|it| it.path.contains("/told/")) {
+                let [a, b, w, h] = it.rect;
+                assert!(
+                    a >= left - 0.5
+                        && b >= top - 0.5
+                        && a + w <= left + own + 0.5
+                        && b + h <= top + tall + 0.5,
+                    "day {step}, frame {frame}: {} {:?} is outside {:?}, exiting: {}",
+                    it.path,
+                    it.rect,
+                    [left, top, own, tall],
+                    it.exiting
+                );
+            }
+        }
+    }
+    assert!(heights.len() > 2, "{heights:?}");
 }
 
 #[test]

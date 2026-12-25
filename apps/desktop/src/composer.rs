@@ -97,7 +97,7 @@ pub fn composer(app: &App, look: &Look, (width, high): (f32, f32), layer: &mut V
             }
         })
         // The pill lies above everything. Its room is here, so that it covers nothing that is said.
-        .child(col().key("pill-room").w_full().animated_height(room, pill::GROWS))
+        .child(app.pill_room.kept(app.open, room))
         .child(tray)
 }
 

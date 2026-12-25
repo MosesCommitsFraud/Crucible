@@ -13,12 +13,14 @@ mod activity;
 mod asked;
 mod end;
 mod moves;
+mod room;
 
 use activity::Done;
 pub use activity::{leading, pressed};
 use asked::Asked;
 pub use asked::stepper;
 pub use moves::Moves;
+pub use room::Room;
 
 /// How high it is while closed, and how far above the field.
 pub const HIGH: f32 = 32.0;

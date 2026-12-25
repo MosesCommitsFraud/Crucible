@@ -386,3 +386,33 @@ fn a_closed_pill_of_several_lines_covers_nothing() {
     assert!(pill <= crate::pill::HIGH + 2.5, "{pill}");
     assert!((high(&window, "/pill-room") - pill - 8.0).abs() < 1.0);
 }
+
+#[test]
+fn the_room_of_a_question_goes_with_it() {
+    for name in ["harbor-question", "harbor-approval"] {
+        let mut window = Window::sized((1100.0, 700.0), |app| *app = scene(name));
+        window.settle();
+        let high =
+            |window: &Window, end: &str| window.rect(end, |it| !it.exiting && it.path.ends_with(end))[3];
+        assert!(high(&window, "/pill-room") > 100.0);
+        // It is answered and the conversation goes on, so that the window is drawn twice before its next frame.
+        window.rt.update(|app, _| {
+            let thread = app.open.unwrap();
+            app.state.requests.clear();
+            app.state.threads.get_mut(&thread).unwrap().background.clear();
+            let (mut turns, mut items) = (app.chat.turns().to_vec(), app.chat.items().to_vec());
+            turns.iter_mut().for_each(|it| it.state = TurnState::Finished);
+            for _ in 0..6 {
+                let more = app.chat.items().to_vec();
+                items.extend(
+                    more.into_iter()
+                        .map(|it| crucible_proto::Item { id: crucible_proto::ItemId::new(), ..it }),
+                );
+            }
+            app.chat.show(thread, crucible_proto::Conversation { seq: 1, turns, items });
+        });
+        window.settle();
+        let room = high(&window, "/pill-room");
+        assert!(room <= crate::pill::HIGH + 8.0, "{name} keeps {room}");
+    }
+}

@@ -66,6 +66,15 @@ fn gone(error: &std::io::Error) -> Failure {
     }
 }
 
+/// The path in the folder `root` of a file that is in there after all, if a link leads to one of both.
+pub fn led_in(root: &str, path: &str) -> Option<String> {
+    if is_shared(path) {
+        return None;
+    }
+    let (root, path) = (fs::canonicalize(root).ok()?, fs::canonicalize(path).ok()?);
+    Some(path.strip_prefix(root).ok()?.to_str()?.replace(std::path::MAIN_SEPARATOR, "/"))
+}
+
 /// What `path` is called in the folder `root`, or its whole path if it leads out of there, always with `/`. The
 /// folder may be on another computer, whose signs between folders are others than here. Nothing is looked up.
 pub fn placed(root: &str, home: Option<&Path>, path: &str) -> String {
@@ -160,6 +169,28 @@ mod tests {
         ] {
             assert_eq!(of(path), there, "{path}");
         }
+    }
+
+    #[test]
+    fn a_link_to_the_folder_leads_into_it() {
+        let around = tempfile::tempdir().unwrap();
+        let (real, link) = (around.path().join("real"), around.path().join("link"));
+        fs::create_dir(&real).unwrap();
+        fs::write(real.join("a.md"), "").unwrap();
+        fs::write(around.path().join("b.md"), "").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        #[cfg(windows)]
+        {
+            let mut make = std::process::Command::new("cmd");
+            let made = make.args(["/c", "mklink", "/J"]).args([&link, &real]).output();
+            assert!(made.unwrap().status.success());
+        }
+        let of = |root: &Path, path: &Path| led_in(&root.to_string_lossy(), &path.to_string_lossy());
+        assert_eq!(of(&real, &link.join("a.md")).as_deref(), Some("a.md"));
+        assert_eq!(of(&link, &real.join("a.md")).as_deref(), Some("a.md"));
+        assert_eq!(of(&real, &around.path().join("b.md")), None);
+        assert_eq!(of(&real, &real.join("gone.md")), None);
     }
 
     #[test]

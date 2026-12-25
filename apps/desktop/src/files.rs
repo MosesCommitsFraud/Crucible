@@ -363,6 +363,8 @@ impl App {
             false => self.files.lists(it),
         };
         let placed = if read != written && !there(&written) && there(&read) { read } else { written };
+        let root = self.thread().map(|it| &it.workdir).filter(|_| here && is_outside(&placed));
+        let placed = root.and_then(|it| outside::led_in(it, &placed)).unwrap_or(placed);
         self.files.named(&placed).map(str::to_owned).unwrap_or(placed)
     }
 

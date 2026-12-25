@@ -86,8 +86,8 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
     }
     let fields =
         format!("{FIELDS},body,comments,reviews,reviewRequests,assignees,labels,milestone,createdAt");
-    let mut detail =
-        read_detail(&ask(folder, &["pr", "view", &number.to_string(), "--json", &fields]).await?);
+    let named = number.to_string();
+    let view = ["pr", "view", &named, "--json", &fields];
     // Remarks on lines come from elsewhere, as does what the user may do. Without them the rest still says something.
     let which = format!("number={number}");
     let graph = |query: &'static str| {
@@ -98,13 +98,19 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
             ask(folder, &asked).await
         }
     };
-    let (talks, merge, about, behind, seen) = tokio::join!(
-        graph(DISCUSSIONS),
-        graph(MERGE),
-        graph(about::QUERY),
-        behind(folder, number),
-        seen::seen(folder, number)
-    );
+    let rest = async {
+        let all = tokio::join!(
+            graph(DISCUSSIONS),
+            graph(MERGE),
+            graph(about::QUERY),
+            behind(folder, number),
+            seen::seen(folder, number)
+        );
+        Ok(all)
+    };
+    // All at the same time, as somebody waits for it. If there is no such pull request the rest is given up.
+    let (said, (talks, merge, about, behind, seen)) = tokio::try_join!(ask(folder, &view), rest)?;
+    let mut detail = read_detail(&said);
     detail.viewed = seen;
     if let Ok(said) = talks {
         detail.discussions = discussions(&said);

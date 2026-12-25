@@ -501,6 +501,25 @@ pub const SCENES: &[Scene] = &[
     // The pointer rests on the number of a pull request, and in the other on that of an issue.
     ("harbor-number", |app| numbered(app, "#41")),
     ("harbor-number-issue", |app| numbered(app, "#44")),
+    ("harbor-number-full", |app| {
+        numbered(app, "#41");
+        let project = app.project().expect("it has one");
+        let pull = crucible_proto::Pull {
+            number: 90,
+            title: "Count what goes on in whole seconds".into(),
+            state: PullState::Merged,
+            author: "a-contributor-with-a-long-name-that-goes-on".into(),
+            branch: "look/whole-seconds-in-every-single-row-of-the-list".into(),
+            checks: crucible_proto::Checks { passed: 3, ..Default::default() },
+            added: 44,
+            removed: 31,
+            updated: app.now.saturating_sub(6 * 3_600_000),
+            ..Default::default()
+        };
+        let detail = crucible_proto::PullDetail { pull: Some(Box::new(pull)), ..Default::default() };
+        app.hear(News::PullDetail(project, 90, Ok(detail)));
+        app.peek_at(crucible_kit::Link::Number("#90".into()), [560.0, 400.0, 28.0, 20.0]);
+    }),
     ("harbor-hover-warns", |app| {
         one_terminal(app);
         let open = app.open.expect("it is shown");

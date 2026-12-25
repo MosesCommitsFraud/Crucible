@@ -35,7 +35,7 @@ jobs:
       - run: cargo xtask deps verify
       - run: cargo xtask beitraege
 
-  core:
+  crates:
     name: Daemon and CLI (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     # Without a cache Windows needs about half an hour, and only a job that ends well keeps one.
@@ -50,10 +50,54 @@ jobs:
           persist-credentials: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # The jobs of a system share one. This one keeps it, since it builds every library that the others need.
+          shared-key: core
           # All caches share 10 GB. Those of the branches would push out the one of main, which every branch reads.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # What the microphone is reached through.
       - if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -q -y libasound2-dev
+      # C: is many times slower for the small files that tests write.
+      - name: Temporary files on the fast disk
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/tests"
+          echo "TMP=$RUNNER_TEMP\\tests" >> "$GITHUB_ENV"
+          echo "TEMP=$RUNNER_TEMP\\tests" >> "$GITHUB_ENV"
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      # Everything but the tests inside of crucible-desktop, which the jobs below run: both patterns together match each
+      # program whose name does not end in "op". Leaving out the package would build the libraries a second time with
+      # other features.
+      - shell: bash
+        run: cargo test --workspace --locked --lib --test '*' --bin '*[!p]' --bin '*[!o]p'
+      - run: cargo test --workspace --locked --doc
+
+  window:
+    name: Window (${{ matrix.os }}, ${{ matrix.part }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows is the slowest, so it has three jobs that take about the same time. The last one skips by the same
+        # words that the others choose by, so no test is left out. Only five jobs may run on macOS at once.
+        include:
+          - { os: ubuntu-latest, part: all }
+          - { os: macos-latest, part: all }
+          - { os: windows-latest, part: scenes, tests: "tests::scenes::" }
+          - { os: windows-latest, part: some, tests: "tests::a tests::p tests::t" }
+          - os: windows-latest
+            part: others
+            tests: "--skip tests::scenes:: --skip tests::a --skip tests::p --skip tests::t"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: core
+          save-if: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -q -y libasound2-dev
+      - run: cargo test --workspace --locked --bin crucible-desktop -- ${{ matrix.tests }}

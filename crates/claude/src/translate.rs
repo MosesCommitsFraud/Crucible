@@ -123,7 +123,18 @@ pub struct Translator {
     limits: Vec<Limit>,
     /// See [`limits::scope`].
     scope: Option<String>,
+    /// Subagents that a limit stopped in the background and that nobody has sent on since.
+    halted: Vec<Halted>,
+    /// The thread is known to be stopped by a limit since its last turn.
+    told: bool,
     goal: Pursuit,
+}
+
+/// A subagent that a limit stopped.
+struct Halted {
+    task: String,
+    why: String,
+    limit: Limit,
 }
 
 pub(crate) fn text(value: &Value) -> &str {
@@ -143,6 +154,7 @@ impl Translator {
     pub fn send(&mut self, uuid: &str, message: &Prompt) -> String {
         self.ends_before |= self.own.take().is_some();
         self.turn = true;
+        self.told = false;
         self.interrupted = false;
         self.usage = Usage::default();
         self.steers.clear();
@@ -217,6 +229,13 @@ impl Translator {
         }
         match text(&line["type"]) {
             "assistant" if goal::confirms(&line) => {}
+            // Claude wanted to go on by itself, for instance after a background command, and was refused at once.
+            "assistant" if parent.is_none() && !self.turn && line["error"] == "rate_limit" => {
+                if let Some(limit) = self.used_up() {
+                    let why = text(&line["message"]["content"][0]["text"]).to_owned();
+                    self.stopped(why, limit, &mut step);
+                }
+            }
             "system" => self.system(&line, &mut step),
             "stream_event" if parent.is_none() => self.stream(&line["event"], &mut step),
             "assistant" => {
@@ -293,6 +312,7 @@ impl Translator {
             // Mostly comes after the list that has the task in it.
             "task_started" => {
                 let (id, call) = (text(&line["task_id"]), text(&line["tool_use_id"]));
+                self.halted.retain(|it| it.task != id);
                 if call.is_empty() {
                     return;
                 }
@@ -311,7 +331,11 @@ impl Translator {
                 }
             }
             "task_progress" => step.events.extend(self.flows.goes_on(line)),
-            "task_updated" | "task_notification" => step.events.extend(self.flows.ends(line)),
+            "task_updated" => step.events.extend(self.flows.ends(line)),
+            "task_notification" => {
+                step.events.extend(self.flows.ends(line));
+                self.halts(line, step);
+            }
             // Always the whole list of what is under way.
             "background_tasks_changed" => {
                 let tasks = line["tasks"].as_array().into_iter().flatten();
@@ -362,6 +386,52 @@ impl Translator {
         }
     }
 
+    /// The window that is used up now and starts over last.
+    fn used_up(&self) -> Option<Limit> {
+        let now = crucible_agent::now();
+        let reached = self.limits.iter().filter(|it| it.reached && it.resets.is_some_and(|it| it > now));
+        reached.max_by_key(|it| it.resets).cloned()
+    }
+
+    /// A subagent in the background that a limit stopped. Claude Code mostly does not wake Claude for it.
+    fn halts(&mut self, line: &Value, step: &mut Step) {
+        let said = [&line["failure"]["message"], &line["summary"]].map(text);
+        let why = said.into_iter().find(|it| !it.is_empty()).unwrap_or_default();
+        if line["status"] != "failed" || !why.contains("limit") {
+            return;
+        }
+        let Some(limit) = self.used_up() else { return };
+        self.halted.push(Halted { task: text(&line["task_id"]).into(), why: why.into(), limit });
+        self.wait_for_halted(step);
+    }
+
+    /// Without a turn, nobody would send on the subagents that a limit stopped.
+    fn wait_for_halted(&mut self, step: &mut Step) {
+        let now = crucible_agent::now();
+        self.halted.retain(|it| it.limit.resets > Some(now));
+        if self.turn {
+            return;
+        }
+        if let Some(it) = self.halted.iter().max_by_key(|it| it.limit.resets) {
+            let (why, limit) = (it.why.clone(), it.limit.clone());
+            self.stopped(why, limit, step);
+        }
+    }
+
+    /// Tells once, as a turn of its own, that a limit stopped the thread while no turn was under way.
+    fn stopped(&mut self, why: String, limit: Limit, step: &mut Step) {
+        if std::mem::replace(&mut self.told, true) {
+            return;
+        }
+        let mut limits = self.limits.clone();
+        // Another model may have been let through since.
+        limits.retain(|it| it.window != limit.window);
+        limits.insert(0, limit);
+        let (turn, usage) = (TurnId::new(), Some(Usage { limits, ..Usage::default() }));
+        step.events.push(ProviderEvent::OwnTurn { turn });
+        step.events.push(ProviderEvent::OwnTurnEnded { turn, how: Ended::Failed(why), usage });
+    }
+
     /// The provider answers again.
     fn answered(&mut self, step: &mut Step) {
         if let Some((id, retry)) = self.retry.take() {
@@ -378,6 +448,7 @@ impl Translator {
                     let turn = TurnId::new();
                     (self.turn, self.own) = (true, Some(turn));
                     (self.interrupted, self.usage) = (false, Usage::default());
+                    self.told = false;
                     step.events.push(ProviderEvent::OwnTurn { turn });
                 }
                 self.answered(step);
@@ -616,10 +687,15 @@ impl Translator {
         self.aside.clear();
         self.usage.limits = self.limits.clone();
         let usage = Some(std::mem::take(&mut self.usage));
+        let finished = matches!(how, Ended::Finished);
+        self.told = matches!(how, Ended::Failed(_)) && self.used_up().is_some();
         step.events.push(match self.own.take() {
             Some(turn) => ProviderEvent::OwnTurnEnded { turn, how, usage },
             None => ProviderEvent::TurnEnded { how, usage },
         });
+        if finished {
+            self.wait_for_halted(step);
+        }
     }
 
     fn full(&self) -> Option<Context> {

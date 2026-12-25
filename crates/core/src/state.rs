@@ -46,8 +46,11 @@ fn over(days: u32, since: Time, now: Time) -> bool {
 
 /// A limit that started over longer ago than this is no reason to go on any more.
 const OVERDUE: Time = 24 * 60 * 60 * 1000;
-/// What an agent hears whose turn was stopped or cut off by a limit.
+/// What an agent hears whose turn was stopped or cut off.
 const GO_ON: &str = "Continue where you left off.";
+/// What an agent hears that a limit stopped, or its subagents.
+const AFTER_LIMIT: &str = "Continue where you left off. The usage limit that stopped you is over. If it stopped \
+    subagents too, send each of them a message so that it goes on from where it stopped, instead of starting a new one.";
 /// What an agent hears whose turn ended with the daemon.
 const CUT_SHORT: &str = "Continue where you left off. Your last turn was cut short, so a command or other action \
     it started may have finished or may still be running. Before you repeat one that changes state, confirm it did \
@@ -185,7 +188,7 @@ impl State {
                     commands.push(Command::Snooze { thread: thread.id, until: Some(resets) });
                 }
             } else if resumes && (now - resets <= OVERDUE || asked) {
-                commands.push(carry_on(thread.id, GO_ON));
+                commands.push(carry_on(thread.id, AFTER_LIMIT));
             }
         }
         commands
@@ -197,8 +200,9 @@ impl State {
         let (thread, turn) = (self.threads.get(&thread)?, self.turns.get(&thread)?);
         let short = matches!(turn.state, TurnState::Stopped | TurnState::Interrupted);
         let asks = self.requests_of(thread.id).next().is_some();
-        ((short || turn.stopped_by().is_some()) && thread.native.is_some() && !asks)
-            .then(|| carry_on(thread.id, GO_ON))
+        let limited = turn.stopped_by().is_some();
+        ((short || limited) && thread.native.is_some() && !asks)
+            .then(|| carry_on(thread.id, if limited { AFTER_LIMIT } else { GO_ON }))
     }
 
     /// The conversations to sum up now, because their providers forget them soon.

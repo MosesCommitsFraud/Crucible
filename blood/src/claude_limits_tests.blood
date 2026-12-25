@@ -1,0 +1,87 @@
+/// What becomes of a thread whose subagents a limit stops, with lines as Claude Code 2.1.358 writes them. As in Rust
+/// (`crates/claude/src/translate/tests.rs`).
+namespace crucibled.claude
+
+priv const SAID: str = "You've hit your 5-hour limit"
+priv const NOW: u64 = 1_800_000_000_000
+priv const RESETS: u64 = 1_800_003_600_000
+
+priv struct Talk { c: Claude, ids: crucibled.model.Ids, out: std.bytes.Bytes }
+
+/// One with a turn under way.
+priv fn Talk.new() -> Talk {
+    let t = Talk { c: Claude.new(crucibled.wire.spec()), ids: crucibled.model.Ids.new(), out: std.bytes.Bytes.new() }
+    t.send()
+    t
+}
+
+priv fn Talk.send(mut t: Talk) { t.c.send(mut t.ids, mut t.out, crucibled.speech.Prompt.of("go")) }
+
+priv fn Talk.read(mut t: Talk, line: str) -> Vec<crucibled.state.Heard> { t.c.read(std.bytes.of_str(line).view_of(), NOW, mut t.ids, mut t.out).heard }
+
+priv fn window(status: str, resets: u64) -> str {
+    "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"$status\",\"resetsAt\":${resets / 1000},\"rateLimitType\":\"five_hour\"}}"
+}
+
+priv fn halted(task: str, why: str) -> str {
+    "{\"type\":\"system\",\"subtype\":\"task_notification\",\"task_id\":\"$task\",\"tool_use_id\":\"c\",\"status\":\"failed\",\"summary\":\"It ended early\",\"failure\":{\"message\":\"$why\"}}"
+}
+
+priv fn started(task: str) -> str { "{\"type\":\"system\",\"subtype\":\"task_started\",\"task_id\":\"$task\",\"tool_use_id\":\"c\"}" }
+
+/// Claude Code tried to go on by itself and was refused.
+priv fn refused() -> str {
+    "{\"type\":\"assistant\",\"error\":\"rate_limit\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"s\",\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":\"$SAID\"}]}}"
+}
+
+priv fn result(failed: bool) -> str { "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":$failed,\"result\":\"$SAID\"}" }
+
+/// Whether these end with a turn that the limit stopped.
+priv fn stop(heard: Vec<crucibled.state.Heard>) -> bool {
+    if heard.len() < 2 { return false }
+    let .OwnTurn { turn } = heard[heard.len() - 2] else { return false }
+    let .OwnTurnEnded { turn: ended, how, usage } = heard[heard.len() - 1] else { return false }
+    let .Failed { error } = how else { return false }
+    let .Some(usage) = usage else { return false }
+    turn == ended && error == SAID && usage.limits.len() == 1 && usage.limits[0].reached && usage.limits[0].resets == Option.Some(RESETS)
+}
+
+test "subagents that a limit stops after the turn stop the thread once" {
+    let t = Talk.new()
+    let _ = t.read(result(false))
+    let _ = t.read(window("rejected", RESETS))
+    assert stop(t.read(halted("a1", SAID)))
+    assert t.read(halted("a2", SAID)).len() == 0 && t.read(refused()).len() == 0 && t.read(result(true)).len() == 0
+    // As long as they wait, the end of a turn does not mean that all is done.
+    t.send()
+    let _ = t.read(window("allowed", RESETS))
+    assert stop(t.read(result(false)))
+    // Sent on, they no longer wait.
+    t.send()
+    let _ = t.read(started("a1"))
+    let _ = t.read(started("a2"))
+    assert !stop(t.read(result(false)))
+}
+
+test "a subagent that a limit stops during the turn stops the thread at its end" {
+    let t = Talk.new()
+    let _ = t.read(window("rejected", RESETS))
+    assert t.read(halted("a1", SAID)).len() == 0
+    assert stop(t.read(result(false)))
+    // If the limit stops the turn too, that says it all.
+    t.send()
+    let _ = t.read(halted("a1", SAID))
+    assert !stop(t.read(result(true))) && t.read(halted("a2", SAID)).len() == 0
+}
+
+test "only a limit that still counts stops a thread without a turn" {
+    let t = Talk.new()
+    let _ = t.read(result(false))
+    assert t.read(halted("a1", SAID)).len() == 0
+    let _ = t.read(window("rejected", NOW - 60_000))
+    assert t.read(halted("a1", SAID)).len() == 0
+    let _ = t.read(window("rejected", RESETS))
+    assert t.read(halted("a1", "The agent crashed")).len() == 0
+    // Claude wanted to go on by itself after a command.
+    assert stop(t.read(refused()))
+}

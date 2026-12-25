@@ -32,7 +32,7 @@ Add the same provider again and give it a name, such as "Work". Each account has
 
 Settings › Threads decides what happens then:
 
-- **Resume after usage limits:** The thread continues as soon as the limit resets.
+- **Resume after usage limits:** The thread continues as soon as the limit resets. This also counts if the limit only stopped subagents in the background: they continue from where they stopped.
 - **Snooze until limits reset:** The thread leaves the list until then.
 - **Fallback model:** New threads use another model when the usual provider has no quota left.
 

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 mod draw;
 mod live;
+mod meter;
 mod works;
 
 pub use draw::{BARS, button, far_pill, pill, why, wide};
@@ -161,8 +162,9 @@ pub struct Voice {
     pub wanted: Wanted,
     pub stage: Stage,
     pub seen: Seen,
-    /// How loud it was, the latest last.
+    /// How high the line was, from 0 to 1, the latest last.
     pub levels: VecDeque<f32>,
+    meter: meter::Meter,
     works: Option<Arc<dyn Works>>,
     /// What came from an earlier one does not count any more.
     number: u64,
@@ -351,6 +353,7 @@ impl App {
         (self.voice.spot, self.voice.recorded) = (Some(self.voice_spot()), None);
         self.voice.live = live::Live::default();
         self.voice.levels.clear();
+        self.voice.meter = meter::Meter::default();
         works.record(number, self.voice.wanted.microphone.clone());
         // While something is said.
         works.warm();
@@ -451,7 +454,7 @@ impl App {
             }
             Step::Began => {}
             Step::Level(level) => {
-                voice.levels.push_back(level);
+                voice.levels.push_back(voice.meter.height(level));
                 while voice.levels.len() > BARS {
                     voice.levels.pop_front();
                 }

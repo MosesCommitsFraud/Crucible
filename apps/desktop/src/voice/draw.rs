@@ -247,8 +247,6 @@ fn levels(app: &App, look: &Look) -> El {
         let shown = (((wide - THICK) / APART) as usize + 1).min(levels.len());
         let last = (shown.max(2) - 1) as f32;
         levels[levels.len() - shown..].iter().enumerate().fold(Shape::new(), |shape, (at, level)| {
-            // Speech is quiet on this scale, so it is lifted to fill the line.
-            let level = (level * 2.5).min(1.0).powf(0.75);
             let edge = 1.0 - (2.0 * at as f32 / last - 1.0).abs();
             let tall = (high - 3.0) * level * (0.33 + 0.67 * edge.max(0.0).sqrt());
             let x = THICK / 2.0 + at as f32 * APART;

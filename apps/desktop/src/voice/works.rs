@@ -11,7 +11,7 @@ use crucible_voice::microphone::{self, Recording};
 use crucible_voice::store::{Error, Fetch, Progress, Reply, Store};
 use rune_update::transport::{HttpRequest, Transport, UreqTransport};
 
-use super::{Failure, Hitch, Say, Seen, Step, Works};
+use super::{Failure, Hitch, Reach, Say, Seen, Step, Works};
 
 /// How long one connection may take. The download goes on with the next one where it was.
 const CONNECTION: Duration = Duration::from_secs(120);
@@ -157,6 +157,13 @@ impl Works for Real {
 
     fn hear(&self, number: u64, language: Option<&str>, samples: Arc<Vec<f32>>) {
         self.client(|client| client.hear(number, language, samples));
+    }
+
+    fn read(&self, number: u64, language: Option<&str>, from: usize) -> Option<Reach> {
+        let part = held(&self.recording).as_ref()?.since(from)?;
+        let reach = Reach { to: from + part.samples.len(), last: part.full };
+        self.hear(number, language, Arc::new(part.samples));
+        Some(reach)
     }
 
     fn leave(&self, number: u64) {

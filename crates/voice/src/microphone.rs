@@ -8,6 +8,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, Stream};
 
 use crate::resample::Resampler;
+use crate::worker::PIECE;
 use crate::{LONGEST, RATE, speech};
 
 /// How often the loudness is told.
@@ -17,6 +18,8 @@ const RISES: f32 = 0.49;
 const FALLS: f32 = 0.22;
 /// A microphone that gives nothing for this long is not going to.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// Less than that is hardly a word.
+const LEAST: usize = RATE / 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trouble {
@@ -41,9 +44,18 @@ pub enum Event {
     Failed(Trouble),
 }
 
+/// Some of a recording that still runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub samples: Vec<f32>,
+    /// As much as the model takes at once. It ends where it is quiet, and more was recorded after it.
+    pub full: bool,
+}
+
 /// A recording that runs. Nothing is kept of it when this goes without [`stop`](Self::stop).
 pub struct Recording {
     end: Sender<()>,
+    taken: Arc<Mutex<Taken>>,
 }
 
 impl Recording {
@@ -51,8 +63,9 @@ impl Recording {
     /// thread of its own, and no more once this is gone.
     pub fn start(name: Option<String>, tell: impl Fn(Event) + Send + 'static) -> Self {
         let (end, ended) = mpsc::channel();
+        let taken = Arc::new(Mutex::new(Taken::default()));
+        let shared = taken.clone();
         std::thread::spawn(move || {
-            let taken = Arc::new(Mutex::new(Taken::default()));
             // It has to stay on the thread it was made on.
             let stream = match open(name.as_deref(), &taken) {
                 Ok(stream) => stream,
@@ -94,7 +107,17 @@ impl Recording {
                 }
             }
         });
-        Self { end }
+        Self { end, taken: shared }
+    }
+
+    /// What was recorded from that sample on. `None` when that is too little to be read.
+    pub fn since(&self, from: usize) -> Option<Part> {
+        let taken = self.taken.lock().ok()?;
+        // No more is copied than can be read, as the microphone waits for it.
+        let samples = taken.samples.get(from..)?;
+        let samples = samples[..samples.len().min(PIECE + 1)].to_vec();
+        drop(taken);
+        part(samples)
     }
 
     /// Ends it. What was recorded comes as [`Event::Done`], so this has to be kept until then.
@@ -134,6 +157,16 @@ impl Taken {
     fn level(&self) -> f32 {
         (speech::loudness(&self.samples[self.told.min(self.samples.len())..]) * 4.0).min(1.0)
     }
+}
+
+fn part(mut samples: Vec<f32>) -> Option<Part> {
+    if samples.len() < LEAST {
+        return None;
+    }
+    let first = speech::pieces(&samples, PIECE)[0].len();
+    let full = first < samples.len();
+    samples.truncate(first);
+    Some(Part { samples, full })
 }
 
 fn open(wanted: Option<&str>, taken: &Arc<Mutex<Taken>>) -> Result<Stream, Trouble> {
@@ -201,5 +234,20 @@ fn trouble(error: &cpal::Error) -> Trouble {
         ErrorKind::PermissionDenied => Trouble::Blocked,
         ErrorKind::DeviceNotAvailable | ErrorKind::HostUnavailable => Trouble::None,
         _ => Trouble::Failed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_part_is_no_longer_than_the_model_takes() {
+        assert_eq!(part(vec![0.1; LEAST - 1]), None);
+        assert_eq!(part(vec![0.1; PIECE]), Some(Part { samples: vec![0.1; PIECE], full: false }));
+        let mut long = vec![0.1; PIECE + 1];
+        long[14 * RATE..15 * RATE].fill(0.0);
+        let first = part(long).unwrap();
+        assert!(first.full && (14 * RATE..=15 * RATE).contains(&first.samples.len()));
     }
 }

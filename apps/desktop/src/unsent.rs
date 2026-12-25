@@ -116,14 +116,9 @@ impl App {
         self.unsent.writing
     }
 
-    /// Puts what was dictated below one that is not in the field. Whether it is still there.
-    pub fn add_to_unsent(&mut self, id: ThreadId, text: &str) -> bool {
-        let Some(it) = self.unsent.kept.iter_mut().find(|it| it.id == id) else { return false };
-        if !it.text.is_empty() && !it.text.ends_with(char::is_whitespace) {
-            it.text.push(' ');
-        }
-        it.text.push_str(text);
-        true
+    /// The words of one that is not in the field.
+    pub fn unsent_words(&mut self, id: ThreadId) -> Option<&mut String> {
+        self.unsent.kept.iter_mut().find(|it| it.id == id).map(|it| &mut it.text)
     }
 
     /// Takes the row of one away that was only there for something that was to be said.

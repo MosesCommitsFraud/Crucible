@@ -8,7 +8,7 @@ use crucible_voice::microphone::Trouble;
 use super::{Scene, harbor};
 use crate::app::App;
 use crate::settings::Page;
-use crate::voice::{BARS, Failure, Hitch, Seen, Stage, Works, still};
+use crate::voice::{BARS, Failure, Hitch, Reach, Seen, Stage, Works, still};
 
 /// Does nothing of what it is asked for.
 struct Still;
@@ -31,6 +31,9 @@ impl Works for Still {
     fn stop(&self) {}
     fn discard(&self) {}
     fn hear(&self, _: u64, _: Option<&str>, _: Arc<Vec<f32>>) {}
+    fn read(&self, _: u64, _: Option<&str>, _: usize) -> Option<Reach> {
+        None
+    }
     fn leave(&self, _: u64) {}
     fn remove(&self) {}
     fn look(&self) {}

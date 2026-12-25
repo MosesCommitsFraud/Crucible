@@ -80,11 +80,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows is the slowest, so it has three jobs that take about the same time. The last one skips by the same
-        # words that the others choose by, so no test is left out. Only five jobs may run on macOS at once.
+        # The tests of every scene keep all cores busy, and others wait for programs, so they never run together. The
+        # parts skip by the same words that others choose by, so no test is left out. Windows is the slowest and has
+        # three that take about the same time. Only five jobs may run on macOS at once, so there one does both.
         include:
-          - { os: ubuntu-latest, part: all }
-          - { os: macos-latest, part: all }
+          - { os: ubuntu-latest, part: scenes, tests: "tests::scenes::" }
+          - { os: ubuntu-latest, part: others, tests: "--skip tests::scenes::" }
+          - { os: macos-latest, part: all, tests: "--skip tests::scenes::" }
           - { os: windows-latest, part: scenes, tests: "tests::scenes::" }
           - { os: windows-latest, part: some, tests: "tests::a tests::p tests::t" }
           - os: windows-latest
@@ -100,4 +102,7 @@ jobs:
           save-if: false
       - if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -q -y libasound2-dev
+      - if: matrix.part == 'all'
+        run: |
+          cargo test --workspace --locked --bin crucible-desktop -- tests::scenes::
       - run: cargo test --workspace --locked --bin crucible-desktop -- ${{ matrix.tests }}

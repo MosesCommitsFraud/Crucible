@@ -55,7 +55,7 @@ impl App {
         tx.save_file(options, move |app: &mut App, chosen, _| {
             let done = match (chosen, there) {
                 (Ok(Some(to)), Some(Some((thread, inside)))) => return app.bring_copy(thread, inside, to),
-                (Ok(Some(_)), Some(None)) => Err(Reason::NoFile.into()),
+                (Ok(Some(_)), Some(None)) => Err(Reason::OutsideProject.into()),
                 (Ok(Some(to)), None) => std::fs::copy(from, to).map(drop).map_err(|error| own(&error)),
                 (Ok(None), _) => Ok(()),
                 (Err(error), _) => Err(own(&error)),

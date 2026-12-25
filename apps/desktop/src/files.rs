@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crucible_files::{Access, Change, Programs, browser};
+use crucible_files::{Access, Change, Programs, browser, is_outside, unescaped};
 use crucible_kit::{Link, Look, Place, Texts, split_path};
 use crucible_proto::{Attachment, Content, Failure, Files, Found, Reason, Strictly, ThreadId};
 use rune::{El, FileDialogOptions, Tx};
@@ -16,6 +16,7 @@ use crate::attach::can_show;
 use crate::enlarged::Enlarged;
 use crate::field::chips;
 use crate::info::place::program;
+use crate::outside;
 use crate::previews;
 use crate::reason::{own, said};
 use crate::tabs::{Name, Tab};
@@ -156,6 +157,11 @@ impl App {
 
     /// Shows a folder in the tab that shows its file.
     pub fn go_to_folder(&mut self, path: &str, tx: &mut Tx) {
+        let path = &*self.placed(path);
+        if is_outside(path) {
+            // It says what it is, and other programs can show it.
+            return self.open_file(path, None, tx);
+        }
         self.files.go_to_folder(path, tx);
         let tab = if path.is_empty() { Tab::Files } else { Tab::File(Name::of(&format!("{path}/"))) };
         self.panel.turn_into(tab);
@@ -201,9 +207,7 @@ impl App {
             return;
         }
         link.files(thread);
-        if let Some(path) = self.files.opened() {
-            link.file(thread, path.to_owned(), self.reads.ask());
-        }
+        self.read_opened();
     }
 
     /// Asks where the words are that the user looks for in all files, unless an answer is still on its way.
@@ -302,16 +306,31 @@ impl App {
         }
     }
 
+    /// Asks what is in the open file. One outside of the project is only read here, where the user has asked for
+    /// it, and never by a daemon: those would do it for others too.
+    fn read_opened(&mut self) {
+        let (Some(thread), Some(path)) = (self.open, self.files.opened().map(str::to_owned)) else { return };
+        if is_outside(&path) && self.elsewhere().is_some() {
+            return self.files.read(&path, Err(Reason::OutsideProject.into()));
+        }
+        let Some(link) = &self.link else { return };
+        let asked = self.reads.ask();
+        if is_outside(&path) {
+            link.file_outside(thread, path, asked)
+        } else {
+            link.file(thread, path, asked)
+        }
+    }
+
     /// Shows a file of the open thread, from wherever it is mentioned.
     pub fn open_file(&mut self, path: &str, line: Option<usize>, tx: &mut Tx) {
+        let path = &*self.placed(path);
         self.files.open(path, line, tx);
         // The file takes the place of the list, which stands beside it.
         self.panel.tabs.retain(|it| *it != Tab::Files);
         self.show_tab(Tab::File(Name::of(path)), tx);
         // The list may be on its way already, but this one is not.
-        if let (Some(thread), Some(link)) = (self.open, &self.link) {
-            link.file(thread, path.to_owned(), self.reads.ask());
-        }
+        self.read_opened();
     }
 
     /// Shows what is mentioned somewhere.
@@ -325,18 +344,33 @@ impl App {
             Link::Number(said) => self.follow_number(&said, tx),
             Link::File(Place { path, line }) => {
                 let path = self.inside(&path);
-                self.open_file(&path, line, tx);
+                if self.files.is_folder(&path) {
+                    self.go_to_folder(&path, tx);
+                } else {
+                    self.open_file(&path, line, tx);
+                }
             }
         }
     }
 
     /// A path as the thread's files are listed. Others may name it in full, or from a folder in between.
     pub fn inside(&self, path: &str) -> String {
-        let root = self.thread().map(|it| Path::new(&it.workdir));
-        let short = root.and_then(|it| Path::new(path).strip_prefix(it).ok()).unwrap_or(Path::new(path));
-        let short = short.to_string_lossy().replace('\\', "/");
-        let short = short.trim_start_matches("./");
-        self.files.named(short).unwrap_or(short).to_owned()
+        let (written, read) = (self.placed(path), self.placed(&unescaped(path)));
+        // Some write a space as `%20`, and a file may be called just that.
+        let here = self.elsewhere().is_none();
+        let there = |it: &str| match is_outside(it) {
+            true => here && outside::is_there(it),
+            false => self.files.lists(it),
+        };
+        let placed = if read != written && !there(&written) && there(&read) { read } else { written };
+        self.files.named(&placed).map(str::to_owned).unwrap_or(placed)
+    }
+
+    /// The path in the folder of the open thread, or the whole one if it leads out of there.
+    fn placed(&self, path: &str) -> String {
+        let Some(thread) = self.thread() else { return path.to_owned() };
+        let home = std::env::home_dir().filter(|_| self.elsewhere().is_none());
+        outside::placed(&thread.workdir, home.as_deref(), path)
     }
 
     /// Writes everything that was typed and has not been written yet.
@@ -418,6 +452,7 @@ impl App {
                 (Some(text), ..) => std::fs::write(to, text),
                 (None, Some(Some((thread, inside))), _) => return app.bring_copy(thread, inside, to),
                 (None, None, Some(from)) => std::fs::copy(from, to).map(drop),
+                (None, Some(None), _) => return app.problem = Some(Reason::OutsideProject.into()),
                 _ => return app.problem = Some(Reason::NoFile.into()),
             };
             if let Err(error) = done {

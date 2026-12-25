@@ -1243,6 +1243,9 @@ texts! {
     because_no_action: "Diese Aktion gibt es im Projekt nicht mehr.", "The project does not have this action any more.";
     because_file_exists: "Eine Datei mit diesem Namen gibt es schon.", "There is already a file with this name.";
     because_no_file: "Diese Datei gibt es nicht mehr.", "This file does not exist any more.";
+    because_outside_project: "Diese Datei liegt außerhalb des Projekts und wird hier nicht gezeigt.", "This file is outside the project, so it is not shown here.";
+    because_is_folder: "Das ist ein Ordner und keine Datei.", "This is a folder and not a file.";
+    outside_read_only: "Außerhalb des Projekts, hier nur zum Lesen", "Outside the project, read only here";
     because_moved: "Die Datei hat sich inzwischen geändert.", "The file has changed in the meantime.";
     because_working: "Dort arbeitet gerade ein Agent.", "An agent is working there.";
     because_building: "Dort läuft gerade ein Build.", "A build is running.";

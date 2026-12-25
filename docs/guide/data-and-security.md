@@ -33,6 +33,7 @@ Do not write passwords and keys in the chat. `/secret` hands them over outside t
 ## Connections
 
 - Only your user can reach the daemon, through a pipe or a socket. It opens no port.
+- The daemon only hands out files of a thread's own folder. Your window reads a file outside of it by itself, once you click a link to it.
 - Crucible reaches other computers only over SSH. It never accepts an unknown key without your confirmation.
 
 ## Updates

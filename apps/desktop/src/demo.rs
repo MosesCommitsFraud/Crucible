@@ -989,6 +989,22 @@ const OWN: &[Scene] = &[
         let thread = app.open.expect("just opened");
         app.hear(News::File(thread, "docs/gone.md".into(), 0, Err(Reason::NoFile.into())));
     }),
+    ("file-outside", |app| {
+        written(
+            app,
+            previews::OUTSIDE,
+            "# Notes\n\nWhat the export of March said:\n\n- 412 orders\n- 3 returns\n",
+        );
+    }),
+    ("folder-outside", |app| {
+        files(app, None);
+        app.go_to_folder(previews::OUTSIDE, &mut Tx::default());
+        app.files.read(previews::OUTSIDE, Err(Reason::IsFolder.into()));
+    }),
+    ("file-outside-afar", |app| {
+        previews::afar(app);
+        app.open_file("/home/anna/notes.md", None, &mut Tx::default());
+    }),
     ("files-unlisted", |app| {
         files(app, None);
         app.files.close();

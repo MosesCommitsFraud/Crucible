@@ -7,6 +7,10 @@ use crate::app::App;
 use crate::link::News;
 use crate::others::Thing;
 
+/// A file that is in no project.
+pub const OUTSIDE: &str =
+    if cfg!(windows) { "C:/Users/anna/Downloads/notes.md" } else { "/home/anna/Downloads/notes.md" };
+
 /// Opens a file with these bytes.
 pub fn open(app: &mut App, name: &str, bytes: &[u8]) {
     super::files(app, None);

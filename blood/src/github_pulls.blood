@@ -90,11 +90,13 @@ fn labels(v: std.json.Value, path: str) -> Vec<crucibled.forge.Label> { crucible
 pub fn detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.PullDetail
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let fields = "$FIELDS,body,comments,reviews,reviewRequests,assignees,labels,milestone,createdAt"
-    let detail = read_detail(ask(common, repo, ["pr", "view", "$number", "--json", fields])?)
     // Remarks on lines come from elsewhere, as does what the user may do. Without them the rest still says something.
+    // All at the same time, as somebody waits for it.
     let more = gh(common, repo, [
         graph(DISCUSSIONS, number, []), graph(MERGE, number, []), graph(ABOUT, number, []), graph(BEHIND, number, ["-f", "head=refs/pull/$number/head"]), files(number, .None),
+        of(["pr", "view", "$number", "--json", fields]),
     ])
+    let detail = read_detail(json(more[5])?)
     detail.viewed = viewed(common, repo, number, more[4])
     if maybe(more[0]) is .Some(said) {
         detail.discussions = discussions(said)

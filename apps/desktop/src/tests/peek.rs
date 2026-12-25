@@ -28,17 +28,29 @@ fn a_number_shows_what_it_stands_for_once_the_pointer_rests() {
     window.rt.update(move |app, tx: &mut Tx| {
         app.clock = || 0;
         app.hover_link(number("#44"), tx);
-        app.keep_peek(249, tx);
+        app.keep_peek(199, tx);
         app.now = now;
     });
     window.frame();
     assert_eq!(card(&window, "/title"), None, "passing over shows nothing");
-    window.rt.update(|app, tx| app.keep_peek(250, tx));
+    window.rt.update(|app, tx| app.keep_peek(200, tx));
     window.settle();
     assert_eq!(card(&window, "/title").as_deref(), Some("Notes typed offline are lost on reload"));
     window.rt.update(|app, tx| app.hover_link(None, tx));
     window.settle();
     assert_eq!(card(&window, "/title"), None);
+}
+
+#[test]
+fn what_the_card_says_keeps_away_from_its_edge() {
+    let mut window = Window::new(|app| *app = scene("harbor-number-full"));
+    window.settle();
+    let elements = window.rt.elements();
+    let of_card = || elements.iter().filter(|it| !it.exiting && it.path.contains("/number-card"));
+    let right = |it: &rune::ElementInfo| it.rect[0] + it.rect[2];
+    let edge = of_card().map(right).fold(0.0, f32::max);
+    let words = of_card().filter(|it| it.text.is_some()).map(right).fold(0.0, f32::max);
+    assert!(words > 0.0 && words <= edge - 12.0, "{words} of {edge}");
 }
 
 #[test]

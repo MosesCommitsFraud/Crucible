@@ -15,9 +15,11 @@ use crate::pull::signs_of;
 use crate::pull_list::filters::face;
 use crate::way::Board;
 
-/// How long the pointer rests there first. Passing over asks for nothing.
-const REST: Time = 250;
-const WIDE: f32 = 320.0;
+/// How long the pointer rests there before the server is asked. Passing over asks for nothing.
+const ASK: Time = 60;
+/// How long it rests there before the card shows.
+const REST: Time = 200;
+const WIDE: f32 = 380.0;
 /// So many labels are named.
 const LABELS: usize = 3;
 
@@ -30,6 +32,8 @@ pub struct Peek {
     /// Where its number is in the window.
     at: [f32; 4],
     since: Time,
+    /// What is not known here was asked for.
+    asked: bool,
     /// It rests there and is shown.
     rests: bool,
 }
@@ -112,7 +116,7 @@ impl App {
     pub fn hover_link(&mut self, on: Option<(Link, [f32; 4])>, tx: &mut Tx) {
         self.peek = on.and_then(|(link, at)| self.peek_of(link, at));
         if self.peek.is_some() {
-            tx.wake_after(Duration::from_millis(REST));
+            tx.wake_after(Duration::from_millis(ASK));
         }
     }
 
@@ -134,18 +138,23 @@ impl App {
             }
             Link::File(_) | Link::Thread(_) => return None,
         };
-        Some(Peek { project, number, kinds, at, since: (self.clock)(), rests: false })
+        Some(Peek { project, number, kinds, at, since: (self.clock)(), asked: false, rests: false })
     }
 
-    /// Shows it once the pointer has rested, and asks the server about one that is not known.
+    /// Asks the server about one that is not known, and shows it a little later, when the answer may be there.
     pub fn keep_peek(&mut self, now: Time, tx: &mut Tx) {
         let Some(peek) = self.peek.as_mut().filter(|it| !it.rests) else { return };
-        let rest = (peek.since + REST).saturating_sub(now);
-        if rest > 0 {
-            return tx.wake_after(Duration::from_millis(rest));
+        let rested = now.saturating_sub(peek.since);
+        peek.rests = rested >= REST;
+        let asks = rested >= ASK && !peek.asked;
+        peek.asked |= asks;
+        if !peek.rests {
+            let next = if rested < ASK { ASK } else { REST };
+            tx.wake_after(Duration::from_millis(next - rested));
         }
-        peek.rests = true;
-        self.ask_for_peek();
+        if asks {
+            self.ask_for_peek();
+        }
     }
 
     /// Asks for the next kind it may be.
@@ -208,8 +217,10 @@ pub fn card(app: &App, look: &Look, layer: &mut Vec<El>) {
         .gutter(6.0)
         .min_width(0.0)
         .max_width(WIDE)
+        // Words shine through the glass of other cards, and this one lies in the middle of a text.
+        .surface_fill(look.theme.t.popover.alpha(1.0))
         .open(true)
-        .child(row().px(12.0).py(10.0).child(inside))
+        .child(row().px(12.0).py(10.0).child(inside.min_w(0.0).shrink()))
         .build_overlay(&look.theme.kit, layer);
 }
 

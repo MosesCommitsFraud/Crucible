@@ -80,6 +80,9 @@ class Daemon(turns["Daemon"]):
             pass
         answer.pop("id")
         text = json.dumps([call, more, without], ensure_ascii=False)
+        if call == "pull_detail" and "ok" not in answer:
+            # One gives up what it still asks then, which may be written down a little later.
+            time.sleep(1)
         questions = self.questions()
         self.heard.append((self.even(text), self.even(answer)))
         # What one asks at the same time, the other asks only after a good answer. And one asks for less.

@@ -3047,7 +3047,6 @@ texts! {
     reset_nothing: "Gerade gibt es nichts zurückzusetzen.", "Nothing to reset right now.";
     reset_no_credit: "Kein Reset-Guthaben mehr.", "No reset credit left.";
     reset_again: "Dieses Guthaben wurde bereits eingelöst.", "That credit was already redeemed.";
-    no_other_windows: "Keine weiteren Zeiträume", "No other windows";
     limits_unknown: "Kein Anbieter auf den gewählten Umgebungen meldet Limits eines Abos.", "No provider on the selected environments reports subscription limits.";
     limit_reached: "Das Limit von {} ist erreicht", "{} has reached its limit";
     limit_reached_until: "Das Limit von {} ist erreicht und beginnt {} neu", "{} has reached its limit, which starts over {}";

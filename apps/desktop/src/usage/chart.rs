@@ -172,6 +172,8 @@ pub fn chart(
             .w(1.0)
             .h(HIGH * (1.0 - ABOVE))
             .fill(t.muted_foreground)
+            // It stays with the pointer, and the card with it.
+            .instant_changes()
     });
     layer.extend(pointed.map(|it| {
         let own: Vec<_> = used.iter().filter(|used| slots.place(used.at) == Some(it.slot)).copied().collect();

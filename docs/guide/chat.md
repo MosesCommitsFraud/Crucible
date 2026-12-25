@@ -70,6 +70,6 @@ With **Team**, the agent hands out work by itself. "Frugal", "Balanced" and "Tho
 
 ![A running recording, shown as a waveform above the composer](../images/dictation.webp)
 
-The microphone next to the send button, or `Ctrl+Shift+D`, starts and ends a recording. `Esc` discards it. Your speech is turned into text on your computer and never leaves it.
+The microphone next to the send button, or `Ctrl+Shift+D`, starts and ends a recording. Your words appear in the message while you speak and get more exact as you go on. You can edit them at any time: what you change stays as it is. `Esc` discards the recording and takes its words out again. Your speech is turned into text on your computer and never leaves it.
 
 The first time, Crucible downloads a speech model for this (2.4 GB). It understands 14 languages. Voice input does not work on Windows with an ARM processor yet.

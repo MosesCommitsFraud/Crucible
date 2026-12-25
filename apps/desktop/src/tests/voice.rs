@@ -6,12 +6,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crucible_voice::microphone::Trouble;
 
 use super::*;
-use crate::voice::{Failure, Hitch, Seen, Stage, Step, Wanted, Works};
+use crate::voice::{Failure, Hitch, Reach, Seen, Stage, Step, Wanted, Works};
 
 #[derive(Default)]
 struct Fake {
     missing: AtomicBool,
     asked: Mutex<Vec<String>>,
+    /// What there is to read the next time.
+    reach: Mutex<Option<Reach>>,
 }
 
 impl Fake {
@@ -58,6 +60,12 @@ impl Works for Fake {
 
     fn hear(&self, number: u64, language: Option<&str>, samples: Arc<Vec<f32>>) {
         self.note(format!("hear {number} {} {}", language.unwrap_or("any"), samples.len()));
+    }
+
+    fn read(&self, number: u64, _: Option<&str>, from: usize) -> Option<Reach> {
+        let reach = self.reach.lock().unwrap().take()?;
+        self.note(format!("read {number} {from}"));
+        Some(reach)
     }
 
     fn leave(&self, number: u64) {
@@ -138,6 +146,155 @@ fn what_is_said_stands_where_the_caret_is() {
     step(&mut window, number, Step::Heard(" Said this. ".into()));
     assert_eq!(written(&window), "Before.! Said this. After");
     assert_eq!(window.rt.state.voice.stage, Stage::Idle);
+}
+
+thread_local! {
+    /// The clock of a test that reads. Each test has a thread of its own.
+    static NOW: std::cell::Cell<u64> = const { std::cell::Cell::new(1 << 41) };
+}
+
+/// Says something more, up to that sample, and what is read of it. Gives where the reading began.
+fn read(window: &mut Window, fake: &Fake, (to, last): (usize, bool), text: &str) -> String {
+    let voice = window.rt.state.voice_number();
+    // A reading waits a while after the one before it.
+    NOW.set(NOW.get() + 10_000);
+    window.rt.state.clock = || NOW.get();
+    *fake.reach.lock().unwrap() = Some(Reach { to, last });
+    step(window, voice, Step::Level(0.3));
+    let asked = fake.asked().pop().expect("it is read");
+    let (number, from) = asked.strip_prefix("read ").unwrap().split_once(' ').unwrap();
+    step(window, number.parse().unwrap(), Step::Heard(text.into()));
+    from.to_owned()
+}
+
+#[test]
+fn words_stand_there_while_they_are_said() {
+    let (mut window, fake) = begin("harbor");
+    window.rt.update(|app, _| {
+        app.draft_mut().insert("Before. After");
+        app.draft_mut().set_caret(7);
+    });
+    let number = speak_up(&mut window, &fake);
+    read(&mut window, &fake, (20, false), "Said dis.");
+    assert_eq!(written(&window), "Before. Said dis After");
+    // The next reading knows better. What was written before and after it stays.
+    window.rt.update(|app, _| {
+        app.draft_mut().set_caret(0);
+        app.draft_mut().insert("Well: ");
+    });
+    read(&mut window, &fake, (40, false), "Said this, and");
+    assert_eq!(written(&window), "Well: Before. Said this, and After");
+    // Silence is no reason to take it away.
+    read(&mut window, &fake, (50, false), "");
+    assert_eq!(written(&window), "Well: Before. Said this, and After");
+    window.click("/trail/voice");
+    let number = hand_over(&mut window, &fake, number);
+    step(&mut window, number, Step::Heard("Said this, and that.".into()));
+    assert_eq!(written(&window), "Well: Before. Said this, and that. After");
+    assert_eq!(window.rt.state.voice.stage, Stage::Idle);
+}
+
+#[test]
+fn it_is_one_step_to_undo_and_none_when_discarded() {
+    let (mut window, fake) = begin("harbor");
+    window.rt.update(|app, _| app.draft_mut().insert("Mine"));
+    let number = speak_up(&mut window, &fake);
+    read(&mut window, &fake, (20, false), "One");
+    read(&mut window, &fake, (40, false), "One two");
+    window.click("/trail/voice");
+    let number = hand_over(&mut window, &fake, number);
+    step(&mut window, number, Step::Heard("One two three.".into()));
+    assert_eq!(written(&window), "Mine One two three.");
+    window.rt.update(|app, _| {
+        app.draft_mut().undo();
+    });
+    assert_eq!(written(&window), "Mine");
+
+    speak_up(&mut window, &fake);
+    read(&mut window, &fake, (20, false), "Not this");
+    assert_eq!(written(&window), "Mine Not this");
+    window.press(Key::Escape);
+    window.settle();
+    assert_eq!(written(&window), "Mine");
+    assert_eq!(fake.asked(), ["discard"]);
+}
+
+#[test]
+fn what_the_user_changes_is_not_replaced() {
+    let (mut window, fake) = begin("harbor");
+    let number = speak_up(&mut window, &fake);
+    read(&mut window, &fake, (60, false), "Open the fiel");
+    window.rt.update(|app, _| {
+        let draft = app.draft_mut();
+        draft.set_selection(9, 13);
+        draft.insert("file");
+    });
+    // That was read before anybody knew. The next one begins where the words that were changed end.
+    assert_eq!(read(&mut window, &fake, (80, false), "Open the fiel now"), "0");
+    assert_eq!(written(&window), "Open the file");
+    assert_eq!(read(&mut window, &fake, (90, false), "now"), "60");
+    assert_eq!(written(&window), "Open the file now");
+    // Also when it was changed just before the end.
+    window.press(Key::Text("!".into()));
+    window.click("/trail/voice");
+    assert_eq!(fake.asked(), ["stop"]);
+    step(&mut window, number, Step::Recorded(Arc::new(vec![0.1; 160])));
+    let asked = fake.asked().pop().unwrap();
+    assert!(asked.ends_with(" 100"), "{asked}");
+    let number = asked.split(' ').nth(1).unwrap().parse().unwrap();
+    step(&mut window, number, Step::Heard("now please".into()));
+    let asked = fake.asked().pop().unwrap();
+    assert!(asked.ends_with(" 70"), "{asked}");
+    let number = asked.split(' ').nth(1).unwrap().parse().unwrap();
+    step(&mut window, number, Step::Heard("Please.".into()));
+    assert_eq!(written(&window), "Open the file now! Please.");
+}
+
+#[test]
+fn a_long_one_is_read_piece_by_piece() {
+    let (mut window, fake) = begin("harbor");
+    let first = window.rt.state.open.unwrap();
+    let number = speak_up(&mut window, &fake);
+    read(&mut window, &fake, (100, false), "One. Two");
+    // The first piece is done. What stands after it stays until it is read again.
+    read(&mut window, &fake, (50, true), "One.");
+    assert_eq!(written(&window), "One. Two");
+    // It goes on in its thread when another one is open.
+    let other = demo::voice::other(&window.rt.state);
+    window.rt.update(move |app, _| app.open(other));
+    window.settle();
+    assert_eq!(read(&mut window, &fake, (120, false), "Two. Three"), "50");
+    assert_eq!(written(&window), "");
+    assert_eq!(window.rt.state.draft_of(Some(first)).unwrap(), "One. Two. Three");
+    window.click("/trail/voice");
+    assert_eq!(fake.asked(), ["stop"]);
+    step(&mut window, number, Step::Recorded(Arc::new(vec![0.1; 160])));
+    let asked = fake.asked().pop().unwrap();
+    assert!(asked.ends_with(" 110"), "{asked}");
+    let number = asked.split(' ').nth(1).unwrap().parse().unwrap();
+    // When that fails, the words that are there stay, and it can be tried again.
+    step(&mut window, number, Step::NotHeard(Failure::Text));
+    assert_eq!(window.rt.state.draft_of(Some(first)).unwrap(), "One. Two. Three");
+    window.click("/voice/acts/again");
+    let number = fake.asked()[0].split(' ').nth(1).unwrap().parse().unwrap();
+    step(&mut window, number, Step::Heard("Two. Three. Four.".into()));
+    assert_eq!(window.rt.state.draft_of(Some(first)).unwrap(), "One. Two. Three. Four.");
+}
+
+#[test]
+fn a_new_thread_that_was_left_fills_as_well() {
+    let (mut window, fake) = begin("harbor");
+    let open = window.rt.state.open.unwrap();
+    window.rt.update(|app, _| app.new_thread(None));
+    window.settle();
+    speak_up(&mut window, &fake);
+    read(&mut window, &fake, (20, false), "A new");
+    window.rt.update(move |app, _| app.open(open));
+    window.settle();
+    read(&mut window, &fake, (40, false), "A new idea");
+    assert_eq!(window.rt.state.kept_unsent()[0].text, "A new idea");
+    window.rt.update(|app, _| app.leave_voice());
+    assert!(window.rt.state.kept_unsent().is_empty());
 }
 
 fn loaded(part: &str) -> String {

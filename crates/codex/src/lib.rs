@@ -20,7 +20,7 @@ use crucible_agent::history::History;
 use crucible_agent::process::{MARK, Program, SharedAccount, start};
 use crucible_agent::question::{Answering, Question};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, Setup, SignIn, skills};
-use crucible_proto::{Account, Capabilities, CommandId, LimitReset, Mode, Skill, SkillSource};
+use crucible_proto::{Account, Capabilities, CommandId, LimitReset, Mode, Model, Skill, SkillSource};
 use tokio::process::Command;
 
 pub use install::find;
@@ -136,6 +136,10 @@ impl Codex {
 impl Provider for Codex {
     fn account(&self) -> Account {
         self.account.lock().clone()
+    }
+
+    fn recall(&self, models: Vec<Model>) {
+        self.account.recall(models);
     }
 
     fn set_up(&self, setup: Setup) {

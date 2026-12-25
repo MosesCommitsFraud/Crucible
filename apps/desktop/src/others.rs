@@ -288,6 +288,7 @@ impl App {
                 self.renewal_goes_on(address, None);
             }
             Update::Terminals { terminals } => self.terminals_of(Some(address), terminals),
+            Update::AccountsChanged => self.ask_accounts_of(address),
             Update::Resumed => {
                 (other.reach, other.tries) = (Reach::Connected, 0);
                 self.afar.try_again();

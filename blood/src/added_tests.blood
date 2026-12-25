@@ -29,3 +29,34 @@ test "the efforts of the other models are not forgotten" {
         [crucibled.speech.Model { efforts: ["high"], ..one.clone() }, crucibled.speech.Model { efforts: ["high"], ..two.clone() }])
     assert all[0].efforts == ["high"] && all[1].efforts == ["low"]
 }
+
+test "the models of last time are offered until the program has said which there are" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live } {
+        let temp = std.r#test.TempDir.new()?
+        let dir = temp.path().clone()
+        let places = Places { environment: [], path: [], home: dir.clone(), local: dir.clone() }
+        let a = Accounts.open(dir, "$dir\\log", places)
+        let at = 0u64
+        assert a.all[at].kind == .Claude
+        let usual = a.all[at].found.models.clone()
+        a.all[at].program = .Some("claude.exe")
+        a.keep_models()
+        assert !(std.sys.Fs.exists("$dir\\models.json") catch { std.sys.IoError { .. } => true })
+        a.all[at].found.version = .Some("1")
+        a.all[at].found.models = [crucibled.speech.Model.new("claude-opus-5-6", "Opus 5.6")]
+        a.keep_models()
+        // It is not installed any more.
+        let b = Accounts.open(dir, "$dir\\log", places)
+        assert b.all[at].found.models == usual
+        b.all[at].program = .Some("claude.exe")
+        b.recall()
+        assert b.all[at].found.models == a.all[at].found.models
+        // Nobody was looked at yet, so nothing is forgotten.
+        b.keep_models()
+        let c = Accounts.open(dir, "$dir\\log", places)
+        c.all[at].program = .Some("claude.exe")
+        c.recall()
+        assert c.all[at].found.models == a.all[at].found.models
+        std.r#test.TempDir.close(move temp)?
+    }
+}

@@ -1253,6 +1253,9 @@ pub enum ServerMessage {
     Lagged,
     /// All terminals there are now. Sent to subscribers that named [`TERMINALS`](crate::hello::TERMINALS).
     Terminals { terminals: Vec<Terminal> },
+    /// More is known about the accounts, such as their models, so [`Call::Accounts`] has another answer now. Sent to
+    /// subscribers that named [`ACCOUNTS`](crate::hello::ACCOUNTS).
+    AccountsChanged,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

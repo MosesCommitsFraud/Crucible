@@ -45,6 +45,7 @@ mod private;
 mod programs;
 mod quiet;
 mod quotas;
+mod recalled;
 mod registry;
 mod releases;
 mod renewing;

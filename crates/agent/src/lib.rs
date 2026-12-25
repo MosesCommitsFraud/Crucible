@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 pub use crucible_core::{Ended, ProviderEvent};
-use crucible_proto::{Account, AgentSessions, Answer, Extras, LimitReset, Mode, Point, Skill, Time};
+use crucible_proto::{Account, AgentSessions, Answer, Extras, LimitReset, Mode, Model, Point, Skill, Time};
 pub use prompt::Prompt;
 use tokio::sync::mpsc;
 
@@ -173,6 +173,9 @@ pub struct SignIn {
 pub trait Provider: Send + Sync {
     /// The account as it was last detected. Never starts a project, a hook or a login.
     fn account(&self) -> Account;
+
+    /// Offers these models, which it had when Crucible last ran, until its program has said which there are.
+    fn recall(&self, _models: Vec<Model>) {}
 
     /// From now on it is started like this. Sessions that run stay as they are.
     fn set_up(&self, _setup: Setup) {}

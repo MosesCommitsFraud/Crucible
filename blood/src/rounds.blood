@@ -149,7 +149,7 @@ pub fn crucibled.engine.Engine.works(e: crucibled.engine.Engine) -> bool {
 }
 
 /// Puts off the threads that a limit stopped, and goes on with them once it starts over.
-priv fn crucibled.engine.Engine.after_limits(mut e: crucibled.engine.Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+pub fn crucibled.engine.Engine.after_limits(mut e: crucibled.engine.Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
     for it in e.state.after_limits(crucibled.engine.now()) {
         match it {
             .PutOff { thread, until } => e.change("after a limit", .Snooze { thread: thread.clone(), until: .Some(until) }),

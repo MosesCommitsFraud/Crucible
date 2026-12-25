@@ -6,7 +6,7 @@ use rune::{Cursor, El, Icon, Tx, col, el, icon, row, text};
 use serde::{Deserialize, Serialize};
 
 use super::notice::notice;
-use super::{Tone, asks, button, ends, sentence};
+use super::{Tone, asks, button, dock, ends, sentence};
 use crate::app::{App, Connection};
 use crate::daemon;
 use crate::hosts;
@@ -86,8 +86,8 @@ impl Ways {
     }
 }
 
-/// What there is to say stands in one row above the ways. It comes and goes below the list, whose rows stay where they
-/// are. Of several only the first is there until the others are asked for.
+/// What there is to say stands above the line with what was put away. It comes and goes below the list, whose rows stay
+/// where they are. Of several only the first is there until the others are asked for.
 pub fn foot(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let warned = app.storage_warning(look.texts).map(|it| {
         let sentence = asks(sentence(&icons::ALERT_TRIANGLE, &it, Tone::Warning, look), look);
@@ -101,15 +101,11 @@ pub fn foot(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let ends = ends::warning(app, look);
     let said = [connection(app, look), daemon::outdated(app, look), warned, ends, hosts::changing(app, look)];
     let mut said = said.into_iter().flatten();
-    let first = said.next();
+    let first = said.next().map(|it| col().key("said").w_full().child(it));
     let others: Vec<El> = said.collect();
     let count = others.len();
     let more = (count > 0).then(|| more(count, app.list.tells_all, look));
     let others = if app.list.tells_all { others } else { Vec::new() };
-    let first = first.map(|it| {
-        let it = col().key("said").w(0.0).grow(1.0).child(it);
-        row().key("notices").w_full().gap(4.0).center_y().child(it).children(more)
-    });
     col()
         .key("foot")
         .w_full()
@@ -119,7 +115,62 @@ pub fn foot(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .gap(4.0)
         .children(others)
         .children(first)
+        .children(done(app, look))
+        .children(going(app, look, layer))
+        .children(line(app, more, look, layer))
         .children(ways(app, look, layer))
+}
+
+/// What was put away at the left, what is left of the subscriptions and the signs at the right. Without the bar of the
+/// projects the signs stand beside the ways.
+fn line(app: &App, more: Option<El>, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    let side = |it: &Option<El>| if it.is_some() { SIDE } else { 0.0 };
+    let mut room = super::edge::wide(app) - 2.0 * size::INSET - side(&more);
+    // Such a page leads back to where the user was.
+    if app.board.is_some() {
+        let notice = app.list.notice.as_ref().map(|it| notice(it, app, look));
+        let back = back(look).on_press(App::leave_board);
+        return Some(bar().gap(4.0).child(back).children(notice).children(more));
+    }
+    let signs = app.settings.rail;
+    let strained = if signs { strain::sign(app, look, layer) } else { None };
+    room -= side(&strained);
+    // What is left needs the room first, then the names of the shelves.
+    let signs = signs && app.everything.run.is_none();
+    let kept = if signs && app.updates.on() { SIDE } else { 0.0 };
+    let tells = app.settings.ways.has(Way::Usage);
+    let some = if tells { dock::levels(app, dock::LEVEL, look).len() } else { 0 };
+    let named = room - kept - some as f32 * dock::LEVEL;
+    let (shelves, taken) = dock::shelves(app, named, look);
+    room -= taken;
+    let update = if signs { sign(app, room, look, layer) } else { None };
+    room -= side(&update);
+    let levels = if tells { dock::levels(app, room, look) } else { Vec::new() };
+    let nothing = shelves.is_empty() && levels.is_empty() && more.is_none();
+    if nothing && update.is_none() && strained.is_none() {
+        return None;
+    }
+    let line = bar().children(shelves).child(rune::spacer()).children(levels);
+    Some(line.children(more).children(update).children(strained))
+}
+
+/// How the update of everything goes, which has more to say than the line has room for.
+fn going(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
+    if !app.settings.rail || app.board.is_some() || app.everything.run.is_none() {
+        return None;
+    }
+    let update = sign(app, super::edge::wide(app) - 2.0 * size::INSET, look, layer)?;
+    Some(row().key("going").w_full().justify_end().center_y().child(update))
+}
+
+/// What was done last. Without the bar of the projects it stands beside the ways.
+fn done(app: &App, look: &Look) -> Option<El> {
+    let last = app.list.notice.as_ref().filter(|_| app.settings.rail && app.board.is_none())?;
+    Some(row().key("done").w_full().px(8.0).center_y().child(notice(last, app, look)))
+}
+
+fn bar() -> El {
+    row().key("line").w_full().min_h(SIDE).center_y()
 }
 
 /// Shows the others, or hides them again.
@@ -150,26 +201,12 @@ fn more(count: usize, open: bool, look: &Look) -> El {
         .on_press(|app: &mut App| app.list.tells_all = !app.list.tells_all)
 }
 
+/// Beside the bar of the projects they stand below these, see [`beside`].
 fn ways(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
-    // Such a page leads back to where the user was.
-    if app.board.is_some() {
-        let back = back(look).on_press(App::leave_board);
-        let notice = app.list.notice.as_ref().map(|it| notice(it, app, look));
-        return Some(row().key("ways").w_full().gap(4.0).center_y().child(back).children(notice));
+    if app.board.is_some() || app.settings.rail {
+        return None;
     }
     let strained = strain::sign(app, look, layer);
-    // They stand below the projects then.
-    if app.settings.rail {
-        let notice = app.list.notice.as_ref().map(|it| notice(it, app, look));
-        let room = super::edge::wide(app) - 2.0 * size::INSET - if strained.is_some() { SIDE } else { 0.0 };
-        let update = sign(app, if notice.is_some() { 0.0 } else { room }, look, layer);
-        if notice.is_none() && update.is_none() && strained.is_none() {
-            return None;
-        }
-        let space = notice.is_none().then(rune::spacer);
-        let line = row().key("ways").w_full().center_y().children(notice).children(space);
-        return Some(line.children(update).children(strained));
-    }
     let ways = all(app, look, layer);
     let others = ways.len() + usize::from(strained.is_some());
     let wide = super::edge::wide(app) - 2.0 * size::INSET;

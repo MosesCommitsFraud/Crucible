@@ -62,6 +62,11 @@ impl App {
     }
 }
 
+/// The account that [`warning`] speaks of.
+pub fn warned(app: &App, look: &Look) -> Option<String> {
+    app.ending(look).map(|it| it.account)
+}
+
 pub fn warning(app: &App, look: &Look) -> Option<El> {
     let (t, texts, now) = (&look.theme.t, look.texts, (app.clock)());
     let Ending { account, of, limit, left } = app.ending(look)?;

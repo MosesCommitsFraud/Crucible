@@ -62,7 +62,7 @@ A new message redirects the agent as soon as its current step is done. `Ctrl+Ent
 
 ![Subagents beside the chat, one of them waiting for an approval](../images/subagents.webp)
 
-An agent can hand parts of its work to others, even to another provider. They appear to the right of the chat. When one of them needs an approval, you answer right in the thread above it.
+An agent can hand parts of its work to others, even to another provider. They appear to the right of the chat. Click the title of a running one, in the details or above the composer, to see everything it does. When one of them needs an approval, you answer right in the thread above it.
 
 With **Team**, the agent hands out work by itself. "Frugal", "Balanced" and "Thorough" set how strong the workers' models are. Create your own mixes under Settings › Team templates.
 

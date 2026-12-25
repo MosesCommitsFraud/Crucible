@@ -186,7 +186,7 @@ fn the_page_of_the_issues_opens_from_the_sidebar_and_leads_back() {
     assert!(window.rt.state.board == Some(Board::Issues) && window.shows(texts().loading_issues));
     write(&mut window, "notes");
     assert_eq!(window.rt.state.issue_list.wanted.words, "notes");
-    window.click("/ways/back");
+    window.click("/line/back");
     window.settle();
     assert!(window.rt.state.board.is_none() && window.rt.state.open == before);
 }
@@ -206,7 +206,7 @@ fn an_issue_opens_beside_the_list_with_all_that_belongs_to_it() {
     let harbor = project(&window, "harbor");
     assert_eq!(window.rt.state.pulls.viewing, Some((harbor, 45)));
     assert!(window.rt.state.board == Some(Board::Pulls));
-    window.click("/ways/back");
+    window.click("/line/back");
     window.settle();
     assert!(window.rt.state.board == Some(Board::Issues));
 }

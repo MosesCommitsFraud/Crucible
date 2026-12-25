@@ -179,7 +179,7 @@ fn a_thread_is_out_of_sight_until_its_time_and_comes_back_marked() {
         choose(&mut window, two, &["snooze", "forever"]);
         window.until(|app| snoozed(app, two).is_some());
         window.settle();
-        window.click("/snoozed/heading");
+        window.click("/line/snoozed");
         window.settle();
         assert!(window.shows("∞"));
         choose(&mut window, two, &["wake"]);
@@ -342,7 +342,7 @@ fn settled_threads_are_found_on_a_page_of_their_own() {
         window.until(|app| [one, two].iter().all(|it| app.state.threads[it].state == ThreadState::Settled));
         assert_eq!(window.rt.state.open, Some(three));
         window.settle();
-        window.click("/settled/heading");
+        window.click("/line/settled");
         window.settle();
         window.click("/settled/all");
         window.settle();
@@ -368,7 +368,7 @@ fn settled_threads_are_found_on_a_page_of_their_own() {
         window.settle();
         assert!(window.rt.state.board.is_some() && listed(&window) == [two]);
         window.press(Key::Escape);
-        window.click("/ways/back");
+        window.click("/line/back");
         window.settle();
         assert!(window.rt.state.board.is_none());
         assert_eq!(window.rt.state.problem, None);
@@ -426,7 +426,7 @@ fn open_shelves_and_seen_pull_requests_are_there_after_a_restart() {
     });
     window.settle();
     assert!(!window.rt.state.list.pulls.is_empty() && !window.rt.state.list.settled);
-    window.click("/settled/heading");
+    window.click("/line/settled");
     window.rt.update(|app, _| app.save());
     let mut later = App::new();
     later.remember(folder.path()).unwrap();

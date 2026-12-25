@@ -183,7 +183,7 @@ class Daemon:
             return {name: self.even(value, name) for name, value in sorted(it.items()) if name != "ran_on" and value not in USUAL or isinstance(value, bool) and value}
         if isinstance(it, list):
             return [self.even(value) for value in it]
-        if key in TIMES and it or key == "folder" and it:
+        if key in TIMES and it or key == "folder" and it or key == "resets" and it != 2000000000000:
             return "a time"
         if isinstance(it, str):
             for folder in (self.work, self.data):
@@ -293,6 +293,11 @@ def story(d):
     d.run(command="stop_background", thread=five, id="t9")
     d.send(five, "crash")
     d.send(five, "after it")
+    d.send(five, "halted")
+    d.until(lambda: d.state(five) == "failed", "the limit has stopped it")
+    halted = d.turns[five]
+    time.sleep(max(halted["usage"]["limits"][0]["resets"] / 1000 - time.time() + 0.2, 0))
+    d.turn(five, command="resume", turn=halted["id"], resumes=True)
     d.look(five)
 
     six = thread(6)

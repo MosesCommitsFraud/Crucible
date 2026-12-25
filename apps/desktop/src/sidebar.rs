@@ -8,6 +8,7 @@ use crate::app::App;
 pub use foot::{Way, Ways};
 
 mod card;
+mod dock;
 mod edge;
 pub mod ends;
 pub mod entry;

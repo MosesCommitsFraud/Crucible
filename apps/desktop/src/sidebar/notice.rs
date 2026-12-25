@@ -73,7 +73,7 @@ pub fn notice(notice: &Notice, app: &App, look: &Look) -> El {
         .gap(4.0)
         .flex_wrap()
         .justify_end()
-        .child(words.help(said))
+        .child(row().h(LINE).center_y().child(words.help(said)))
         .children(undo);
     col()
         .key("room")

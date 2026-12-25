@@ -859,3 +859,104 @@ fn only_who_wants_to_be_asked_is() {
     assert!(protocol::begin("a", true).contains("resume_return"));
     assert!(!protocol::begin("a", false).contains("supportedDialogKinds"));
 }
+
+/// What Claude Code 2.1.358 writes about a limit and a subagent in the background.
+struct Refusals(Time);
+
+impl Refusals {
+    const SAID: &str = "You've hit your 5-hour limit · resets 9:20pm (Europe/Berlin)";
+
+    fn status(&self, status: &str) -> Value {
+        let info = json!({ "status": status, "resetsAt": self.0 / 1000, "rateLimitType": "five_hour" });
+        json!({ "type": "rate_limit_event", "rate_limit_info": info })
+    }
+
+    fn halted(task: &str) -> Value {
+        let summary = format!("Agent terminated early due to an API error: {}", Self::SAID);
+        json!({
+            "type": "system", "subtype": "task_notification", "task_id": task, "tool_use_id": "c",
+            "status": "failed", "summary": summary, "failure": { "message": Self::SAID },
+        })
+    }
+
+    fn started(task: &str) -> Value {
+        json!({ "type": "system", "subtype": "task_started", "task_id": task, "tool_use_id": "c" })
+    }
+
+    fn own() -> Value {
+        let content = json!([{ "type": "text", "text": Self::SAID }]);
+        let message = json!({ "id": "s", "model": "<synthetic>", "content": content });
+        json!({ "type": "assistant", "error": "rate_limit", "message": message, "parent_tool_use_id": null })
+    }
+
+    /// Whether these end with a turn that this limit stopped.
+    fn stop(&self, events: &[ProviderEvent]) -> bool {
+        let [.., ProviderEvent::OwnTurn { turn }, ProviderEvent::OwnTurnEnded { turn: ended, how, usage }] =
+            events
+        else {
+            return false;
+        };
+        let limits = &usage.as_ref().unwrap().limits;
+        assert!(turn == ended && limits.len() == 1, "{events:?}");
+        assert!(limits[0].reached && limits[0].resets == Some(self.0), "{limits:?}");
+        assert_eq!(*how, Ended::Failed(Self::SAID.into()));
+        true
+    }
+}
+
+#[test]
+fn subagents_that_a_limit_stops_after_the_turn_stop_the_thread_once() {
+    let limit = Refusals((crucible_agent::now() / 1000 + 3600) * 1000);
+    let mut run = Run::new();
+    run.result(json!({}));
+    run.read(limit.status("rejected"));
+    assert!(limit.stop(&run.read(Refusals::halted("a1")).events));
+    assert_eq!(run.read(Refusals::halted("a2")).events, []);
+    // Claude Code tries it itself for the next one, and is refused.
+    assert_eq!(run.read(Refusals::own()).events, []);
+    assert_eq!(run.result(json!({ "is_error": true })), []);
+
+    // As long as they wait, the end of a turn does not mean that all is done.
+    run.0.send("m2", &"how is it going?".into());
+    run.read(limit.status("allowed"));
+    assert!(limit.stop(&run.result(json!({}))));
+    // Sent on, they no longer wait.
+    run.0.send("m3", &"go on".into());
+    run.read(Refusals::started("a1"));
+    run.read(Refusals::started("a2"));
+    ended(&run.result(json!({})));
+}
+
+#[test]
+fn a_subagent_that_a_limit_stops_during_the_turn_stops_the_thread_at_its_end() {
+    let limit = Refusals((crucible_agent::now() / 1000 + 3600) * 1000);
+    let mut run = Run::new();
+    run.read(limit.status("rejected"));
+    assert_eq!(run.read(Refusals::halted("a1")).events, []);
+    assert!(limit.stop(&run.result(json!({}))));
+
+    // If the limit stops the turn too, that says it all.
+    run.0.send("m2", &"go on".into());
+    run.read(Refusals::halted("a1"));
+    ended(&run.result(json!({ "is_error": true, "result": Refusals::SAID })));
+    assert_eq!(run.read(Refusals::halted("a2")).events, []);
+}
+
+#[test]
+fn only_a_limit_that_still_counts_stops_a_thread_without_a_turn() {
+    let over = Refusals((crucible_agent::now() / 1000 - 60) * 1000);
+    let mut run = Run::new();
+    run.result(json!({}));
+    assert_eq!(run.read(Refusals::halted("a1")).events, []);
+    run.read(over.status("rejected"));
+    assert_eq!(run.read(Refusals::halted("a1")).events, []);
+
+    // Another reason to fail is for Claude to look at.
+    let limit = Refusals((crucible_agent::now() / 1000 + 3600) * 1000);
+    run.read(limit.status("rejected"));
+    let mut other = Refusals::halted("a1");
+    other["failure"]["message"] = "The agent crashed".into();
+    assert_eq!(run.read(other).events, []);
+    // Claude wanted to go on by itself after a command.
+    assert!(limit.stop(&run.read(Refusals::own()).events));
+}

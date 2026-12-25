@@ -93,7 +93,16 @@ impl Note {
     }
 
     /// As the only thing on the pill. The label gives way before what can be done.
-    pub fn face(mut self, look: &Look) -> El {
+    pub fn face(self, look: &Look) -> El {
+        self.on_pill(look, false)
+    }
+
+    /// The same below a list: from edge to edge, with what can be done at the right.
+    pub fn foot(self, look: &Look) -> El {
+        self.on_pill(look, true)
+    }
+
+    fn on_pill(mut self, look: &Look, below: bool) -> El {
         let role = self.role();
         let acts = self.buttons();
         let acts_there = acts.is_some();
@@ -109,7 +118,14 @@ impl Note {
         let full = self.detail.clone().unwrap_or_default();
         let detail = self.words(look).map(|it| it.truncate().max_w(DETAIL).shrink().help(full));
         let (leads, says) = (self.leads, self.said.clone());
-        let what = row().key("what").min_w(0.0).shrink().min_h(size::TARGET).gap(8.0).center_y();
+        let what = row()
+            .key("what")
+            .min_w(0.0)
+            .shrink()
+            .min_h(size::TARGET)
+            .gap(if below { 9.0 } else { 8.0 })
+            .center_y();
+        let acts = acts.map(|it| if below { it.grow(1.0).justify_end() } else { it });
         let face = row()
             .key(self.key)
             .role(role)
@@ -117,7 +133,7 @@ impl Note {
             .shrink()
             .min_h(crate::pill::HIGH)
             .py((crate::pill::HIGH - size::TARGET) / 2.0)
-            .pl(13.0)
+            .pl(if below { 14.0 } else { 13.0 })
             .pr(if acts_there { 4.0 } else { 13.0 })
             .gap(8.0)
             .center_y()
@@ -128,6 +144,7 @@ impl Note {
         // What can be done goes below what is said where both have no room beside each other. Words alone stay on one
         // line: the pill is just as wide as they are, and rounding would be enough to break it.
         let face = if acts_there { face.flex_wrap() } else { face };
+        let face = if below { face.grow(1.0) } else { face };
         match leads {
             Some(leads) => face
                 .role("button")

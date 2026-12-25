@@ -416,3 +416,26 @@ fn the_room_of_a_question_goes_with_it() {
         assert!(room <= crate::pill::HIGH + 8.0, "{name} keeps {room}");
     }
 }
+
+#[test]
+fn all_lines_of_an_open_pill_begin_at_one_edge() {
+    for (wide, scale) in [(1440.0, 1.0), (720.0, 1.0), (900.0, 1.5)] {
+        let mut window = Window::sized((wide, 700.0), |app| *app = scene("harbor-pill-commands"));
+        window.rt.set_system_text_scale(scale);
+        window.settle();
+        let rect = |end: &str| window.rect(end, |it| !it.exiting && it.path.ends_with(end));
+        let pill = rect("/pill-line/pill");
+        let foot = rect("/background/what/sign");
+        let acts = rect("/background/acts");
+        for line in ["b1", "b3"] {
+            let name = rect(&format!("/task-{line}/name"));
+            let took = rect(&format!("/task-{line}/took"));
+            let said = rect("/background/what/said");
+            assert!((name[0] - said[0]).abs() < 1.0, "{name:?} {said:?} at {wide}");
+            assert!(name[0] + name[2] <= took[0], "they lie on each other");
+            assert!(took[0] + took[2] <= pill[0] + pill[2] - 10.0, "it sticks out");
+        }
+        assert!((foot[0] - pill[0] - 14.0).abs() < 1.5, "{foot:?} {pill:?}");
+        assert!(acts[0] + acts[2] <= pill[0] + pill[2]);
+    }
+}

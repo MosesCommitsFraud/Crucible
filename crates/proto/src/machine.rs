@@ -16,6 +16,15 @@ pub const WAKE_PORT: u16 = 9;
 /// Where a VNC server in a guest listens if nothing else is said.
 pub const VNC_PORT: u16 = 5900;
 
+/// What the machine itself keeps of its memory if nothing else is said, in MB.
+pub const KEEPS: u32 = 2048;
+/// How many copies agents may have on a machine if nothing else is said, and how much memory each, in MB.
+pub const AGENT_COPIES: u32 = 3;
+pub const AGENT_MEMORY: u32 = 16 * 1024;
+/// What a virtual machine can have: its memory in MB, and its processors.
+pub const MEMORY: std::ops::RangeInclusive<u32> = 1024..=1024 * 1024;
+pub const CPUS: std::ops::RangeInclusive<u32> = 1..=256;
+
 /// A server as the user described it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Machine {
@@ -33,8 +42,58 @@ pub struct Machine {
     pub screen: Option<ScreenWay>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vms: Vec<MachineVm>,
+    /// Virtual machines that new ones are made from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<Template>,
+    /// The memory in MB that no copy gets, or [`KEEPS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keeps: Option<u32>,
     #[serde(default)]
     pub agents: AgentAccess,
+}
+
+/// A virtual machine with everything installed, which is never started itself while there are copies of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Template {
+    pub id: String,
+    pub name: String,
+    /// What libvirt calls it.
+    pub domain: String,
+    /// The way into each copy. Its address is that of the copy.
+    pub guest: Guest,
+    /// Copies are named after one of these, or after the template and a number.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
+    /// What a copy gets if nothing else is said: memory in MB, and processors.
+    #[serde(default = "copy_memory")]
+    pub memory: u32,
+    #[serde(default = "copy_cpus")]
+    pub cpus: u32,
+}
+
+fn copy_memory() -> u32 {
+    8192
+}
+
+fn copy_cpus() -> u32 {
+    4
+}
+
+/// How a virtual machine came from a template.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyOf {
+    /// The id of the template.
+    pub template: String,
+    /// Names are used again, so this tells two copies apart.
+    pub made: Time,
+    pub memory: u32,
+    pub cpus: u32,
+    /// An agent made it, so agents may also change and delete it.
+    #[serde(default)]
+    pub by_agent: bool,
+    /// It has a name and keys of its own by now.
+    #[serde(default)]
+    pub ready: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,6 +178,8 @@ pub struct MachineVm {
     pub guest: Option<Guest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen: Option<VmScreen>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<CopyOf>,
 }
 
 /// The SSH server inside of a virtual machine, reached through the machine it runs on.
@@ -157,11 +218,19 @@ pub struct AgentAccess {
     pub power: bool,
     /// The pointer and the keys of its screens.
     pub control: bool,
+    /// Copies of templates: to make them, and to change and delete those that agents made.
+    pub copies: bool,
+    /// How many there may be at the same time, or [`AGENT_COPIES`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub most_copies: Option<u32>,
+    /// How much memory each may have in MB, or [`AGENT_MEMORY`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub most_memory: Option<u32>,
 }
 
 impl AgentAccess {
     pub fn any(self) -> bool {
-        self.see || self.run || self.power || self.control
+        self.see || self.run || self.power || self.control || self.copies
     }
 }
 
@@ -184,6 +253,10 @@ pub enum Wrong {
     GuestUser,
     /// Where the password of a screen lies.
     Password,
+    /// The name of a copy.
+    CopyName,
+    /// Memory or processors.
+    Size,
     #[serde(other)]
     Port,
 }
@@ -212,8 +285,21 @@ impl Machine {
         ];
         let twice =
             self.vms.iter().enumerate().any(|(at, it)| self.vms[..at].iter().any(|to| to.id == it.id));
-        let own = own.into_iter().chain([(!twice, Wrong::Id)]).find(|it| !it.0).map(|it| it.1);
-        own.or_else(|| self.vms.iter().find_map(MachineVm::wrong))
+        let known = |at: usize| self.templates[..at].iter().any(|it| it.id == self.templates[at].id);
+        let twice = twice || (0..self.templates.len()).any(known);
+        let sizes = [self.keeps.map(|it| it.max(1024)), self.agents.most_memory];
+        let sizes = sizes.iter().flatten().all(|it| MEMORY.contains(it));
+        let own = own.into_iter().chain([(!twice, Wrong::Id), (sizes, Wrong::Size)]);
+        let own = own.into_iter().find(|it| !it.0).map(|it| it.1);
+        let vms = || self.vms.iter().find_map(MachineVm::wrong);
+        own.or_else(vms).or_else(|| self.templates.iter().find_map(Template::wrong))
+    }
+
+    /// Whether this is a template with copies, which would break if it changed.
+    pub fn is_in_use(&self, domain: &str) -> bool {
+        let template = self.templates.iter().find(|it| it.domain == domain);
+        let of = |vm: &MachineVm| vm.copy.as_ref().map(|it| it.template.clone());
+        template.is_some_and(|it| self.vms.iter().any(|vm| of(vm).as_ref() == Some(&it.id)))
     }
 
     /// As a window may see it.
@@ -242,7 +328,8 @@ impl Machine {
         }
     }
 
-    /// Puts the passwords back that a window left as they were.
+    /// Puts the passwords back that a window left as they were, and copies that it does not know of. They only go when
+    /// they are deleted.
     pub fn unveiled(mut self, before: Option<&Self>) -> Self {
         let known = |password: Option<&Password>| match password {
             Some(it @ (Password::Is(_) | Password::From(_))) => it.clone(),
@@ -258,8 +345,39 @@ impl Machine {
             let old = before.and_then(|it| it.vms.iter().find(|it| it.id == vm.id));
             screen.way.password = known(old.and_then(|it| Some(&it.screen.as_ref()?.way.password)));
         }
+        for old in before.into_iter().flat_map(|it| &it.vms).filter(|it| it.copy.is_some()) {
+            match self.vms.iter_mut().find(|it| it.id == old.id) {
+                Some(vm) => (vm.domain, vm.copy) = (old.domain.clone(), old.copy.clone()),
+                None => self.vms.push(old.clone()),
+            }
+        }
         self
     }
+}
+
+impl Template {
+    fn wrong(&self) -> Option<Wrong> {
+        let vm = MachineVm {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            domain: self.domain.clone(),
+            guest: Some(self.guest.clone()),
+            ..MachineVm::default()
+        };
+        let names = self.names.iter().all(|it| copy_name(it));
+        let size = MEMORY.contains(&self.memory) && CPUS.contains(&self.cpus);
+        let own = || [(names, Wrong::CopyName), (size, Wrong::Size)].into_iter().find(|it| !it.0);
+        vm.wrong().or_else(|| own().map(|it| it.1))
+    }
+}
+
+/// Whether a copy can be called that, in libvirt and as a computer with Windows.
+pub fn copy_name(it: &str) -> bool {
+    let fine = it.bytes().all(|it| it.is_ascii_lowercase() || it.is_ascii_digit() || it == b'-');
+    (1..=15).contains(&it.len())
+        && fine
+        && it.starts_with(|it: char| it.is_ascii_lowercase())
+        && !it.ends_with('-')
 }
 
 impl MachineVm {
@@ -372,6 +490,9 @@ pub struct MachineNow {
 pub enum Doing {
     Starting,
     Stopping,
+    /// A copy of a template is made.
+    Creating,
+    Deleting,
     #[serde(other)]
     Restarting,
 }
@@ -515,6 +636,29 @@ pub enum MachineAct {
         vm: String,
         act: VmPower,
     },
+    /// Makes a copy of a template, starts it and waits until it is ready. What is left out is chosen.
+    Copy {
+        template: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        memory: Option<u32>,
+        #[serde(default)]
+        cpus: Option<u32>,
+    },
+    /// Gives a copy that is off another size.
+    Resize {
+        vm: String,
+        memory: u32,
+        cpus: u32,
+    },
+    /// Deletes a copy with its disk. It stays if there is work in it that was not pushed, or if nobody can look, unless
+    /// `unsaved` says that this may go too.
+    Delete {
+        vm: String,
+        #[serde(default)]
+        unsaved: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -614,6 +758,36 @@ mod tests {
         changed.vms[0].screen = Some(VmScreen { inside: true, way: way(Password::None) });
         assert_eq!(changed.clone().unveiled(Some(&kept)), changed);
         assert_eq!(seen.unveiled(None).screen, Some(way(Password::None)));
+    }
+
+    #[test]
+    fn a_window_that_does_not_know_a_copy_leaves_it() {
+        let copy = CopyOf { template: "bob".into(), made: 5, memory: 8192, cpus: 4, ..CopyOf::default() };
+        let mut kept = machine();
+        let rob =
+            MachineVm { id: "rob".into(), name: "Rob".into(), domain: "rob".into(), ..MachineVm::default() };
+        kept.vms.push(MachineVm { copy: Some(copy), ..rob });
+        assert_eq!(machine().unveiled(Some(&kept)), kept);
+        // It may get another name to show, and nothing else.
+        let mut renamed = kept.clone();
+        renamed.vms[1] =
+            MachineVm { name: "Robert".into(), domain: "win11".into(), copy: None, ..kept.vms[1].clone() };
+        kept.vms[1].name = "Robert".into();
+        assert_eq!(renamed.unveiled(Some(&kept)), kept);
+    }
+
+    #[test]
+    fn a_template_says_how_copies_are() {
+        let json = r#"{"id":"bob","name":"Bob","domain":"bob","guest":{"windows":true}}"#;
+        let bob: Template = serde_json::from_str(json).unwrap();
+        assert_eq!((bob.memory, bob.cpus, bob.wrong()), (8192, 4, None));
+        for name in ["", "Rob", "1rob", "rob-", "a b", "sixteen-letters-"] {
+            let bob = Template { names: vec!["rob".into(), name.into()], ..bob.clone() };
+            assert_eq!(bob.wrong(), Some(Wrong::CopyName), "{name}");
+        }
+        assert_eq!(Template { memory: 512, ..bob.clone() }.wrong(), Some(Wrong::Size));
+        let twice = Machine { templates: vec![bob.clone(), bob], ..machine() };
+        assert_eq!(twice.wrong(), Some(Wrong::Id));
     }
 
     #[test]

@@ -35,3 +35,16 @@ If a project exists on several computers, Crucible can start new threads where t
 ![A server with its load and its virtual machines](../images/machines.webp)
 
 Settings › Machines shows the load and state of your servers. You can wake them with Wake-on-LAN, shut them down and start their virtual machines. Agents have no access to this until you allow it for each machine.
+
+### New VMs from a template
+
+A template is a VM with Windows and everything you need installed. Crucible makes new VMs from it that are ready in about a minute and take little space at first. How to build one is described in [tools/vm-template](../../tools/vm-template).
+
+1. Edit the machine and choose **Add template**. Enter its libvirt domain, the SSH user and names for new VMs.
+2. Choose **New VM from …** below the machine. Leave the name empty to get one from your collection, and set memory and processors.
+3. The menu of a VM changes its size while it is off, and deletes it with its disk.
+
+- A VM only starts if enough memory is free. How much always stays free is set beside the templates.
+- Before deleting, Crucible looks for Git work that was not pushed and asks again if there is any.
+- Crucible only deletes VMs that were made from a template. The template itself stays off while there are any.
+- Agents may create and delete VMs if you allow it, up to a number and size that you set. They only change those that an agent made, and you are asked before one is deleted.

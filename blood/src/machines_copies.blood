@@ -1,0 +1,364 @@
+/// Virtual machines that are made from a template, given another size and deleted again. The machine does the work with a
+/// script, one copy after the other. Then the copy gets a name and keys of its own from inside. As in Rust
+/// (`apps/daemon/src/machines/copies.rs`).
+namespace crucibled.machines
+
+/// The machine may have others to make first. In seconds.
+priv const MAKING: u64 = 180
+/// How long a copy may take to start, get its name and start again.
+priv const SETTLING: u64 = 300
+priv const INSIDE_TAKES: u64 = 20
+priv const LOOKING: u64 = 60
+
+/// The same as `apps/daemon/src/machines/copies.sh`.
+priv const COPIES: str = r#"set -f
+fail() { echo "$2" >&2; exit "$1"; }
+alone() { mkdir -p "$HOME/.cache" && exec 9>"$HOME/.cache/crucible-copies.lock" && flock 9 || fail 1 "no lock for the copies"; }
+is_off() { [ "$(v domstate "$1" 2>/dev/null)" = "shut off" ]; }
+mine() { case "$(v desc "$name" 2>/dev/null)" in "Copy of "*) ;; *) fail 65 "$name was not made from a template";; esac; }
+disks() { v domblklist "$1" --inactive --details | awk '$2 == "disk" {sub(/^ *[^ ]+ +[^ ]+ +[^ ]+ +/, ""); print}'; }
+fits() {
+  total=$(awk '/^MemTotal:/{printf "%d", $2 / 1024}' /proc/meminfo)
+  left=$(awk '/^MemAvailable:/{printf "%d", $2 / 1024}' /proc/meminfo)
+  given=$(v domstats --list-running --balloon | awk -F= '/balloon.current=/{all += $2} END{printf "%d", all / 1024}')
+  [ $((total - given)) -ge "$left" ] || left=$((total - given))
+  left=$((left - keeps)); [ "$left" -ge 0 ] || left=0
+  [ "$left" -ge "$1" ] || fail 61 "$1 MB are needed and $left MB are free"
+}
+shape() {
+  command -v python3 >/dev/null 2>&1 || fail 1 "python3 is missing on the machine"
+  v dumpxml --inactive "$1" | python3 -c '
+import sys, xml.etree.ElementTree as tree
+name, disk, memory, cpus, template = sys.argv[1:]
+root = tree.fromstring(sys.stdin.buffer.read()); devices = root.find("devices"); system = root.find("os")
+for size in ("memory", "currentMemory"):
+    if root.find(size) is not None: root.find(size).text = memory; root.find(size).set("unit", "MiB")
+count = root.find("vcpu"); count.text = cpus; count.attrib.pop("current", None)
+if root.find("vcpus") is not None: root.remove(root.find("vcpus"))
+topology = root.find("cpu/topology")
+if topology is not None:
+    threads = 1 if int(cpus) % 2 else 2
+    topology.attrib.clear()
+    for key, value in (("sockets", 1), ("cores", int(cpus) // threads), ("threads", threads)): topology.set(key, str(value))
+if disk:
+    root.find("name").text = name
+    for gone in ("uuid", "title", "description"):
+        if root.find(gone) is not None: root.remove(root.find(gone))
+    note = tree.Element("description"); note.text = "Copy of " + template; root.insert(1, note)
+    if system.find("nvram") is not None: system.remove(system.find("nvram"))
+    for card in devices.findall("interface"):
+        if card.find("mac") is not None: card.remove(card.find("mac"))
+    for it in devices.findall("disk"):
+        if it.get("device", "disk") != "disk": devices.remove(it); continue
+        for old in it.findall("backingStore"): it.remove(old)
+        source = it.find("source"); source.attrib.clear(); it.set("type", "file"); source.set("file", disk)
+        it.find("driver").set("type", "qcow2")
+sys.stdout.buffer.write(tree.tostring(root))' "$name" "$2" "$memory" "$cpus" "$template"
+}
+undo() {
+  v destroy "$name" >/dev/null 2>&1
+  v undefine "$name" --nvram --tpm >/dev/null 2>&1
+  v vol-delete --pool "$pool" "$name.qcow2" >/dev/null 2>&1
+}
+make() {
+  alone
+  is_off "$template" || fail 62 "$template has to be there and off"
+  v dominfo "$name" >/dev/null 2>&1 && fail 63 "there is a virtual machine $name already"
+  fits "$memory"
+  base=$(disks "$template")
+  [ -n "$base" ] && [ "$(printf '%s\n' "$base" | wc -l)" -eq 1 ] || fail 1 "$template needs exactly one disk"
+  pool=$(v vol-pool "$base") || exit 1
+  pool=$(printf '%s\n' "$pool" | sed '/^$/d')
+  kind=$(v vol-dumpxml "$base" | awk -F"'" '/<format type=/ && !n++ {print $2}')
+  size=$(v vol-info --bytes "$base" | awk '/^Capacity:/{print $2}')
+  v vol-create-as "$pool" "$name.qcow2" "$size" --format qcow2 --backing-vol "$base" --backing-vol-format "${kind:-qcow2}" >/dev/null || exit 1
+  trap undo HUP INT TERM
+  disk=$(v vol-path --pool "$pool" "$name.qcow2" | sed '/^$/d')
+  xml=$(mktemp) || { undo; exit 1; }
+  shape "$template" "$disk" >"$xml" && v define "$xml" >/dev/null && v start "$name" >/dev/null; code=$?
+  rm -f "$xml"
+  [ $code -eq 0 ] || { undo; exit 1; }
+}
+start() { alone; fits "$memory"; v start "$name"; }
+resize() {
+  alone; mine
+  is_off "$name" || fail 64 "$name has to be off"
+  xml=$(mktemp) || exit 1
+  shape "$name" "" >"$xml" && v define "$xml" >/dev/null; code=$?
+  rm -f "$xml"
+  [ $code -eq 0 ] || exit 1
+}
+delete() {
+  alone
+  all=$(v list --all --name) || exit 1
+  printf '%s\n' "$all" | grep -qxF -- "$name" || exit 0
+  mine
+  all=$(disks "$name")
+  v destroy "$name" >/dev/null 2>&1
+  v undefine "$name" --nvram --tpm --snapshots-metadata >/dev/null || exit 1
+  printf '%s\n' "$all" | while IFS= read -r disk; do
+    [ -n "$disk" ] || continue
+    # Only what is made on top of another disk. The one of a template never is.
+    case "$(v vol-dumpxml "$disk" 2>/dev/null)" in *"<backingStore>"*) v vol-delete "$disk" >/dev/null;; esac
+  done
+}
+"#
+
+/// Prints the folders in the home folder of a Windows with work that is not on any server.
+priv const WORK: str = r#"Get-ChildItem $HOME -Directory -Recurse -Depth 3 -Force -Filter .git -ErrorAction SilentlyContinue|%{$r=$_.Parent.FullName
+$n=@(git -C $r status --porcelain 2>$null).Count+@(git -C $r log --branches --not --remotes --oneline -n 9 2>$null).Count
+if($n){"work|$r"}}
+'looked'"#
+
+/// What a copy is to be. What is left out is chosen.
+struct Wanted {
+    template: str,
+    name: Option<str> = Option.None,
+    memory: Option<u32> = Option.None,
+    cpus: Option<u32> = Option.None,
+    by_agent: bool = false,
+}
+
+/// Makes, starts, resizes or deletes a copy of a template, as `what` says.
+fn copies_script(it: Machine, vm: MachineVm, what: str) -> str {
+    let (template, memory, cpus): (str, u32, u32) = ("", 0, 0)
+    if vm.copy is .Some(copy) {
+        if it.template(copy.template) is .Some(found) { template = found.domain.clone() }
+        memory = copy.memory
+        cpus = copy.cpus
+    }
+    let head = "export LC_ALL=C\nv() { ${virsh_of(it)} \"$$@\"; }\nname=${quoted(vm.domain)} template=${quoted(template)} memory=$memory cpus=$cpus keeps=${it.keeps ?? KEEPS}\n"
+    "$head$COPIES$what\n"
+}
+
+/// What a copy does to get a name and keys of its own.
+priv fn rename(name: str) -> str {
+    let script = "Remove-Item \"$$env:ProgramData\\ssh\\ssh_host_*\"\nRename-Computer -NewName ${std.text.upper(name)} -Force -WarningAction SilentlyContinue\n"
+    script.push("if($$?){'$GOING'; shutdown /r /t 1}")
+    script
+}
+
+/// One of the names that nobody has, by chance, or with a number once all are taken.
+priv fn free_name(template: Template, taken: Vec<str>, chance: u64) -> str {
+    let free = template.names.filter { it => !taken.contains(it) }
+    if free.len() > 0 { return free[chance % free.len()].clone() }
+    let from = if template.names.len() > 0 { template.names[chance % template.names.len()].clone() } else { std.text.lower(template.domain) }
+    let base = ""
+    for i in 0..from.len() { if base.len() < 11 && crucibled.has_only(from[i..i + 1], "-") { base.push(from[i..i + 1]) } }
+    while base.len() > 0 && base.byte(base.len() - 1) == '-' { base = base[0..base.len() - 1].clone() }
+    if !is_copy_name(base) { base = "copy" }
+    let number = 2u64
+    while taken.contains("$base-$number") { number += 1 }
+    "$base-$number"
+}
+
+/// The new entry for a copy. `seen` are the names that libvirt has there.
+priv fn entry(machine: Machine, seen: MachineSeen, wanted: Wanted, now: u64, chance: u64) -> MachineVm fails { crucibled.Refusal } {
+    let template = machine.template(wanted.template) ?? fail crucibled.Refusal.because(.NoTemplate)
+    if !template.guest.windows { fail crucibled.conflict("${template.name} has to be a Windows for now") }
+    let (memory, cpus) = (wanted.memory ?? template.memory, wanted.cpus ?? template.cpus)
+    if !is_memory(memory) || !is_cpus(cpus) { fail crucibled.Refusal.because(.BadVmSize) }
+    let most = machine.agents.most_copies ?? AGENT_COPIES
+    if wanted.by_agent && machine.vms.filter({ it => it.copy is .Some(copy) && copy.by_agent }).len() >= most.to_u64() {
+        fail crucibled.conflict("The user lets agents have at most $most virtual machines of their own on ${machine.name}. Delete one of them first.")
+    }
+    let taken = seen.vms.map { it => it.domain.clone() }
+    for it in machine.vms { taken.push(it.domain.clone()) }
+    for it in machine.templates { taken.push(it.domain.clone()) }
+    let name = std.text.lower(std.text.trim(wanted.name ?? ""))
+    if name == "" { name = free_name(template, taken, chance) } else {
+        if !is_copy_name(name) { fail crucibled.Refusal.because(.BadVmName) }
+        if taken.contains(name) { fail crucibled.Refusal.because(.VmNameTaken) }
+    }
+    let id = name.clone()
+    while machine.vms.any({ it => it.id == id }) { id.push("-2") }
+    let guest = Guest { address: .None, ..template.guest.clone() }
+    let copy = CopyOf { template: template.id.clone(), made: now, memory, cpus, by_agent: wanted.by_agent }
+    MachineVm { id, name: "${std.text.upper(name[0..1])}${name[1..name.len()]}", domain: name, guest: .Some(guest), copy: .Some(copy) }
+}
+
+/// Lets the machine do one of the things in the script.
+fn order(common: crucibled.common.Common, machine: Machine, vm: MachineVm, what: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = run(common, way_to(machine, 10), "sh -s", copies_script(machine, vm, what), MAKING, LOOK_SIZE)?
+    let .Some(code) = said.code else { fail crucibled.Refusal.because(.NoAnswer) }
+    if code == 0 { return }
+    let complaint = trouble(said.complaint())
+    let reason: crucibled.Reason = match code {
+        61 => .MachineFull,
+        62 => .NoTemplate,
+        63 => .VmNameTaken,
+        64 => .VmNotOff,
+        65 => .NoCopy,
+        _ => fail crucibled.conflict(complaint),
+    }
+    let crucibled.Refusal { kind, reason, .. } = crucibled.Refusal.because(reason)
+    fail crucibled.Refusal { kind, message: complaint, reason }
+}
+
+priv fn address_now(common: crucibled.common.Common, machine: Machine, vm: MachineVm) -> Option<str> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let said = tell(common, machine, address_line(machine, vm), SCREEN) catch { crucibled.Refusal { .. } => return .None }
+    address(said)
+}
+
+/// Whether a copy that is not known by its own key yet says `answer` to a script.
+priv fn answers_inside(common: crucibled.common.Common, machine: Machine, vm: MachineVm, script: str, answer: str) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let .Some(way) = way_inside_new(machine, vm, address_now(common, machine, vm), 5) else { return false }
+    let said = run(common, way, powershell(script), "", INSIDE_TAKES, LOOK_SIZE) catch { crucibled.Refusal { .. } => return false }
+    std.text.contains(said.text(), answer)
+}
+
+/// Gives a new copy its name and keys. Until then it has those of the template.
+priv fn settle(common: crucibled.common.Common, machine: Machine, vm: MachineVm) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let end = moment() + SETTLING * 1000
+    let steps = [(rename(vm.domain), GOING.clone()), ("\"name|$$env:COMPUTERNAME|\"", "name|${std.text.upper(vm.domain)}|")]
+    for (script, answer) in steps {
+        while !answers_inside(common, machine, vm, script, answer) {
+            if moment() > end || common.is_over() { fail crucibled.Refusal.because(.CopyUnfinished) }
+            std.time.sleep(std.time.millis(2000))
+        }
+    }
+}
+
+/// The folders in a copy with work that was not pushed. Nothing if nobody can look.
+priv fn work_in(common: crucibled.common.Common, machine: Machine, vm: MachineVm) -> Option<Vec<str>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let .Some(way) = way_inside(machine, vm, address_now(common, machine, vm), 5) else { return .None }
+    let said = run(common, way, powershell(WORK), "", LOOKING, LOOK_SIZE) catch { crucibled.Refusal { .. } => return .None }
+    let (folders, looked): (Vec<str>, bool) = ([], false)
+    for it in std.text.lines(said.text()) {
+        let it = std.text.trim(it)
+        if it == "looked" { looked = true }
+        if std.text.starts_with(it, "work|") { folders.push(it[5..it.len()].clone()) }
+    }
+    if looked { .Some(folders) } else { .None }
+}
+
+priv fn Machines.enter(mut m: Machines, id: str, vm: MachineVm) -> Option<crucibled.Refusal> {
+    let .Some(at) = m.all.find_index { it => it.id == id } else { return .Some(crucibled.Refusal.because(.NoMachine)) }
+    m.all[at].vms.push(vm.clone())
+    .None
+}
+
+/// Changes the entry of a copy, or takes it away.
+priv fn Machines.change_copy(mut m: Machines, id: str, vm: str, new: Option<CopyOf>) -> Option<crucibled.Refusal> {
+    let .Some(at) = m.all.find_index { it => it.id == id } else { return .Some(crucibled.Refusal.because(.NoMachine)) }
+    if new is .None {
+        m.all[at].vms.retain { it => it.id != vm }
+        return .None
+    }
+    let .Some(of) = m.all[at].vms.find_index { it => it.id == vm } else { return .Some(crucibled.Refusal.because(.NoMachine)) }
+    m.all[at].vms[of].copy = new.clone()
+    .None
+}
+
+/// Makes a copy of a template and waits until it is ready.
+fn make_copy(common: crucibled.common.Common, id: str, wanted: Wanted) -> MachineVm needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    // Somebody else may take the name that was chosen meanwhile. The next look knows it.
+    for _ in 0..2u64 {
+        return make_once(common, id, wanted) catch {
+            crucibled.Refusal { kind, message, reason } => {
+                if reason != Option.Some("vm_name_taken") || wanted.name is .Some(_) { fail crucibled.Refusal { kind, message, reason } }
+                continue
+            },
+        }
+    }
+    make_once(common, id, wanted)?
+}
+
+priv fn make_once(common: crucibled.common.Common, id: str, wanted: Wanted) -> MachineVm needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let seen = look(common, get(common, id)?)
+    if seen.answers != .Yes { fail crucibled.conflict(seen.why ?? "") }
+    let (now, chance) = (crucibled.engine.now(), std.sys.Clock.now() / 100)
+    let made: Option<MachineVm> = .None
+    change(common) { mut it =>
+        let .Some(machine) = it.get(id) else { return .Some(crucibled.Refusal.because(.NoMachine)) }
+        let vm = entry(machine, seen, wanted, now, chance) catch { crucibled.Refusal { kind, message, reason } => return .Some(crucibled.Refusal { kind, message, reason }) }
+        made = .Some(vm.clone())
+        it.enter(id, vm)
+    }?
+    let vm = made ?? fail crucibled.Refusal.because(.NoMachine)
+    let machine = get(common, id)?
+    begin(common, id, .Some(vm.id.clone()), .Creating)
+    order(common, machine, vm, "make") catch {
+        crucibled.Refusal { kind, message, reason } => {
+            give_up(common, id, .Some(vm.id.clone()))
+            change(common) { mut it => it.change_copy(id, vm.id, .None) }?
+            fail crucibled.Refusal { kind, message, reason }
+        },
+    }
+    settle(common, machine, vm) catch {
+        crucibled.Refusal { kind, message, reason } => {
+            give_up(common, id, .Some(vm.id.clone()))
+            fail crucibled.Refusal { kind, message, reason }
+        },
+    }
+    give_up(common, id, .Some(vm.id.clone()))
+    if vm.copy is .Some(copy) { change(common) { mut it => it.change_copy(id, vm.id, .Some(CopyOf { ready: true, ..copy.clone() })) }? }
+    let _ = look(common, get(common, id)?)
+    vm
+}
+
+/// A virtual machine that came from a template, and how.
+priv fn copied(machine: Machine, vm: str) -> (MachineVm, CopyOf) fails { crucibled.Refusal } {
+    let vm = machine.vm(vm) ?? fail crucibled.Refusal.because(.NoMachine)
+    let copy = vm.copy.clone() ?? fail crucibled.Refusal.because(.NoCopy)
+    (vm, copy)
+}
+
+fn resize_copy(common: crucibled.common.Common, id: str, vm: str, memory: u32, cpus: u32) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let machine = get(common, id)?
+    let (vm, copy) = copied(machine, vm)?
+    if !is_memory(memory) || !is_cpus(cpus) { fail crucibled.Refusal.because(.BadVmSize) }
+    let new = CopyOf { memory, cpus, ..copy }
+    order(common, machine, MachineVm { copy: .Some(new.clone()), ..vm.clone() }, "resize")?
+    change(common) { mut it => it.change_copy(id, vm.id, .Some(new.clone())) }?
+}
+
+fn delete_copy(common: crucibled.common.Common, id: str, vm: str, unsaved: bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let machine = get(common, id)?
+    let (vm, copy) = copied(machine, vm)?
+    if !unsaved && copy.ready {
+        let left = work_in(common, machine, vm) ?? fail crucibled.Refusal.because(.WorkUnseen)
+        if left.len() > 0 {
+            let crucibled.Refusal { kind, message, reason } = crucibled.Refusal.because(.WorkLeft)
+            fail crucibled.Refusal { kind, message: "$message:\n${std.text.join(left, "\n")}", reason }
+        }
+    }
+    begin(common, id, .Some(vm.id.clone()), .Deleting)
+    order(common, machine, vm, "delete") catch {
+        crucibled.Refusal { kind, message, reason } => {
+            give_up(common, id, .Some(vm.id.clone()))
+            fail crucibled.Refusal { kind, message, reason }
+        },
+    }
+    give_up(common, id, .Some(vm.id.clone()))
+    change(common) { mut it => it.change_copy(id, vm.id, .None) }?
+    let _ = look(common, get(common, id)?)
+}
+
+priv fn bob(names: Vec<str>) -> Template { Template { id: "bob", name: "Bob", domain: "bob", guest: Guest { windows: true }, names: names.clone() } }
+
+test "a copy gets a name that nobody has" {
+    let all = bob(["rob", "robin"])
+    assert free_name(all, ["bob"], 3) == "robin" && free_name(all, ["robin"], 3) == "rob"
+    assert free_name(all, ["robin", "rob"], 0) == "rob-2" && free_name(all, ["robin", "rob", "rob-2"], 0) == "rob-3"
+    assert free_name(Template { domain: "Win_11 with a long name", ..bob([]) }, [], 7) == "win11withal-2"
+    assert free_name(Template { domain: "11", ..bob([]) }, [], 7) == "copy-2"
+}
+
+priv fn refused_as(machine: Machine, wanted: Wanted) -> str {
+    let seen = MachineSeen { vms: [VmSeen { domain: "robin" }] }
+    try { entry(machine, seen, wanted, 5, 0)?.id } catch { crucibled.Refusal { reason, message, .. } => reason ?? message }
+}
+
+test "a copy is like its template unless something else is said" {
+    let machine = Machine { templates: [bob(["robin", "rob"])], agents: AgentAccess { copies: true, most_copies: .Some(1) }, ..atlas() }
+    assert refused_as(machine, Wanted { template: "bob", name: .Some(" ") }) == "rob"
+    assert refused_as(machine, Wanted { template: "bob", name: .Some("Robin") }) == "vm_name_taken"
+    assert refused_as(machine, Wanted { template: "bob", name: .Some("a b") }) == "bad_vm_name"
+    assert refused_as(machine, Wanted { template: "bob", memory: .Some(5) }) == "bad_vm_size"
+    assert refused_as(machine, Wanted { template: "eve" }) == "no_template"
+    let copy = CopyOf { template: "bob", made: 5, memory: 8192, cpus: 4, by_agent: true }
+    machine.vms = [MachineVm { id: "a", name: "A", domain: "a", copy: .Some(copy) }]
+    assert std.text.contains(refused_as(machine, Wanted { template: "bob", by_agent: true }), "at most 1")
+    assert machine.is_in_use("bob") && !machine.is_in_use("a")
+}

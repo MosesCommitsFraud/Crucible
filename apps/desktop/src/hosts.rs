@@ -15,6 +15,7 @@ use crate::others::Reach;
 use crate::settings::Page;
 
 mod aside;
+mod copies;
 mod draft;
 mod editor;
 mod overview;
@@ -22,6 +23,7 @@ mod page;
 mod used;
 
 pub use aside::{changing, popover};
+pub use copies::Making;
 pub use draft::{At, Draft, Field, Inside, ScreenAt, Tested, VmDraft, VmField};
 pub use page::{dialogs, page};
 
@@ -52,6 +54,10 @@ pub struct Hosts {
     pub editing: Option<Draft>,
     /// What waits for a yes, and on which machine.
     pub asking: Option<(Home, String, MachineAct)>,
+    /// The folders with work that was not pushed, in the copy that is asked about.
+    left: Vec<String>,
+    /// A copy that is about to be made or gets another size.
+    pub making: Option<Making>,
     /// The machine that is to be forgotten, before the user says yes.
     pub removing: Option<(Home, String)>,
     menus: HashMap<String, MenuState>,
@@ -164,6 +170,7 @@ impl App {
                     self.hosts.known.entry(home).or_default();
                 }
                 Asked::Save | Asked::Test => self.tested(Tested::Failed(failure)),
+                Asked::Act(place) if self.copy_stays(&home, &place, &failure) => {}
                 Asked::Act(_) | Asked::Remove => self.problem = Some(failure),
             },
         }
@@ -172,7 +179,11 @@ impl App {
     pub fn act_on_host(&mut self, home: Home, id: &str, act: MachineAct) {
         let Some(link) = &self.link else { return };
         let place = match &act {
-            MachineAct::Vm { vm, .. } => place(id, Some(vm)),
+            MachineAct::Vm { vm, .. } | MachineAct::Resize { vm, .. } | MachineAct::Delete { vm, .. } => {
+                place(id, Some(vm))
+            }
+            // It takes a while and keeps nobody from anything else. No virtual machine has this id.
+            MachineAct::Copy { .. } => place(id, Some("+")),
             _ => place(id, None),
         };
         link.hosts(
@@ -184,6 +195,7 @@ impl App {
     }
 
     fn act_as_asked(&mut self) {
+        self.hosts.left.clear();
         if let Some((home, id, act)) = self.hosts.asking.take() {
             self.act_on_host(home, &id, act);
         }

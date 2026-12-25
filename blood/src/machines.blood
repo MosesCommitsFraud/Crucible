@@ -238,7 +238,10 @@ pub fn look(common: crucibled.common.Common, machine: Machine) -> MachineSeen ne
 
 priv fn Machines.saw(mut m: Machines, machine: Machine, seen: MachineSeen, ports: Ports, began: u64, now: u64) {
     // It may have been changed or removed meanwhile.
-    if !m.all.contains(machine) { return }
+    if !m.all.contains(machine) {
+        if m.known.contains(machine.id) { m.change(machine.id) { mut known => known.looking = false } }
+        return
+    }
     m.change(machine.id) { mut known =>
         known.looking = false
         known.looked = .Some(now)
@@ -292,13 +295,14 @@ pub fn act(common: crucibled.common.Common, id: str, act: MachineAct) needs { cr
         },
         .Vm { vm, act } => {
             let .Some(vm) = machine.vm(vm) else { fail crucibled.Refusal.because(.NoMachine) }
+            if (act == VmPower.Start || act == VmPower.Reboot) && machine.is_in_use(vm.domain) { fail crucibled.Refusal.because(.TemplateInUse) }
             match act {
                 .Start => begin(common, id, .Some(vm.id.clone()), .Starting),
                 // Without a way in, nobody can say when it is back.
                 .Reboot => if vm.guest is .Some(_) { begin(common, id, .Some(vm.id.clone()), .Restarting) },
                 .ShutDown | .PowerOff => begin(common, id, .Some(vm.id.clone()), .Stopping),
             }
-            let _ = tell(common, machine, act_line(machine, vm, act), ACT) catch {
+            turn(common, machine, vm, act) catch {
                 crucibled.Refusal { kind, message, reason } => {
                     give_up(common, id, .Some(vm.id.clone()))
                     fail crucibled.Refusal { kind, message, reason }
@@ -306,7 +310,16 @@ pub fn act(common: crucibled.common.Common, id: str, act: MachineAct) needs { cr
             }
             let _ = look(common, machine)
         },
+        .Copy { template, name, memory, cpus } => { let _ = make_copy(common, id, Wanted { template: template.clone(), name: name.clone(), memory, cpus })? },
+        .Resize { vm, memory, cpus } => resize_copy(common, id, vm, memory, cpus)?,
+        .Delete { vm, unsaved } => delete_copy(common, id, vm, unsaved ?? false)?,
     }
+}
+
+priv fn turn(common: crucibled.common.Common, machine: Machine, vm: MachineVm, act: VmPower) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    // A copy only starts if there is room for it.
+    if act == VmPower.Start && vm.copy is .Some(_) { return order(common, machine, vm, "start")? }
+    let _ = tell(common, machine, act_line(machine, vm, act), ACT)?
 }
 
 /// Waits until the machine answers.
@@ -425,7 +438,9 @@ priv fn look_into(common: crucibled.common.Common, machine: Machine, mut vms: Ve
     for at in 0..machine.vms.len() {
         if at >= vms.len() || vms[at].runs != .Running { continue }
         let .Some(guest) = machine.vms[at].guest.clone() else { continue }
-        let .Some(way) = way_inside(machine, guest, vms[at].address, 5) else { continue }
+        // Until then it has the key of its template.
+        if machine.vms[at].copy is .Some(it) && !it.ready { continue }
+        let .Some(way) = way_inside(machine, machine.vms[at], vms[at].address, 5) else { continue }
         let known = ports.of(.Some(machine.vms[at].id.clone()))
         calls.push(if guest.windows { Call { way, line: look_inside_windows() } } else { Call { way, line: "sh -s", input: crucibled.bytes_of(look_inside(known)) } })
         whose.push(at)

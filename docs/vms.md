@@ -1,6 +1,7 @@
 # Plan: virtual machines of any size, on demand
 
-Status: the scripts of the first template are in [tools/vm-template](../tools/vm-template). Nothing of it is in Crucible yet. What Crucible can do with machines and VMs today is in
+Status: the scripts of the first template are in [tools/vm-template](../tools/vm-template). Steps 1 and 2 are in Crucible, except for updates and
+the graphics card. What Crucible can do with machines and VMs today is in
 [Other computers](guide/other-computers.md) and in sections 7.8 and 7.9 of the [plan](plan.md).
 
 ## Goal
@@ -134,8 +135,8 @@ Today they hold the ways to it (SSH, Wake-on-LAN, screen, libvirt), the VMs ente
 
 - Templates, copies, sizes and updates in the daemon and in the settings of the machine. Deleting asks, and names work that was not
   pushed.
-- Agents get tools to create, resize and delete copies, each with its own permission, off by default, and within the limits.
-  They may delete only what they created.
+- Agents get tools to create, resize and delete copies, with one permission that is off by default, and within the limits.
+  They may change and delete only what an agent created.
 - Every copy gets its own name and SSH host key, and needs its own Windows license.
 
 **Done when:** an agent creates three Windows VMs, builds in all of them at the same time and removes them again.

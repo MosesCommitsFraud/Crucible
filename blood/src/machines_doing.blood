@@ -4,6 +4,7 @@ namespace crucibled.machines
 /// It is not shown for longer, however it went.
 priv const MACHINE_TAKES: u64 = 300_000
 priv const VM_TAKES: u64 = 120_000
+priv const COPY_TAKES: u64 = 600_000
 
 /// With `down`, a guest that starts again has stopped answering.
 @derive(Copy)
@@ -11,7 +12,9 @@ struct Begun { what: Doing, at: u64, until: u64, down: bool = false }
 
 fn Begun.machine(what: Doing, at: u64) -> Begun { Begun { what, at, until: at + MACHINE_TAKES } }
 
-fn Begun.vm(what: Doing, at: u64) -> Begun { Begun { what, at, until: at + VM_TAKES } }
+fn Begun.vm(what: Doing, at: u64) -> Begun {
+    Begun { what, at, until: at + if what == Doing.Creating || what == Doing.Deleting { COPY_TAKES } else { VM_TAKES } }
+}
 
 fn Begun.is_over(b: Begun, now: u64) -> bool { now >= b.until }
 
@@ -25,6 +28,7 @@ fn Begun.goes_on(b: Begun, seen: MachineSeen, looked: u64) -> bool {
         .Stopping => seen.answers != .No,
         // It answers, but has run for longer than that: it has not gone down yet.
         .Restarting => seen.answers != .Yes || !(seen.host is .Some(host) && host.up * 1000 < looked - b.at),
+        .Creating | .Deleting => false,
     }
 }
 
@@ -39,6 +43,8 @@ fn Begun.vm_goes_on(mut b: Begun, vm: MachineVm, seen: MachineSeen, looked: u64)
     }
     let up = runs == .Running && (vm.guest is .None || let_in == Option.Some(true))
     match b.what {
+        // Who does it says when it is done.
+        .Creating | .Deleting => true,
         .Starting => !up,
         .Stopping => runs != .Off && runs != .Crashed,
         .Restarting => {

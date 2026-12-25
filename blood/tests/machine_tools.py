@@ -20,7 +20,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 base = {"__name__": "together", "__file__": os.path.join(HERE, "together.py")}
 exec(compile(open(base["__file__"], encoding="utf-8").read(), "together.py", "exec"), base)
 P, number, agent = base["P"], base["number"], base["agent"]
-EVERYTHING = {"see": True, "run": True, "power": True, "control": True}
+EVERYTHING = {"see": True, "run": True, "power": True, "control": True, "copies": True}
+BOB = {"id": "bob", "name": "Bob", "domain": "bob", "guest": {"windows": True, "user": "bob"}, "names": ["rob"], "memory": 4096, "cpus": 2}
 VMS = [
     {"id": "win", "name": "Windows 11", "domain": "win11", "guest": {"windows": True, "user": "anna"}},
     {"id": "build", "name": "Builder", "domain": "builder", "guest": {"address": "10.0.0.7", "user": "me"}, "screen": {"inside": True, "port": 5912}},
@@ -116,6 +117,7 @@ class Daemon(base["Daemon"]):
     def even(self, it, key=""):
         it = super().even(it, key)
         if isinstance(it, str):
+            it = re.sub(r"(HostKeyAlias=crucible-\w+-\w+-)\d+", r"\1then", it)
             # The daemon in Rust says it in the language of Windows.
             it = re.sub(r"ssh: [^.\n]*\. \(os error", "ssh: … (os error", re.sub(r"(machine-\w+-)\d+\.png", r"\1now.png", it))
         return it
@@ -170,6 +172,7 @@ def whole(d):
     commands(d)
     files(d)
     turns(d)
+    copies(d)
     pictures(d)
     here(d)
     notes(d)
@@ -231,6 +234,28 @@ def turns(d):
     d.tool("machine_wake", machine="atlas")
     d.ask("remove_machine", machine="bare")
     d.notes("one is gone")
+
+
+def copies(d):
+    d.tool("machine_vm_create", machine="atlas")
+    d.save(agents={**EVERYTHING, "most_copies": 1, "most_memory": 8192}, templates=[BOB])
+    d.tool("machine_list")
+    for more in ({"template": "eve"}, {"memory": 9000}, {"memory": "8"}, {"memory": -1}, {"memory": 5000000000}, {"cpus": 0}, {"name": "a b"}, {"name": 5}, {"unsaved": 1}):
+        d.tool("machine_vm_create", machine="atlas", **more)
+    d.tool("machine_vm_create", machine="atlas", template="BOB", memory=2048)
+    d.tool("machine_vm_create", machine="atlas", name="more")
+    d.tool("machine_list")
+    d.tool("machine_vm_power", machine="atlas", vm="rob", act="power_off")
+    for more in ({"vm": "win", "memory": 2048}, {"vm": "rob", "memory": 9000}, {"vm": "rob", "cpus": 3}, {}):
+        d.tool("machine_vm_resize", machine="atlas", **more)
+    d.tool("machine_vm_delete", machine="atlas", vm="win")
+    d.after("no", d.no(d.one, "machine_vm_delete", machine="atlas", vm="rob"))
+    d.plays(work="work|C:\\a\r\nlooked\r\n")
+    d.after("work", d.yes(d.one, "machine_vm_delete", machine="atlas", vm="rob"))
+    d.after("yes", d.yes(d.one, "machine_vm_delete", machine="atlas", vm="Rob", unsaved=True))
+    d.plays()
+    d.tool("machine_list")
+    d.save(agents=EVERYTHING)
 
 
 def pictures(d):

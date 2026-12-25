@@ -213,6 +213,12 @@ def work(line, read):
     windows = line.startswith("powershell")
     script = base64.b64decode(line.rsplit(" ", 1)[1]).decode("utf-16-le") if windows else line
     note({"script": script})
+    if "Rename-Computer" in script:
+        say("crucible-going\r\n")
+    if "COMPUTERNAME" in script:
+        say("name|%s|\r\n" % plays().get("named", "ROB"))
+    if script.endswith("'looked'"):
+        say(plays().get("work", "looked\r\n"))
     name = next((it for it in FILES if it in script), None)
     if "ReadAllBytes" in script or script.startswith("cat -- "):
         if name is None:
@@ -244,6 +250,8 @@ def ssh(arguments):
         if state[0]:
             time.sleep(state[0])
         say(state[1], state[2], state[3])
+    if "crucible-copies.lock" in read.decode():
+        say("", *plays().get(read.decode().split()[-1], [0, ""]))
     if "crucible-going" in read.decode():
         say("crucible-going\n", 255, "Connection to atlas closed by remote host.\n")
     if read.startswith(b"export LC_ALL=C\necho"):
@@ -251,7 +259,7 @@ def ssh(arguments):
     if "screenshot" in line:
         say(*{"plain": (b"P6\n# from QEMU\n4 2\n255\n" + bytes(range(24)),), "builder": (b"P6 4 2 255 cut",)}.get(next((it for it in ("plain", "builder", "gone") if it in line), ""), ("", 1, "error: Domain is off\n")))
     if "awk" in line and "ipv4" in line:
-        say({"plain": "192.168.122.7\n"}.get(next((it for it in ("plain", "stuck") if it in line), ""), "192.168.122.5\n" if "win11" in line else ""))
+        say({"plain": "192.168.122.7\n", "rob": "192.168.122.9\n"}.get(next((it for it in ("plain", "stuck", "rob") if it in line), ""), "192.168.122.5\n" if "win11" in line else ""))
     work(line, read.decode())
     if target.startswith("me@"):
         say(LINUX)

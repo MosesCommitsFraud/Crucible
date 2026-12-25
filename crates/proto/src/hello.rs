@@ -14,6 +14,8 @@ pub const OLDEST: u32 = 1;
 
 /// Takes part in terminals.
 pub const TERMINALS: &str = "terminals";
+/// Wants to know when the accounts have changed.
+pub const ACCOUNTS: &str = "accounts";
 
 /// The first message in each direction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,7 +60,7 @@ impl Hello {
             oldest: OLDEST,
             program: program.into(),
             version: version.into(),
-            capabilities: BTreeSet::from([TERMINALS.into()]),
+            capabilities: BTreeSet::from([TERMINALS.into(), ACCOUNTS.into()]),
             max_payload: MAX_PAYLOAD,
             built: None,
         }

@@ -96,6 +96,7 @@ impl Note {
     pub fn face(mut self, look: &Look) -> El {
         let role = self.role();
         let acts = self.buttons();
+        let acts_there = acts.is_some();
         let said = self.title(look);
         // What it is about loses its end first.
         let alone = self.detail.is_none() && self.about.is_none();
@@ -114,18 +115,19 @@ impl Note {
             .role(role)
             .min_w(0.0)
             .shrink()
-            // What can be done goes below what is said where both have no room beside each other.
-            .flex_wrap()
             .min_h(crate::pill::HIGH)
             .py((crate::pill::HIGH - size::TARGET) / 2.0)
             .pl(13.0)
-            .pr(if acts.is_some() { 4.0 } else { 13.0 })
+            .pr(if acts_there { 4.0 } else { 13.0 })
             .gap(8.0)
             .center_y()
             .child(what.child(self.sign.key("sign")).child(said))
             .children(detail)
             .children(self.about.map(|it| it.min_w(0.0).shrink()))
             .children(acts);
+        // What can be done goes below what is said where both have no room beside each other. Words alone stay on one
+        // line: the pill is just as wide as they are, and rounding would be enough to break it.
+        let face = if acts_there { face.flex_wrap() } else { face };
         match leads {
             Some(leads) => face
                 .role("button")

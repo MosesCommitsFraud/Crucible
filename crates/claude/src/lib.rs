@@ -108,6 +108,10 @@ impl Provider for Claude {
         self.account.lock().clone()
     }
 
+    fn recall(&self, models: Vec<Model>) {
+        self.account.recall(models);
+    }
+
     fn set_up(&self, setup: Setup) {
         self.program.set_up(setup);
     }

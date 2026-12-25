@@ -345,3 +345,44 @@ fn it_grows_and_shrinks_in_its_place() {
         assert!(moved > 5, "it was there at once");
     }
 }
+
+#[test]
+fn how_long_it_works_stands_beside_what_it_does() {
+    let mut window = Window::new(|app| {
+        *app = scene("harbor-working");
+        app.pill_open = false;
+    });
+    // The pill is just as wide as its words, and at some sizes rounding makes them a little wider.
+    for step in 0..=50_u8 {
+        let scale = 1.0 + f32::from(step) * 0.025;
+        window.rt.set_system_text_scale(scale);
+        window.settle();
+        let high = window.rect("the face", |it| !it.exiting && it.path.ends_with("/face/working"))[3];
+        assert!(high <= crate::pill::HIGH + 0.5, "{high} at {scale}");
+    }
+}
+
+#[test]
+fn a_closed_pill_of_several_lines_covers_nothing() {
+    let mut window = Window::sized((780.0, 600.0), |app| {
+        *app = scene("harbor-background");
+        app.pill_open = false;
+    });
+    let high = |window: &Window, end: &str| window.rect(end, |it| !it.exiting && it.path.ends_with(end))[3];
+    let name = |window: &mut Window, title: String| {
+        window.rt.update(move |app, _| {
+            let open = app.open.unwrap();
+            app.state.threads.get_mut(&open).unwrap().background[0].title = title.clone();
+        });
+        window.settle();
+    };
+    name(&mut window, "cargo test ".repeat(30));
+    let pill = high(&window, "/pill-line/pill");
+    assert!(pill > crate::pill::HIGH * 1.5, "it has one line only");
+    assert!((high(&window, "/pill-room") - pill - 8.0).abs() < 1.0);
+    // With less to say it gives the room back.
+    name(&mut window, "ls".into());
+    let pill = high(&window, "/pill-line/pill");
+    assert!(pill <= crate::pill::HIGH + 2.5, "{pill}");
+    assert!((high(&window, "/pill-room") - pill - 8.0).abs() < 1.0);
+}

@@ -111,6 +111,9 @@ pub fn tell(mut out: std.bytes.Bytes, it: crucibled.store.Numbered) {
 /// All terminals there are, as `list` says them.
 pub fn terminals(mut out: std.bytes.Bytes, list: str) { control(mut out, "{\"message\":\"terminals\",\"terminals\":$list}") }
 
+/// More is known about the agents than when somebody asked last.
+pub fn accounts_changed(mut out: std.bytes.Bytes) { control(mut out, "{\"message\":\"accounts_changed\"}") }
+
 /// One that is written already.
 priv fn control(mut out: std.bytes.Bytes, text: str) {
     out.push_u32_le(text.len().to_u32())

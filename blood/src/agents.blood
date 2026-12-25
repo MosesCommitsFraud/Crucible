@@ -161,6 +161,8 @@ pub struct Agents {
     /// Until when nobody is looked at, so that a window that opens has its answers first.
     priv quiet: u64,
     priv begun: u64,
+    /// Something is known about one of them that nobody was told yet.
+    priv news: bool,
 }
 
 /// Finds the programs, but starts none yet. `folder` is the daemon's.
@@ -169,7 +171,7 @@ pub fn Agents.new(folder: str, log: str) -> Agents needs { std.sys.Env, std.sys.
     let accounts = Accounts.open(folder, log, places)
     Agents {
         sessions: [], leaving: [], parting: [], asking: [], local: crucibled.speech.Local { models: [] }, later: [], hurries: false, accounts, registry: .None, places,
-        ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [], credits: [], due: [], looks: false, begun: crucibled.engine.now(), quiet: crucibled.engine.now() + ALONE,
+        ids: crucibled.model.Ids.new(), probes: [], held: [], unread: [], credits: [], due: [], looks: false, begun: crucibled.engine.now(), quiet: crucibled.engine.now() + ALONE, news: false,
     }
 }
 
@@ -268,7 +270,7 @@ fn Agents.look_at(mut a: Agents, at: u64, stage: u64, mut port: crucibled.win.Po
     if it.program is .None {
         let none = undetected(it.kind)
         none.models = known.models.clone()
-        a.accounts.all[at].found = none
+        a.know(at, none)
         return
     }
     let found = known.clone()
@@ -285,6 +287,21 @@ fn Agents.look_at(mut a: Agents, at: u64, stage: u64, mut port: crucibled.win.Po
     a.go_ask(id, stage, move found, mut port, now)
 }
 
+/// Keeps what was found out about one of them. What is left of its limits is no news, since whoever shows that asks.
+priv fn Agents.know(mut a: Agents, at: u64, move found: crucibled.speech.Found) {
+    let before = a.accounts.all[at].found
+    if before.version != found.version || before.problem != found.problem || before.plan != found.plan || before.email != found.email || before.models != found.models { a.news = true }
+    a.accounts.all[at].found = found
+}
+
+/// Whether more is known about them than when this was asked last. Their models are kept for the next start.
+pub fn Agents.learned(mut a: Agents) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    if !a.news { return false }
+    a.news = false
+    a.accounts.keep_models()
+    true
+}
+
 /// Asks the next question, or keeps what was found out.
 fn Agents.go_ask(mut a: Agents, account: str, stage: u64, move found: crucibled.speech.Found, mut port: crucibled.win.Port, now: u64)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Random } {
@@ -297,7 +314,7 @@ fn Agents.go_ask(mut a: Agents, account: str, stage: u64, move found: crucibled.
             found.limits = a.accounts.all[at].found.limits.clone()
             found.limits_at = a.accounts.all[at].found.limits_at
         }
-        a.accounts.all[at].found = found
+        a.know(at, found)
         a.accounts.all[at].asked = true
         return
     }
@@ -320,7 +337,7 @@ fn Agents.go_ask(mut a: Agents, account: str, stage: u64, move found: crucibled.
             let found = found
             if found.problem is .None { found.problem = .Some("${it.agent()} does not start") }
             found.limits = a.accounts.all[at].found.limits.clone()
-            a.accounts.all[at].found = found
+            a.know(at, found)
             return
         },
     }
@@ -1151,7 +1168,11 @@ priv fn Agents.end_with(mut a: Agents, at: u64, last: Option<crucibled.state.Hea
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     if std.mem.replace(mut a.sessions[at].models, Option.None) is .Some(models) {
         let account = a.sessions[at].account.clone()
-        if (a.accounts.all.find_index { it => it.id == account }) is .Some(it) { a.accounts.all[it].found.models = with_efforts(models, a.accounts.all[it].found.models) }
+        if (a.accounts.all.find_index { it => it.id == account }) is .Some(it) {
+            let found = a.accounts.all[it].found.clone()
+            found.models = with_efforts(models, found.models)
+            a.know(it, found)
+        }
     }
     if last is .Some(last) {
         // Nobody waits for pictures any more.

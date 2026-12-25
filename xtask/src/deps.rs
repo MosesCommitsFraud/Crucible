@@ -27,6 +27,7 @@ pub fn verify() -> Result<()> {
         problems.extend(own_versions(&package.name, &manifest));
     }
     problems.extend(metadata.interface_leaks(&root));
+    problems.extend(built_twice(&root)?);
     problems.extend(licenses(&root, &fs::read_to_string(root.join("deny.toml"))?.parse()?)?);
     problems.extend(tools(&fs::read_to_string(root.join("tools/versions.toml"))?.parse()?));
     if let Ok(workflows) = fs::read_dir(root.join(".github/workflows")) {
@@ -36,6 +37,37 @@ pub fn verify() -> Result<()> {
         }
     }
     report("dependencies", &problems)
+}
+
+/// What is built and tested on its own most often. All of it shares its libraries with a build of everything.
+const ALONE: [&str; 4] = ["crucible-desktop", "crucibled", "crucible-chat", "crucible-theme"];
+
+/// Libraries that get other features when one of these is built alone, which compiles them and all above them twice.
+fn built_twice(root: &Path) -> Result<Vec<String>> {
+    let features = |selected: &[&str]| -> Result<BTreeMap<String, BTreeSet<String>>> {
+        let fixed = ["tree", "--locked", "--target", "x86_64-pc-windows-msvc", "--edges", "no-dev"];
+        let shown = ["--prefix", "none", "--format", "{p}|{f}"];
+        let tree = output(root, "cargo", &[&fixed[..], &shown, selected].concat())?;
+        let mut found = BTreeMap::<_, BTreeSet<_>>::new();
+        for line in tree.lines() {
+            let Some((library, on)) = line.trim_end_matches(" (*)").split_once('|') else { continue };
+            found.entry(library.to_owned()).or_default().insert(on.to_owned());
+        }
+        Ok(found)
+    };
+    // The setup has the small Rune on purpose.
+    let all = features(&["--workspace", "--exclude", "crucible-setup"])?;
+    let mut problems = Vec::new();
+    for package in ALONE {
+        for (library, on) in features(&["--package", package])? {
+            if all.get(&library).is_some_and(|it| !on.is_subset(it)) {
+                problems.push(format!(
+                    "{library} has other features for {package} alone and is built twice, see crates/alike/Cargo.toml"
+                ));
+            }
+        }
+    }
+    Ok(problems)
 }
 
 /// The build only sees those of its own system.

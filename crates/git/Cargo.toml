@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+crucible-alike.workspace = true
 anyhow.workspace = true
 log.workspace = true
 serde_json.workspace = true

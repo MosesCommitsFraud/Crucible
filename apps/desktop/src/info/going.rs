@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use crucible_kit::{KeepsFocus, Look, so_far, working};
-use crucible_proto::{Background, Time};
+use crucible_proto::{Background, ItemId, Time};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, text};
 
-use super::lines::{Part, bare, divider, faint, folds, section, sign};
+use super::lines::{Part, bare, divider, faint, folds, pressed, section, sign, split};
 use crate::app::App;
 use crate::forwards::Then;
 
@@ -23,6 +23,8 @@ struct Going {
     /// An agent started it.
     of_agent: bool,
     time: Option<String>,
+    /// The subagent that it is, whose work a press shows.
+    helper: Option<ItemId>,
     stop: Box<dyn Fn(&mut App)>,
 }
 
@@ -62,6 +64,7 @@ fn going(app: &App, look: &Look) -> Vec<Going> {
             ports: own.flat_map(|it| it.0.ports.iter().copied()).collect(),
             of_agent: true,
             time: (task.since > 0).then(|| so_far(look.texts, app.now.saturating_sub(task.since))),
+            helper: app.helper_of(task),
             stop: Box::new(move |app| app.stop_background(id.clone())),
         }
     });
@@ -73,6 +76,7 @@ fn going(app: &App, look: &Look) -> Vec<Going> {
             ports: program.ports.clone(),
             of_agent: false,
             time: None,
+            helper: None,
             stop: Box::new(move |app| app.end_program(&it)),
         }
     });
@@ -193,17 +197,20 @@ fn served(app: &App, going: Going, look: &Look) -> Vec<El> {
 
 fn other(going: Going, look: &Look) -> El {
     let t = &look.theme.t;
-    let Going { key, name, time, stop: end, .. } = going;
+    let Going { key, name, time, helper, stop: end, .. } = going;
     let mark =
         row().key("sign").size(size::ICON, size::ICON).center().child(working(look, t.muted_foreground));
-    bare(mark)
-        .key(key)
-        .pr(4.0)
-        .hover_group()
-        .role("listitem")
+    let line = bare(mark)
         .child(super::lines::name(&name, look).grow(1.0).shrink())
-        .children(time.map(|it| text(it).key("time").font(font::TINY).color(t.muted_foreground)))
-        .child(stop(&name, end, look))
+        .children(time.map(|it| text(it).key("time").font(font::TINY).color(t.muted_foreground)));
+    let stop = stop(&name, end, look);
+    let Some(item) = helper else {
+        return line.key(key).pr(4.0).hover_group().role("listitem").child(stop);
+    };
+    let line = pressed(line, look.texts.open_task.replacen("{}", &name, 1), look)
+        .help(name)
+        .on_press(move |app: &mut App| app.open_helper(item));
+    split(&key, line, stop, false, look).pr(4.0).role("listitem")
 }
 
 #[cfg(test)]

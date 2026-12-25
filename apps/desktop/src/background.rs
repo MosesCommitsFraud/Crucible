@@ -1,12 +1,13 @@
 //! What goes on beside the conversation: commands and subagents.
 
 use crucible_kit::{Look, so_far};
-use crucible_proto::{Background, ToolClass};
+use crucible_proto::{Background, ItemId, ToolClass};
 use crucible_theme::{font, icons, size};
 use rune::{El, Icon, TextStyle, icon, row, spacer, text};
 
 use crate::app::App;
 use crate::banner::{Note, act, plain};
+use crate::pill::pressed;
 
 mod details;
 
@@ -18,6 +19,12 @@ const CODE: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
 const SHOWN: usize = 5;
 
 impl App {
+    /// The subagent that goes on there, by its call.
+    pub fn helper_of(&self, task: &Background) -> Option<ItemId> {
+        let call = task.call.as_deref().filter(|_| task.class == ToolClass::Task)?;
+        self.chat.call(call).map(|it| it.0)
+    }
+
     fn stop_all_background(&mut self) {
         let tasks = self.thread().map(|it| it.background.clone()).unwrap_or_default();
         for task in tasks {
@@ -55,7 +62,10 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
         texts.several_go_on.replace("{}", &counted(tasks, look))
     };
     let took = took.map(|it| quiet(&it, look).key("took"));
-    let about = name.map(|it| row().key("task").gap(8.0).center_y().child(it.min_w(0.0)).children(took));
+    let about = name.map(|it| {
+        let about = row().key("task").gap(8.0).center_y().child(it.min_w(0.0)).children(took);
+        opens(app, &tasks[0], about.radius(6.0), look)
+    });
     let note = Note::new("background", plain(look, sign), said).acts(vec![
         act(look, "details", texts.background_details).on_press(App::open_background),
         act(look, "stop", texts.stop_background).on_press(App::stop_all_background),
@@ -73,7 +83,8 @@ pub fn rows(app: &App, look: &Look) -> Vec<El> {
         let sign = icon(glyph(it), 14.0).color(look.theme.t.muted_foreground.alpha(0.7)).a11y_hidden();
         let took = took(app, it, look).map(|it| quiet(&it, look).key("took"));
         let row = row().key(format!("task-{}", it.id)).w_full().h(size::STEP).pl(27.0).pr(4.0).gap(6.0);
-        row.center_y().child(sign).child(name(it, look)).child(spacer()).children(took)
+        let row = row.center_y().child(sign).child(name(it, look)).child(spacer()).children(took);
+        opens(app, it, row.radius(8.0), look)
     });
     let hidden = tasks.len().saturating_sub(SHOWN);
     let more = (hidden > 0).then(|| {
@@ -81,6 +92,13 @@ pub fn rows(app: &App, look: &Look) -> Vec<El> {
         row().key("more").pl(47.0).pb(6.0).child(said)
     });
     rows.chain(more).collect()
+}
+
+/// A press on a subagent shows its work.
+fn opens(app: &App, task: &Background, line: El, look: &Look) -> El {
+    let Some(item) = app.helper_of(task) else { return line };
+    let says = look.texts.open_task.replacen("{}", &task.title, 1);
+    pressed(line, look, &says).on_press(move |app: &mut App| app.open_helper(item))
 }
 
 fn quiet(said: &str, look: &Look) -> El {

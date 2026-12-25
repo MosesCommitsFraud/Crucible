@@ -79,7 +79,7 @@ fn shown<'a>(app: &'a App, look: &Look) -> Shown<'a> {
 }
 
 /// Pushes it above everything that is there so far, and says how much room the conversation leaves it: as much as it
-/// needs while closed, and all of it for what is asked, as that opens by itself.
+/// needs while closed, however many lines that are, and all of it for what is asked, as that opens by itself.
 pub fn pill(app: &App, look: &Look, field: &str, (wide, high): (f32, f32), layer: &mut Vec<El>) -> f32 {
     let shown = shown(app, look);
     let most = wide - 2.0 * GAP;
@@ -87,6 +87,9 @@ pub fn pill(app: &App, look: &Look, field: &str, (wide, high): (f32, f32), layer
     let stash = stash::badge(app, look);
     let main = shown.request.is_some() || shown.face.is_some();
     let far = app.open.is_some() && app.chat.is_far();
+    if !main {
+        app.closed_high.set(0.0);
+    }
     if !main && !far && stash.is_none() && voice.is_none() {
         return 0.0;
     }
@@ -102,6 +105,8 @@ pub fn pill(app: &App, look: &Look, field: &str, (wide, high): (f32, f32), layer
     }
     let mut above = Vec::new();
     let asks = shown.request.as_ref().is_some_and(|it| !app.chat.is_question_folded(it.request.id));
+    // Opened by the user it lies above the conversation, which stays where it is.
+    let opened = shown.request.is_none() && app.pill_open && !shown.rest.is_empty();
     let body = |key: String, it: El| {
         let it = col()
             .key(key)
@@ -152,6 +157,15 @@ pub fn pill(app: &App, look: &Look, field: &str, (wide, high): (f32, f32), layer
     } else {
         (far && voice.is_none()).then(|| surface(look).max_w(most).child(end::alone(app, look)))
     };
+    // The pill itself is measured: what stands around it can be higher than its lines need.
+    let measured = |it: El| {
+        it.on_layout_tx(|app: &mut App, [_, _, _, high], tx| {
+            if app.closed_high.replace(high) == high {
+                tx.live_only();
+            }
+        })
+    };
+    let pill = pill.map(|it| if main && !asks && !opened { measured(it) } else { it });
     // What is dictated has the place next to the field, and all else moves up for it.
     let line = |key: &str| row().key(key).max_w(wide).min_h(0.0).items_end().frame_motion(GROWS);
     let stack = col().key("pill-stack").max_w(wide).min_h(0.0).gap(APART).items_center().frame_motion(GROWS);
@@ -174,7 +188,13 @@ pub fn pill(app: &App, look: &Look, field: &str, (wide, high): (f32, f32), layer
     });
     layer.push(place.anchored(field, Side::Top, Align::Center, GAP).anchored_flip(false));
     layer.extend(above);
-    if asks { ROOM.max(app.asked_high.get() + GAP) } else { least }
+    if asks {
+        ROOM.max(app.asked_high.get() + GAP)
+    } else if main {
+        least + (app.closed_high.get() - HIGH).max(0.0)
+    } else {
+        least
+    }
 }
 
 /// As wide as what is listed needs it.

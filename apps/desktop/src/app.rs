@@ -412,6 +412,8 @@ pub struct App {
     pub dock: Cell<f32>,
     /// The same for what is asked above it.
     pub asked_high: Cell<f32>,
+    /// How high the pill is while closed. It can take more than one line.
+    pub closed_high: Cell<f32>,
     /// How much room there is above the field for it.
     pub pill_above: Cell<f32>,
     pub details: crate::info::Details,
@@ -848,6 +850,7 @@ impl App {
             seen: Seen::default(),
             dock: Cell::new(0.0),
             asked_high: Cell::new(0.0),
+            closed_high: Cell::new(0.0),
             pill_above: Cell::new(f32::MAX),
             details: Default::default(),
             info: false,

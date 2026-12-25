@@ -1,0 +1,47 @@
+/// How long Claude Code keeps the conversations of an account that the user added here.
+namespace crucibled.agents
+
+priv const KEEPS: str = "cleanupPeriodDays"
+priv const DAYS: u64 = 365
+
+/// Claude Code deletes conversations after 30 days unless its settings say otherwise. An account that was added has a
+/// folder of its own and does not read the user's usual settings, so it says so there. What the user has set in it
+/// stays. As an argument of a session it would not count for the times its program is only asked something, and it would
+/// come before what the user has set.
+fn keep_long(folder: str, log: str) needs { std.sys.Fs, std.sys.Clock } {
+    let path = "$folder\\settings.json"
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        let there = std.sys.Fs.exists(path)?
+        // One that leads elsewhere may be that of another account.
+        if there && std.sys.Fs.lstat(path)?.kind == .Symlink { return }
+        let text = if there { std.sys.Fs.read_text(path)? } else { "" }
+        if longer(text)? is .Some(next) { std.sys.Fs.write_atomic(path, crucibled.bytes_of(next).view_of())? }
+    } catch {
+        std.sys.IoError { kind, .. } => crucibled.log.note(log, "conversations of an account may be deleted after 30 days: $path: $kind"),
+        std.Malformed { .. } => crucibled.log.note(log, "conversations of an account may be deleted after 30 days: $path is no text"),
+        std.json.Bad { .. } => crucibled.log.note(log, "conversations of an account may be deleted after 30 days: $path cannot be read"),
+    }
+}
+
+/// The settings with the time in them, or nothing if there is one. Everything else stays as it is written.
+priv fn longer(text: str) -> Option<str> fails { std.json.Bad } {
+    let written = std.text.trim(if std.text.starts_with(text, "\u{feff}") { text[3..text.len()] } else { text })
+    if written == "" { return .Some("{\n  \"$KEEPS\": $DAYS\n}\n") }
+    let known = std.json.Doc.parse(written)?
+    if !known.root().is_object() { fail std.json.Bad { at: 0, expected: "settings", found: .Other } }
+    if known.root().get(KEEPS) is .Some(_) { return .None }
+    let after = (std.text.find(text, "{") catch { std.NotFound { .. } => 0 }) + 1
+    let alone = known.root().len() == 0
+    let rest = if alone { std.text.trim_start(text[after..text.len()]).clone() } else { text[after..text.len()].clone() }
+    .Some("${text[0..after]}\n  \"$KEEPS\": $DAYS${if alone { "\n" } else { "," }}$rest")
+}
+
+test "only a time that is missing is written" {
+    let alone = "{\n  \"cleanupPeriodDays\": 365\n}\n"
+    assert longer("")? == Option.Some(alone) && longer("{}\n")? == Option.Some(alone)
+    let theirs = "{\r\n  \"z\": 1,\r\n  \"a\": {\"cleanupPeriodDays\": 5}\r\n}"
+    assert longer(theirs)? == Option.Some("{\n  \"cleanupPeriodDays\": 365,${theirs[1..theirs.len()]}")
+    for theirs in ["{\"cleanupPeriodDays\": 7}", "{\"cleanupPeriodDays\": null}"] { assert longer(theirs)? is .None }
+    for broken in ["{", "[]", "{\"a\": 1,}", "// mine\n{}"] { assert (try longer(broken)).is_err() }
+}

@@ -28,6 +28,8 @@ If Crucible cannot find a program, enter its path on the provider's page under "
 
 Add the same provider again and give it a name, such as "Work". Each account has its own sign-in and its own limits. You choose which one a thread uses in the same place as the model.
 
+Claude Code deletes conversations after 30 days. For an account you add, Crucible sets 365 days, as `cleanupPeriodDays` in the `settings.json` of that account's folder. If you set a value there yourself, it stays.
+
 ## When you reach a limit
 
 Settings › Threads decides what happens then:

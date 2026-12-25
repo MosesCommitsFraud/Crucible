@@ -93,7 +93,7 @@ fn fill(mut tool: crucibled.model.Tool, call: std.json.DocNode, workdir: str) {
         if has(input, ["subagent_type"]) { tool.class = .Task }
     }
     let named = word(call, ["title"])
-    if tool.name == "" { tool.name = said(call, ["name"]) ?? named }
+    if tool.name == "" { tool.name = said(call, ["name"]) ?? named.clone() }
     let input = parsed(tool.input)
     let title = title(input.root(), workdir)
     tool.title = if title == "" { named } else { title }

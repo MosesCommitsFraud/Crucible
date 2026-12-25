@@ -406,6 +406,8 @@ def message(line):
 
 
 def main():
+    # Right after the computer has started, everything takes a while.
+    time.sleep(float(os.environ.get("STAND_IN_WAITS", 0)))
     if ARGUMENTS[:1] == ["--version"]:
         return print("9.8.7 (Claude Code)")
     if ARGUMENTS[:2] == ["auth", "status"]:

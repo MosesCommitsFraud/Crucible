@@ -2,10 +2,11 @@
 //! the [`Dialect`].
 
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
@@ -14,7 +15,7 @@ use crucible_proto::{Account, Answer, Model};
 use crate::Prompt;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use crate::{Environment, Events, ProviderEvent, Session, Setup, SignIn};
 
@@ -35,8 +36,16 @@ impl SharedAccount {
         Self(Arc::new(Mutex::new(account)))
     }
 
-    pub fn lock(&self) -> MutexGuard<'_, Account> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    pub fn lock(&self) -> HeldAccount<'_> {
+        HeldAccount { account: self.0.lock().unwrap_or_else(PoisonError::into_inner), before: None }
+    }
+
+    /// Takes the models it had when Crucible last ran, until the program has said which there are now.
+    pub fn recall(&self, models: Vec<Model>) {
+        let mut account = self.lock();
+        if account.version.is_none() && !account.missing {
+            account.models = models;
+        }
     }
 
     /// The program it needs is not there any more.
@@ -46,6 +55,54 @@ impl SharedAccount {
         (account.version, account.who) = (None, None);
         (account.plan, account.email, account.endpoint) = (None, None, None);
         account.problem = Some(problem.to_owned());
+    }
+}
+
+/// Counts how often something became known about any account, apart from what is left of its limits.
+static CHANGES: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::Sender::new(0));
+
+/// Tells when more is known about an account. That is often a while after the start, since the programs are slow.
+pub fn changes() -> watch::Receiver<u64> {
+    CHANGES.subscribe()
+}
+
+/// An account that nobody else changes meanwhile. Letting go of it tells [`changes`] if it is another one now.
+pub struct HeldAccount<'a> {
+    account: MutexGuard<'a, Account>,
+    before: Option<Box<Account>>,
+}
+
+impl Deref for HeldAccount<'_> {
+    type Target = Account;
+
+    fn deref(&self) -> &Account {
+        &self.account
+    }
+}
+
+impl DerefMut for HeldAccount<'_> {
+    fn deref_mut(&mut self) -> &mut Account {
+        self.before.get_or_insert_with(|| Box::new(self.account.clone()));
+        &mut self.account
+    }
+}
+
+impl HeldAccount<'_> {
+    fn has_news(&mut self) -> bool {
+        let Some(before) = &mut self.before else { return false };
+        // These change with every turn, and whoever shows them asks.
+        before.limits.clone_from(&self.account.limits);
+        before.limits_at = self.account.limits_at;
+        before.resets.clone_from(&self.account.resets);
+        **before != *self.account
+    }
+}
+
+impl Drop for HeldAccount<'_> {
+    fn drop(&mut self) {
+        if self.has_news() {
+            CHANGES.send_modify(|it| *it += 1);
+        }
     }
 }
 
@@ -708,5 +765,20 @@ mod tests {
         std::fs::remove_file(&first).unwrap();
         program.look(|| Some(second.clone()));
         assert_eq!(shared.path(), Some(second.clone()));
+    }
+
+    #[test]
+    fn only_what_is_new_about_an_account_is_told() {
+        let account = SharedAccount::new(Account::default());
+        let tells = |change: fn(&mut Account)| {
+            let mut held = account.lock();
+            change(&mut held);
+            held.has_news()
+        };
+        assert!(!tells(|_| {}));
+        assert!(!tells(|it| it.limits_at = Some(crate::now())));
+        assert!(tells(|it| it.models = vec![Model::new("a", "A")]));
+        assert!(!tells(|it| it.models = vec![Model::new("a", "A")]));
+        assert!(!account.lock().has_news(), "it was only read");
     }
 }

@@ -47,6 +47,8 @@ pub enum Update {
     Terminals {
         terminals: Vec<Terminal>,
     },
+    /// [`Call::Accounts`] has another answer now.
+    AccountsChanged,
     /// The connection was lost before this was answered, or there was none. Comes before what says that it is lost, or
     /// is there again. Commands are never among these, as they are sent again.
     Unanswered {
@@ -624,6 +626,7 @@ impl Task {
                 Update::Event { seq, event: *event }
             }
             ServerMessage::Terminals { terminals } => Update::Terminals { terminals },
+            ServerMessage::AccountsChanged => Update::AccountsChanged,
             ServerMessage::Lagged => return self.subscribe(writer).await,
         };
         let _ = self.updates.send(update);

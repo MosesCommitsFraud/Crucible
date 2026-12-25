@@ -1769,6 +1769,11 @@ impl App {
                 self.daemon.counted = true;
                 self.terminals_of(None, terminals);
             }
+            Update::AccountsChanged => {
+                if let Some(link) = &self.link {
+                    link.accounts(Call::Accounts);
+                }
+            }
             Update::Unanswered { call, sent } => self.note_unanswered(None, &call, sent),
             Update::Disconnected { .. } => self.connection = Connection::Lost,
             Update::Event { seq, event } => self.happened(seq, event),

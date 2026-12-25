@@ -2,10 +2,12 @@
 
 use crucible_proto::Failure;
 use crucible_proto::machine::{
-    Guest, Machine, MachineSeen, MachineVm, Password, ScreenWay, SshWay, VmScreen, WakeWay, Wrong,
+    AgentAccess, CopyOf, Guest, Machine, MachineSeen, MachineVm, Password, ScreenWay, SshWay, Template,
+    VmScreen, WakeWay, Wrong,
 };
 use rune::TextEdit;
 
+use super::copies::{gigabytes, megabytes};
 use crate::handing::Home;
 use crate::secrets::Source;
 
@@ -24,6 +26,22 @@ pub enum Field {
     ScreenPort,
     ScreenPassword,
     Libvirt,
+    /// The memory that no copy of a template gets.
+    Keeps,
+    MostCopies,
+    MostMemory,
+}
+
+/// The fields for a template.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TemplateField {
+    Name,
+    Domain,
+    User,
+    Key,
+    Names,
+    Memory,
+    Cpus,
 }
 
 /// The fields for one of its virtual machines.
@@ -46,6 +64,8 @@ pub enum At {
     Own(Field),
     /// Of the virtual machine in this place.
     Vm(usize, VmField),
+    /// Of the template in this place.
+    Template(usize, TemplateField),
 }
 
 /// What a guest runs, if the daemon may go in.
@@ -84,6 +104,17 @@ pub struct VmDraft {
     pub screen: ScreenAt,
     pub kept: bool,
     pub from: Source,
+    /// It was made from a template, and is changed on the page rather than here.
+    pub copy: Option<CopyOf>,
+}
+
+#[derive(Clone, Default)]
+pub struct TemplateDraft {
+    /// Empty until it is saved.
+    id: String,
+    fields: [TextEdit; 7],
+    /// What has no field.
+    guest: Guest,
 }
 
 /// What came of trying it, or of saving it.
@@ -98,14 +129,15 @@ pub struct Draft {
     pub home: Home,
     /// Empty for a new one.
     pub id: String,
-    fields: [TextEdit; 12],
+    fields: [TextEdit; 15],
     /// Whether the options for SSH are unfolded.
     pub options: bool,
     pub kept: bool,
     /// Where the password of its own screen comes from.
     pub from: Source,
     pub vms: Vec<VmDraft>,
-    pub agents: crucible_proto::machine::AgentAccess,
+    pub templates: Vec<TemplateDraft>,
+    pub agents: AgentAccess,
     tested: Option<Tested>,
     /// What the fields for the machine itself said then.
     tried: Vec<String>,
@@ -206,6 +238,7 @@ impl VmDraft {
             },
             kept: is_kept(way),
             from: source(way),
+            copy: vm.copy.clone(),
         }
     }
 
@@ -243,8 +276,60 @@ impl VmDraft {
             }),
         };
         let id = if self.id.is_empty() { free_id(&name, taken, "vm") } else { self.id.clone() };
-        Ok(MachineVm { id, name, domain, guest, screen })
+        Ok(MachineVm { id, name, domain, guest, screen, copy: self.copy.clone() })
     }
+}
+
+impl TemplateDraft {
+    /// Windows with programs in it, as most are.
+    pub fn new() -> Self {
+        let fresh = Template {
+            guest: Guest { windows: true, ..Guest::default() },
+            memory: 8192,
+            cpus: 4,
+            ..Template::default()
+        };
+        Self::of(&fresh)
+    }
+
+    fn of(it: &Template) -> Self {
+        Self {
+            id: it.id.clone(),
+            fields: [
+                edit(Some(&it.name)),
+                edit(Some(&it.domain)),
+                edit(it.guest.user.as_deref()),
+                edit(it.guest.key.as_deref()),
+                edit(Some(&it.names.join(", "))),
+                edit(Some(&gigabytes(it.memory))),
+                edit(Some(&it.cpus.to_string())),
+            ],
+            guest: it.guest.clone(),
+        }
+    }
+
+    fn template(&self, taken: &[String]) -> Result<Template, Wrong> {
+        let of = |it: TemplateField| said(&self.fields[it as usize]);
+        let domain = of(TemplateField::Domain).unwrap_or_default();
+        let name = of(TemplateField::Name).unwrap_or_else(|| domain.clone());
+        let names = of(TemplateField::Names).unwrap_or_default().to_lowercase();
+        let names = names.split([',', ' ', ';']).filter(|it| !it.is_empty()).map(str::to_owned).collect();
+        let cpus = of(TemplateField::Cpus).unwrap_or_default().parse().map_err(|_| Wrong::Size)?;
+        Ok(Template {
+            id: if self.id.is_empty() { free_id(&name, taken, "template") } else { self.id.clone() },
+            name,
+            domain,
+            guest: Guest { user: of(TemplateField::User), key: of(TemplateField::Key), ..self.guest.clone() },
+            names,
+            memory: megabytes(&of(TemplateField::Memory).unwrap_or_default()).ok_or(Wrong::Size)?,
+            cpus,
+        })
+    }
+}
+
+/// Memory in MB from a field in GB that may be empty.
+fn memory(it: &TextEdit) -> Result<Option<u32>, Wrong> {
+    said(it).map(|it| megabytes(&it).ok_or(Wrong::Size)).transpose()
 }
 
 impl Draft {
@@ -270,11 +355,15 @@ impl Draft {
                 number(screen.and_then(|it| it.port)),
                 TextEdit::default(),
                 edit(it.libvirt.as_deref()),
+                edit(it.keeps.map(gigabytes).as_deref()),
+                edit(it.agents.most_copies.map(|it| it.to_string()).as_deref()),
+                edit(it.agents.most_memory.map(gigabytes).as_deref()),
             ],
             options: it.ssh.port.is_some() || it.ssh.key.is_some() || it.ssh.jump.is_some(),
             kept: is_kept(screen),
             from: source(screen),
             vms: it.vms.iter().map(VmDraft::of).collect(),
+            templates: it.templates.iter().map(TemplateDraft::of).collect(),
             agents: it.agents,
             tested: None,
             tried: Vec::new(),
@@ -286,6 +375,7 @@ impl Draft {
         match at {
             At::Own(it) => &self.fields[it as usize],
             At::Vm(vm, it) => self.vms[vm].shows(it),
+            At::Template(at, it) => &self.templates[at].fields[it as usize],
         }
     }
 
@@ -314,6 +404,7 @@ impl Draft {
         match at {
             At::Own(it) => Some(&mut self.fields[it as usize]),
             At::Vm(vm, it) => Some(self.vms.get_mut(vm)?.field(it)),
+            At::Template(at, it) => Some(&mut self.templates.get_mut(at)?.fields[it as usize]),
         }
     }
 
@@ -322,6 +413,7 @@ impl Draft {
         match at {
             At::Own(_) => Some(&mut self.from),
             At::Vm(vm, _) => Some(&mut self.vms.get_mut(vm)?.from),
+            At::Template(..) => None,
         }
     }
 
@@ -343,6 +435,15 @@ impl Draft {
             let taken: Vec<_> = vms.iter().map(|it| it.id.clone()).chain(others).collect();
             vms.push(vm.vm(&taken)?);
         }
+        let mut templates: Vec<Template> = Vec::new();
+        for it in &self.templates {
+            let others = self.templates.iter().filter(|it| !it.id.is_empty()).map(|it| it.id.clone());
+            let taken: Vec<_> = templates.iter().map(|it| it.id.clone()).chain(others).collect();
+            templates.push(it.template(&taken)?);
+        }
+        let most = of(Field::MostCopies).map(|it| it.parse().map_err(|_| Wrong::Size)).transpose()?;
+        let agents =
+            AgentAccess { most_copies: most, most_memory: memory(own(Field::MostMemory))?, ..self.agents };
         let screen = ScreenWay {
             host: of(Field::ScreenHost),
             port: port(own(Field::ScreenPort))?,
@@ -357,7 +458,9 @@ impl Draft {
             libvirt: of(Field::Libvirt),
             screen: (screen != ScreenWay::default()).then_some(screen),
             vms,
-            agents: self.agents,
+            templates,
+            keeps: memory(own(Field::Keeps))?,
+            agents,
         };
         machine.wrong().map_or(Ok(machine), Err)
     }
@@ -365,7 +468,11 @@ impl Draft {
     /// The virtual machines that were found and are not in the draft yet.
     pub fn more_vms(&self) -> Vec<&str> {
         let Some(Tested::Seen(seen)) = self.result() else { return Vec::new() };
-        let listed = |domain: &str| self.vms.iter().any(|it| it.shows(VmField::Domain).text.trim() == domain);
+        let same = |it: &TextEdit, domain: &str| it.text.trim() == domain;
+        let listed = |domain: &str| {
+            self.vms.iter().any(|it| same(it.shows(VmField::Domain), domain))
+                || self.templates.iter().any(|it| same(&it.fields[TemplateField::Domain as usize], domain))
+        };
         seen.vms.iter().map(|it| it.domain.as_str()).filter(|it| !listed(it)).collect()
     }
 }
@@ -420,8 +527,30 @@ mod tests {
                 domain: "win11".into(),
                 guest: Some(Guest { windows: true, user: Some("anna".into()), ..Guest::default() }),
                 screen: Some(VmScreen { inside: true, way: screen }),
+                copy: Some(CopyOf {
+                    template: "bob".into(),
+                    made: 5,
+                    memory: 1536,
+                    cpus: 3,
+                    ..Default::default()
+                }),
             }],
-            agents: crucible_proto::machine::AgentAccess { see: true, ..Default::default() },
+            templates: vec![Template {
+                id: "bob".into(),
+                name: "Bob".into(),
+                domain: "bob".into(),
+                guest: Guest { windows: true, port: Some(23), ..Guest::default() },
+                names: vec!["rob".into(), "robin".into()],
+                memory: 6144,
+                cpus: 6,
+            }],
+            keeps: Some(4096),
+            agents: crucible_proto::machine::AgentAccess {
+                see: true,
+                most_copies: Some(2),
+                most_memory: Some(8192),
+                ..Default::default()
+            },
             ..Machine::default()
         };
         let mut draft = Draft::of(None, &machine);

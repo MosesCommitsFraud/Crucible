@@ -4,13 +4,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crucible_proto::machine::{
-    AgentAccess, Answers, Doing, FoundScreen, Machine, MachineAct, MachineNow, MachineVm, Used, VmPower,
-    VmRuns,
+    AGENT_MEMORY, AgentAccess, Answers, CopyOf, Doing, FoundScreen, Machine, MachineAct, MachineNow,
+    MachineVm, Template, Used, VmPower, VmRuns,
 };
 use crucible_proto::{Failure, FailureKind, OwnTool, Reason};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::copies::Wanted;
 use super::input::{Action, plan};
 use super::remote::{Edit, Place};
 use super::sight::{Sight, scale, taken};
@@ -24,10 +25,14 @@ pub const WRITE: &str = "machine_write_file";
 pub const WAKE: &str = "machine_wake";
 pub const POWER: &str = "machine_power";
 pub const VM_POWER: &str = "machine_vm_power";
+pub const CREATE: &str = "machine_vm_create";
+pub const RESIZE: &str = "machine_vm_resize";
+pub const DELETE: &str = "machine_vm_delete";
 pub const SHOT: &str = "machine_screenshot";
 pub const USE: &str = "machine_use_screen";
 
-pub const ALL: [&str; 10] = [LIST, LOOK, RUN, READ, WRITE, WAKE, POWER, VM_POWER, SHOT, USE];
+pub const ALL: [&str; 13] =
+    [LIST, LOOK, RUN, READ, WRITE, WAKE, POWER, VM_POWER, CREATE, RESIZE, DELETE, SHOT, USE];
 
 const MOST_RUN: u64 = 600;
 const MOST_ACTIONS: usize = 50;
@@ -44,6 +49,7 @@ fn needed(tool: &str, may: AgentAccess) -> (bool, &'static str) {
         LOOK | SHOT => (may.see, "see"),
         RUN | READ | WRITE => (may.run, "run commands on"),
         WAKE | POWER | VM_POWER => (may.power, "turn on or off"),
+        CREATE | RESIZE | DELETE => (may.copies, "make or delete virtual machines on"),
         _ => (may.control, "use the mouse and keyboard of"),
     }
 }
@@ -63,6 +69,11 @@ struct Asked {
     edits: Option<Vec<Edit>>,
     act: String,
     actions: Vec<Action>,
+    template: Option<String>,
+    name: Option<String>,
+    memory: Option<u32>,
+    cpus: Option<u32>,
+    unsaved: bool,
 }
 
 fn invalid(said: impl Into<String>) -> Failure {
@@ -171,12 +182,48 @@ pub fn all() -> Vec<OwnTool> {
         tool(
             VM_POWER,
             "Start a virtual machine of a machine, shut it down, start it again or pull its plug. The user is asked \
-             each time, except for a start.",
+             each time, except for a start and for one that an agent made.",
             json!({
                 "vm": { "type": "string", "description": "Its id or name" },
                 "act": { "type": "string", "enum": ["start", "shut_down", "reboot", "power_off"] },
             }),
             &["vm", "act"],
+        ),
+        tool(
+            CREATE,
+            "Make a new virtual machine on a machine from one of its templates, with everything that the template has \
+             installed. It gets a name of its own. Waits until commands can run in it, about a minute. Delete it once \
+             your work there is pushed and nobody needs it.",
+            json!({
+                "template": { "type": "string", "description": "Its id or name; may be left out if there is only one" },
+                "name": {
+                    "type": "string",
+                    "description": "1 to 15 small letters, digits and hyphens; best left out, then it gets one",
+                },
+                "memory": { "type": "integer", "description": "In MB; that of the template if left out" },
+                "cpus": { "type": "integer", "description": "How many processors; as the template if left out" },
+            }),
+            &[],
+        ),
+        tool(
+            RESIZE,
+            "Give a virtual machine that an agent made another size. It has to be off.",
+            json!({
+                "vm": { "type": "string", "description": "Its id or name" },
+                "memory": { "type": "integer", "description": "In MB; as it is if left out" },
+                "cpus": { "type": "integer", "description": "How many processors; as it is if left out" },
+            }),
+            &["vm"],
+        ),
+        tool(
+            DELETE,
+            "Delete a virtual machine that an agent made, with everything in it. The user is asked each time. It stays \
+             if there is work in it that was not pushed.",
+            json!({
+                "vm": { "type": "string", "description": "Its id or name" },
+                "unsaved": { "type": "boolean", "description": "Delete it although work in it may be lost" },
+            }),
+            &["vm"],
         ),
         tool(
             SHOT,
@@ -260,6 +307,41 @@ fn wanted_vm<'a>(machine: &'a Machine, asked: &Asked) -> Result<Option<&'a Machi
     asked.map(|it| find_vm(machine, it)).transpose()
 }
 
+/// One that an agent made, which agents may change and delete.
+fn own_vm<'a>(machine: &'a Machine, asked: &Asked) -> Result<(&'a MachineVm, &'a CopyOf), Failure> {
+    let vm = find_vm(machine, asked.vm.as_deref().unwrap_or_default())?;
+    let own = vm.copy.as_ref().filter(|it| it.by_agent);
+    let said = || format!("{} was not made by an agent, so only the user can change or delete it.", vm.name);
+    own.map(|it| (vm, it)).ok_or_else(|| Failure::new(FailureKind::NotAllowed, said()))
+}
+
+/// The memory that was asked for, if the user lets agents have so much.
+fn fair(machine: &Machine, memory: u32) -> Result<u32, Failure> {
+    let most = machine.agents.most_memory.unwrap_or(AGENT_MEMORY);
+    if memory <= most {
+        return Ok(memory);
+    }
+    Err(invalid(format!(
+        "The user lets agents use at most {most} MB for a virtual machine on {}.",
+        machine.name
+    )))
+}
+
+fn wanted_template<'a>(machine: &'a Machine, asked: &Asked) -> Result<&'a Template, Failure> {
+    let wanted = asked.template.as_deref().map(str::trim).filter(|it| !it.is_empty());
+    let found = match wanted {
+        Some(wanted) => machine.templates.iter().find(|it| is_called(wanted, &it.id, &it.name)),
+        None if machine.templates.len() == 1 => machine.templates.first(),
+        None => None,
+    };
+    let names: Vec<&str> = machine.templates.iter().map(|it| it.name.as_str()).collect();
+    let said = match names.as_slice() {
+        [] => format!("The user set up no templates on {}.", machine.name),
+        all => format!("The templates on {} are: {}.", machine.name, all.join(", ")),
+    };
+    found.ok_or_else(|| invalid(said))
+}
+
 impl Machines {
     /// What the user allows agents, for each machine.
     pub fn access(&self) -> Vec<AgentAccess> {
@@ -285,7 +367,7 @@ impl Machines {
 
     /// What the user has to agree to first, if this use of a tool needs that.
     pub fn question(&self, tool: &str, arguments: &Value) -> Result<Option<Question>, Failure> {
-        if !matches!(tool, POWER | VM_POWER) {
+        if !matches!(tool, POWER | VM_POWER | DELETE) {
             return Ok(None);
         }
         let asked = read(arguments)?;
@@ -298,8 +380,17 @@ impl Machines {
             };
             return Ok(Some(Question { title, input: json!({ "machine": name, "act": asked.act }) }));
         }
+        if tool == DELETE {
+            let vm = own_vm(&machine, &asked)?.0;
+            let lost = if asked.unsaved { ", even if work in it is lost" } else { "" };
+            let title = format!("Delete the virtual machine {} on {name}{lost}", vm.name);
+            let input = json!({ "machine": name, "vm": vm.name, "unsaved": asked.unsaved });
+            return Ok(Some(Question { title, input }));
+        }
         let vm = find_vm(&machine, asked.vm.as_deref().unwrap_or_default())?;
         let what = match vm_act(&asked.act)? {
+            // What agents made is theirs to use.
+            _ if vm.copy.as_ref().is_some_and(|it| it.by_agent) => return Ok(None),
             VmPower::Start => return Ok(None),
             VmPower::ShutDown => "Shut down",
             VmPower::Reboot => "Restart",
@@ -362,6 +453,37 @@ impl Machines {
                 let act = MachineAct::Vm { vm: vm.id.clone(), act: vm_act(&asked.act)? };
                 self.act(&id, act).await?;
                 Ok(format!("Done: {} {}. machine_look says how it is.", asked.act, vm.name))
+            }
+            CREATE => {
+                let template = wanted_template(&machine, &asked)?;
+                let memory = fair(&machine, asked.memory.unwrap_or(template.memory))?;
+                let wanted = Wanted {
+                    template: template.id.clone(),
+                    name: asked.name.clone(),
+                    memory: Some(memory),
+                    cpus: asked.cpus,
+                    by_agent: true,
+                };
+                let vm = self.copy(&id, wanted).await?;
+                Ok(format!(
+                    "{} ({}) is ready on {}: a copy of {} with {memory} MB of memory. Delete it once nobody needs it.",
+                    vm.name, vm.id, machine.name, template.name
+                ))
+            }
+            RESIZE => {
+                let (vm, copy) = own_vm(&machine, &asked)?;
+                let memory = fair(&machine, asked.memory.unwrap_or(copy.memory))?;
+                let cpus = asked.cpus.unwrap_or(copy.cpus);
+                self.resize(&id, &vm.id, memory, cpus).await?;
+                Ok(format!(
+                    "{} has {memory} MB of memory and {cpus} processors from its next start on.",
+                    vm.name
+                ))
+            }
+            DELETE => {
+                let vm = own_vm(&machine, &asked)?.0;
+                self.delete(&id, &vm.id, asked.unsaved).await?;
+                Ok(format!("{} is deleted.", vm.name))
             }
             SHOT => {
                 let vm = wanted_vm(&machine, &asked)?;
@@ -431,7 +553,7 @@ impl Machines {
                 Some(seen::address(&said).ok_or_else(|| no_way("has no address: is it running?"))?)
             }
         };
-        let way = ways::guest(machine, guest, found.as_deref(), 10).ok_or(Reason::NoMachine)?;
+        let way = ways::guest(machine, vm, found.as_deref(), 10).ok_or(Reason::NoMachine)?;
         Ok(Place { way, windows: guest.windows, name: vm.name.clone() })
     }
 
@@ -481,6 +603,8 @@ fn doing(it: Doing) -> &'static str {
     match it {
         Doing::Starting => "starting",
         Doing::Stopping => "shutting down",
+        Doing::Creating => "being made",
+        Doing::Deleting => "being deleted",
         _ => "restarting",
     }
 }
@@ -524,6 +648,7 @@ fn said(it: &MachineNow) -> String {
         (may.run, "run commands"),
         (may.power, "turn it on and off"),
         (may.control, "use mouse and keyboard"),
+        (may.copies, "make and delete virtual machines"),
     ];
     let allowed: Vec<&str> = allowed.iter().filter(|it| it.0).map(|it| it.1).collect();
     let mut said = vec![format!("{} ({}). You may: {}.", machine.name, machine.id, allowed.join(", "))];
@@ -562,14 +687,27 @@ fn said(it: &MachineNow) -> String {
             Some(_) => ", commands can run inside (Linux)",
             None => ", no commands inside",
         });
+        if let Some(copy) = &vm.copy {
+            let template = machine.templates.iter().find(|it| it.id == copy.template);
+            let template = template.map_or(&copy.template, |it| &it.name);
+            let who = if copy.by_agent { "made by an agent" } else { "made by the user" };
+            line.push_str(&format!(
+                ", a copy of {template} with {} MB and {} processors, {who}",
+                copy.memory, copy.cpus
+            ));
+        }
         said.push(line);
+    }
+    for it in machine.templates.iter().filter(|_| may.copies) {
+        let size = format!("{} MB and {} processors", it.memory, it.cpus);
+        said.push(format!("- Template {} ({}): a copy has {size} unless you say otherwise", it.name, it.id));
     }
     said.join("\n")
 }
 
 #[cfg(test)]
 mod tests {
-    use crucible_proto::machine::SshWay;
+    use crucible_proto::machine::{Guest, SshWay};
 
     use super::*;
 
@@ -608,7 +746,7 @@ mod tests {
         assert_eq!(names(&tools(&[see])), [LIST, LOOK, SHOT]);
         let power = AgentAccess { power: true, ..AgentAccess::default() };
         assert_eq!(names(&tools(&[see, power])), [LIST, LOOK, WAKE, POWER, VM_POWER, SHOT]);
-        let all = AgentAccess { see: true, run: true, power: true, control: true };
+        let all = AgentAccess { see: true, run: true, power: true, control: true, copies: true, ..see };
         assert_eq!(names(&tools(&[all])), ALL);
     }
 
@@ -647,6 +785,64 @@ mod tests {
         let none = machines(AgentAccess::default());
         let refused = none.question(POWER, &json!({ "machine": "atlas", "act": "restart" }));
         assert!(refused.is_err());
+    }
+
+    #[tokio::test]
+    async fn agents_only_change_what_agents_made() {
+        let may =
+            AgentAccess { copies: true, power: true, most_memory: Some(8192), ..AgentAccess::default() };
+        let all = machines(may);
+        let mut atlas = all.get("atlas").unwrap();
+        let copy = CopyOf { template: "bob".into(), memory: 4096, cpus: 2, ..CopyOf::default() };
+        let vm = |id: &str, by_agent| MachineVm {
+            id: id.into(),
+            name: id.to_uppercase(),
+            domain: id.into(),
+            copy: Some(CopyOf { by_agent, ..copy.clone() }),
+            ..MachineVm::default()
+        };
+        atlas.vms.extend([vm("rob", true), vm("eve", false)]);
+        let guest = Guest { windows: true, ..Guest::default() };
+        let bob = Template {
+            id: "bob".into(),
+            name: "Bob".into(),
+            domain: "bob".into(),
+            guest,
+            ..Template::default()
+        };
+        atlas.templates = vec![Template { memory: 16384, cpus: 4, ..bob }];
+        all.save(atlas).unwrap();
+        let title = |vm: &str, unsaved: bool| {
+            let asked = json!({ "machine": "atlas", "vm": vm, "unsaved": unsaved });
+            all.question(DELETE, &asked).map(|it| it.unwrap().title).map_err(|it| it.kind)
+        };
+        assert_eq!(title("rob", false).unwrap(), "Delete the virtual machine ROB on Atlas");
+        assert_eq!(
+            title("rob", true).unwrap(),
+            "Delete the virtual machine ROB on Atlas, even if work in it is lost"
+        );
+        assert_eq!(
+            (title("eve", false), title("win", false)),
+            (Err(FailureKind::NotAllowed), Err(FailureKind::NotAllowed))
+        );
+        let off = json!({ "machine": "atlas", "vm": "rob", "act": "power_off" });
+        assert_eq!(all.question(VM_POWER, &off), Ok(None));
+        let folder = tempfile::tempdir().unwrap();
+        let tool = async |tool: &str, asked: Value| all.tool(tool, &asked, folder.path()).await.unwrap_err();
+        let large = tool(CREATE, json!({ "machine": "atlas" })).await;
+        assert!(large.message.contains("at most 8192 MB"), "{}", large.message);
+        let none = tool(CREATE, json!({ "machine": "atlas", "template": "eve" })).await;
+        assert_eq!(none.message, "The templates on Atlas are: Bob.");
+        let large = tool(RESIZE, json!({ "machine": "atlas", "vm": "rob", "memory": 9000 })).await;
+        assert!(large.message.contains("at most 8192 MB"), "{}", large.message);
+        let told = all.told();
+        assert!(
+            told.contains(
+                "ROB (rob), no commands inside, a copy of Bob with 4096 MB and 2 processors, made by an agent"
+            ),
+            "{told}"
+        );
+        assert!(told.contains("- Template Bob (bob): a copy has 16384 MB and 4 processors"), "{told}");
     }
 
     #[tokio::test]

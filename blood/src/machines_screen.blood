@@ -46,9 +46,8 @@ priv fn place_of(common: crucibled.common.Common, machine: Machine, vm: MachineV
     if inside {
         let port = port ?? (if found is .Inside(it) { it } else { VNC_PORT })
         if host is .Some(host) { return Place { way: way_to(machine, 10), host: host.clone(), port, password } }
-        let .Some(guest) = vm.guest.clone() else { fail crucibled.Refusal.because(.NoMachineScreen) }
         let address: Option<str> = if seen is .Some(it) { it.address.clone() } else { .None }
-        let way = way_inside(machine, guest, address, 10) ?? fail crucibled.Refusal.because(.NoMachineScreen)
+        let way = way_inside(machine, vm, address, 10) ?? fail crucibled.Refusal.because(.NoMachineScreen)
         return Place { way, host: HERE, port, password }
     }
     if port is .Some(port) { return Place { way: way_to(machine, 10), host: host ?? HERE, port, password } }

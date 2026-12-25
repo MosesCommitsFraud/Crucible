@@ -3,7 +3,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use crucible_proto::machine::{Guest, LIBVIRT, Machine, MachineVm, SshWay, VmPower};
+use crucible_proto::machine::{KEEPS, LIBVIRT, Machine, MachineVm, SshWay, VmPower};
 
 /// A call of `ssh` without the command it runs there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,7 +54,30 @@ pub fn machine(it: &Machine, patience: u32) -> Way {
 
 /// The SSH server of a guest, reached through its machine, so that the guest opens no port to anyone else. `found` is
 /// the address libvirt reports, for a guest without one of its own.
-pub fn guest(it: &Machine, guest: &Guest, found: Option<&str>, patience: u32) -> Option<Way> {
+pub fn guest(it: &Machine, vm: &MachineVm, found: Option<&str>, patience: u32) -> Option<Way> {
+    // An address and a name are given to the next copy once one is deleted, so each is known by when it was made.
+    let own = vm.copy.as_ref().map(|copy| {
+        let alias = format!("HostKeyAlias=crucible-{}-{}-{}", it.id, vm.domain, copy.made);
+        let options = [alias.as_str(), "StrictHostKeyChecking=accept-new", "UpdateHostKeys=no"];
+        options.iter().flat_map(|it| ["-o".to_owned(), (*it).to_owned()]).collect::<Vec<_>>()
+    });
+    way_in(it, vm, found, patience, own.unwrap_or_default())
+}
+
+/// The same for a copy that still has the key of its template, which nobody has to remember.
+pub fn new_guest(it: &Machine, vm: &MachineVm, found: Option<&str>, patience: u32) -> Option<Way> {
+    let known = ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"];
+    way_in(it, vm, found, patience, known.map(str::to_owned).to_vec())
+}
+
+fn way_in(
+    it: &Machine,
+    vm: &MachineVm,
+    found: Option<&str>,
+    patience: u32,
+    known: Vec<String>,
+) -> Option<Way> {
+    let guest = vm.guest.as_ref()?;
     let address = guest.address.as_deref().or(found)?;
     let mut proxy: Vec<String> =
         ["ssh", "-o", "BatchMode=yes", "-o"].map(str::to_owned).into_iter().collect();
@@ -66,6 +89,7 @@ pub fn guest(it: &Machine, guest: &Guest, found: Option<&str>, patience: u32) ->
     let proxy: Vec<_> =
         proxy.iter().map(|it| if plain(it) { it.clone() } else { format!("\"{it}\"") }).collect();
     let mut options = common(patience);
+    options.extend(known);
     options.extend(["-o".to_owned(), format!("ProxyCommand={}", proxy.join(" "))]);
     options.extend(guest.port.into_iter().flat_map(|it| ["-p".to_owned(), it.to_string()]));
     options.extend(guest.key.iter().flat_map(|it| ["-i".to_owned(), it.clone()]));
@@ -228,6 +252,44 @@ pub fn act(it: &Machine, vm: &MachineVm, act: VmPower) -> String {
     format!("{} {act} {}", virsh(it), quoted(&vm.domain))
 }
 
+/// Makes, starts, resizes or deletes a copy of a template, as `what` says.
+pub fn copies(it: &Machine, vm: &MachineVm, what: &str) -> String {
+    let copy = vm.copy.clone().unwrap_or_default();
+    let template = it.templates.iter().find(|it| it.id == copy.template);
+    let template = template.map(|it| it.domain.as_str()).unwrap_or_default();
+    format!(
+        "export LC_ALL=C\nv() {{ {} \"$@\"; }}\nname={} template={} memory={} cpus={} keeps={}\n{}{what}\n",
+        virsh(it),
+        quoted(&vm.domain),
+        quoted(template),
+        copy.memory,
+        copy.cpus,
+        it.keeps.unwrap_or(KEEPS),
+        include_str!("copies.sh")
+    )
+}
+
+/// What a copy does to get a name and keys of its own, and what it says then.
+pub fn rename(name: &str) -> (String, String) {
+    let script = format!(
+        "Remove-Item \"$env:ProgramData\\ssh\\ssh_host_*\"\nRename-Computer -NewName {} -Force -WarningAction \
+         SilentlyContinue\nif($?){{'{GOING}'; shutdown /r /t 1}}",
+        name.to_uppercase()
+    );
+    (script, GOING.into())
+}
+
+/// Says the name that it has since it started, and what that has to be.
+pub fn renamed(name: &str) -> (String, String) {
+    ("\"name|$env:COMPUTERNAME|\"".into(), format!("name|{}|", name.to_uppercase()))
+}
+
+/// Prints the folders in the home folder of a Windows with work that is not on any server.
+pub const WORK: &str = r#"Get-ChildItem $HOME -Directory -Recurse -Depth 3 -Force -Filter .git -ErrorAction SilentlyContinue|%{$r=$_.Parent.FullName
+$n=@(git -C $r status --porcelain 2>$null).Count+@(git -C $r log --branches --not --remotes --oneline -n 9 2>$null).Count
+if($n){"work|$r"}}
+'looked'"#;
+
 /// The address of a virtual machine that runs, for one the user gave none.
 pub fn address_of(it: &Machine, vm: &MachineVm) -> String {
     address(it, &quoted(&vm.domain))
@@ -251,6 +313,8 @@ cat "$f"; code=$?; rm -f "$f"; exit $code"#
 
 #[cfg(test)]
 mod tests {
+    use crucible_proto::machine::{CopyOf, Guest, Template};
+
     use super::*;
 
     fn server() -> Machine {
@@ -280,7 +344,8 @@ mod tests {
 
     #[test]
     fn a_guest_is_reached_through_its_machine() {
-        let it = Guest { user: Some("anna".into()), port: Some(2200), ..Guest::default() };
+        let vm = |guest| MachineVm { guest: Some(guest), ..MachineVm::default() };
+        let it = vm(Guest { user: Some("anna".into()), port: Some(2200), ..Guest::default() });
         assert_eq!(guest(&server(), &it, None, 5), None);
         let way = guest(&server(), &it, Some("192.168.122.5"), 5).unwrap();
         assert_eq!(way.target, "anna@192.168.122.5");
@@ -290,7 +355,7 @@ mod tests {
             "ProxyCommand=ssh -o BatchMode=yes -o ConnectTimeout=5 -p 2222 -i \"C:/Users/me/a key\" -J gate -W \
              %h:%p -- anna@server"
         );
-        let own = Guest { address: Some("win".into()), ..Guest::default() };
+        let own = vm(Guest { address: Some("win".into()), ..Guest::default() });
         assert_eq!(guest(&server(), &own, Some("192.168.122.5"), 5).unwrap().target, "win");
     }
 
@@ -310,6 +375,40 @@ mod tests {
         let power = power(&it, true);
         assert!(power.find("exit 7").unwrap() < power.find("systemctl reboot").unwrap());
         assert!(!power.contains("destroy"));
+    }
+
+    #[test]
+    fn a_copy_is_known_by_when_it_was_made() {
+        let mut it = server();
+        it.id = "atlas".into();
+        let template =
+            |id: &str| Template { id: id.into(), domain: format!("{id}'s"), ..Template::default() };
+        it.templates = vec![template("eve"), template("bob")];
+        let copy = CopyOf { template: "bob".into(), made: 77, memory: 4096, cpus: 2, ..CopyOf::default() };
+        let guest = Guest { windows: true, ..Guest::default() };
+        let vm =
+            MachineVm { domain: "rob".into(), guest: Some(guest), copy: Some(copy), ..MachineVm::default() };
+        let way = guest_options(&guest_way(&it, &vm));
+        assert!(
+            way.contains("HostKeyAlias=crucible-atlas-rob-77 -o StrictHostKeyChecking=accept-new"),
+            "{way}"
+        );
+        let way = guest_options(&new_guest(&it, &vm, Some("10.0.0.5"), 5));
+        assert!(way.contains("UserKnownHostsFile=/dev/null") && !way.contains("HostKeyAlias"), "{way}");
+        let script = copies(&it, &vm, "make");
+        assert!(
+            script.contains("\nname='rob' template='bob'\\''s' memory=4096 cpus=2 keeps=2048\n"),
+            "{script}"
+        );
+        assert!(script.ends_with("\n}\nmake\n"));
+    }
+
+    fn guest_way(it: &Machine, vm: &MachineVm) -> Option<Way> {
+        guest(it, vm, Some("10.0.0.5"), 5)
+    }
+
+    fn guest_options(way: &Option<Way>) -> String {
+        way.as_ref().unwrap().options.join(" ")
     }
 
     #[test]

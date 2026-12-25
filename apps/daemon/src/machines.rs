@@ -18,6 +18,7 @@ use tokio::process::Child;
 use tokio::task::JoinSet;
 
 pub mod agents;
+mod copies;
 mod des;
 mod doing;
 mod input;
@@ -222,6 +223,9 @@ impl Machines {
         let mut inner = self.lock();
         // It may have been changed or removed meanwhile.
         if !inner.all.contains(&machine) {
+            if let Some(known) = inner.known.get_mut(&machine.id) {
+                known.looking = false;
+            }
             return seen;
         }
         let known = inner.known.entry(machine.id.clone()).or_default();
@@ -272,6 +276,10 @@ impl Machines {
             }
             MachineAct::Vm { vm, act } => {
                 let vm = machine.vms.iter().find(|it| it.id == vm).ok_or(Reason::NoMachine)?;
+                let goes_up = matches!(act, VmPower::Start | VmPower::Reboot);
+                if goes_up && machine.is_in_use(&vm.domain) {
+                    return Err(Reason::TemplateInUse.into());
+                }
                 let what = match act {
                     VmPower::Start => Some(Doing::Starting),
                     // Without a way in, nobody can say when it is back.
@@ -279,13 +287,23 @@ impl Machines {
                     VmPower::ShutDown | VmPower::PowerOff => Some(Doing::Stopping),
                 };
                 self.begin(id, Some(&vm.id), what);
-                let done = tell(&machine, &ways::act(&machine, vm, act), ACT).await;
+                let done = match (act, &vm.copy) {
+                    // It only starts if there is room for it.
+                    (VmPower::Start, Some(_)) => copies::order(&machine, vm, "start").await,
+                    _ => tell(&machine, &ways::act(&machine, vm, act), ACT).await.map(drop),
+                };
                 if done.is_err() {
                     self.give_up(id, Some(&vm.id));
                 }
                 done?;
                 self.look(machine).await;
             }
+            MachineAct::Copy { template, name, memory, cpus } => {
+                let wanted = copies::Wanted { template, name, memory, cpus, by_agent: false };
+                self.copy(id, wanted).await?;
+            }
+            MachineAct::Resize { vm, memory, cpus } => self.resize(id, &vm, memory, cpus).await?,
+            MachineAct::Delete { vm, unsaved } => self.delete(id, &vm, unsaved).await?,
         }
         Ok(())
     }
@@ -446,9 +464,8 @@ impl Screen {
             if let Some(host) = host {
                 return Ok((to_machine, host, port, password));
             }
-            let guest = vm.guest.as_ref().ok_or(Reason::NoMachineScreen)?;
             let address = self.seen.as_ref().and_then(|it| it.address.as_deref());
-            let way = ways::guest(&self.machine, guest, address, 10).ok_or(Reason::NoMachineScreen)?;
+            let way = ways::guest(&self.machine, vm, address, 10).ok_or(Reason::NoMachineScreen)?;
             return Ok((way, here(), port, password));
         }
         if let Some(port) = own.and_then(|it| it.way.port) {
@@ -526,8 +543,12 @@ async fn probe(machine: &Machine, ports: &mut Ports) -> MachineSeen {
     for (at, vm) in machine.vms.iter().enumerate() {
         let Some(seen) = vms.get(at).filter(|it| it.runs == VmRuns::Running) else { continue };
         let Some(guest) = &vm.guest else { continue };
+        // Until then it has the key of its template.
+        if vm.copy.as_ref().is_some_and(|it| !it.ready) {
+            continue;
+        }
         let known = ports.get(&Some(vm.id.clone())).cloned().unwrap_or_default();
-        let way = ways::guest(machine, guest, seen.address.as_deref(), 5);
+        let way = ways::guest(machine, vm, seen.address.as_deref(), 5);
         let windows = guest.windows;
         looks.spawn(async move { Some((at, inside(way?, windows, &known).await)) });
     }
@@ -581,7 +602,7 @@ fn together(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crucible_proto::machine::SshWay;
 
     use super::*;
@@ -603,7 +624,7 @@ mod tests {
         }
     }
 
-    fn machines(folder: &std::path::Path) -> Machines {
+    pub fn machines(folder: &std::path::Path) -> Machines {
         Machines { path: Some(folder.join(FILE)), secrets: None, inner: Arc::default() }
     }
 

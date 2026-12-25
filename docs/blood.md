@@ -40,7 +40,7 @@ Both daemons get the same tasks, in real repositories and with real shells, and 
 | `forge.py`, `gitlab.py`, `azure.py`, `forging.py`, `watch.py` | Servers, what agents do there, and what is asked without anyone doing anything | 415, 399, 459, 178 and 76 |
 | `usage.py`, `documents.py`, `bygone.py`, `storage.py`, `attach.py` | Usage, search and export, old conversations, storage, attachments | 94, 174, 430, 109 and 35 |
 | `tools.py`, `mcp.py`, `together.py` | Tools for agents, MCP servers, tasks and teams | 66, 192 and 199 |
-| `browser.py`, `machines.py`, `machine_tools.py` | Browser, machines, and both in the hands of agents | 346, 188 and 397 |
+| `browser.py`, `machines.py`, `machine_tools.py` | Browser, machines, and both in the hands of agents | 346, 241 and 453 |
 | `broken.py` | A damaged database and its backups | 35 |
 
 What is different from Rust and can stay that way:

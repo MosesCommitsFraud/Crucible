@@ -11,11 +11,12 @@ test "a machine is reached as the user described it and never asks" {
 }
 
 test "a guest is reached through its machine" {
-    let it = Guest { user: .Some("anna"), port: .Some(2200) }
+    let plain = MachineVm { id: "a", name: "a", domain: "a" }
+    let it = MachineVm { guest: .Some(Guest { user: .Some("anna"), port: .Some(2200) }), ..plain.clone() }
     assert way_inside(server(), it, .None, 5) is .None
     assert way_inside(server(), it, .Some("192.168.122.5"), 5) is .Some(way) && way.target == "anna@192.168.122.5"
         && way.options.contains("ProxyCommand=ssh -o BatchMode=yes -o ConnectTimeout=5 -p 2222 -i \"C:/Users/me/a key\" -J gate -W %h:%p -- anna@server")
-    let own = Guest { address: .Some("win") }
+    let own = MachineVm { guest: .Some(Guest { address: .Some("win") }), ..plain }
     assert way_inside(server(), own, .Some("192.168.122.5"), 5) is .Some(way) && way.target == "win"
 }
 
@@ -32,3 +33,15 @@ test "what the user named is only a word in the scripts" {
 }
 
 test "a script for Windows is one word" { assert std.text.split(powershell("'a b'"), " ").len() == 7 }
+
+test "a copy is known by when it was made" {
+    let template = Template { id: "bob", name: "Bob", domain: "bob's", guest: Guest { windows: true } }
+    let copy = CopyOf { template: "bob", made: 77, memory: 4096, cpus: 2 }
+    let vm = MachineVm { id: "rob", name: "Rob", domain: "rob", guest: .Some(Guest { windows: true }), copy: .Some(copy) }
+    let it = Machine { id: "atlas", templates: [template], ..server() }
+    assert way_inside(it, vm, .Some("10.0.0.5"), 5) is .Some(way) && way.options.contains("HostKeyAlias=crucible-atlas-rob-77") && way.options.contains("StrictHostKeyChecking=accept-new")
+    assert way_inside_new(it, vm, .Some("10.0.0.5"), 5) is .Some(way) && way.options.contains("UserKnownHostsFile=/dev/null")
+    let script = copies_script(it, vm, "make")
+    assert std.text.contains(script, "\nname='rob' template='bob'\\''s' memory=4096 cpus=2 keeps=2048\n")
+    assert std.text.ends_with(script, "\n}\nmake\n")
+}

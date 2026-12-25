@@ -13,9 +13,6 @@ use crate::{LONGEST, RATE, speech};
 
 /// How often the loudness is told.
 const EVERY: Duration = Duration::from_millis(50);
-/// How much of the way to a new loudness is gone each time, up and down.
-const RISES: f32 = 0.49;
-const FALLS: f32 = 0.22;
 /// A microphone that gives nothing for this long is not going to.
 const PATIENCE: Duration = Duration::from_secs(5);
 /// Less than that is hardly a word.
@@ -37,7 +34,7 @@ pub enum Trouble {
 pub enum Event {
     /// The first sound came in.
     Began,
-    /// How loud it is, from 0 to 1.
+    /// How loud it is. Speech is some 0.1 to 1, and right at the microphone more.
     Level(f32),
     /// All of it, when it was stopped or reached [`LONGEST`].
     Done(Arc<Vec<f32>>),
@@ -80,10 +77,11 @@ impl Recording {
                     return;
                 }
                 let Ok(mut now) = taken.lock() else { return };
-                // It rises at once and falls slowly, as T3 Code has it.
-                let loud = now.level();
-                level += (loud - level) * if loud > level { RISES } else { FALLS };
                 let new = now.samples.len() > now.told;
+                // Some microphones give their sound in long pieces. Between them it is not silent.
+                if new {
+                    level = now.level();
+                }
                 now.told = now.samples.len();
                 let trouble = now.trouble;
                 let full = now.samples.len() >= LONGEST.as_secs() as usize * RATE;
@@ -155,7 +153,7 @@ struct Taken {
 impl Taken {
     /// Speech is much quieter than the loudest there is, so it is brought up to be seen.
     fn level(&self) -> f32 {
-        (speech::loudness(&self.samples[self.told.min(self.samples.len())..]) * 4.0).min(1.0)
+        speech::loudness(&self.samples[self.told.min(self.samples.len())..]) * 4.0
     }
 }
 

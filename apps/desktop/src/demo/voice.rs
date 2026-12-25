@@ -120,7 +120,7 @@ fn said(app: &mut App) {
     still(app, Stage::Recording { since });
     let loud = |at: usize| {
         let at = at as f32;
-        ((at * 0.9).sin() * (at * 0.31).cos()).abs() * 0.34 * (0.4 + (at * 0.13).sin().abs())
+        ((at * 0.9).sin() * (at * 0.31).cos()).abs() * 0.7 * (0.4 + (at * 0.13).sin().abs())
     };
     app.voice.levels = (0..BARS).map(loud).collect();
 }

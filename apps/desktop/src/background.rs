@@ -17,6 +17,8 @@ pub use details::dialog;
 const CODE: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
 /// So many are listed before the rest is only counted.
 const SHOWN: usize = 5;
+/// A name of more letters needs a wide pill.
+const LONG: usize = 26;
 
 impl App {
     /// The subagent that goes on there, by its call.
@@ -73,8 +75,15 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
     Some(Note { about, ..note })
 }
 
-/// Each of several.
-pub fn rows(app: &App, look: &Look) -> Vec<El> {
+/// Whether the list of them has a long name.
+pub fn is_long(app: &App) -> bool {
+    let tasks = all(app);
+    tasks.len() > 1 && tasks.iter().take(SHOWN).any(|it| it.title.chars().count() > LONG)
+}
+
+/// Each of several, `below` the line that counts them or at the edge of the list.
+pub fn rows(app: &App, look: &Look, below: bool) -> Vec<El> {
+    let edge = if below { 27.0 } else { 4.0 };
     let tasks = all(app);
     if tasks.len() < 2 {
         return Vec::new();
@@ -82,14 +91,14 @@ pub fn rows(app: &App, look: &Look) -> Vec<El> {
     let rows = tasks.iter().take(SHOWN).map(|it| {
         let sign = icon(glyph(it), 14.0).color(look.theme.t.muted_foreground.alpha(0.7)).a11y_hidden();
         let took = took(app, it, look).map(|it| quiet(&it, look).key("took"));
-        let row = row().key(format!("task-{}", it.id)).w_full().h(size::STEP).pl(27.0).pr(4.0).gap(6.0);
+        let row = row().key(format!("task-{}", it.id)).w_full().h(size::STEP).pl(edge).pr(4.0).gap(9.0);
         let row = row.center_y().child(sign).child(name(it, look)).child(spacer()).children(took);
         opens(app, it, row.radius(8.0), look)
     });
     let hidden = tasks.len().saturating_sub(SHOWN);
     let more = (hidden > 0).then(|| {
         let said = quiet(&look.texts.and_more.replace("{}", &hidden.to_string()), look);
-        row().key("more").pl(47.0).pb(6.0).child(said)
+        row().key("more").pl(edge + 23.0).pb(6.0).child(said)
     });
     rows.chain(more).collect()
 }
@@ -107,7 +116,13 @@ fn quiet(said: &str, look: &Look) -> El {
 
 fn name(task: &Background, look: &Look) -> El {
     let style = if task.class == ToolClass::Command { CODE } else { font::SMALL };
-    text(task.title.clone()).key("name").font(style).color(look.theme.t.muted_foreground).truncate().shrink()
+    text(task.title.clone())
+        .key("name")
+        .font(style)
+        .color(look.theme.t.muted_foreground)
+        .truncate()
+        .shrink()
+        .help_when_truncated(task.title.clone())
 }
 
 fn glyph(task: &Background) -> &'static Icon {

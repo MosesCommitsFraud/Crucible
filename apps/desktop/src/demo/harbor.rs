@@ -131,6 +131,15 @@ pub const SCENES: &[Scene] = &[
     }),
     ("harbor-background", |app| background(app, 1)),
     ("harbor-backgrounds", |app| background(app, 3)),
+    ("harbor-pill-commands", |app| {
+        background(app, 3);
+        let tasks =
+            &mut app.open.and_then(|it| app.state.threads.get_mut(&it)).expect("it is shown").background;
+        tasks.remove(1);
+        tasks[0].title = "Wait until the staging database has taken every migration".into();
+        tasks[1].title = "Install the browsers for the tests".into();
+        app.pill_open = true;
+    }),
     ("harbor-pill", |app| {
         background(app, 3);
         let tasks = app.thread().map(|it| it.background.clone()).unwrap_or_default();

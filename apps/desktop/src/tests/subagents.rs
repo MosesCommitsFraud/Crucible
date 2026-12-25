@@ -65,6 +65,26 @@ fn a_subagent_of_the_agent_itself_is_read_in_a_tab() {
 }
 
 #[test]
+fn a_press_on_a_running_subagent_shows_its_work() {
+    // On the card of details, and above the field once the lines there are unfolded.
+    for (line, folded) in [("/background/b2/main", false), ("/task-b2", true)] {
+        let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-background-details"));
+        window.rt.update(|app, _| app.background = false);
+        window.settle();
+        if folded {
+            window.click("/face/fold");
+            window.settle();
+        }
+        window.click(line);
+        window.settle();
+        let app = &window.rt.state;
+        let item = app.chat.call("toolu_review").unwrap().0;
+        assert_eq!(app.panel.shown, Tab::Helper(item), "{line}");
+        assert!(app.panel.open && window.shows(texts().runs_on_its_own));
+    }
+}
+
+#[test]
 fn the_background_work_closes_with_its_last_task() {
     let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-backgrounds"));
     window.settle();

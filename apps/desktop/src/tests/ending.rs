@@ -46,6 +46,29 @@ fn a_limit_that_runs_out_is_told_until_it_starts_over_or_is_put_away() {
 }
 
 #[test]
+fn the_foot_says_what_is_left_and_opens_what_was_put_away() {
+    let mut window = window("harbor-ending");
+    // The warning already speaks of the other one.
+    assert!(has(&window, "/line/level-codex") && !has(&window, "/line/level-claude"));
+    window.press_on("the cross", |it| it.label.as_deref() == Some(texts().quiet_until_reset));
+    window.settle();
+    assert!(has(&window, "/line/level-codex") && has(&window, "/line/level-claude"));
+    assert!(label(&window, "/line/level-claude").contains(texts().limit_five_hours));
+
+    assert!(!has(&window, "/settled/heading"));
+    window.click("/line/settled");
+    window.settle();
+    assert!(window.rt.state.list.settled && has(&window, "/settled/heading"));
+    window.click("/line/settled");
+    window.settle();
+    assert!(!has(&window, "/settled/heading"));
+
+    window.click("/line/level-codex");
+    window.settle();
+    assert_eq!(window.rt.state.page, Some(crate::settings::Page::Usage));
+}
+
+#[test]
 fn many_limits_are_folded_behind_the_one_with_the_least_left() {
     let mut window = window("harbor-ending");
     assert!(has(&window, "/five_hour") && !has(&window, "/seven_day") && !has(&window, "/seven_day_opus"));

@@ -10,7 +10,7 @@ use crate::link::News;
 use crate::screen::{Screen, Shown};
 
 fn page(name: &'static str) -> Window {
-    let mut window = Window::sized((1340.0, 1600.0), move |app| *app = scene(name));
+    let mut window = Window::sized((1340.0, 2200.0), move |app| *app = scene(name));
     window.settle();
     window
 }
@@ -111,6 +111,66 @@ fn a_machine_that_was_not_saved_stays_in_its_dialog_with_the_reason() {
     window.rt.update(|app, _| app.hear(News::Hosts(None, Asked::Save, Ok(Reply::Machines { machines }))));
     window.settle();
     assert!(window.rt.state.hosts.editing.is_none() && window.shows("Atlas"));
+}
+
+#[test]
+fn a_new_copy_is_asked_for_with_its_size() {
+    let texts = texts();
+    let mut window = page("hosts-copies");
+    assert!(window.shows(texts.copy_making) && has(&window, "vm-rob/head/power"));
+    window.press_on("new", |it| it.path.ends_with("templates/copy-bob"));
+    window.settle();
+    assert!(window.shows(&texts.copy_new.replacen("{}", "Bob", 1)));
+    let making = |window: &mut Window, name: &str, memory: &str| {
+        let (name, memory) = (TextEdit::new(name), TextEdit::new(memory));
+        window.rt.update(|app, _| {
+            let making = app.hosts.making.as_mut().expect("the dialog");
+            (making.name, making.memory) = (name, memory);
+        });
+        window.settle();
+    };
+    let act = |window: &Window| {
+        window
+            .rt
+            .elements()
+            .iter()
+            .any(|it| it.path.contains("make-copy") && it.path.ends_with("/act") && !it.disabled)
+    };
+    assert!(act(&window));
+    making(&mut window, "not a name", "8");
+    assert!(!act(&window));
+    making(&mut window, "", "0.5");
+    assert!(!act(&window));
+    making(&mut window, "robert", "1.5");
+    window.press_on("create", |it| it.path.contains("make-copy") && it.path.ends_with("/act"));
+    window.settle();
+    assert!(window.rt.state.hosts.making.is_none());
+}
+
+#[test]
+fn a_copy_with_work_in_it_is_asked_about_again() {
+    let texts = texts();
+    let mut window = page("hosts-copies");
+    let failure = |reason: Reason, more: &str| {
+        let failure = Failure::from(reason);
+        let message = format!("{}:{more}", failure.message);
+        News::Hosts(None, Asked::Act("atlas/rob".into()), Err(Failure { message, ..failure }))
+    };
+    window.rt.update(|app, _| app.hear(failure(Reason::WorkLeft, "\nC:\\work")));
+    window.settle();
+    let delete = MachineAct::Delete { vm: "rob".into(), unsaved: true };
+    assert_eq!(window.rt.state.hosts.asking, Some((None, "atlas".into(), delete)));
+    assert!(window.shows(texts.copy_delete_left) && window.shows("C:\\work"));
+    window.press_on("cancel", |it| it.path.contains("ask-host") && it.path.ends_with("/cancel"));
+    window.rt.update(|app, _| app.hear(failure(Reason::WorkUnseen, "")));
+    window.settle();
+    assert!(window.shows(texts.copy_delete_unseen) && !window.shows("C:\\work"));
+    // Everything else is a problem like any other.
+    window.rt.update(|app, _| {
+        app.hosts.asking = None;
+        app.hear(failure(Reason::MachineFull, ""));
+    });
+    assert!(window.rt.state.hosts.asking.is_none() && window.rt.state.problem.is_some());
 }
 
 #[test]

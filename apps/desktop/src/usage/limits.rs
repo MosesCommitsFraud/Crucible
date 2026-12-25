@@ -226,7 +226,8 @@ fn pools<'a>(accounts: &'a [&'a Reported<'a>], texts: &Texts) -> Vec<Pool<'a>> {
     pools.into_iter().map(|it| it.1).collect()
 }
 
-/// A line for each agent with the window that runs out first. It opens the others.
+/// A line for each agent with the window that runs out first, and below it the others that stop every model, such as
+/// the session beside the week. It opens those that are for some models alone.
 pub fn section(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let now = (app.clock)();
@@ -245,19 +246,22 @@ pub fn section(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         let shown = |pool: &Pool| open || also::is_shown(app, provider, pool);
         let others: Vec<_> = pools.iter().enumerate().filter(|it| it.0 != first && shown(it.1)).collect();
         let taken = app.settings.shows_used;
-        let others = (open || !others.is_empty()).then(|| {
-            let refill = open.then(|| pools[first].refill(now, texts)).flatten();
-            self::others(&others, refill, provider, (now, taken, at), look)
-        });
-        let several_windows = pools.len() > 1;
+        let refill = pools[first].refill(now, texts);
+        // Whether opening it shows anything that is not there without it.
+        let opens = refill.is_some()
+            || pools.iter().enumerate().any(|(at, it)| at != first && !also::is_shown(app, provider, it));
+        let refill = refill.filter(|_| open);
+        let others = (!others.is_empty() || refill.is_some())
+            .then(|| self::others(&others, refill, provider, (now, taken, at), look));
+        let choosable = also::choosable(&pools, first).next().is_some();
         lines.push(
             col()
                 .key(format!("limits-{provider}"))
                 .w_full()
                 .child(also::offered(
-                    meter(app, &pools[first], provider, open, (now, at), look, layer),
+                    meter(app, &pools[first], provider, opens.then_some(open), (now, at), look, layer),
                     provider,
-                    several_windows,
+                    choosable,
                 ))
                 .children(others)
                 .children(credits.collect::<Vec<_>>()),
@@ -273,11 +277,12 @@ pub fn section(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     col().key("limits").w_full().children(lines).children(empty)
 }
 
+/// `open` says whether the other windows are shown, if there are any to open.
 fn meter(
     app: &App,
     pool: &Pool,
     provider: &str,
-    open: bool,
+    open: Option<bool>,
     (now, line): (Time, usize),
     look: &Look,
     layer: &mut Vec<El>,
@@ -290,10 +295,15 @@ fn meter(
     let name = provider_name(provider, look);
     let label = format!("{name}, {}: {percent} {words}", pool.name);
     let of = provider.to_owned();
-    let about = pressable(col().key("about"), look)
-        .role("button")
-        .label(label)
-        .expanded(open)
+    let about = col().key("about").label(label);
+    let about = match open {
+        Some(open) => pressable(about, look).role("button").expanded(open).on_press(move |app: &mut App| {
+            let open = app.spending.windows.as_deref() == Some(&*of);
+            app.spending.windows = (!open).then(|| of.clone());
+        }),
+        None => about.role("group"),
+    };
+    let about = about
         .px(6.0)
         .py(4.0)
         .ml(-6.0)
@@ -317,11 +327,7 @@ fn meter(
                         .color(tone(whole, look).map_or(t.foreground, |it| it.0)),
                 )
                 .child(text(words).font(font::LINE).color(t.muted_foreground).pb(3.0)),
-        )
-        .on_press(move |app: &mut App| {
-            let open = app.spending.windows.as_deref() == Some(&*of);
-            app.spending.windows = (!open).then(|| of.clone());
-        });
+        );
     let many = pool.members.len() > 1;
     let bars = pool.members.iter().enumerate().map(|(at, (account, limit))| {
         let name = many.then_some(account.name);
@@ -401,17 +407,11 @@ fn others(
             )
     });
     let lines: Vec<_> = lines.collect();
-    let quiet = |key: &str, words: String| {
-        row()
-            .key(key.to_owned())
-            .min_h(28.0)
-            .center_y()
-            .child(text(words).font(LINE).color(t.muted_foreground))
-    };
-    let refill = refill.map(|it| quiet("refill", it));
-    let none =
-        (lines.is_empty() && refill.is_none()).then(|| quiet("none", texts.no_other_windows.to_owned()));
-    col().key("others").w_full().pt(2.0).pb(12.0).children(lines).children(refill).children(none)
+    let refill = refill.map(|it| {
+        let words = text(it).font(LINE).color(t.muted_foreground);
+        row().key("refill").min_h(28.0).center_y().child(words)
+    });
+    col().key("others").w_full().pt(2.0).pb(12.0).children(lines).children(refill)
 }
 
 /// A bar as full as what is left, or what is `used`, with a line where it would be if it were used evenly. A high one

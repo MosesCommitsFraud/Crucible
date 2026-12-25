@@ -32,6 +32,8 @@ pub fn Engine.obey(mut e: Engine, id: str, body: [u8]) -> u64 needs { std.sys.Fs
     if first is .Some(it) && std.text.trim(it.text) != crucibled.state.COMPACT && e.state.threads.get_view(it.thread) is .Some(kept) {
         e.firsts.push(First { before: kept.it.title.clone(), ..it.clone() })
     }
+    // The limit may be over already, and nobody wants to wait for the next round then.
+    if said.field("command")?.as_str()? == "resume" { e.after_limits() }
     seq
 }
 

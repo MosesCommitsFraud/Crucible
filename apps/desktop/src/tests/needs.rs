@@ -92,8 +92,7 @@ fn another_project_is_added_beside_the_list_only_without_the_bar() {
 #[test]
 fn of_several_notices_one_is_there_until_the_others_are_asked_for() {
     let mut window = window("harbor-notices");
-    let first =
-        |window: &Window| window.rect("notices", |it| !it.exiting && it.path.ends_with("/foot/notices"));
+    let first = |window: &Window| window.rect("said", |it| !it.exiting && it.path.ends_with("/foot/said"));
     let before = first(&window);
     assert!(!has(&window, "/foot/storage-warning"));
     window.click("/more-notices");

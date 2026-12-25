@@ -133,7 +133,7 @@ fn command(look: &Look, said: &str) -> El {
         .w_full()
         .px(9.0)
         .py(6.0)
-        .gap(8.0)
+        .gap(6.0)
         .center_y()
         .radius(9.0)
         .fill(t.foreground.alpha(0.045))

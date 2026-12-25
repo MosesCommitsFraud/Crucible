@@ -2085,7 +2085,7 @@ fn a_thread_is_renamed_put_away_and_brought_back() {
         assert!(!window.rt.state.list.settled);
         // How far the list has moved by now depends on how fast the daemon answered.
         window.settle();
-        window.click("/settled/heading");
+        window.click("/line/settled");
         window.settle();
         window.click_secondary(&thread);
         window.click("/archive");

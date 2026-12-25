@@ -89,8 +89,23 @@ priv fn all() -> Vec<crucibled.own.Tool> {
         },
         crucibled.own.Tool {
             name: "machine_vm_power",
-            about: r"Start a virtual machine of a machine, shut it down, start it again or pull its plug. The user is asked each time, except for a start.",
+            about: r"Start a virtual machine of a machine, shut it down, start it again or pull its plug. The user is asked each time, except for a start and for one that an agent made.",
             takes: r#"{"properties":{"act":{"enum":["start","shut_down","reboot","power_off"],"type":"string"},"machine":{"description":"Its id or name, from machine_list","type":"string"},"vm":{"description":"Its id or name","type":"string"}},"required":["machine","vm","act"],"type":"object"}"#,
+        },
+        crucibled.own.Tool {
+            name: "machine_vm_create",
+            about: r"Make a new virtual machine on a machine from one of its templates, with everything that the template has installed. It gets a name of its own. Waits until commands can run in it, about a minute. Delete it once your work there is pushed and nobody needs it.",
+            takes: r#"{"properties":{"cpus":{"description":"How many processors; as the template if left out","type":"integer"},"machine":{"description":"Its id or name, from machine_list","type":"string"},"memory":{"description":"In MB; that of the template if left out","type":"integer"},"name":{"description":"1 to 15 small letters, digits and hyphens; best left out, then it gets one","type":"string"},"template":{"description":"Its id or name; may be left out if there is only one","type":"string"}},"required":["machine"],"type":"object"}"#,
+        },
+        crucibled.own.Tool {
+            name: "machine_vm_resize",
+            about: r"Give a virtual machine that an agent made another size. It has to be off.",
+            takes: r#"{"properties":{"cpus":{"description":"How many processors; as it is if left out","type":"integer"},"machine":{"description":"Its id or name, from machine_list","type":"string"},"memory":{"description":"In MB; as it is if left out","type":"integer"},"vm":{"description":"Its id or name","type":"string"}},"required":["machine","vm"],"type":"object"}"#,
+        },
+        crucibled.own.Tool {
+            name: "machine_vm_delete",
+            about: r"Delete a virtual machine that an agent made, with everything in it. The user is asked each time. It stays if there is work in it that was not pushed.",
+            takes: r#"{"properties":{"machine":{"description":"Its id or name, from machine_list","type":"string"},"unsaved":{"description":"Delete it although work in it may be lost","type":"boolean"},"vm":{"description":"Its id or name","type":"string"}},"required":["machine","vm"],"type":"object"}"#,
         },
         crucibled.own.Tool {
             name: "machine_screenshot",
@@ -123,5 +138,5 @@ test "a tool is there once a machine allows it" {
     assert with([crucibled.machines.AgentAccess {}]).len() == 0
     assert with([see]) == ["machine_list", "machine_look", "machine_screenshot"]
     assert with([see, crucibled.machines.AgentAccess { power: true }]) == ["machine_list", "machine_look", "machine_wake", "machine_power", "machine_vm_power", "machine_screenshot"]
-    assert with([crucibled.machines.AgentAccess { see: true, run: true, power: true, control: true }]).len() == 10
+    assert with([crucibled.machines.AgentAccess { see: true, run: true, power: true, control: true, copies: true }]).len() == 13
 }

@@ -235,7 +235,7 @@ fn the_page_opens_from_the_list_with_the_keyboard_in_its_search_and_leads_back()
     window.press(Key::Text("notes".into()));
     window.settle();
     assert_eq!(window.rt.state.pull_list.wanted.words, "notes");
-    window.click("/ways/back");
+    window.click("/line/back");
     window.settle();
     assert!(window.rt.state.board.is_none() && window.rt.state.open == before);
     // It shows again what it showed before.

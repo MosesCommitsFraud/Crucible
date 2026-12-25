@@ -132,6 +132,9 @@ priv struct Ask {
     rested: Option<u64>,
 }
 
+/// A subagent that a limit stopped.
+priv struct Halted { task: str, why: str, limit: crucibled.model.Limit }
+
 pub struct Claude {
     priv workdir: str,
     /// Whether the user wants to be asked after a long rest if the conversation is to be summed up.
@@ -186,6 +189,10 @@ pub struct Claude {
     priv limits: Vec<crucibled.model.Limit>,
     /// The window for one model alone, as the account knows it, for what a turn only calls [[SCOPED]].
     priv scope: Option<str>,
+    /// Subagents that a limit stopped in the background and that nobody has sent on since.
+    priv halted: Vec<Halted>,
+    /// The thread is known to be stopped by a limit since its last turn.
+    priv told: bool,
     /// Everything that a slash can start. Which of them are skills is said with the first turn.
     priv commands: Vec<crucibled.model.Skill>,
     /// What was reported last.
@@ -199,7 +206,7 @@ pub fn Claude.new(spec: crucibled.speech.Spec) -> Claude {
         workdir: spec.workdir.clone(), asks_to_compact: spec.asks_to_compact, rested: .None, native: .None, blocks: [], calls: [], asks: [], streamed: [], turn: false, own: .None, ends_before: false,
         interrupted: false, tasks: [], begun: std.Map.new(), files: std.Map.new(), steers: [], aside: Aside.new(), flows: Flows.new(), goal: Pursuit.new(spec.goal), message: "", retry: .None, said: .None,
         usage: crucibled.model.Usage.new(), model: "", context: 0, keeps: .None, kept: .None, size: .None, compacts: .None,
-        todos: Todos.new(), asked: false, cost: 0.0, limits: [], scope: .None,
+        todos: Todos.new(), asked: false, cost: 0.0, limits: [], scope: .None, halted: [], told: false,
         commands: [], skills: [], servers: [], plugins: [],
     }
 }
@@ -210,6 +217,7 @@ pub fn Claude.send(mut c: Claude, mut ids: crucibled.model.Ids, mut out: std.byt
     if c.own is .Some(_) { c.ends_before = true }
     c.own = .None
     c.turn = true
+    c.told = false
     c.interrupted = false
     c.usage = crucibled.model.Usage.new()
     c.steers = []
@@ -289,9 +297,12 @@ pub fn Claude.read(mut c: Claude, line: [u8], now: u64, mut ids: crucibled.model
     if kind == "stream_event" {
         if parent == "" && line.get("event") is .Some(event) { c.stream(event, now, mut ids, mut step) }
     } else if kind == "system" {
-        c.system(line, mut ids, mut out, mut step)
+        c.system(line, now, mut ids, mut out, mut step)
     } else if kind == "assistant" && confirms(line) {
         // The goal is shown anyway.
+    } else if kind == "assistant" && parent == "" && !c.turn && crucibled.speech.text(line, "error") == "rate_limit" {
+        // Claude wanted to go on by itself, for instance after a background command, and was refused at once.
+        if c.used_up(now) is .Some(limit) { c.stopped(refusal(line), limit, mut ids, mut step) }
     } else if kind == "assistant" {
         let .Some(message) = line.get("message") else { return step }
         // Claude Code writes messages of its own too, such as that it has given up.
@@ -303,7 +314,7 @@ pub fn Claude.read(mut c: Claude, line: [u8], now: u64, mut ids: crucibled.model
     } else if kind == "result" {
         if c.said is .Some(at) { step.heard.push(crucibled.state.Heard.Reached { at: at.clone() }) }
         c.said = .None
-        c.result(line, mut step)
+        c.result(line, now, mut ids, mut step)
     } else if kind == "control_request" {
         c.request(line, mut ids, mut out, mut step)
     } else if kind == "rate_limit_event" {
@@ -333,7 +344,7 @@ priv fn notice(mut ids: crucibled.model.Ids, text: str) -> crucibled.state.Heard
     crucibled.state.Heard.Item { id: ids.next(), kind: .Notice { text: text.clone() } }
 }
 
-priv fn Claude.system(mut c: Claude, line: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+priv fn Claude.system(mut c: Claude, line: std.json.DocNode, now: u64, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
     let kind = crucibled.speech.text(line, "subtype")
     // Comes with every turn.
     if kind == "init" {
@@ -362,6 +373,7 @@ priv fn Claude.system(mut c: Claude, line: std.json.DocNode, mut ids: crucibled.
     } else if kind == "task_started" {
         // Mostly comes after the list that has the task in it.
         let (id, call) = (crucibled.speech.text(line, "task_id"), crucibled.speech.text(line, "tool_use_id"))
+        c.halted = c.halted.filter { it => it.task != id }
         if call == "" { return }
         c.begun.insert(id.clone(), call.clone())
         // It takes the place of the call, unless a subagent began it.
@@ -381,6 +393,7 @@ priv fn Claude.system(mut c: Claude, line: std.json.DocNode, mut ids: crucibled.
         if c.flows.goes_on(line) is .Some(it) { step.heard.push(it) }
     } else if kind == "task_updated" || kind == "task_notification" {
         if c.flows.ends(line) is .Some(it) { step.heard.push(it) }
+        if kind == "task_notification" { c.halts(line, now, mut ids, mut step) }
     } else if kind == "background_tasks_changed" {
         // Always the whole list of what is under way.
         c.tasks = []
@@ -422,6 +435,57 @@ priv fn Claude.system(mut c: Claude, line: std.json.DocNode, mut ids: crucibled.
     }
 }
 
+/// What Claude Code says in place of an answer.
+priv fn refusal(line: std.json.DocNode) -> str {
+    if line.get("message") is .Some(message) && message.get("content") is .Some(content) && content.at(0) is .Some(block) { return crucibled.speech.text(block, "text") }
+    ""
+}
+
+/// The window that is used up now and starts over last.
+priv fn Claude.used_up(c: Claude, now: u64) -> Option<crucibled.model.Limit> {
+    let last: Option<crucibled.model.Limit> = .None
+    let until = now
+    for it in c.limits {
+        if it.reached && (it.resets ?? 0) > until {
+            until = it.resets ?? 0
+            last = .Some(it.clone())
+        }
+    }
+    last
+}
+
+/// A subagent in the background that a limit stopped. Claude Code mostly does not wake Claude for it.
+priv fn Claude.halts(mut c: Claude, line: std.json.DocNode, now: u64, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let why = if line.get("failure") is .Some(failure) { crucibled.speech.text(failure, "message") } else { "" }
+    if why == "" { why = crucibled.speech.text(line, "summary") }
+    if crucibled.speech.text(line, "status") != "failed" || !std.text.contains(why, "limit") { return }
+    let .Some(limit) = c.used_up(now) else { return }
+    c.halted.push(Halted { task: crucibled.speech.text(line, "task_id"), why, limit })
+    c.wait_for_halted(now, mut ids, mut step)
+}
+
+/// Without a turn, nobody would send on the subagents that a limit stopped.
+priv fn Claude.wait_for_halted(mut c: Claude, now: u64, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    c.halted = c.halted.filter { it => (it.limit.resets ?? 0) > now }
+    if c.turn || c.halted.len() == 0 { return }
+    let last = c.halted[0].clone()
+    for it in c.halted { if (it.limit.resets ?? 0) >= (last.limit.resets ?? 0) { last = it.clone() } }
+    c.stopped(last.why, last.limit, mut ids, mut step)
+}
+
+/// Tells once, as a turn of its own, that a limit stopped the thread while no turn was under way.
+priv fn Claude.stopped(mut c: Claude, why: str, limit: crucibled.model.Limit, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    if c.told { return }
+    c.told = true
+    let usage = crucibled.model.Usage.new()
+    // Another model may have been let through since.
+    usage.limits.push(limit.clone())
+    for it in c.limits { if it.window != limit.window { usage.limits.push(it.clone()) } }
+    let turn = ids.next()
+    step.heard.push(crucibled.state.Heard.OwnTurn { turn: turn.clone() })
+    step.heard.push(crucibled.state.Heard.OwnTurnEnded { turn, how: .Failed { error: why.clone() }, usage: .Some(usage) })
+}
+
 /// The provider answers again.
 priv fn Claude.answered(mut c: Claude, mut step: crucibled.speech.Step) {
     if c.retry is .Some((id, retry)) {
@@ -457,6 +521,7 @@ priv fn Claude.stream(mut c: Claude, event: std.json.DocNode, now: u64, mut ids:
             let turn = ids.next()
             c.turn = true
             c.own = .Some(turn.clone())
+            c.told = false
             c.interrupted = false
             c.usage = crucibled.model.Usage.new()
             step.heard.push(crucibled.state.Heard.OwnTurn { turn })
@@ -643,7 +708,7 @@ priv fn failure(line: std.json.DocNode) -> str {
     "Claude Code stopped: ${if reason == "" { "unknown reason" } else { reason }}"
 }
 
-priv fn Claude.result(mut c: Claude, line: std.json.DocNode, mut step: crucibled.speech.Step) {
+priv fn Claude.result(mut c: Claude, line: std.json.DocNode, now: u64, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
     c.count(line)
     c.blocks = []
     c.streamed = []
@@ -673,10 +738,13 @@ priv fn Claude.result(mut c: Claude, line: std.json.DocNode, mut step: crucibled
     c.usage.limits = c.limits.clone()
     let usage: Option<crucibled.model.Usage> = .Some(c.usage.clone())
     c.usage = crucibled.model.Usage.new()
+    let finished = how is .Finished
+    c.told = how is .Failed { .. } && c.used_up(now) is .Some(_)
     step.heard.push(if c.own is .Some(turn) {
         crucibled.state.Heard.OwnTurnEnded { turn: turn.clone(), how, usage }
     } else { crucibled.state.Heard.TurnEnded { how, usage } })
     c.own = .None
+    if finished { c.wait_for_halted(now, mut ids, mut step) }
 }
 
 priv fn Claude.full(c: Claude) -> Option<crucibled.model.Context> {

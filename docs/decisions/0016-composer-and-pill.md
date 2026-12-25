@@ -48,7 +48,9 @@ As of 24 December 2026. Reason: From [refurnish](https://github.com/maria-rcks/r
 
 - No dot blinks anywhere, not even on the button for recordings in the browser, which is then only red.
 - It is a pill of its own right above the field. While someone is speaking, it only shows how loud it is, as a line that fades out at both edges. There is no text, no dot, no clock and no cross. The button in the field ends the recording, Esc discards it, and its tooltip says so.
-- While the recording is turned into text, the line stays paler, as it last was. There are only words where they are needed: when the model loads for the first time, if nothing could be heard, and on errors.
+- The words stand in the message while they are said (asked for by the user, 25 December 2026). The model only takes whole recordings, so the last half minute at most is read again and again, and each reading replaces the one before it. The last one comes after the end and counts.
+- What the user changes in these words, or writes right behind them, is never replaced. Only what is said after that is added, at the caret. All of it is one step to undo, and Esc takes it out.
+- While the rest of the recording is turned into text, the line stays paler, as it last was. There are only words where they are needed: when the model loads for the first time, if nothing could be heard, and on errors.
 - If the recording belongs to another thread, the tooltip gives its name, and pressing the pill leads there.
 - On pages without a composer, for example in the settings, the same line stands at the bottom in the middle, with a button that ends the recording (asked for by the user, 24 December 2026).
 

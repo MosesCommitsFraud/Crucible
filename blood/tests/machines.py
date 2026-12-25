@@ -11,6 +11,7 @@ import hashlib
 import json
 import msvcrt
 import os
+import re
 import shutil
 import socket
 import struct
@@ -22,7 +23,7 @@ from ctypes import wintypes
 HERE = os.path.dirname(os.path.abspath(__file__))
 base = {"__name__": "agent", "__file__": os.path.join(HERE, "agent.py")}
 exec(compile(open(base["__file__"], encoding="utf-8").read(), "agent.py", "exec"), base)
-base["TIMES"].add("at")
+base["TIMES"].update(("at", "made"))
 ATLAS = {"id": "atlas", "name": "Atlas", "ssh": {"target": "anna@atlas", "port": 2222, "key": "C:/a key", "jump": "gate"}}
 
 
@@ -120,6 +121,8 @@ class Daemon(base["Daemon"]):
     def even(self, it, key=""):
         if isinstance(it, str) and it.startswith("malformed control message"):
             return "it was malformed"
+        if isinstance(it, str):
+            it = re.sub(r"(HostKeyAlias=crucible-\w+-\w+-)\d+", r"\1then", it)
         return "a port" if key == "port" and it == self.ear else super().even(it, key)
 
 
@@ -131,6 +134,7 @@ def story(d):
     described(d)
     tried(d)
     acts(d)
+    copies(d)
     here(d)
     screens(d)
     forgotten(d)
@@ -236,6 +240,60 @@ def acts(d):
     d.said.append(("woken", [[ear.recv(200).hex() for _ in range(3)], 4 < time.perf_counter() - before < 8, [without(answer["ok"]["machines"], "seen")]]))
     d.quiet("remove_machine", machine="near")
     d.notes("woken", looks=False)
+
+
+BOB = {"id": "bob", "name": "Bob", "domain": "bob", "guest": {"windows": True, "user": "bob"}, "names": ["rob"], "memory": 4096, "cpus": 2}
+
+
+def copies(d):
+    """Virtual machines made from a template."""
+    def act(what, **it):
+        d.ask("machine_act", what, machine="lab", act=it)
+        d.notes(what, sort=True, looks=False)
+
+    for more in ({"templates": [{**BOB, "names": ["Rob"]}]}, {"templates": [{**BOB, "memory": 5}]}, {"templates": [BOB, BOB]}, {"templates": [{**BOB, "domain": "-b"}]}, {"keeps": 9000000}, {"agents": {"most_memory": 5}}):
+        d.ask("save_machine", machine={**ATLAS, "id": "bad", **more})
+    lab = {**ATLAS, "id": "lab", "name": "Lab", "ssh": {"target": "lab"}, "templates": [BOB], "keeps": 512, "vms": [{"id": "bob", "name": "B", "domain": "bob"}]}
+    d.quiet("save_machine", machine=lab)
+    d.looked("with a template")
+    d.notes("a template", sort=True, looks=False)
+    act("of nothing", copy={"template": "eve"})
+    act("a bad name", copy={"template": "bob", "name": "a b"})
+    act("a name that is taken", copy={"template": "bob", "name": "WIN11"})
+    act("too small", copy={"template": "bob", "memory": 5})
+    d.plays(make=[61, "9 MB are needed and 5 MB are free\n"])
+    act("no room", copy={"template": "bob"})
+    d.plays(make=[1, "error: it broke\n"])
+    act("broken", copy={"template": "bob"})
+    d.plays(make=[63, "it is there\n"])
+    act("somebody else has the name", copy={"template": "bob"})
+    d.plays()
+    act("made", copy={"template": "bob"})
+    act("all names are taken", copy={"template": "bob", "name": "rob"})
+    act("a template in use", vm={"vm": "bob", "act": "start"})
+    d.quiet("save_machine", machine=lab)
+    d.looked("a window did not know it")
+    d.notes("it is still there", sort=True, looks=False)
+    act("started", vm={"vm": "rob", "act": "start"})
+    d.plays(start=[61, "no room\n"])
+    act("no room to start", vm={"vm": "rob", "act": "start"})
+    d.plays(resize=[64, "it runs\n"])
+    act("it runs", resize={"vm": "rob", "memory": 2048, "cpus": 1})
+    d.plays()
+    act("resized", resize={"vm": "rob", "memory": 2048, "cpus": 1})
+    act("resized to nothing", resize={"vm": "rob", "memory": 2, "cpus": 1})
+    act("no copy", resize={"vm": "bob", "memory": 2048, "cpus": 1})
+    act("not a copy", delete={"vm": "bob", "unsaved": True})
+    d.plays(work="work|C:\\a b\r\nwork|C:\\c\r\nlooked\r\n")
+    act("work is left", delete={"vm": "rob"})
+    d.plays(work="")
+    act("nobody can look", delete={"vm": "rob", "unsaved": False})
+    d.plays(delete=[65, "not a copy\n"])
+    act("it is not one there", delete={"vm": "rob", "unsaved": True})
+    d.plays()
+    act("deleted", delete={"vm": "rob"})
+    d.quiet("remove_machine", machine="lab")
+    d.notes("gone", looks=False)
 
 
 def here(d):

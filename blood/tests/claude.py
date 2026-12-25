@@ -339,6 +339,14 @@ def message(line):
         result()
     elif first == "serve":
         background()
+    elif first == "halted":
+        # A limit stops what goes on in the background, and Claude is not told until somebody writes.
+        background()
+        time.sleep(0.4)
+        why = "You've hit your 5-hour limit"
+        say(type="rate_limit_event", rate_limit_info={"rateLimitType": "five_hour", "status": "rejected", "resetsAt": int(time.time()) + 3})
+        say(type="system", subtype="task_notification", task_id="t1", tool_use_id="b1", status="failed", summary="It ended early: " + why, failure={"message": why})
+        say(type="system", subtype="background_tasks_changed", tasks=[])
     elif first == "steer":
         speak("Waiting.")
         more = hear()

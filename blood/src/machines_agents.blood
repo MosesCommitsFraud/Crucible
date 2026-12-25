@@ -10,6 +10,9 @@ const WRITE: str = "machine_write_file"
 const WAKE: str = "machine_wake"
 const TURN: str = "machine_power"
 const VM_POWER: str = "machine_vm_power"
+const CREATE: str = "machine_vm_create"
+const RESIZE: str = "machine_vm_resize"
+const DELETE: str = "machine_vm_delete"
 const SHOT: str = "machine_screenshot"
 const USE: str = "machine_use_screen"
 
@@ -23,7 +26,7 @@ priv const TAKING: u64 = 60
 priv const PICTURE_SIZE: u64 = 67_108_864
 
 pub fn is_tool(name: str) -> bool {
-    for it in [LIST, LOOK_AT, RUN, READ, WRITE, WAKE, TURN, VM_POWER, SHOT, USE] { if it == name { return true } }
+    for it in [LIST, LOOK_AT, RUN, READ, WRITE, WAKE, TURN, VM_POWER, CREATE, RESIZE, DELETE, SHOT, USE] { if it == name { return true } }
     false
 }
 
@@ -37,6 +40,7 @@ priv fn needed(tool: str, may: AgentAccess) -> (bool, str) {
         "machine_look" | "machine_screenshot" => (may.see, "see"),
         "machine_run" | "machine_read_file" | "machine_write_file" => (may.run, "run commands on"),
         "machine_wake" | "machine_power" | "machine_vm_power" => (may.power, "turn on or off"),
+        "machine_vm_create" | "machine_vm_resize" | "machine_vm_delete" => (may.copies, "make or delete virtual machines on"),
         _ => (may.control, "use the mouse and keyboard of"),
     }
 }
@@ -65,6 +69,27 @@ priv fn wanted_vm(machine: Machine, asked: Asked) -> Option<MachineVm> fails { c
     if asked.vm is .Some(it) && std.text.trim(it) != "" { .Some(find_vm(machine, it)?) } else { .None }
 }
 
+/// One that an agent made, which agents may change and delete.
+priv fn own_vm(machine: Machine, asked: Asked) -> (MachineVm, CopyOf) fails { crucibled.Refusal } {
+    let vm = find_vm(machine, asked.vm ?? "")?
+    if vm.copy is .Some(it) && it.by_agent { return (vm.clone(), it.clone()) }
+    fail crucibled.Refusal { kind: "not_allowed", message: "${vm.name} was not made by an agent, so only the user can change or delete it." }
+}
+
+/// The memory that was asked for, if the user lets agents have so much.
+priv fn fair(machine: Machine, memory: u32) -> u32 fails { crucibled.Refusal } {
+    let most = machine.agents.most_memory ?? AGENT_MEMORY
+    if memory <= most { return memory }
+    fail crucibled.invalid("The user lets agents use at most $most MB for a virtual machine on ${machine.name}.")
+}
+
+priv fn wanted_template(machine: Machine, asked: Asked) -> Template fails { crucibled.Refusal } {
+    let wanted = std.text.trim(asked.template ?? "")
+    for it in machine.templates { if (if wanted == "" { machine.templates.len() == 1 } else { is_called(wanted, it.id, it.name) }) { return it.clone() } }
+    if machine.templates.len() == 0 { fail crucibled.invalid("The user set up no templates on ${machine.name}.") }
+    fail crucibled.invalid("The templates on ${machine.name} are: ${std.text.join(machine.templates.map { it => it.name.clone() }, ", ")}.")
+}
+
 priv fn turn_of(act: str) -> MachineAct fails { crucibled.Refusal } {
     match act { "shut_down" => .ShutDown, "restart" => .Restart, _ => fail crucibled.invalid("act is shut_down or restart") }
 }
@@ -78,7 +103,7 @@ priv fn vm_turn_of(act: str) -> VmPower fails { crucibled.Refusal } {
 
 /// What the user has to agree to first, if this use of a tool needs that: in words, and what they see of it.
 pub fn question(all: Vec<Machine>, tool: str, given: str) -> Option<(str, str)> fails { crucibled.Refusal } {
-    if tool != TURN && tool != VM_POWER { return .None }
+    if tool != TURN && tool != VM_POWER && tool != DELETE { return .None }
     let asked = Asked.of(given)?
     let machine = allowed(all, tool, asked)?
     let (name, act) = (machine.name.clone(), ("act", std.json.encode(asked.act)))
@@ -86,8 +111,17 @@ pub fn question(all: Vec<Machine>, tool: str, given: str) -> Option<(str, str)> 
         let what = if turn_of(asked.act)? == MachineAct.Restart { "Restart" } else { "Shut down" }
         return .Some(("$what $name and the virtual machines running on it", crucibled.wire.object([act, ("machine", std.json.encode(name))])))
     }
+    if tool == DELETE {
+        let vm = own_vm(machine, asked)?.0
+        let lost = if asked.unsaved { ", even if work in it is lost" } else { "" }
+        let shown = crucibled.wire.object([("machine", std.json.encode(name)), ("unsaved", std.json.encode(asked.unsaved)), ("vm", std.json.encode(vm.name))])
+        return .Some(("Delete the virtual machine ${vm.name} on $name$lost", shown))
+    }
     let vm = find_vm(machine, asked.vm ?? "")?
-    let what = match vm_turn_of(asked.act)? { .Start => return .None, .ShutDown => "Shut down", .Reboot => "Restart", .PowerOff => "Force off" }
+    let turn = vm_turn_of(asked.act)?
+    // What agents made is theirs to use.
+    if vm.copy is .Some(it) && it.by_agent { return .None }
+    let what = match turn { .Start => return .None, .ShutDown => "Shut down", .Reboot => "Restart", .PowerOff => "Force off" }
     .Some(("$what the virtual machine ${vm.name} on $name", crucibled.wire.object([act, ("machine", std.json.encode(name)), ("vm", std.json.encode(vm.name))])))
 }
 
@@ -129,6 +163,23 @@ pub fn use_tool(common: crucibled.common.Common, tool: str, given: str) -> str n
             let vm = find_vm(machine, asked.vm ?? "")?
             act(common, machine.id, .Vm { vm: vm.id.clone(), act: vm_turn_of(asked.act)? })?
             "Done: ${asked.act} ${vm.name}. machine_look says how it is."
+        },
+        "machine_vm_create" => {
+            let template = wanted_template(machine, asked)?
+            let memory = fair(machine, asked.memory ?? template.memory)?
+            let vm = make_copy(common, machine.id, Wanted { template: template.id.clone(), name: asked.name.clone(), memory: .Some(memory), cpus: asked.cpus, by_agent: true })?
+            "${vm.name} (${vm.id}) is ready on ${machine.name}: a copy of ${template.name} with $memory MB of memory. Delete it once nobody needs it."
+        },
+        "machine_vm_resize" => {
+            let (vm, copy) = own_vm(machine, asked)?
+            let (memory, cpus) = (fair(machine, asked.memory ?? copy.memory)?, asked.cpus ?? copy.cpus)
+            resize_copy(common, machine.id, vm.id, memory, cpus)?
+            "${vm.name} has $memory MB of memory and $cpus processors from its next start on."
+        },
+        "machine_vm_delete" => {
+            let vm = own_vm(machine, asked)?.0
+            delete_copy(common, machine.id, vm.id, asked.unsaved)?
+            "${vm.name} is deleted."
         },
         "machine_screenshot" => {
             let vm = wanted_vm(machine, asked)?
@@ -208,7 +259,7 @@ priv fn desk(common: crucibled.common.Common, machine: Machine, asked: Asked) ->
         let said = tell(common, machine, address_line(machine, vm), SCREEN)?
         .Some(address(said) ?? fail crucibled.conflict("${vm.name} has no address: is it running?"))
     }
-    Desk { way: way_inside(machine, guest, found, 10) ?? fail crucibled.Refusal.because(.NoMachine), windows: guest.windows, name: vm.name.clone() }
+    Desk { way: way_inside(machine, vm, found, 10) ?? fail crucibled.Refusal.because(.NoMachine), windows: guest.windows, name: vm.name.clone() }
 }
 
 /// What `machine_list` tells: only machines that the user lets agents use.
@@ -220,7 +271,7 @@ priv fn Machines.told(mut m: Machines, now: u64) -> str {
     if all.len() == 0 { "The user lets agents use no machine." } else { std.text.join(all, "\n\n") }
 }
 
-priv fn doing(it: Doing) -> str { match it { .Starting => "starting", .Stopping => "shutting down", .Restarting => "restarting" } }
+priv fn doing(it: Doing) -> str { match it { .Starting => "starting", .Stopping => "shutting down", .Restarting => "restarting", .Creating => "being made", .Deleting => "being deleted" } }
 
 priv fn state_of(it: VmRuns) -> str {
     match it {
@@ -241,7 +292,7 @@ priv fn used_words(it: Used) -> str {
 priv fn Machines.said(m: Machines, machine: Machine, now: u64) -> str {
     let may = machine.agents
     let allowed: Vec<str> = []
-    for (on, what) in [(may.see, "see it"), (may.run, "run commands"), (may.power, "turn it on and off"), (may.control, "use mouse and keyboard")] { if on { allowed.push(what.clone()) } }
+    for (on, what) in [(may.see, "see it"), (may.run, "run commands"), (may.power, "turn it on and off"), (may.control, "use mouse and keyboard"), (may.copies, "make and delete virtual machines")] { if on { allowed.push(what.clone()) } }
     let said: Vec<str> = ["${machine.name} (${machine.id}). You may: ${std.text.join(allowed, ", ")}."]
     let known: Option<Known> = if m.known.get_view(machine.id) is .Some(it) { .Some(it.to_owned()) } else { .None }
     let seen: Option<MachineSeen> = if may.see && known is .Some(it) { it.seen.clone() } else { .None }
@@ -269,8 +320,14 @@ priv fn Machines.said(m: Machines, machine: Machine, now: u64) -> str {
             if it.vms[at].screen != FoundScreen.None || vm.screen is .Some(_) { line.push(", has a screen") }
         }
         line.push(if vm.guest is .Some(guest) { if guest.windows { ", commands can run inside (Windows)" } else { ", commands can run inside (Linux)" } } else { ", no commands inside" })
+        if vm.copy is .Some(copy) {
+            let template = if machine.template(copy.template) is .Some(it) { it.name.clone() } else { copy.template.clone() }
+            let who = if copy.by_agent { "made by an agent" } else { "made by the user" }
+            line.push(", a copy of $template with ${copy.memory} MB and ${copy.cpus} processors, $who")
+        }
         said.push(line)
     }
+    if may.copies { for it in machine.templates { said.push("- Template ${it.name} (${it.id}): a copy has ${it.memory} MB and ${it.cpus} processors unless you say otherwise") } }
     std.text.join(said, "\n")
 }
 

@@ -1,5 +1,6 @@
-//! What holds in every scene there is. Each is prepared and drawn once for all that is asked of it, as that is what
-//! takes the time, and the scenes are shared out over several tests, so that no single one keeps all others waiting.
+//! What has to be true in every scene there is. Each scene is prepared and drawn once for all that is asked of it, as
+//! that is what takes the time, and the scenes are shared out over several tests, so that these run side by side. CI runs
+//! them in a job of their own, by the name of this module.
 
 use rune::A11yAuditRule::{FocusRoleMismatch, LabelInNameMismatch, SmallTarget};
 

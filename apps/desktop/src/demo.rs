@@ -998,8 +998,9 @@ const OWN: &[Scene] = &[
     }),
     ("folder-outside", |app| {
         files(app, None);
-        app.go_to_folder(previews::OUTSIDE, &mut Tx::default());
-        app.files.read(previews::OUTSIDE, Err(Reason::IsFolder.into()));
+        let folder = previews::OUTSIDE.trim_end_matches("/notes.md");
+        app.go_to_folder(folder, &mut Tx::default());
+        app.files.read(folder, Err(Reason::IsFolder.into()));
     }),
     ("file-outside-afar", |app| {
         previews::afar(app);

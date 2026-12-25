@@ -157,7 +157,7 @@ impl App {
 
     /// Shows a folder in the tab that shows its file.
     pub fn go_to_folder(&mut self, path: &str, tx: &mut Tx) {
-        let path = &*self.placed(path);
+        let path = &*self.path_here(path);
         if is_outside(path) {
             // It says what it is, and other programs can show it.
             return self.open_file(path, None, tx);
@@ -324,7 +324,7 @@ impl App {
 
     /// Shows a file of the open thread, from wherever it is mentioned.
     pub fn open_file(&mut self, path: &str, line: Option<usize>, tx: &mut Tx) {
-        let path = &*self.placed(path);
+        let path = &*self.path_here(path);
         self.files.open(path, line, tx);
         // The file takes the place of the list, which stands beside it.
         self.panel.tabs.retain(|it| *it != Tab::Files);
@@ -355,7 +355,7 @@ impl App {
 
     /// A path as the thread's files are listed. Others may name it in full, or from a folder in between.
     pub fn inside(&self, path: &str) -> String {
-        let (written, read) = (self.placed(path), self.placed(&unescaped(path)));
+        let (written, read) = (self.path_here(path), self.path_here(&unescaped(path)));
         // Some write a space as `%20`, and a file may be called just that.
         let here = self.elsewhere().is_none();
         let there = |it: &str| match is_outside(it) {
@@ -367,7 +367,7 @@ impl App {
     }
 
     /// The path in the folder of the open thread, or the whole one if it leads out of there.
-    fn placed(&self, path: &str) -> String {
+    fn path_here(&self, path: &str) -> String {
         let Some(thread) = self.thread() else { return path.to_owned() };
         let home = std::env::home_dir().filter(|_| self.elsewhere().is_none());
         outside::placed(&thread.workdir, home.as_deref(), path)

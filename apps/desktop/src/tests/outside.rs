@@ -104,10 +104,11 @@ fn a_tab_from_the_last_time_reads_nothing_outside() {
     let app = &window.rt.state;
     let open: Thread = app.thread().unwrap().clone();
     let mut kept = app.kept();
-    assert!(kept.panels[&open.id].tabs.iter().any(|it| matches!(it, Tab::File(_))));
+    let outside = |it: &Tab| matches!(it, Tab::File(name) if crucible_files::is_outside(name.text()));
+    assert!(kept.panels[&open.id].tabs.iter().any(outside));
     kept.panels.values_mut().for_each(Panel::leave_outside);
     let left = &kept.panels[&open.id];
-    assert!(!left.tabs.iter().chain([&left.shown]).any(|it| matches!(it, Tab::File(_))));
+    assert!(!left.tabs.iter().any(outside) && !outside(&left.shown) && !left.tabs.is_empty());
 }
 
 #[test]

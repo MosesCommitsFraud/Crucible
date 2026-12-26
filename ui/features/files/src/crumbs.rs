@@ -150,7 +150,7 @@ pub(crate) fn way<S: 'static>(
             name.role("button")
                 .label(crumb.name.to_owned())
                 .cursor(Cursor::Pointer)
-                .hover_fill(theme.t.accent)
+                .hover_fill(theme.calm.rest)
                 .keeps_focus()
                 .on_press(move |state: &mut S, tx: &mut Tx| {
                     if file {
@@ -196,7 +196,7 @@ fn folder_menu<S: 'static>(
         .role("button")
         .label(said.clone())
         .cursor(Cursor::Pointer)
-        .hover_fill(look.theme.t.accent)
+        .hover_fill(look.theme.calm.rest)
         .keeps_focus()
         .child(arrow(look));
     let closed = MenuState::new();

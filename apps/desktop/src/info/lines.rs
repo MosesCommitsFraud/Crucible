@@ -158,7 +158,7 @@ pub fn pressed(line: El, label: String, look: &Look) -> El {
 
 /// One that cannot be pressed now says why.
 pub fn waiting(line: El, label: String, why: &str) -> El {
-    line.opacity(0.64)
+    line.opacity(size::OFF)
         .cursor(Cursor::NotAllowed)
         .role("button")
         .label(label)

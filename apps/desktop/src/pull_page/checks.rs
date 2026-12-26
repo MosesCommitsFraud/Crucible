@@ -48,7 +48,7 @@ fn line_of(at: usize, it: &Check, on: bool, look: &Look) -> El {
         .gap(8.0)
         .center_y()
         .radius(6.0)
-        .hover(t.foreground.alpha(0.06))
+        .hover(look.theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{}: {}", it.name, stand.words(look)))
@@ -59,7 +59,7 @@ fn line_of(at: usize, it: &Check, on: bool, look: &Look) -> El {
         .child(small(it.name.clone(), t.foreground).key("name").wrap_anywhere().w(0.0).grow(1.0))
         .child(small(stand.words(look), t.muted_foreground).key("stand"))
         .on_press(move |app: &mut App| app.show_check(name.clone()));
-    if on { row.fill(t.foreground.alpha(0.10)) } else { row }
+    if on { row.fill(look.theme.calm.held) } else { row }
 }
 
 fn one(app: &App, pull: &Pull, detail: &PullDetail, it: &Check, look: &Look) -> El {

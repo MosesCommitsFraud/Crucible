@@ -25,7 +25,6 @@ const ABOVE: f32 = 8.0 / 260.0;
 const LINES: f64 = 4.0;
 /// How long one measure takes to make way for the other.
 const FADES: Curve = Curve::tween(0.16, Easing::EASE_OUT);
-const AXIS: TextStyle = TextStyle::new(10.0, 400.0).lh(14.0);
 
 /// Where in a chart the pointer is.
 #[derive(Clone, PartialEq)]
@@ -88,7 +87,7 @@ pub fn chart(
     let small = |words: String, font: TextStyle| text(words).font(font).color(t.muted_foreground);
     let numbers = (0..=lines).map(|it| {
         let value = it as f64 * step;
-        let words = small(if it == 0 { "0".into() } else { said(value) }, font::even(AXIS));
+        let words = small(if it == 0 { "0".into() } else { said(value) }, font::even(font::LEAST));
         let line = row().key(format!("at-{it}")).absolute(0.0, height(value) * HIGH - 7.0).w(NUMBERS);
         line.justify_end().child(words)
     });
@@ -181,7 +180,7 @@ pub fn chart(
                 app.spending.pointed = None;
             }
         });
-    let axis = |at: usize| small(slots.name(at, texts), AXIS);
+    let axis = |at: usize| small(slots.name(at, texts), font::LEAST);
     col()
         .key(key)
         .w_full()

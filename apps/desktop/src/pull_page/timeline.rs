@@ -20,9 +20,6 @@ const WIDEST: f32 = 768.0;
 const ASIDE: f32 = 48.0;
 const MARK: f32 = 32.0;
 const FACE: f32 = 28.0;
-const TINY: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0);
-const LEAST: TextStyle = TextStyle::new(10.0, 400.0).lh(14.0);
-const NAME: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
 
 enum Event<'a> {
     Opened(&'a str),
@@ -132,7 +129,12 @@ fn person(login: &str, dim: bool, look: &Look) -> El {
 }
 
 fn name(login: &str, look: &Look) -> El {
-    text(who(login).to_owned()).key("author").font(NAME).color(look.theme.t.foreground).truncate().shrink()
+    text(who(login).to_owned())
+        .key("author")
+        .font(font::SMALL_SEMIBOLD)
+        .color(look.theme.t.foreground)
+        .truncate()
+        .shrink()
 }
 
 fn when(app: &App, at: Time, style: TextStyle, look: &Look) -> El {
@@ -156,8 +158,8 @@ fn lifecycle(
         .gap(6.0)
         .center_y()
         .children(by.map(|it| name(it, look)))
-        .child(text(said.to_owned()).key("said").font(NAME).color(t.foreground));
-    let body = col().w_full().py(6.0).gap(2.0).child(words).child(when(app, at, TINY, look));
+        .child(text(said.to_owned()).key("said").font(font::SMALL_SEMIBOLD).color(t.foreground));
+    let body = col().w_full().py(6.0).gap(2.0).child(words).child(when(app, at, font::TINY, look));
     let sign =
         row().size(FACE, FACE).center().child(icon(glyph, 14.0).color(t.muted_foreground).a11y_hidden());
     event(key.to_owned(), mark(None, sign, look), body.key("body"))
@@ -166,18 +168,18 @@ fn lifecycle(
 fn commit(app: &App, it: &PullCommit, can: bool, look: &Look) -> El {
     let t = &look.theme.t;
     let short: String = it.id.chars().take(7).collect();
-    let title = text(it.title.clone()).key("title").font(NAME).color(t.foreground).truncate();
+    let title = text(it.title.clone()).key("title").font(font::SMALL_SEMIBOLD).color(t.foreground).truncate();
     let title = if can { title.group_color(t.primary) } else { title };
     let below = row()
         .key("below")
         .gap(8.0)
         .center_y()
-        .child(text(short.clone()).key("id").font(LEAST.mono()).color(t.muted_foreground))
-        .child(when(app, it.at, LEAST, look));
+        .child(text(short.clone()).key("id").font(font::LEAST.mono()).color(t.muted_foreground))
+        .child(when(app, it.at, font::LEAST, look));
     let words = col().key("words").grow(1.0).w(0.0).gap(4.0).child(title).child(below);
     let lines = (it.added + it.removed > 0).then(|| {
         let count = |sign: &'static str, lines: u64, color| {
-            text(format!("{sign}{lines}")).key(sign).font(LEAST.mono()).color(color)
+            text(format!("{sign}{lines}")).key(sign).font(font::LEAST.mono()).color(color)
         };
         row().key("lines").gap(4.0).child(count("+", it.added, super::grown(look))).child(count(
             "−",
@@ -220,7 +222,8 @@ fn verdict(app: &App, it: &Remark, outcome: Outcome, stale: bool, look: &Look, l
     let said = text(outcome.did(look)).key("outcome").font(font::SMALL_MEDIUM).color(color);
     let said = if stale { said.label(outcome.stale(look)).help(outcome.stale(look)) } else { said };
     let above = row().key("above").w_full().gap(6.0).center_y().child(name(&it.author, look)).child(said);
-    let words = col().key("words").grow(1.0).w(0.0).gap(2.0).child(above).child(when(app, it.at, TINY, look));
+    let words =
+        col().key("words").grow(1.0).w(0.0).gap(2.0).child(above).child(when(app, it.at, font::TINY, look));
     let head = row()
         .key("head")
         .w_full()
@@ -248,7 +251,8 @@ fn card(app: &App, it: &Remark, talk: Option<&Discussion>, look: &Look, layer: &
         .child(small(said, t.muted_foreground).key("what"));
     let chat = Button::sign(&icons::MESSAGE_SQUARE_PLUS, look.texts.add_to_chat);
     let chat = chat.kind(Kind::GhostMuted).size(Size::Xs).sign_size(12.0);
-    let words = col().key("words").grow(1.0).w(0.0).gap(4.0).child(above).child(when(app, it.at, TINY, look));
+    let words =
+        col().key("words").grow(1.0).w(0.0).gap(4.0).child(above).child(when(app, it.at, font::TINY, look));
     let head = row()
         .key("head")
         .w_full()
@@ -291,8 +295,8 @@ fn comments(app: &App, all: &[&Remark], look: &Look, layer: &mut Vec<El>) -> El 
         .key("words")
         .grow(1.0)
         .w(0.0)
-        .child(text(count.clone()).key("count").font(NAME).color(ink))
-        .child(text(below.clone()).key("below").font(LEAST).color(t.muted_foreground).truncate());
+        .child(text(count.clone()).key("count").font(font::SMALL_SEMIBOLD).color(ink))
+        .child(text(below.clone()).key("below").font(font::LEAST).color(t.muted_foreground).truncate());
     let turn = {
         let part = part.clone();
         move |app: &mut App| app.pulls.desk.turn(&part)
@@ -330,7 +334,7 @@ fn talk(app: &App, it: &Discussion, look: &Look, layer: &mut Vec<El>) -> El {
     let open = app.pulls.desk.is_open(&part, !done);
     let muted = t.muted_foreground;
     let word = |key: &'static str, said: &str, color| {
-        text(said.to_owned()).key(key).font(TextStyle::new(11.0, 500.0).lh(16.0)).color(color)
+        text(said.to_owned()).key(key).font(font::TINY_MEDIUM).color(color)
     };
     let place = format!("{}:{}", it.path, it.line);
     let settled = it.settled.then(|| {
@@ -344,7 +348,7 @@ fn talk(app: &App, it: &Discussion, look: &Look, layer: &mut Vec<El>) -> El {
         if more > 0 {
             said = format!("{said} · {}", (texts.replies)(more));
         }
-        text(said).key("short").font(TINY).color(muted)
+        text(said).key("short").font(font::TINY).color(muted)
     });
     let turn = {
         let part = part.clone();
@@ -370,7 +374,7 @@ fn talk(app: &App, it: &Discussion, look: &Look, layer: &mut Vec<El>) -> El {
         .child(
             text(place)
                 .key("place")
-                .font(TINY.mono())
+                .font(font::TINY.mono())
                 .color(muted)
                 .group_color(t.foreground)
                 .truncate()
@@ -422,13 +426,13 @@ pub fn counts(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, room: f3
             .label(words.clone())
             .help(words)
             .child(icon(glyph, 12.0).color(color).a11y_hidden())
-            .child(text(count.to_string()).font(TINY).color(color))
+            .child(text(count.to_string()).font(font::TINY).color(color))
     };
     let approve = approvals(detail);
     let decided = match pull.review {
         Some(it) => {
-            let shown = decision(it, TINY, muted, look);
-            let words = rune::text::measure(decision_words(it, look), &[], TINY, None).0;
+            let shown = decision(it, font::TINY, muted, look);
+            let words = rune::text::measure(decision_words(it, look), &[], font::TINY, None).0;
             Some((shown, GLYPH + words))
         }
         None if approve > 0 => {
@@ -441,7 +445,7 @@ pub fn counts(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, room: f3
     let named = COUNTS + activity::order_wide(app.pulls.oldest_event, look);
     // What the reviews come to is left out first.
     let decided = decided.filter(|it| room >= named + DOT + it.1);
-    let dot = || text("·").font(TINY).color(muted.alpha(muted.a * 0.5)).a11y_hidden();
+    let dot = || text("·").font(font::TINY).color(muted.alpha(muted.a * 0.5)).a11y_hidden();
     let counts = (room >= COUNTS + size::TARGET).then(|| {
         let commits = detail.commits.len();
         row()

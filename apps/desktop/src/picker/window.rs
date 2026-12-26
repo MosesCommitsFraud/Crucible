@@ -96,7 +96,7 @@ pub fn picker(app: &App, look: &Look, worded: bool, layer: &mut Vec<El>) -> Vec<
     let word = |it: String, open: bool| text(it).font(font::SMALL).color(ink(open)).group_color(t.foreground);
     let button = |open: bool| {
         let face = row().h(size::TARGET).px(SIDE).gap(GAP).min_w(0.0).center_y().radius(size::CONTROL_RADIUS);
-        let face = face.hover_group().hover_fill(t.accent).cursor(Cursor::Pointer);
+        let face = face.hover_group().hover_fill(look.theme.calm.rest).cursor(Cursor::Pointer);
         face.role("button").focusable(true).expanded(open)
     };
     let popover = |key: &str, open: bool, label: &str| {

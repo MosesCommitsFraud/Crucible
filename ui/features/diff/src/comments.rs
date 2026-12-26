@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, Kind, Look, Size, Texts, button, well};
 use crucible_theme::{font, icons};
-use rune::{Cursor, El, KeyEvent, TextEdit, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, KeyEvent, TextEdit, Tx, col, el, icon, row, spacer, text};
 use rune_kit::TextArea;
 use rune_kit::diff::{Annotation, DiffRowMeta, DiffState, LineRange, LineRef, Side};
 use serde::{Deserialize, Serialize};
@@ -376,7 +376,7 @@ fn field<S: 'static>(field: &TextEdit, quotes: bool, look: &Look, access: Access
         .child(
             text(texts.comment_keys.replace("{}", control))
                 .key("keys")
-                .font(TextStyle::new(10.0, 400.0).lh(14.0))
+                .font(font::LEAST)
                 .color(theme.muted)
                 .truncate()
                 .shrink(),

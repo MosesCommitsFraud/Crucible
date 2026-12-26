@@ -63,7 +63,7 @@ fn line(it: &SelectOptionState<'_>, picture: Option<El>, calm: Calm, ink: Color)
         .children(picture)
         .child(words.a11y_hidden());
     if it.disabled {
-        return line.opacity(0.64);
+        return line.opacity(size::OFF);
     }
     // The chosen one is told apart, also while the keyboard or the pointer is on it.
     let near = if it.selected { calm.held } else { calm.rest };

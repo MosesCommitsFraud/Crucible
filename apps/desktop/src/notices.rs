@@ -3,6 +3,7 @@
 
 use crucible_kit::{Look, Texts};
 use crucible_proto::{Event, Request, ThreadId, Turn, TurnState};
+use crucible_theme::size;
 use rune::El;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -260,7 +261,7 @@ pub fn rows(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         |app, choice, _| app.settings.notices.needed = choice == 1,
     );
     // There is nothing to choose from while nothing is told.
-    let needed = if now.threads == Tells::Off { needed.disabled(true).opacity(0.5) } else { needed };
+    let needed = if now.threads == Tells::Off { needed.disabled(true).opacity(size::OFF) } else { needed };
     vec![
         threads.build(app, look, layer, |app, at, _| {
             app.settings.notices.threads = TELLS[at.min(TELLS.len() - 1)];

@@ -135,7 +135,7 @@ fn labelled(
         .on_edit(move |app: &mut App| app.mcp_field(of))
         .on_submit(|app: &mut App, _| app.keep_mcp());
     let input = drawn(input, key, look);
-    let input = if held { input.opacity(0.6).inert() } else { input };
+    let input = if held { input.opacity(size::OFF).inert() } else { input };
     let said = said.map(|it| wrong(it, look));
     col().key(format!("{key}-field")).w_full().gap(6.0).child(label(name, look)).child(input).children(said)
 }
@@ -202,7 +202,7 @@ fn value(http: bool, at: usize, known: &Row, said: Option<Wrong>, look: &Look) -
         if http { (texts.mcp_header_name, "Authorization") } else { (texts.mcp_variable_name, "API_KEY") };
     let name = row().key("named").w(176.0).child(field(false, &known.name, (named, hint)).w_full());
     // The daemon only knows the value of this name.
-    let name = if known.kept { name.opacity(0.6).inert() } else { name };
+    let name = if known.kept { name.opacity(size::OFF).inert() } else { name };
     let hint = if known.kept { texts.mcp_kept } else { texts.mcp_value };
     let value =
         row().key("field").w_full().child(field(true, &known.value, (texts.mcp_value, hint)).w_full());
@@ -219,7 +219,7 @@ fn value(http: bool, at: usize, known: &Row, said: Option<Wrong>, look: &Look) -
         .min_h(size::TARGET);
     // It can be told once its value is typed anew.
     let locked = known.kept && known.value.text.is_empty();
-    let secret = if locked { row().key("locked").opacity(0.6).inert().child(secret) } else { secret };
+    let secret = if locked { row().key("locked").opacity(size::OFF).inert().child(secret) } else { secret };
     let name_of = known.name.text.trim();
     let of = if name_of.is_empty() { number.to_string() } else { name_of.to_owned() };
     let remove = Button::sign(&icons::X, texts.remove)

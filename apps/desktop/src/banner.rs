@@ -150,7 +150,7 @@ impl Note {
                 .role("button")
                 .label(says)
                 .radius(crate::pill::HIGH / 2.0)
-                .hover(look.theme.t.foreground.alpha(0.05))
+                .hover(look.theme.calm.rest)
                 .cursor(Cursor::Pointer)
                 .focusable(true)
                 .focus_ring(2.0, -2.0, look.focus)
@@ -252,7 +252,7 @@ pub fn choice(look: &Look, key: &'static str, said: &str, whole: &str, main: boo
     if main {
         look.theme.strong(face.fill(t.primary)).hover(Color::WHITE.alpha(0.1))
     } else {
-        face.hover(t.foreground.alpha(0.06))
+        face.hover(look.theme.calm.rest)
     }
 }
 

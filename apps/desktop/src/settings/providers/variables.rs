@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::Account;
-use crucible_theme::{font, icons};
+use crucible_theme::{font, icons, size};
 use rune::{El, TextStyle, Tx, col, row, text};
 
 use super::super::lines::{held, line};
@@ -45,7 +45,8 @@ fn variable(app: &App, account: &Account, look: &Look, at: usize, known: &Row, l
     let name =
         field(app, account, look, Part::Variable(at), &format!("{} {number}", texts.name), "VARIABLE_NAME");
     // One that is kept can only be named anew along with its value.
-    let name = if known.kept { row().key("held").opacity(0.5).inert().child(name.grow(1.0)) } else { name };
+    let name =
+        if known.kept { row().key("held").opacity(size::OFF).inert().child(name.grow(1.0)) } else { name };
     let hint = if known.kept { HIDDEN } else { texts.value };
     let value = field(app, account, look, Part::Value(at), &format!("{} {number}", texts.value), hint);
     let remove = Button::sign(&icons::X, texts.remove)

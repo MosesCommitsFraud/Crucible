@@ -3,7 +3,7 @@
 use crucible_kit::{Look, Tone, badge};
 use crucible_proto::Guide;
 use crucible_theme::{font, icons};
-use rune::{Cursor, El, TextStyle, col, icon, row, text};
+use rune::{Cursor, El, col, icon, row, text};
 
 use super::small;
 use crate::app::App;
@@ -51,7 +51,7 @@ pub fn rail(guide: &Guide, tour: &Tour, counts: bool, look: &Look) -> El {
             .child(bullet(at, tour.seen.contains(&at), look))
             .child(words)
             .on_press(move |app: &mut App| app.go_to_stop(at));
-        if active { row.fill(t.accent) } else { row.hover_fill(t.accent.alpha(t.accent.a * 0.5)) }
+        if active { row.fill(look.theme.calm.held) } else { row.hover_fill(look.theme.calm.rest) }
     });
     let list = col().key("list").w_full().gap(2.0).children(rows.collect::<Vec<_>>());
     col().key("rail").gap(16.0).role("navigation").label(texts.guide_tour).children(count).child(list)
@@ -60,7 +60,7 @@ pub fn rail(guide: &Guide, tour: &Tour, counts: bool, look: &Look) -> El {
 /// The number of a stop, or that it is read.
 fn bullet(at: usize, seen: bool, look: &Look) -> El {
     let t = &look.theme.t;
-    let small = font::even(TextStyle::new(10.0, 400.0).lh(14.0));
+    let small = font::even(font::LEAST);
     let round = row().key("bullet").size(20.0, 20.0).center().radius(10.0);
     if seen {
         let said = look.texts.stop_is_read.replacen("{}", &(at + 1).to_string(), 1);

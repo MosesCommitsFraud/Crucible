@@ -164,7 +164,7 @@ impl<S: 'static> Rows<'_, S> {
         let kind = name.rsplit_once('.').map(|it| it.1).filter(|it| (1..=8).contains(&it.len()));
         let kind = kind.map_or(texts.some_file.to_owned(), str::to_uppercase);
         let (follow, place) = (self.access.follow, Place { path: it.path.clone(), line: None });
-        let sign = row().key("place").size(36.0, 36.0).center().radius(10.0);
+        let sign = row().key("place").size(36.0, 36.0).center().radius(size::CONTROL_RADIUS);
         let sign = sign.fill(theme.t.background.alpha(0.6)).child(file_sign(self.look, &it.path, size::ICON));
         let about = col()
             .key("about")

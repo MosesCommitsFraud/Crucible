@@ -139,7 +139,7 @@ fn line(key: String, look: &Look) -> El {
         .gap(10.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover(look.theme.raised)
+        .hover(look.theme.calm.rest)
 }
 
 pub fn hint(said: &str, look: &Look) -> El {

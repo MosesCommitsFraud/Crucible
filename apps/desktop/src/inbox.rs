@@ -483,7 +483,7 @@ fn entry(app: &App, notice: &Notice, look: &Look) -> El {
         .gap(10.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover_fill(theme.raised)
+        .hover_fill(theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{}, {}", notice.title, notice.repository))

@@ -3,7 +3,7 @@
 use crucible_kit::{Dots, Look, so_far};
 use crucible_proto::{Background, ItemId, ToolClass};
 use crucible_theme::{font, icons, size};
-use rune::{El, Icon, TextStyle, icon, row, spacer, text};
+use rune::{El, Icon, icon, row, spacer, text};
 
 use crate::app::App;
 use crate::banner::{Note, act, plain};
@@ -13,8 +13,6 @@ mod details;
 
 pub use details::dialog;
 
-/// A command between small words.
-const CODE: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
 /// So many are listed before the rest is only counted.
 const SHOWN: usize = 5;
 /// A name of more letters needs a wide pill.
@@ -129,7 +127,7 @@ fn quiet(said: &str, look: &Look) -> El {
 }
 
 fn name(task: &Background, look: &Look) -> El {
-    let style = if task.class == ToolClass::Command { CODE } else { font::SMALL };
+    let style = if task.class == ToolClass::Command { font::SMALL_CODE } else { font::SMALL };
     text(task.title.clone())
         .key("name")
         .font(style)

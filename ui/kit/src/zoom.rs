@@ -1,7 +1,7 @@
 //! The strip above something that is looked at larger or smaller.
 
 use crucible_theme::font;
-use rune::{El, Icon, TextStyle, row, spacer, text};
+use rune::{El, Icon, row, spacer, text};
 
 use crate::{Button, Kind, Look, Size};
 
@@ -27,7 +27,7 @@ pub fn zoom_scale(look: &Look, said: &str, least: f32) -> El {
 }
 
 fn strip_words(look: &Look, said: &str) -> El {
-    let style = font::even(TextStyle::new(12.0, 400.0).lh(16.0));
+    let style = font::even(font::SMALL);
     text(said.to_owned()).font(style).color(look.theme.t.muted_foreground)
 }
 

@@ -214,7 +214,7 @@ impl<S: 'static> Rows<'_, S> {
             .h(size::ROW)
             .center()
             .fill(theme.panel)
-            .hover(theme.raised)
+            .hover(theme.calm.rest)
             .cursor(Cursor::Pointer)
             .role("button")
             .focusable(true)

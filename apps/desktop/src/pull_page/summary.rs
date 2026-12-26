@@ -138,7 +138,7 @@ fn check(app: &App, at: usize, it: &Check, look: &Look) -> El {
         .gap(8.0)
         .center_y()
         .radius(6.0)
-        .hover(t.foreground.alpha(0.06))
+        .hover(look.theme.calm.rest)
         .child(show)
         .children(fix)
 }

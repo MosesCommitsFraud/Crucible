@@ -63,7 +63,7 @@ fn line(look: &Look, head: bool) -> El {
     let border = look.theme.t.border;
     let edge = if head { border } else { border.alpha(border.a * 0.5) };
     let it = row().w_full().center_y().border_sides([0.0, 0.0, 1.0, 0.0], edge);
-    if head { it } else { it.hover(look.theme.t.muted.alpha(look.theme.t.muted.a * 0.5)) }
+    if head { it } else { it.hover(look.theme.calm.rest) }
 }
 
 fn cell(key: usize, words: &str, font: TextStyle, color: Color, wide: f32, before: f32) -> El {

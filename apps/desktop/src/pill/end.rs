@@ -56,7 +56,7 @@ pub fn alone(app: &App, look: &Look) -> El {
         .gap(8.0)
         .center_y()
         .radius(HIGH / 2.0)
-        .hover(t.foreground.alpha(0.05))
+        .hover(look.theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(says.clone())

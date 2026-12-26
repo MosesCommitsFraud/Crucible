@@ -402,7 +402,7 @@ fn folded(app: &App, said: &Said, look: &Look, layer: &mut Vec<El>) -> El {
         .center_y()
         .radius(6.0)
         .hover_group()
-        .hover(t.muted)
+        .hover(look.theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(words)

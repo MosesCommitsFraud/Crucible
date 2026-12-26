@@ -366,7 +366,7 @@ impl<'a> Button<'a> {
             None => face,
         };
         if !self.enabled {
-            return face.opacity(0.64).disabled(true);
+            return face.opacity(size::OFF).disabled(true);
         }
         // What is on stays as strong under the pointer.
         let near = if self.on { paint.on } else { paint.near };

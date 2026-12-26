@@ -88,7 +88,7 @@ fn heading(stop: Option<usize>, name: &str, count: usize, look: &Look) -> El {
         .gap(6.0)
         .center_y()
         .radius(size::SMALL_RADIUS)
-        .hover(t.foreground.alpha(0.05))
+        .hover(look.theme.calm.rest)
         .role("button")
         .label(label)
         .focusable(true)
@@ -119,7 +119,7 @@ fn stop(line: El, at: usize, chosen: bool, place: Place, look: &Look) -> El {
         .key(format!("hit-{at}"))
         .w_full()
         .radius(size::CONTROL_RADIUS)
-        .hover(look.theme.t.foreground.alpha(0.03))
+        .hover(look.theme.calm.rest)
         .role("group")
         .label(place.name.clone())
         .child(line)
@@ -129,5 +129,5 @@ fn stop(line: El, at: usize, chosen: bool, place: Place, look: &Look) -> El {
 
 /// Where Enter leads to.
 fn marked(it: El, look: &Look) -> El {
-    it.fill(look.theme.t.foreground.alpha(0.08)).a11y_selected(true)
+    it.fill(look.theme.calm.held).a11y_selected(true)
 }

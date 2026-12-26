@@ -73,7 +73,7 @@ fn head(app: &App, look: &Look) -> El {
         .center()
         .radius(size::CONTROL_RADIUS)
         .border(1.0, theme.line)
-        .hover(theme.raised)
+        .hover(theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(texts.version_copy.replace("{version}", VERSION))

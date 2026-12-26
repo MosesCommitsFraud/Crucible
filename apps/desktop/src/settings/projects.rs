@@ -74,7 +74,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
             .gap(12.0)
             .center_y()
             .cursor(Cursor::Pointer)
-            .hover(t.accent.alpha(t.accent.a * 0.5))
+            .hover(look.theme.calm.rest)
             .role("button")
             .label(project.name.clone())
             .focusable(true)

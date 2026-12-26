@@ -2,11 +2,9 @@
 
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_theme::{font, icons, size};
-use rune::{El, TextStyle, Tx, col, row, text};
+use rune::{El, Tx, col, row, text};
 
 use crate::app::{App, Connection};
-
-const QUESTION: TextStyle = TextStyle::new(30.0, 600.0).lh(36.0);
 
 /// Until there is a project, or the user wants a thread without one.
 pub fn shown(app: &App) -> bool {
@@ -41,7 +39,9 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
     let about = col()
         .key("about")
         .items_center()
-        .child(text(texts.question_free).key("question").font(QUESTION).color(t.foreground).wrap())
+        .child(
+            text(texts.question_free).key("question").font(crate::hero::QUESTION).color(t.foreground).wrap(),
+        )
         .child(words.mt(4.0).wrap())
         .child(ways);
     Some(col().key("main").w_full().grow(1.0).min_h(0.0).center().px(size::PAGE_SIDE).child(about))

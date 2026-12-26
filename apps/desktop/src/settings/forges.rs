@@ -215,7 +215,7 @@ fn fixed(look: &Look, name: &str, on: bool) -> El {
         .hide_label()
         .control_size(ControlSize::Regular)
         .build(&look.theme.kit);
-    row().key("fixed").center_y().opacity(0.64).inert().child(switch)
+    row().key("fixed").center_y().opacity(size::OFF).inert().child(switch)
 }
 
 /// Words with parts in code letters, which stand between backticks.
@@ -306,7 +306,7 @@ fn jujutsu(app: &App, look: &Look) -> El {
         key: "jujutsu",
         name: "Jujutsu",
         mark: mark(look, marks::JUJUTSU.build(MARK), quiet(look)),
-        beside: vec![badge(look, Tone::Warning, texts.coming_soon, true)],
+        beside: vec![badge(look, Tone::Secondary, texts.coming_soon, true)],
         said: coded(look, &texts.support_soon.replace("{}", "Jujutsu"), faint(look)).key("said"),
         end: None,
         more: None,

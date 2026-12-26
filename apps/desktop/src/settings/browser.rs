@@ -1,7 +1,7 @@
 //! What agents may do in the browser, where links open, what the address bar searches and how a new tab looks.
 
 use crucible_kit::{Look, Size as High, Sunk, well};
-use crucible_theme::font;
+use crucible_theme::{font, size};
 use rune::{El, Tx, row, text};
 use rune_kit::{ControlSize, Switch, TextInput};
 
@@ -102,7 +102,7 @@ fn may_browse(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .min_h(crucible_theme::size::TARGET)
         .center_y();
     // Until the daemon said what is on, nothing can be switched.
-    let switch = if app.machine.groups_off.is_some() { switch } else { switch.opacity(0.5).inert() };
+    let switch = if app.machine.groups_off.is_some() { switch } else { switch.opacity(size::OFF).inert() };
     line_with(look, texts.browser_agents, Some(detail), Some(signs))
         .key("agents")
         .hover_group()
@@ -120,7 +120,7 @@ fn logins(app: &App, look: &Look) -> El {
         (Some(app.group_on(LOGINS).into()), Some(0)),
         |app, at, _| app.switch_tool_group(LOGINS, at == 1),
     );
-    if app.machine.groups_off.is_some() { row } else { row.opacity(0.5).inert() }
+    if app.machine.groups_off.is_some() { row } else { row.opacity(size::OFF).inert() }
 }
 
 fn links(app: &App, look: &Look, layer: &mut Vec<El>) -> El {

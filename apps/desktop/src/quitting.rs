@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use crucible_kit::{Look, Texts};
 use crucible_proto::Time;
+use crucible_theme::font;
 use rune::{
     Chord, ChordKey, ChordMod, Color, El, Key, KeyEvent, KeyPlatform, LiveRegion, Modifier, QuitKeyEvent,
     QuitKeyResponse, Shadow, TextStyle, Transition, Tx, row, text,
@@ -219,7 +220,7 @@ impl App {
 
 /// `room` is how wide and high the window is.
 pub fn hint(app: &App, look: &Look, room: (f32, f32), layer: &mut Vec<El>) {
-    const WORDS: TextStyle = TextStyle::new(24.0, 700.0).lh(32.0);
+    const WORDS: TextStyle = font::PAGE;
     let Some((quits, _)) = app.quitting.hint else { return };
     let (texts, t) = (look.texts, &look.theme.t);
     let said = if quits == Quits::Held { texts.quit_held } else { texts.quit_again };

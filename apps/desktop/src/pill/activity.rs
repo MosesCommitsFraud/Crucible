@@ -161,7 +161,7 @@ pub fn leading(look: &Look, sign: El, said: &str, end: El) -> El {
 
 /// The same as a button.
 pub fn pressed(line: El, look: &Look, says: &str) -> El {
-    line.hover(look.theme.t.foreground.alpha(0.05))
+    line.hover(look.theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(says.to_owned())

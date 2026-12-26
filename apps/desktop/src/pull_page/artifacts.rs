@@ -76,7 +76,7 @@ fn one(app: &App, pull: &Pull, it: &PullArtifact, look: &Look) -> El {
         .py(10.0)
         .center_y()
         .radius(size::SMALL_ROW_RADIUS)
-        .hover(t.accent.alpha(t.accent.a * 0.5))
+        .hover(look.theme.calm.rest)
         .cursor(Cursor::Pointer)
         .label(it.name.clone())
         .focusable(true)

@@ -142,7 +142,7 @@ fn offered(joining: &Joining, look: &Look) -> Option<El> {
             .center_y()
             .radius(size::SMALL_ROW_RADIUS)
             .border(1.0, t.border)
-            .hover_fill(t.accent)
+            .hover_fill(look.theme.calm.rest)
             .cursor(Cursor::Pointer)
             .role("button")
             .label(name.clone())

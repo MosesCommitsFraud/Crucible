@@ -483,7 +483,7 @@ fn waiting(look: &Look) -> El {
 fn pressable(it: El, look: &Look) -> El {
     it.radius(size::CONTROL_RADIUS)
         .cursor(Cursor::Pointer)
-        .hover(look.theme.t.foreground.alpha(0.05))
+        .hover(look.theme.calm.rest)
         .focusable(true)
         .focus_ring(2.0, -2.0, look.focus)
 }

@@ -376,7 +376,7 @@ fn task(app: &App, thread: &Thread, at: At, deep: usize, look: &Look) -> El {
     let line = line(face, title, trailing(at, took, look), below, deep, look)
         .key(format!("task-{id}"))
         .hover_group()
-        .hover(t.accent.alpha(t.accent.a * 0.6))
+        .hover(look.theme.calm.rest)
         .cursor(Cursor::Pointer)
         .focusable(true)
         .role("button")
@@ -401,7 +401,7 @@ fn helper(agent: &Agent<'_>, provider: Option<&str>, look: &Look) -> El {
         look,
     )
     .key(format!("agent-{}", agent.call))
-    .hover(look.theme.t.accent.alpha(look.theme.t.accent.a * 0.6))
+    .hover(look.theme.calm.rest)
     .cursor(Cursor::Pointer)
     .focusable(true)
     .role("button")

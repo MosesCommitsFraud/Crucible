@@ -4,8 +4,8 @@ use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, keycaps, spinner};
 use crucible_proto::{Command, Thread, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{
-    Color, Cursor, El, Icon, KeyEvent, ScrollSpec, Span, SurfaceFit, TextStyle, Transition, Tx, col, el,
-    icon, rich, row, text,
+    Color, Cursor, El, Icon, KeyEvent, ScrollSpec, Span, SurfaceFit, Transition, Tx, col, el, icon, rich,
+    row, text,
 };
 use rune_kit::TextInput;
 use rune_kit::headless::Dialog;
@@ -33,7 +33,6 @@ const AROUND: f32 = 58.0;
 const SIGN: f32 = 12.0;
 /// One of those to choose an icon from.
 const PICTURE: f32 = 32.0;
-const STATE: TextStyle = TextStyle::new(10.0, 400.0).lh(14.0);
 /// In a narrower window the state of a thread is only a dot.
 const WORDS: f32 = 768.0;
 
@@ -154,7 +153,7 @@ fn field(app: &App, palette: &Palette, look: &Look) -> El {
             .size(24.0, 24.0)
             .center()
             .radius(size::SMALL_RADIUS)
-            .hover(t.accent)
+            .hover(look.theme.calm.rest)
             .cursor(Cursor::Pointer)
             .role("button")
             .label(texts.back)
@@ -412,7 +411,7 @@ fn line(app: &App, item: Item, at: usize, pointed: bool, wide: f32, look: &Look)
     let line = if pointed { line.fill(look.theme.calm.rest) } else { line };
     let line = if let End::Tick(on) = item.end { line.checked(on) } else { line };
     if item.off {
-        return line.opacity(0.64).disabled(true);
+        return line.opacity(size::OFF).disabled(true);
     }
     let line = match item.of {
         Some(thread) => dragged::out_of_palette(thread, item.title.clone(), line, look),
@@ -431,7 +430,7 @@ fn stands(app: &App, thread: &Thread, look: &Look) -> El {
     });
     let word = sidebar::state_word(app, thread, look).map(|(said, color)| {
         let dot = row().size(6.0, 6.0).radius(3.0).fill(color);
-        let word = (app.wide.get() >= WORDS).then(|| text(said).font(STATE).color(color));
+        let word = (app.wide.get() >= WORDS).then(|| text(said).font(font::LEAST).color(color));
         row().key("state").gap(4.0).center_y().role("img").label(said).child(dot).children(word)
     });
     row().key("stands").gap(8.0).center_y().children(word).children(pull)

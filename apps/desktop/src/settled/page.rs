@@ -271,7 +271,7 @@ fn line(app: &App, hit: &Hit, look: &Look) -> El {
         .gap(12.0)
         .center_y()
         .radius(6.0)
-        .hover(t.foreground.alpha(0.06))
+        .hover(look.theme.calm.rest)
         .hover_group()
         .cursor(Cursor::Pointer)
         .role("button")

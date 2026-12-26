@@ -180,7 +180,7 @@ fn line(it: &Further, on: bool, below: bool, look: &Look) -> El {
         )
         .child(place.truncate_middle().min_w(0.0).max_w(300.0).shrink())
         .help(it.address.clone().unwrap_or_default());
-    if off { line.opacity(0.64) } else { line.cursor(Cursor::Pointer).on_press(take) }
+    if off { line.opacity(size::OFF) } else { line.cursor(Cursor::Pointer).on_press(take) }
 }
 
 #[cfg(test)]

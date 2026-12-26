@@ -18,7 +18,7 @@ const LOW_FIELD: f32 = 192.0;
 const INLINE: f32 = 1024.0;
 const GAP: f32 = 8.0;
 
-const QUESTION: TextStyle = TextStyle::new(30.0, 400.0).lh(36.0).tracking(-0.75);
+pub const QUESTION: TextStyle = TextStyle::new(30.0, 400.0).lh(36.0).tracking(-0.75);
 const PROJECT: TextStyle = TextStyle::new(30.0, 500.0).lh(36.0).tracking(-0.75);
 const PROJECT_BELOW: TextStyle = TextStyle::new(16.0, 500.0).lh(24.0);
 

@@ -18,7 +18,6 @@ const WIDTH: f32 = 576.0;
 const CARD: f32 = (WIDTH - 2.0 * 17.0 - GAP) / 2.0;
 const GAP: f32 = 12.0;
 const MONO: TextStyle = TextStyle::new(14.0, 400.0).mono().lh(20.0);
-const MONO_SMALL: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
 
 pub fn sign(kind: HostKind, side: f32, ink: Color) -> El {
     match kind {
@@ -156,8 +155,8 @@ fn hosts(publishing: &Publishing, look: &Look) -> El {
             .child(set_up.face(look).role("presentation").a11y_hidden());
         let face = row().key(key).w(CARD).gap(12.0).px(12.0).py(12.0).center_y();
         let face = face.radius(size::CONTROL_RADIUS).border(1.0, t.border);
-        face.child(sign(kind, 20.0, t.muted_foreground).opacity(0.64))
-            .child(named(it).opacity(0.64))
+        face.child(sign(kind, 20.0, t.muted_foreground).opacity(size::OFF))
+            .child(named(it).opacity(size::OFF))
             .child(set_up)
     };
     let cards = match &publishing.hosts {
@@ -187,7 +186,7 @@ fn repository(publishing: &Publishing, look: &Look) -> El {
         .child(sign(kind, 14.0, t.muted_foreground))
         .child(
             text(format!("{}/", host.map_or("", |it| it.name.as_str())))
-                .font(MONO_SMALL)
+                .font(font::SMALL_CODE)
                 .color(t.muted_foreground),
         );
     let name = input(&publishing.name, texts.publish_name, hint(kind), App::publish_name)
@@ -377,7 +376,7 @@ fn summary(publishing: &Publishing, done: &Published, look: &Look) -> El {
             told(look)
                 .key("name")
                 .child(sign(kind, 14.0, t.muted_foreground))
-                .child(text(done.name.clone()).font(MONO_SMALL).color(t.foreground).truncate().shrink())
+                .child(text(done.name.clone()).font(font::SMALL_CODE).color(t.foreground).truncate().shrink())
                 .child(spacer()),
         )
         .children((!done.page.is_empty()).then_some(open))

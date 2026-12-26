@@ -130,7 +130,7 @@ fn search(app: &App, draft: &Draft, look: &Look) -> El {
         .center_y()
         .child(sign)
         .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(edit));
-    let edit = if free { edit } else { edit.opacity(0.64).inert() };
+    let edit = if free { edit } else { edit.opacity(size::OFF).inert() };
     let choose = |name: &str, kind, what: What| {
         let button = Button::new(name).kind(kind).size(Size::Sm).enabled(free);
         button.build(look, move |app: &mut App| app.draft_what(what.clone()))

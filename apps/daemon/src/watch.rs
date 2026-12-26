@@ -1,9 +1,12 @@
 //! Watched pull requests. How their checks end, what reviewers say and conflicts with their base go to the
 //! thread's agent, each once, also while no window is open. A message waits while the agent works, like any other.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::time::Duration;
 
-use crucible_proto::{CheckState, Pull, PullDetail, PullState, Reviewed, Time, Watching};
+use crucible_proto::{CheckState, Pull, PullDetail, PullState, Reviewed, ThreadId, Time, Watching};
+use tokio::time::Instant;
 
 use crate::forge::{self, Seen};
 
@@ -29,6 +32,25 @@ enum Telling {
 const ROUNDS: usize = 10;
 /// Begins what is noted of a commit whose checks were seen running.
 const RUNNING: &str = "running:";
+
+/// How often the forge is asked about a watched pull request: every third round. A little less than that, since rounds
+/// are not exact. Each time asks a server.
+const WATCHED: Duration = Duration::from_secs(3 * 60 - 5);
+
+/// When the forge was last asked about each watched pull request.
+#[derive(Default)]
+pub struct Rounds(HashMap<ThreadId, Instant>);
+
+impl Rounds {
+    /// Those of `watched` that are to be asked about now. One that is watched again is asked about at once.
+    pub fn due(&mut self, watched: HashSet<ThreadId>, now: Instant) -> HashSet<ThreadId> {
+        self.0.retain(|it, _| watched.contains(it));
+        let rests = |it: &ThreadId| self.0.get(it).is_some_and(|at| now.duration_since(*at) < WATCHED);
+        let due: HashSet<_> = watched.into_iter().filter(|it| !rests(it)).collect();
+        self.0.extend(due.iter().map(|it| (*it, now)));
+        due
+    }
+}
 
 /// Asks the forge about the pull request of the branch in `folder`.
 pub async fn look(folder: &Path, watching: &Watching) -> Option<Found> {
@@ -165,6 +187,23 @@ mod tests {
         watching.told.extend(found.told.iter().cloned());
         watching.since = found.since;
         watching
+    }
+
+    #[test]
+    fn each_is_asked_about_every_three_minutes() {
+        let (one, other) = (ThreadId::new(), ThreadId::new());
+        let (begun, mut rounds) = (Instant::now(), Rounds::default());
+        let mut at = |minute: u64, watched: &[ThreadId]| {
+            let due = rounds.due(watched.iter().copied().collect(), begun + Duration::from_secs(60 * minute));
+            (due.contains(&one), due.contains(&other))
+        };
+        assert_eq!(at(0, &[one]), (true, false));
+        assert_eq!(at(1, &[one, other]), (false, true));
+        assert_eq!(at(2, &[one, other]), (false, false));
+        assert_eq!(at(3, &[one, other]), (true, false));
+        assert_eq!(at(4, &[other]), (false, true));
+        // Watched again.
+        assert_eq!(at(5, &[one, other]), (true, false));
     }
 
     #[test]

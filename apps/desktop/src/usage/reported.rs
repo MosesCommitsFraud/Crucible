@@ -94,15 +94,20 @@ impl App {
 impl App {
     /// The window of an account that is closest to its limit, as last said, if any has not started over since.
     pub fn tightest(&self, account: &str) -> Option<Limit> {
-        let here = self.places().next()?;
-        let reported = self.reported_by(&here);
-        let found = reported.iter().find(|it| it.account == account)?;
-        tightest(&found.limits, (self.clock)()).cloned()
+        tightest(&self.limits_of(account), (self.clock)()).cloned()
     }
 
-    /// All windows of an account that have not started over since they were reported.
+    /// All windows of an account that have not started over since they were reported. It is one of the computer that
+    /// what is in front of the user belongs to, as the same account may be on several.
     pub fn limits_of(&self, account: &str) -> Vec<Limit> {
-        let Some(here) = self.places().next() else { return Vec::new() };
+        // The settings are about this computer.
+        let there = self.elsewhere().filter(|_| self.page.is_none());
+        self.limits_at(there.map(|it| &*it.address), account)
+    }
+
+    /// The same for an account of any computer.
+    pub fn limits_at(&self, home: Option<&str>, account: &str) -> Vec<Limit> {
+        let Some(here) = self.places().find(|it| it.address == home) else { return Vec::new() };
         let now = (self.clock)();
         let found = self.reported_by(&here).into_iter().find(|it| it.account == account);
         let limits = found.map_or(Vec::new(), |it| it.limits).into_iter();
@@ -111,8 +116,16 @@ impl App {
 
     /// Whether an account cannot work until a window of it starts over.
     pub fn used_up(&self, account: &str) -> bool {
-        self.tightest(account).is_some_and(|it| it.reached || it.used.is_some_and(|it| it >= 1.0))
+        is_used_up(self.tightest(account))
     }
+
+    pub fn used_up_at(&self, home: Option<&str>, account: &str) -> bool {
+        is_used_up(tightest(&self.limits_at(home, account), (self.clock)()).cloned())
+    }
+}
+
+fn is_used_up(tightest: Option<Limit>) -> bool {
+    tightest.is_some_and(|it| used(&it) >= 1.0)
 }
 
 /// How much of a window is used, with one used up counting as all of it.

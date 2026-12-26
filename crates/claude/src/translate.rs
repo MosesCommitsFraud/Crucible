@@ -876,12 +876,23 @@ fn servers(init: &Value) -> Vec<Server> {
             "disabled" => ServerState::Off,
             _ => ServerState::Unknown,
         };
-        let prefix = format!("mcp__{name}__");
+        let prefix = format!("mcp__{}__", in_tools(name));
         let tools = tools.iter().filter_map(|it| it.strip_prefix(&prefix)).map(str::to_owned).collect();
         let problem = it["error"].as_str().map(str::to_owned);
         Some(Server { name: name.to_owned(), state, tools, problem, switched_off: false })
     });
     servers.collect()
+}
+
+/// A server as Claude Code calls it in the names of its tools: `claude.ai Google Drive` is `claude_ai_Google_Drive`.
+pub fn in_tools(server: &str) -> String {
+    let plain = |it: char| if it.is_ascii_alphanumeric() || it == '-' { it } else { '_' };
+    let name: String = server.chars().map(plain).collect();
+    if !server.starts_with("claude.ai ") {
+        return name;
+    }
+    // Only for those of the account it leaves out what is there twice.
+    name.split('_').filter(|it| !it.is_empty()).collect::<Vec<_>>().join("_")
 }
 
 /// An MCP tool without its server, which Claude writes in front of it.

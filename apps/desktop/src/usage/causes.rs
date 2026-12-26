@@ -11,7 +11,9 @@ use super::Cause;
 use super::sums::{Place, Used};
 use crate::app::App;
 use crate::emblem::{self, emblem};
+use crate::others::Thing;
 use crate::picker;
+use crate::start::groups::same;
 
 /// A cause of use as the page names it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -45,7 +47,7 @@ pub fn of(app: &App, used: &Used, cause: Cause, texts: &Texts) -> By {
                 }
                 Cause::Effort if it.effort.is_some() => By::Effort(it.effort.clone()),
                 Cause::Project => match &it.folder {
-                    Some(folder) => project_at(app, folder)
+                    Some(folder) => project_at(app, used.home, folder)
                         .map_or_else(|| By::Folder(folder.clone()), |it| By::Project(Some(it))),
                     None => By::Elsewhere,
                 },
@@ -71,9 +73,11 @@ pub fn of(app: &App, used: &Used, cause: Cause, texts: &Texts) -> By {
     }
 }
 
-/// The project somebody worked in, the innermost if there are several.
-fn project_at(app: &App, folder: &str) -> Option<ProjectId> {
-    let around = app.state.projects.values().filter(|it| Path::new(folder).starts_with(&it.root));
+/// The project somebody worked in on a computer, the innermost if there are several.
+fn project_at(app: &App, home: Option<&str>, folder: &str) -> Option<ProjectId> {
+    let there = app.state.projects.values().filter(|it| app.machine_of(Thing::Project(it.id)) == home);
+    let inside = |root: &str| Path::new(folder).ancestors().any(|it| same(&it.to_string_lossy(), root));
+    let around = there.filter(|it| inside(&it.root));
     around.max_by_key(|it| it.root.len()).map(|it| it.id)
 }
 
@@ -130,6 +134,23 @@ mod tests {
     use crucible_proto::Model;
 
     use super::*;
+    use crate::others::Thing;
+
+    #[test]
+    fn a_folder_belongs_to_the_project_on_its_own_computer() {
+        let mut app = App::new();
+        let (here, there) = crate::demo::joined::joined(&mut app);
+        for project in [here, there] {
+            app.state.projects.get_mut(&project).unwrap().root = "/code/app".into();
+        }
+        let server = app.machine_of(Thing::Project(there)).unwrap().to_owned();
+        assert_eq!(project_at(&app, None, "/code/app/src"), Some(here));
+        assert_eq!(project_at(&app, Some(&server), "/code/app/src"), Some(there));
+        // On Windows the same folder may be written in small letters.
+        let other = project_at(&app, None, "/Code/App/src").is_some();
+        assert_eq!(other, cfg!(windows));
+        assert_eq!(project_at(&app, None, "/code/apples"), None);
+    }
 
     #[test]
     fn models_have_the_same_name_wherever_they_ran() {

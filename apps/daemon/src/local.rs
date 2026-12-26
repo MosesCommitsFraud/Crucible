@@ -27,7 +27,7 @@ pub async fn act(model: &str, act: ModelAct) -> Result<(), String> {
         }
         ModelAct::Unload => done(run("ollama", &["stop", model]).await),
         ModelAct::Delete => done(run("ollama", &["rm", model]).await),
-        ModelAct::Pull => pull(model).await,
+        ModelAct::Pull => pull(model, &address(std::env::var("OLLAMA_HOST").ok().as_deref())).await,
     }
 }
 
@@ -86,8 +86,19 @@ async fn post(address: &str, path: &str, body: &str) -> Result<(), String> {
 /// The download that runs now.
 static PULLED: std::sync::Mutex<Option<Pulling>> = std::sync::Mutex::new(None);
 
+/// Another download may begin, however this one ended.
+struct Over;
+
+impl Drop for Over {
+    fn drop(&mut self) {
+        if let Ok(mut pulled) = PULLED.lock() {
+            *pulled = None;
+        }
+    }
+}
+
 /// Downloads over Ollama's server, which says how far it is a line at a time.
-async fn pull(model: &str) -> Result<(), String> {
+async fn pull(model: &str, address: &str) -> Result<(), String> {
     {
         let mut pulled = PULLED.lock().map_err(|_| "the download is out of reach".to_owned())?;
         if let Some(it) = pulled.as_ref() {
@@ -95,7 +106,7 @@ async fn pull(model: &str) -> Result<(), String> {
         }
         *pulled = Some(Pulling { model: model.to_owned(), status: "starting".into(), ..Pulling::default() });
     }
-    let address = address(std::env::var("OLLAMA_HOST").ok().as_deref());
+    let _over = Over;
     let body = serde_json::json!({ "model": model, "stream": true }).to_string();
     let request = format!(
         "POST /api/pull HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
@@ -103,12 +114,12 @@ async fn pull(model: &str) -> Result<(), String> {
         body.len()
     );
     let exchange = async {
-        let mut stream = tokio::net::TcpStream::connect(&address)
+        let mut stream = tokio::net::TcpStream::connect(address)
             .await
             .map_err(|error| format!("Ollama's server at {address} is not reached: {error}"))?;
         stream.write_all(request.as_bytes()).await.map_err(|error| error.to_string())?;
         let mut lines = tokio::io::BufReader::new(stream).lines();
-        let mut failed = None;
+        let (mut failed, mut last) = (None, String::new());
         let mut status = String::new();
         while let Some(line) = lines.next_line().await.map_err(|error| error.to_string())? {
             if status.is_empty() {
@@ -119,6 +130,7 @@ async fn pull(model: &str) -> Result<(), String> {
             match step(said) {
                 Some(Step::Failed(said)) => failed = Some(said),
                 Some(Step::Going(going)) => {
+                    last.clone_from(&going.status);
                     if let Ok(mut pulled) = PULLED.lock() {
                         *pulled = Some(Pulling { model: model.to_owned(), ..going });
                     }
@@ -128,18 +140,16 @@ async fn pull(model: &str) -> Result<(), String> {
         }
         match failed {
             Some(said) => Err(said),
-            None if status.split_whitespace().nth(1) == Some("200") => Ok(()),
-            None => Err(status),
+            None if status.split_whitespace().nth(1) != Some("200") => Err(status),
+            // The status comes first, so only the last line says whether the model is there.
+            None if last != "success" => Err("Ollama ended the download before it was done".into()),
+            None => Ok(()),
         }
     };
-    let done = match tokio::time::timeout(PULLING, exchange).await {
+    match tokio::time::timeout(PULLING, exchange).await {
         Ok(done) => done,
         Err(_) => Err("the download took longer than six hours".into()),
-    };
-    if let Ok(mut pulled) = PULLED.lock() {
-        *pulled = None;
     }
-    done
 }
 
 enum Step {
@@ -199,7 +209,12 @@ async fn run_for(program: &str, arguments: &[&str], patience: Duration) -> Optio
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let output = tokio::time::timeout(patience, command.output()).await.ok()?.ok()?;
     let said = |it: &[u8]| String::from_utf8_lossy(it).trim().to_owned();
-    Some(if output.status.success() { Ok(said(&output.stdout)) } else { Err(said(&output.stderr)) })
+    Some(match output.status.success() {
+        // Some have nothing to say but there, such as llama-server its version.
+        true if output.stdout.trim_ascii().is_empty() => Ok(said(&output.stderr)),
+        true => Ok(said(&output.stdout)),
+        false => Err(said(&output.stderr)),
+    })
 }
 
 async fn gpus() -> Vec<Gpu> {
@@ -308,6 +323,32 @@ mod tests {
         };
         assert!(said.contains("does not exist"));
         assert!(step("1f4").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_download_that_is_cut_off_did_not_work_and_lets_others_begin() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = server.local_addr().unwrap().to_string();
+        let answers = async {
+            // The first one never gets an answer, and whoever asked goes away.
+            let _open = server.accept().await.unwrap();
+            for last in ["pulling 6a07", "success"] {
+                let (mut stream, _) = server.accept().await.unwrap();
+                let mut asked = [0; 1024];
+                let _ = stream.read(&mut asked).await.unwrap();
+                let said = format!(
+                    "HTTP/1.1 200 OK\r\n\r\n{{\"status\":\"starting\"}}\n{{\"status\":\"{last}\"}}\n"
+                );
+                stream.write_all(said.as_bytes()).await.unwrap();
+            }
+        };
+        let asks = async {
+            let left = tokio::time::timeout(Duration::from_millis(200), pull("a", &address)).await;
+            assert!(left.is_err());
+            assert!(pull("b", &address).await.unwrap_err().contains("before it was done"));
+            pull("c", &address).await.unwrap();
+        };
+        tokio::join!(answers, asks);
     }
 
     #[test]

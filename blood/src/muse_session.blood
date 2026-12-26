@@ -26,7 +26,7 @@ fn Muse.opened(mut c: Muse, want: Want, result: std.json.DocNode, error: Option<
         c.skills = []
         for it in all { c.skills.push(it.text[1..it.text.len()].clone()) }
         step.heard.push(.Skills { all })
-        return
+        return c.begin_early(mut ids, mut out, mut step)
     }
     if error is .Some(why) {
         step.lost = want is .Open && continues && crucibled.speech.is_gone(why)
@@ -88,9 +88,13 @@ priv fn Muse.settle(mut c: Muse, model: str, mut ids: crucibled.model.Ids, mut o
 }
 
 priv fn Muse.go(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
-    c.ready = true
     step.heard.push(.Session { native: c.native.clone() })
     c.ask(.Skills, "skill/list", [("commandId", "\"\"")], mut ids, mut out)
+}
+
+/// Only with the skills can it be told whether the first message begins with one.
+priv fn Muse.begin_early(mut c: Muse, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
+    c.ready = true
     let early = std.mem.take(mut c.early)
     if early.len() == 0 { return }
     // One that was stopped before it began is not sent.

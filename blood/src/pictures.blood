@@ -11,6 +11,8 @@ priv const WHOLE: u64 = 10_485_760
 priv const MEMORY: u64 = 536_870_912
 /// How much of a name is kept, in letters.
 priv const LONGEST: u64 = 80
+/// And in bytes. The id stands before it, and Linux takes 255 for both.
+priv const BYTES_OF_NAME: u64 = 200
 
 /// How Windows names a pixel of four bytes and one of three, and the two kinds of files that are written.
 priv const FOUR: [u8; 16] = [0x24, 0xc3, 0xdd, 0x6f, 0x03, 0x4e, 0xfe, 0x4b, 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0f]
@@ -43,12 +45,17 @@ pub fn keep(folder: str, name: str, bytes: Vec<u8>, whole: bool, file: bool) -> 
 
 /// A name that every system takes. The agent sees it, and its end says what the file is.
 priv fn plain(name: str) -> str {
-    let (made, skips) = ("", std.text.char_count(name).saturating_sub(LONGEST))
+    let skips = std.text.char_count(name).saturating_sub(LONGEST)
+    let made = ""
+    let over = name.len().saturating_sub(BYTES_OF_NAME)
+    let at = 0u64
+    let left = 0u64
+    while left < skips || at < over || !name.is_char_boundary(at) {
+        if name.is_char_boundary(at) { left += 1 }
+        at += 1
+    }
+    let name = name[at..].clone()
     for it in std.text.chars(name) {
-        if skips > 0 {
-            skips -= 1
-            continue
-        }
         let code: u32 = it
         let fine = if code < 0x80 { std.text.is_ascii_alnum(code.to_u8()) || code == 0x2D || code == 0x2E || code == 0x5F } else { code >= 0xC0 && !(code >= 0x2000 && code < 0x2C00) && code < 0x1F000 }
         if fine { made.push_char(it) } else { made.push("-") }
@@ -263,6 +270,8 @@ test "a name fits every system" {
     assert plain("../../a\\b.") == "..-..-a-b"
     assert plain("Über uns – neu.md") == "Über-uns---neu.md"
     assert plain("${std.text.repeat("x", 200)}.txt").len() == LONGEST
+    let long = plain("${std.text.repeat("語", 100)}.txt")
+    assert long.len() == 199 && std.text.ends_with(long, "語.txt")
 }
 
 test "what is transparent becomes white" {

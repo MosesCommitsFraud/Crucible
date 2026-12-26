@@ -357,7 +357,7 @@ priv fn is_in_git(folder: str) -> bool needs { std.sys.Fs } {
 }
 
 priv fn is_project(folder: str, home: str) -> bool needs { std.sys.Fs } {
-    if folder.len() < 3 || folder[1..3] != ":\\" && !std.text.starts_with(folder, "\\\\") { return false }
+    if folder.len() < 3 || !(folder.byte(1) == ':' && folder.byte(2) == '\\') && !std.text.starts_with(folder, "\\\\") { return false }
     if home == folder || std.text.starts_with(home, "$folder\\") || folder.len() == 3 && std.text.starts_with(home, folder) { return false }
     let inside = if std.text.starts_with(folder, "$home\\") { folder[home.len()..].clone() } else { folder.clone() }
     if std.text.contains(inside, "\\.") { return false }

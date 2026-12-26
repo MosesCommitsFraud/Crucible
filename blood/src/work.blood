@@ -700,11 +700,13 @@ priv fn State.end_turn(
             }
         }
     }
+    // One about the goal is what the turn was stopped for, so it comes before anything else.
+    let asks = state == .Stopped && goals == .Resting && thread.queue.len() > 0 && crucibled.model.GoalWish.read(thread.queue[0].text) is .Some(_)
     // What the agent never read is still to be said.
     for i in 0..unread.len() {
         let at = unread.len() - 1 - i
         d.events.push(crucibled.model.Event.Unsaid { thread: thread.id.clone(), item: unsaid[at].clone() })
-        thread.queue = put(thread.queue, 0, crucibled.model.Queued { turn: ids.next(), text: unread[at].text.clone(), attachments: unread[at].attachments.clone() })
+        thread.queue = put(thread.queue, if asks { 1 } else { 0 }, crucibled.model.Queued { turn: ids.next(), text: unread[at].text.clone(), attachments: unread[at].attachments.clone() })
     }
     let full: Option<crucibled.model.Usage> = match move usage {
         .Some(it) => {
@@ -716,8 +718,6 @@ priv fn State.end_turn(
     turn(mut d, crucibled.model.Turn { state, ended: .Some(now), error, usage: full, ..of })
     thread.unread = true
     thread.updated = now
-    // One about the goal is what the turn was stopped for.
-    let asks = state == .Stopped && goals == .Resting && thread.queue.len() > 0 && crucibled.model.GoalWish.read(thread.queue[0].text) is .Some(_)
     if (state == .Finished || asks) && thread.queue.len() > 0 {
         let next = thread.queue[0].clone()
         thread.queue = thread.queue.filter { it => it.turn != next.turn }

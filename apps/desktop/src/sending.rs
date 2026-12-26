@@ -55,7 +55,7 @@ impl App {
 
     /// The same for the thread in the tab beside the chat.
     pub fn steers_aside(&self) -> bool {
-        let account = self.aside().and_then(|thread| self.accounts.iter().find(|it| it.id == thread.account));
+        let account = self.aside().and_then(|it| self.account_of(it));
         account.is_some_and(|it| it.capabilities.steer)
     }
 

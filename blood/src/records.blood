@@ -121,7 +121,7 @@ pub fn name(text: str) -> Option<str> {
 
 /// Milliseconds since 1970 of a time like `2026-12-20T18:30:05.120Z`, which is how the programs write it.
 pub fn time(text: str) -> Option<u64> {
-    if text.len() < 20 || text.byte(text.len() - 1) != 'Z' || text.byte(4) != '-' || text.byte(7) != '-' || text.byte(10) != 'T' || text.byte(13) != ':' || text.byte(16) != ':' { return .None }
+    if text.len() < 20 || text.byte(text.len() - 1) != 'Z' || text.byte(4) != '-' || text.byte(7) != '-' || text.byte(10) != 'T' || text.byte(13) != ':' || text.byte(16) != ':' || text.byte(19) != '.' && text.byte(19) != 'Z' { return .None }
     let parts: Vec<u64> = []
     for (from, to) in [(0u64, 4u64), (5u64, 7u64), (8u64, 10u64), (11u64, 13u64), (14u64, 16u64), (17u64, 19u64)] {
         parts.push(std.num.parse_u64(text[from..to]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None })
@@ -148,6 +148,7 @@ pub fn time(text: str) -> Option<u64> {
 }
 
 test "times are read as the programs write them" {
+    assert time("2026-12-20T18:30:0€Z") is .None && time("2026-12-20T18:30:05€Z") is .None
     assert time("1970-01-01T00:00:00Z") == Option.Some(0)
     assert time("2026-12-20T18:30:05.120Z") == Option.Some(1_797_791_405_120)
     assert time("2000-02-29T00:00:00.5Z") == Option.Some(951_782_400_500)

@@ -114,6 +114,9 @@ priv fn pull(common: crucibled.common.Common, model: str) needs { crucibled.win.
     if step(said, model) is .Failed(why) { failed = .Some(why) }
     if failed is .Some(why) { fail crucibled.conflict(why) }
     if status != 200 { fail crucibled.conflict("Ollama's server answered with $status") }
+    // The status comes first, so only the last line says whether the model is there.
+    let last = if step(said, model) is .Going(it) { it.status.clone() } else { common.pulling.with { mut now => if now is .Some(it) { it.status.clone() } else { "" } } }
+    if last != "success" { fail crucibled.conflict("Ollama ended the download before it was done") }
 }
 
 /// Takes the whole lines away and notes how far it is. Says what went wrong.
@@ -215,12 +218,12 @@ priv fn Found.lines(f: Found, running: Option<(crucibled.llama.Start, Option<str
 }
 
 /// What the program wrote, if it said that all went well, and else what it wrote as its error. None if it is not there or
-/// too slow.
+/// too slow. Some have nothing to say but there, such as llama-server its version.
 priv fn run(common: crucibled.common.Common, name: str, arguments: Vec<str>) -> Option<(bool, str)> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let said = crucibled.programs.run(common.places, name, arguments, crucibled.programs.Around { folder: common.folder.clone(), patience: PATIENCE }) catch {
         crucibled.programs.Trouble { .. } => return .None,
     }
-    .Some((said.fine, std.text.trim(if said.fine { said.out } else { said.errors }).clone()))
+    .Some((said.fine, std.text.trim(if said.fine && std.text.trim(said.out) != "" { said.out } else { said.errors }).clone()))
 }
 
 priv fn cards(common: crucibled.common.Common, query: str) -> Vec<str> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
@@ -242,7 +245,6 @@ priv fn of_ollama(common: crucibled.common.Common) -> Option<Ollama> needs { cru
     })
 }
 
-/// As in Rust, one that writes its version as an error and still ends well counts as not there.
 priv fn llama_version(said: str) -> Option<str> {
     for line in std.text.lines(said) {
         if !std.text.starts_with(line, "version") { continue }

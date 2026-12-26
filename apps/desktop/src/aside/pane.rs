@@ -237,7 +237,7 @@ fn composer(app: &App, look: &Look, thread: &Thread) -> El {
 /// Which model answers here. It is the one of the thread the side chat came from.
 fn model(app: &App, look: &Look, thread: &Thread) -> El {
     let t = &look.theme.t;
-    let account = app.accounts.iter().find(|it| it.id == thread.account);
+    let account = app.account_of(thread);
     // Without one of its own it is the first, which is the agent's choice.
     let models = account.map(|it| &it.models);
     let first = models.and_then(|it| it.first()).filter(|_| thread.model.is_none());

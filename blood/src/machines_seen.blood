@@ -57,7 +57,7 @@ fn used(said: str) -> Used {
     used
 }
 
-priv fn mebibytes(it: str) -> Option<u64> { if number(it) is .Some(it) { .Some(it * MIB) } else { .None } }
+priv fn mebibytes(it: str) -> Option<u64> { if number(it) is .Some(it) { .Some(it.saturating_mul(MIB)) } else { .None } }
 
 /// The ports of VNC servers, the lowest first.
 fn screens(said: str) -> Vec<u16> {
@@ -162,7 +162,7 @@ priv fn domains(said: str) -> Vec<(str, Used)> {
     all
 }
 
-priv fn kibibytes(it: Option<f64>) -> Option<u64> { if it is .Some(it) { .Some(if it > 0.0 { it.to_u64() * 1024 } else { 0 }) } else { .None } }
+priv fn kibibytes(it: Option<f64>) -> Option<u64> { if it is .Some(it) { .Some(if it > 0.0 { it.to_u64().saturating_mul(1024) } else { 0 }) } else { .None } }
 
 /// Reads the answer of `it`. The virtual machines the user described come first, in that order.
 fn read(it: Machine, said: str) -> Read {
@@ -234,4 +234,8 @@ fn trouble(said: str) -> str {
         if std.text.starts_with(low, "ssh:") || std.text.contains(low, "permission denied") || std.text.contains(low, "host key") { return last }
     }
     last
+}
+
+test "figures that cannot be true do not end the daemon" {
+    assert mebibytes("99999999999999999") is .Some(_) && kibibytes(.Some(1.0e30)) is .Some(_) && kibibytes(.Some(2.0)) == Option.Some(2048u64)
 }

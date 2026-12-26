@@ -391,23 +391,35 @@ priv fn goes_in(path: str) -> bool {
     true
 }
 
+/// Why a path that does not go in is refused. Only what is really gone is said to be.
+priv fn stray(path: str) -> crucibled.Refusal {
+    let parts = std.text.split(std.text.replace(path, "\\", "/"), "/")
+    let drive = path.len() > 1 && path[1..2] == ":"
+    let out = parts[0] == "" || parts[0] == "." || drive || parts.contains("..")
+    crucibled.Refusal.because(if path == "" { .NoFile } else if out { .OutsideProject } else { .NoFile })
+}
+
 pub fn real(folder: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
     crucibled.win.plain(std.sys.Fs.resolve(folder) catch { std.sys.IoError { .. } => fail crucibled.Refusal.because(.NoFolder) })
 }
 
 /// Where a file really is. One that a link leads to outside of the folder does not belong to it.
 priv fn inside(folder: str, path: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
-    if !goes_in(path) { fail crucibled.Refusal.because(.NoFile) }
+    if path == "" { fail crucibled.Refusal.because(.IsFolder) }
+    if !goes_in(path) { fail stray(path) }
     let folder = real(folder)?
     let found = crucibled.win.plain(std.sys.Fs.resolve(std.path.join(folder, path)) catch { std.sys.IoError { kind, .. } => fail gone(kind) })
     let about = std.sys.Fs.stat(found) catch { std.sys.IoError { kind, .. } => fail gone(kind) }
-    if !is_below(folder, found) || about.kind != .File { fail crucibled.Refusal.because(.NoFile) }
+    if about.kind == .Dir && found == folder { fail crucibled.Refusal.because(.IsFolder) }
+    if !is_below(folder, found) { fail crucibled.Refusal.because(.OutsideProject) }
+    if about.kind == .Dir { fail crucibled.Refusal.because(.IsFolder) }
+    if about.kind != .File { fail crucibled.invalid("this is no file that can be read") }
     found
 }
 
 /// Where a file would be, even if there is none. No link on the way there leads outside of the folder.
 priv fn place_of(folder: str, path: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal } {
-    if !goes_in(path) { fail crucibled.Refusal.because(.NoFile) }
+    if !goes_in(path) { fail stray(path) }
     let folder = real(folder)?
     let wanted = crucibled.win.plain(std.path.join(folder, path))
     let above = wanted.clone()
@@ -416,7 +428,7 @@ priv fn place_of(folder: str, path: str) -> str needs { std.sys.Fs } fails { cru
         if std.sys.Fs.exists(above) catch { std.sys.IoError { .. } => false } { break }
     }
     let real = crucibled.win.plain(std.sys.Fs.resolve(above) catch { std.sys.IoError { kind, .. } => fail gone(kind) })
-    if real == folder || is_below(folder, real) { wanted } else { fail crucibled.Refusal.because(.NoFile) }
+    if real == folder || is_below(folder, real) { wanted } else { fail crucibled.Refusal.because(.OutsideProject) }
 }
 
 pub fn is_below(folder: str, path: str) -> bool {

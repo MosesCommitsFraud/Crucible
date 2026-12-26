@@ -6,6 +6,7 @@ mod flows;
 mod goal;
 mod history;
 mod install;
+mod keeping;
 mod limits;
 mod models;
 mod past;
@@ -177,6 +178,8 @@ impl Provider for Claude {
     }
 
     fn another(&self, login: Login) -> Option<Arc<dyn Provider>> {
+        // Before its program is started for the first time, which may delete some already.
+        keeping::keep_long(&login.folder);
         let claude = Self::new(self.program.another(), Some(login));
         claude.check_later();
         Some(Arc::new(claude))

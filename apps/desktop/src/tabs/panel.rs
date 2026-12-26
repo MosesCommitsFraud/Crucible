@@ -113,6 +113,14 @@ impl Panel {
         self.shown = tab;
     }
 
+    /// A file outside of the project is only read once the user has asked for it, and not because of a tab that is
+    /// still there from the last time.
+    pub fn leave_outside(&mut self) {
+        let outside = |it: &&Tab| matches!(it, Tab::File(name) if crucible_files::is_outside(name.text()));
+        let gone: Vec<_> = self.tabs.iter().chain([&self.shown]).filter(outside).copied().collect();
+        self.close(&gone);
+    }
+
     /// The one that takes the place of the shown one is shown then, or else the last. Without any the panel closes.
     pub fn close(&mut self, gone: &[Tab]) {
         let Some(at) = self.at(self.shown) else { return };

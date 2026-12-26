@@ -1139,6 +1139,7 @@ impl App {
         self.everything.kept = kept.updating;
         self.racks = kept.terminals;
         self.panels = kept.panels;
+        self.panels.values_mut().for_each(Panel::leave_outside);
         self.panels_wide = kept.panels_wide;
         self.extent = kept.extent;
         self.closed_tabs = kept.closed_tabs;

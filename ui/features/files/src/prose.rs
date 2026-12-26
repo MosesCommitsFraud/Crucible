@@ -46,11 +46,11 @@ impl Browser {
         if !known(&near) && known(&above) { above } else { near }
     }
 
-    fn lists(&self, path: &str) -> bool {
+    pub fn lists(&self, path: &str) -> bool {
         self.files.as_ref().is_some_and(|it| it.paths.iter().any(|it| it == path))
     }
 
-    fn is_folder(&self, path: &str) -> bool {
+    pub fn is_folder(&self, path: &str) -> bool {
         let within = |it: &String| it.strip_prefix(path).is_some_and(|it| it.starts_with('/'));
         self.files.as_ref().is_some_and(|it| it.paths.iter().any(within))
     }
@@ -88,7 +88,7 @@ fn joined(folder: &str, named: &str) -> String {
 }
 
 /// Without the signs that addresses write as numbers, such as `%20`.
-fn unescaped(named: &str) -> String {
+pub fn unescaped(named: &str) -> String {
     let bytes = named.as_bytes();
     let mut read = Vec::with_capacity(bytes.len());
     let mut at = 0;
@@ -123,6 +123,8 @@ pub(crate) fn rendered<S: 'static>(state: &S, path: &str, page: &Text, look: &Lo
     let from = after_front(&page.edit.text);
     let written = &page.edit.text[from..];
     let pictures: HashMap<String, (String, Image)> = image_sources(written)
+        // Outside of the project only what the user has asked for is read.
+        .filter(|_| browser.may_write())
         .filter(|it| !is_web(it) && !it.starts_with("data:"))
         .filter_map(|source| {
             let path = browser.found_from(path, source.split(['?', '#']).next()?);
@@ -176,7 +178,7 @@ pub(crate) fn rendered<S: 'static>(state: &S, path: &str, page: &Text, look: &Lo
             };
             (access.offer_link)(state, link, at);
         });
-    let said = if access.writable {
+    let said = if access.writable && browser.may_write() {
         said.on_task_tx(move |state: &mut S, _, at, checked, tx: &mut Tx| {
             (access.write)(state).tick(from + at, checked, tx);
         })

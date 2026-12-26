@@ -2,6 +2,7 @@
 
 mod beitraege;
 mod bilder;
+mod check;
 mod deps;
 mod manifest;
 mod pakete;
@@ -13,6 +14,8 @@ use std::process::{Command, ExitCode};
 use anyhow::{Context, Result, bail};
 
 const HELP: &str = "\
+cargo xtask check [<arguments>]    all that has to be right before a pull request, showing only what is wrong
+    --fast                          without the tests; other arguments go to cargo test instead of --workspace
 cargo xtask platz [--loeschen]     show (or delete) the build directories of all worktrees
 cargo xtask deps verify            check central versions, pins, hashes, licenses and build boundaries
 cargo xtask pakete [<formats>]     build the packages of this system, without publishing them
@@ -26,6 +29,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args.as_slice() {
+        ["check", rest @ ..] => check::run(rest),
         ["platz"] => platz::run(false),
         ["platz", "--loeschen"] => platz::run(true),
         ["pakete"] => pakete::run(None),

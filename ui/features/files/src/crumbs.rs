@@ -35,13 +35,13 @@ pub(crate) struct Menus {
     inside: Option<String>,
 }
 
-/// Whether a path begins at a disk, and so is none of the project.
-pub(crate) fn is_foreign(path: &str) -> bool {
-    path.starts_with('/') || path.as_bytes().get(1) == Some(&b':')
+/// Whether a path begins at a disk or in the user's folder, and so is none of the project.
+pub fn is_outside(path: &str) -> bool {
+    path.starts_with('/') || path.starts_with("~/") || path.as_bytes().get(1) == Some(&b':')
 }
 
 fn crumbs<'a>(project: &'a str, trail: &'a str) -> Vec<Crumb<'a>> {
-    let root = (!is_foreign(trail)).then_some(Crumb { name: project, path: "" });
+    let root = (!is_outside(trail)).then_some(Crumb { name: project, path: "" });
     let ends = trail.match_indices('/').map(|it| it.0).chain([trail.len()]);
     let mut start = 0;
     let parts = ends.filter_map(|end| {
@@ -119,7 +119,7 @@ pub(crate) fn way<S: 'static>(
     let here = browser.place().unwrap_or_default();
     let all = crumbs(project, &browser.trail);
     let last = all.len().saturating_sub(1);
-    let foreign = is_foreign(&browser.trail);
+    let outside = is_outside(&browser.trail);
     let mut past = false;
     let mut line = row().key("way").h_full().center_y().role("navigation").label(look.texts.file_path);
     for (at, crumb) in all.iter().enumerate() {
@@ -142,7 +142,7 @@ pub(crate) fn way<S: 'static>(
             .radius(4.0)
             .center_y()
             .child(name);
-        let name = if current || foreign {
+        let name = if current || outside {
             name
         } else {
             let path = crumb.path.to_owned();
@@ -162,7 +162,7 @@ pub(crate) fn way<S: 'static>(
         };
         let name = if crumb.name == crumb.path { name } else { name.help(crumb.path.to_owned()) };
         let after = (at != last).then(|| {
-            if foreign {
+            if outside {
                 return row().px(4.0).child(arrow(look));
             }
             folder_menu(browser, at, crumb, look, access, layer)

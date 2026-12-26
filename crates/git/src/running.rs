@@ -117,8 +117,20 @@ mod tests {
         command
     }
 
-    #[tokio::test]
-    async fn what_hangs_is_ended_with_all_it_started() {
+    /// Leaves without waiting for whoever still reads. On Windows, the `sleep` of the filter outlives the shell that
+    /// started it, and keeps the pipe open to its end.
+    fn run(test: impl Future<Output = ()>) {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(test);
+        runtime.shutdown_background();
+    }
+
+    #[test]
+    fn what_hangs_is_ended_with_all_it_started() {
+        run(ended_with_all_it_started());
+    }
+
+    async fn ended_with_all_it_started() {
         let dir = tempfile::tempdir().unwrap();
         let command = hanging(dir.path()).await;
         let began = Instant::now();
@@ -137,8 +149,12 @@ mod tests {
         assert!(began.elapsed() < Duration::from_secs(50));
     }
 
-    #[tokio::test]
-    async fn too_long_and_too_much_are_noticed() {
+    #[test]
+    fn too_long_and_too_much_are_noticed() {
+        run(too_long_and_too_much());
+    }
+
+    async fn too_long_and_too_much() {
         let dir = tempfile::tempdir().unwrap();
         let command = hanging(dir.path()).await;
         let error = within(command, Duration::from_millis(300), MOST).await.unwrap_err();

@@ -18,6 +18,7 @@ pub use copied::Copied;
 use copied::{Ends, Shelf};
 
 mod copied;
+mod sound;
 
 /// How many events may wait for whoever shows the desktop. Pictures do not count, only the newest is kept.
 const WAITING: usize = 256;
@@ -246,6 +247,10 @@ fn config(login: &Login, room: Room, port: u16) -> anyhow::Result<Config> {
         // right computer is known from its SSH key.
         .with_certificate_validation(CertificateValidation::DangerouslyAcceptInvalidCertificate)
         .with_pointer_software_rendering(true)
+        .with_static_channel(|_| Some(sound::fixed()))
+        // Windows only sends sound to who also takes this channel. Nothing of this computer is shared there.
+        .with_rdpdr(true)
+        .with_dvc(|_| Some(sound::dynamic()))
         .build()
 }
 

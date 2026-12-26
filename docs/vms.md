@@ -120,8 +120,10 @@ The window shows it over RDP where there is a server for it, and over VNC elsewh
    screen. Closing it does not end the VM.
 7. Text and pictures can be copied both ways. What was copied here is offered to the desktop once the user looks at it, and
    only goes over when somebody pastes there. What is copied there comes at once. Copied files stay where they are.
+8. What is played there is heard here, as plain samples, about 0.2 s later. Windows only sends sound to a client that also
+   opens the channel for devices, so that one is open and offers none.
 
-Still missing: sound, copying files, settings for both, the shortcuts that the system keeps for itself (such as those with the
+Still missing: copying files, settings for sound and clipboard, the shortcuts that the system keeps for itself (such as those with the
 Windows key), and a window that remembers where it was.
 
 ## Settings of a machine

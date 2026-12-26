@@ -1,23 +1,37 @@
 //! Another computer over SSH: whether its key is known, what it brings along, and putting the daemon there. The
 //! user's own `ssh` does the talking, with their settings and keys. Nothing here asks for a password.
+//!
+//! What runs there is written twice, for `sh` and for the PowerShell of Windows. Which of them a computer has shows
+//! when the first line runs there, and is remembered as long as this program runs.
 
+mod windows;
+
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 use crate::launch;
-use crate::route::{Route, quiet};
+use crate::route::{Lead, Refused, Route, Stream, quiet};
 
 const PATIENCE: Duration = Duration::from_secs(30);
 /// The daemon is some ten megabytes, and some lines are slow.
 const UPLOAD: Duration = Duration::from_secs(10 * 60);
 /// Where [`Host::install`] puts the daemon, below the user's home folder.
 const FOLDER: &str = ".local/share/Crucible/bin";
+/// What a line says first, so that it is certain that its shell was there to read it.
+pub(crate) const SHELL: &str = "crucible shell";
+/// What `ssh` ends with when the trouble is its own, and not that of what ran there.
+pub(crate) const OWN_TROUBLE: i32 = 255;
+
+/// The computers that turned out to have Windows, as they are written.
+static WINDOWS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 
 /// `name`, `user@name` or either with `:port`. The name may be one from the user's SSH settings. Computers to go
 /// through on the way stand before it, each with a comma, as `ssh -J` takes them: `server,user@192.168.122.5`.
@@ -164,19 +178,83 @@ impl Host {
 
     /// To the daemon there, which is started if it does not run.
     pub fn route(&self, known: &Path) -> Route {
-        Route::Through(self.ssh(known, &in_shell(&format!("{FIND}; exec \"$p\" relay"))))
+        Route::There(self.clone(), known.to_owned())
+    }
+
+    pub(crate) async fn lead(&self, known: &Path) -> io::Result<(Lead, Stream)> {
+        let unix = self.ssh(known, &in_shell(&format!("{FIND}; exec \"$p\" relay")));
+        let windows = self.ssh(known, &windows::relay());
+        if self.has_windows() {
+            return Lead::open(&windows).await.map_err(|it| it.error);
+        }
+        match Lead::open(&unix).await {
+            Err(Refused { error, unread: true }) => match Lead::open(&windows).await {
+                Ok(lead) => {
+                    self.is_windows();
+                    Ok(lead)
+                }
+                Err(Refused { unread: true, .. }) => Err(error),
+                Err(Refused { error, .. }) => {
+                    self.is_windows();
+                    Err(error)
+                }
+            },
+            other => other.map_err(|it| it.error),
+        }
     }
 
     pub async fn look(&self, known: &Path) -> Result<Found, Trouble> {
-        let said = run(&self.ssh(known, &in_shell(&probe())), None, PATIENCE).await?;
+        let said = self.run(known, &in_shell(&probe()), &windows::probe(), None, PATIENCE).await?;
         found(&said).ok_or_else(|| Trouble::Other(said.trim().to_owned()))
     }
 
-    /// Puts this program there as the daemon, for this user alone. One that runs goes on with the old file.
+    /// Puts this program there as the daemon, for this user alone, with the one for Crucible's own tools if it lies
+    /// beside it. One that runs goes on with the old file.
     pub async fn install(&self, known: &Path, program: &Path) -> Result<(), Trouble> {
-        let bytes = std::fs::read(program)
-            .map_err(|error| Trouble::Other(format!("could not read {}: {error}", program.display())))?;
-        run(&self.ssh(known, &in_shell(&upload())), Some(bytes), UPLOAD).await.map(drop)
+        let tools =
+            program.file_name().and_then(|it| it.to_str()).map(|it| it.replacen("crucibled", "crucible", 1));
+        let tools = tools.map(|it| program.with_file_name(it)).filter(|it| it != program && it.is_file());
+        // The daemon comes last: once it is there, all is.
+        for (name, from) in [("crucible", tools.as_deref()), ("crucibled", Some(program))] {
+            let Some(from) = from else { continue };
+            let bytes = std::fs::read(from)
+                .map_err(|error| Trouble::Other(format!("could not read {}: {error}", from.display())))?;
+            self.run(known, &in_shell(&upload(name)), &windows::upload(name), Some(bytes), UPLOAD).await?;
+        }
+        Ok(())
+    }
+
+    fn has_windows(&self) -> bool {
+        WINDOWS.lock().unwrap_or_else(PoisonError::into_inner).contains(&self.to_string())
+    }
+
+    fn is_windows(&self) {
+        WINDOWS.lock().unwrap_or_else(PoisonError::into_inner).insert(self.to_string());
+    }
+
+    /// Runs the line there that its system understands.
+    async fn run(
+        &self,
+        known: &Path,
+        unix: &str,
+        windows: &str,
+        input: Option<Vec<u8>>,
+        patience: Duration,
+    ) -> Result<String, Trouble> {
+        let windows = self.ssh(known, windows);
+        if self.has_windows() {
+            return ended(&spoken(&windows, input, patience).await?);
+        }
+        let first = spoken(&self.ssh(known, unix), input.clone(), patience).await?;
+        if !unread(&first) {
+            return ended(&first);
+        }
+        let second = spoken(&windows, input, patience).await?;
+        if unread(&second) {
+            return ended(&first);
+        }
+        self.is_windows();
+        ended(&second)
     }
 
     /// Asks the computer for its keys. Who answers is not certain, so the user has to compare them.
@@ -185,10 +263,10 @@ impl Host {
             // The last computer on the way sees this one, and asks it in its place.
             let (name, port) = (self.name.rsplit('@').next().unwrap_or(&self.name), self.port.unwrap_or(22));
             let scan = format!("ssh-keyscan -T 10 -p {port} -- {name}");
-            let lines = run(&through.ssh(known, &in_shell(&scan)), None, PATIENCE).await?;
+            let lines = through.run(known, &in_shell(&scan), &windows::line(&scan), None, PATIENCE).await?;
             let lines: String = lines
                 .lines()
-                .filter(|it| !it.starts_with('#'))
+                .filter(|it| !it.starts_with('#') && it.trim() != SHELL)
                 .map(|it| format!("{}\n", it.trim()))
                 .collect();
             return prints(lines, name).await;
@@ -249,7 +327,8 @@ impl Keys {
 /// The daemon that came with this program for such a computer.
 pub fn program_for(found: &Found) -> Option<PathBuf> {
     let own = found.system == std::env::consts::OS && found.machine == std::env::consts::ARCH;
-    let name = format!("crucibled-{}-{}", found.system, found.machine);
+    let suffix = if found.system == "windows" { ".exe" } else { "" };
+    let name = format!("crucibled-{}-{}{suffix}", found.system, found.machine);
     let other = launch::shipped(&name).ok().filter(|it| it.is_file());
     other.or_else(|| launch::program().ok().filter(|it| own && it.is_file()))
 }
@@ -257,7 +336,7 @@ pub fn program_for(found: &Found) -> Option<PathBuf> {
 /// Whatever the user's own shell is, `sh` reads the line.
 fn in_shell(line: &str) -> String {
     debug_assert!(!line.contains('\''));
-    format!("exec sh -c '{line}'")
+    format!("exec sh -c 'echo {SHELL}; {line}'")
 }
 
 /// The one that Crucible put there comes first, then one that a package brought.
@@ -276,10 +355,10 @@ fn probe() -> String {
 }
 
 /// The old file stays until the new one has shown that it runs there.
-fn upload() -> String {
+fn upload(name: &str) -> String {
     format!(
         "umask 077; cd \"$HOME\" && mkdir -p {FOLDER} && cd {FOLDER} && cat > part.$$ && chmod 700 part.$$ && \
-         ./part.$$ --version && mv -f part.$$ crucibled || {{ rm -f part.$$; exit 1; }}"
+         ./part.$$ --version && mv -f part.$$ {name} || {{ rm -f part.$$; exit 1; }}"
     )
 }
 
@@ -295,8 +374,8 @@ fn found(said: &str) -> Option<Found> {
         other => other.to_lowercase(),
     };
     let machine = match value("machine")? {
-        "arm64" => "aarch64",
-        "amd64" => "x86_64",
+        "arm64" | "ARM64" => "aarch64",
+        "amd64" | "AMD64" => "x86_64",
         other => other,
     };
     Some(Found {
@@ -358,9 +437,27 @@ fn print(line: &str) -> Option<String> {
 }
 
 async fn run(call: &[OsString], input: Option<Vec<u8>>, patience: Duration) -> Result<String, Trouble> {
+    ended(&spoken(call, input, patience).await?)
+}
+
+/// No shell there read the line, though `ssh` got that far.
+fn unread(output: &Output) -> bool {
+    !output.status.success()
+        && output.status.code() != Some(OWN_TROUBLE)
+        && !String::from_utf8_lossy(&output.stdout).contains(SHELL)
+}
+
+fn ended(output: &Output) -> Result<String, Trouble> {
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    } else {
+        Err(Trouble::said(&String::from_utf8_lossy(&output.stderr)))
+    }
+}
+
+async fn spoken(call: &[OsString], input: Option<Vec<u8>>, patience: Duration) -> Result<Output, Trouble> {
     match tokio::time::timeout(patience, output(call, input)).await {
-        Ok(Ok(output)) if output.status.success() => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
-        Ok(Ok(output)) => Err(Trouble::said(&String::from_utf8_lossy(&output.stderr))),
+        Ok(Ok(output)) => Ok(output),
         Ok(Err(error)) if error.kind() == io::ErrorKind::NotFound => Err(Trouble::NoSsh),
         Ok(Err(error)) => Err(Trouble::Other(error.to_string())),
         Err(_) => Err(Trouble::Other("no answer in time".into())),
@@ -427,7 +524,7 @@ mod tests {
         );
         assert_eq!(host.to_string(), "anna@server:2222,dev@192.168.122.5");
         assert_eq!(Host::parse(&host.to_string()), Some(host.clone()));
-        let Route::Through(call) = host.route(Path::new("known")) else { panic!("not over ssh") };
+        let call = host.ssh(Path::new("known"), "true");
         let call: Vec<_> = call.iter().map(|it| it.to_str().unwrap()).collect();
         let jump = call.iter().position(|it| *it == "-J").unwrap();
         assert_eq!(call[jump + 1], "anna@server:2222");
@@ -446,12 +543,11 @@ mod tests {
     #[test]
     fn the_call_never_asks_and_never_trusts_by_itself() {
         let host = Host::parse("server:22").unwrap();
-        let Route::Through(call) = host.route(Path::new(r"C:\a b\known")) else { panic!("not over ssh") };
+        let call = host.ssh(Path::new(r"C:\a b\known"), "true");
         let call: Vec<_> = call.iter().map(|it| it.to_str().unwrap()).collect();
         assert!(call.contains(&"BatchMode=yes") && call.contains(&"StrictHostKeyChecking=yes"));
         assert!(call.iter().any(|it| it.ends_with("\"C:/a b/known\"")));
         assert_eq!(call[call.len() - 3..][..2], ["--", "server"]);
-        assert!(call.last().unwrap().ends_with("exec \"$p\" relay'"));
     }
 
     #[test]
@@ -479,6 +575,29 @@ mod tests {
         assert_eq!((mac.system.as_str(), mac.machine.as_str()), ("macos", "aarch64"));
         assert!(mac.daemon.is_none() && mac.root && !mac.ends && mac.free.is_none());
         assert_eq!(found("This account is not available."), None);
+    }
+
+    #[test]
+    fn windows_is_read_like_the_others() {
+        let said = "crucible shell\r\ncrucible=1\r\nsystem=Windows\r\nmachine=AMD64\r\nuser=\r\nfree=2048\r\n\
+                    daemon=crucibled 0.3.1\r\n";
+        let vm = found(said).unwrap();
+        assert_eq!((vm.system.as_str(), vm.machine.as_str()), ("windows", "x86_64"));
+        assert_eq!((vm.daemon.as_deref(), vm.free), (Some("0.3.1"), Some(2 * 1024 * 1024)));
+        assert!(!vm.root && !vm.ends);
+    }
+
+    /// What a computer answers to a line that is not for it, without one that would answer.
+    #[tokio::test]
+    async fn only_a_line_that_no_shell_read_is_tried_in_the_other_way() {
+        let of = async |line: &str| {
+            let call = if cfg!(windows) { ["cmd", "/c", line] } else { ["sh", "-c", line] };
+            unread(&spoken(&call.map(Into::into), None, PATIENCE).await.unwrap())
+        };
+        assert!(of("crucible-no-such-program").await);
+        assert!(!of("exit 255").await, "ssh itself had trouble");
+        assert!(!of("echo crucible shell&& exit 3").await, "it was read and failed");
+        assert!(!of("exit 0").await);
     }
 
     #[test]
@@ -542,10 +661,10 @@ mod tests {
         let before = look().await;
         assert_eq!((before.system.as_str(), before.machine.as_str()), (OS, ARCH));
         assert!(before.free.is_some());
-        here(in_shell(&upload()), Some("#!/bin/sh\necho crucibled 1.2.3\n")).await.unwrap();
+        here(in_shell(&upload("crucibled")), Some("#!/bin/sh\necho crucibled 1.2.3\n")).await.unwrap();
         assert_eq!(look().await.daemon.as_deref(), Some("1.2.3"));
         // One that does not run there leaves the old one alone, and nothing else behind.
-        here(in_shell(&upload()), Some("#!/bin/sh\nexit 1\n")).await.unwrap_err();
+        here(in_shell(&upload("crucibled")), Some("#!/bin/sh\nexit 1\n")).await.unwrap_err();
         assert_eq!(look().await.daemon.as_deref(), Some("1.2.3"));
         assert_eq!(std::fs::read_dir(home.path().join(FOLDER)).unwrap().count(), 1);
     }

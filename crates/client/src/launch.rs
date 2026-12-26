@@ -1,6 +1,11 @@
 //! Starting the daemon that belongs to this program.
 
+#[cfg(windows)]
+mod windows;
+
 use std::ffi::OsStr;
+#[cfg(unix)]
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -10,6 +15,8 @@ use crucible_proto::Time;
 
 use crate::Profile;
 use crate::profile::fingerprint;
+#[cfg(windows)]
+use windows::detached;
 
 /// Tells a daemon that runs from a copy in which folder all programs of its Crucible are.
 pub const ORIGIN: &str = "CRUCIBLE_ORIGIN";
@@ -41,11 +48,7 @@ pub(crate) fn start(profile: &Profile, path: Option<&OsStr>) -> Result<()> {
         command.env(ORIGIN, origin);
     }
     command.env(variable, data).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    detach(&mut command);
-    let mut child = command.spawn().with_context(|| format!("could not start {}", program.display()))?;
-    // Collect the exit status if it ends while we still run.
-    std::thread::spawn(move || child.wait());
-    Ok(())
+    detached(&mut command).with_context(|| format!("could not start {}", program.display()))
 }
 
 /// From when the daemon is that [`launch`] would start.
@@ -137,17 +140,12 @@ fn clear(folder: &Path, current: &str) {
 }
 
 #[cfg(unix)]
-fn detach(command: &mut Command) {
+fn detached(command: &mut Command) -> io::Result<()> {
     use std::os::unix::process::CommandExt;
-    command.process_group(0);
-}
-
-#[cfg(windows)]
-fn detach(command: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    let mut child = command.process_group(0).spawn()?;
+    // Collect the exit status if it ends while we still run.
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 #[cfg(test)]

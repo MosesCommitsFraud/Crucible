@@ -95,11 +95,8 @@ impl Look {
         let command = self.command((kind.arguments)(Mode::Supervised));
         let agent = (kind.agent)(kind);
         wait(PATIENCE, async move {
-            let mut child = process::spawn(command, kind.name).ok()?;
-            let pid = child.id();
-            let answer = hello(&mut child, &*agent, kind.name).await;
-            process::end(&mut child, pid);
-            answer
+            let mut running = process::Running::new(process::spawn(command, kind.name).ok()?);
+            hello(&mut running.child, &*agent, kind.name).await
         })
     }
 
@@ -109,11 +106,8 @@ impl Look {
         let command = self.command(&arguments);
         let agent = (kind.agent)(kind);
         wait(LONG, async move {
-            let mut child = process::spawn(command, kind.name).ok()?;
-            let pid = child.id();
-            let heard = probe(&mut child, &*agent, kind.name).await;
-            process::end(&mut child, pid);
-            heard
+            let mut running = process::Running::new(process::spawn(command, kind.name).ok()?);
+            probe(&mut running.child, &*agent, kind.name).await
         })
     }
 }
@@ -158,11 +152,8 @@ impl Asked {
         command.current_dir(root);
         let agent = (self.kind.agent)(self.kind);
         let answer = async move {
-            let mut child = process::spawn(command, self.kind.name)?;
-            let pid = child.id();
-            let answer = asking::ask(&mut child, &*agent, self.kind.name, question, hear).await;
-            process::end(&mut child, pid);
-            answer
+            let mut running = process::Running::new(process::spawn(command, self.kind.name)?);
+            asking::ask(&mut running.child, &*agent, self.kind.name, question, hear).await
         };
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let answer = runtime.block_on(async { tokio::time::timeout(LONG, answer).await });

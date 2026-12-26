@@ -155,8 +155,9 @@ fn Flow.console(mut f: Flow, b: Browsers, t: Way) -> Vec<(str, str)> needs { cru
     let anew = f.apart(b, t)?
     let lines: Vec<(str, str)> = []
     for method in ["Runtime.enable", "Log.enable"] { let _ = f.ask(b, anew, method, "{}", PATIENCE)? }
-    // What was kept comes at once; then it is quiet.
-    while f.event(anew, 300_000_000) is .Some(event) { if said(event) is .Some(it) { lines.push(it) } }
+    // What was kept comes at once; then it is quiet, unless the page never is.
+    let end = crucibled.engine.now() + 3000
+    while crucibled.engine.now() < end && f.event(anew, 300_000_000) is .Some(event) { if said(event) is .Some(it) { lines.push(it) } }
     f.leave(b, anew)
     lines
 }

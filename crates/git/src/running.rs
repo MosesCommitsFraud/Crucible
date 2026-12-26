@@ -18,7 +18,7 @@ const FOR_FILES: [&str; 5] = ["fetch", "worktree", "submodule", "switch", "bundl
 /// All of it is in memory, so more than this is an error.
 const MOST: u64 = 1024 * 1024 * 1024;
 /// The same for what Git complains about. The rest of that is dropped.
-const MOST_SAID: u64 = 1024 * 1024;
+pub(crate) const MOST_SAID: u64 = 1024 * 1024;
 
 pub(crate) async fn finished(command: Command) -> Result<Output> {
     let for_files = command.as_std().get_args().any(|it| FOR_FILES.iter().any(|name| it == *name));

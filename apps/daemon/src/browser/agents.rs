@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crucible_browser::Event;
 use crucible_proto::{
@@ -200,8 +200,11 @@ impl Tab {
         for method in ["Runtime.enable", "Log.enable"] {
             anew.call(method, json!({})).await?;
         }
-        // What was kept comes at once; then it is quiet.
-        while let Ok(Some(event)) = tokio::time::timeout(Duration::from_millis(300), heard.recv()).await {
+        // What was kept comes at once; then it is quiet, unless the page never is.
+        let end = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < end
+            && let Ok(Some(event)) = tokio::time::timeout(Duration::from_millis(300), heard.recv()).await
+        {
             said.extend(super::said(&event));
         }
         self.leave(anew).await;

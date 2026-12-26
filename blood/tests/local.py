@@ -50,7 +50,8 @@ class Ollama(http.server.BaseHTTPRequestHandler):
             self.chunk(line)
         if model == "slow":
             goes_on.wait(10)
-        self.chunk({"error": "pull model manifest: file does not exist"} if model == "gone" else {"status": "success"})
+        if model != "cut":
+            self.chunk({"error": "pull model manifest: file does not exist"} if model == "gone" else {"status": "success"})
         self.wfile.write(b"0\r\n\r\n")
 
     def chunk(self, line):
@@ -135,6 +136,7 @@ def story(d, port):
         for model in ("qwen2.5-coder:7b", "gone", "--all", ""):
             ask("local_model", model=model, act=act)
     ask("local_model", model="refused", act="pull")
+    ask("local_model", model="cut", act="pull")
     ran()
     # A download that takes its time.
     other = d.space["Client"]()

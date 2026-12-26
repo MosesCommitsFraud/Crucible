@@ -1036,6 +1036,8 @@ async fn a_project_goes_on_in_another_folder_when_its_own_is_gone() {
     daemon.stop().await;
 }
 
+// Windows gives a new folder the time of the one that had its name a moment ago.
+#[cfg(unix)]
 #[tokio::test]
 async fn trust_stays_with_the_folder_it_was_given_to() {
     let (dir, profile) = profile();
@@ -1052,10 +1054,7 @@ async fn trust_stays_with_the_folder_it_was_given_to() {
     };
     std::fs::rename(&root, &away).unwrap();
     std::fs::create_dir(&root).unwrap();
-    // Windows gives a new folder the time of the one that had its name a moment ago.
-    if cfg!(unix) {
-        let refused = soon(app.client.run(send())).await.unwrap_err();
-        assert!(format!("{refused:?}").contains("trust this project"), "{refused:?}");
+    for _ in 0..2 {
         let refused = soon(app.client.run(send())).await.unwrap_err();
         assert!(format!("{refused:?}").contains("trust this project"), "{refused:?}");
     }

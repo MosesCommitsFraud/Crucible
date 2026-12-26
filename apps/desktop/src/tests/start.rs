@@ -39,7 +39,7 @@ fn the_registry_has_more_agents() {
     assert!(window.shows(texts().more_in_registry) && !window.shows(texts().search_registry_label));
     window.rt.update(App::browse_registry);
     window.settle();
-    assert!(window.shows(texts().add_provider) || window.rt.state.agents.draft.is_some());
+    assert!(window.shows(texts().add_provider) && window.shows(texts().search_registry_label));
     assert!(window.rt.state.agents.draft.as_ref().is_some_and(|it| it.more));
 }
 

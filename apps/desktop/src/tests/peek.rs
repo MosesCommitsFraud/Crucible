@@ -67,7 +67,8 @@ fn a_number_leads_to_its_page() {
     let project = app.project().unwrap();
     app.repositories.remove(&project);
     app.leave_board();
-    assert!(app.project() != Some(project) || !app.has_numbers());
+    assert_eq!(app.project(), Some(project));
+    assert!(!app.has_numbers());
 }
 
 #[test]
@@ -80,7 +81,6 @@ fn a_thread_names_all_its_pull_requests_and_who_works_in_it() {
         let elements = window.rt.elements();
         elements.iter().any(|it| !it.exiting && it.path.contains(&row) && it.path.contains(part))
     };
-    assert!(has("/pull-42") || has("/pull-38"));
-    assert!(has("/more") || has("/pull-42") && has("/pull-38"));
+    assert!(has("/pull-42") && has("/pull-38"));
     assert!(has("/agent"));
 }

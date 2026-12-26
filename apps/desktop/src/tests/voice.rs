@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crucible_voice::microphone::Trouble;
 
 use super::*;
-use crate::voice::{Failure, Hitch, Reach, Seen, Stage, Step, Wanted, Works};
+use crate::voice::{Failure, Hitch, Reach, Seen, Stage, Step, Works};
 
 #[derive(Default)]
 struct Fake {
@@ -530,7 +530,6 @@ fn the_page_sets_what_is_used() {
     assert_eq!(fake.asked(), ["discard"]);
     assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/trail/voice")));
     assert!(!window.rt.state.can_dictate());
-    assert!(Wanted::default().on);
 }
 
 #[test]

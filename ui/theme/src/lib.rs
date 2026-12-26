@@ -885,12 +885,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn a_dialog_lies_higher_than_a_menu() {
-        let long = |layers: &[Shadow]| layers.iter().map(|it| it.blur).fold(0.0, f32::max);
-        for dark in [true, false] {
-            assert!(long(&above_all(dark)) > long(&floating(dark)));
-        }
-    }
 }

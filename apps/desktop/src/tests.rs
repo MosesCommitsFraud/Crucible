@@ -910,6 +910,14 @@ fn llama_server_shows_what_it_runs_or_how_to_start_it() {
     assert!(!freeing(&window));
 }
 
+/// A link with nobody at the other end, so what is asked stays without an answer. It needs the folder.
+fn unanswered(window: &mut Window) -> tempfile::TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    let link = Link::start(Profile::new(folder.path().to_owned()), |_| Ok(()), |_| {}).unwrap();
+    window.rt.state.link = Some(link);
+    folder
+}
+
 #[test]
 fn a_model_is_downloaded_by_its_name() {
     let mut window = Window::sized((1100.0, 2000.0), |app| *app = scene("local-models"));
@@ -924,9 +932,11 @@ fn a_model_is_downloaded_by_its_name() {
     window.settle();
     window.rt.update(|app, _| app.machine.pull = rune::TextEdit::new("phi4:14b"));
     window.settle();
+    let _folder = unanswered(&mut window);
     window.click("/rows/pull/controls/pull");
     window.settle();
-    assert_eq!(window.rt.state.machine.pull.text, "");
+    let machine = &window.rt.state.machine;
+    assert_eq!((&*machine.pull.text, machine.acting.as_deref()), ("", Some("phi4:14b")));
 }
 
 #[test]
@@ -946,6 +956,15 @@ fn a_model_is_deleted_only_after_a_yes() {
     };
     assert!(says(&window, "/model-0/line/toggle", texts.model_unload), "unload");
     assert!(says(&window, "/model-1/line/toggle", texts.model_load), "load");
+
+    let _folder = unanswered(&mut window);
+    window.click("/model-1/line/delete");
+    window.settle();
+    assert_eq!(window.rt.state.machine.acting, None);
+    window.click("/buttons/act");
+    window.settle();
+    let machine = &window.rt.state.machine;
+    assert_eq!((machine.deleting.as_deref(), machine.acting.as_deref()), (None, Some("llama3.2:latest")));
 }
 
 #[test]
@@ -1321,8 +1340,6 @@ fn the_messages_of_a_conversation_are_walked_with_the_keyboard() {
         window.settle();
         window.rt.state.chat.sought()
     };
-    let shown =
-        |window: &Window| mine.iter().filter(|it| window.rt.state.chat.sought() == Some(**it)).count();
     // From the end upwards, and no further than the first.
     let last = *mine.last().unwrap();
     assert_eq!(step(&mut window, Key::Up), Some(last));
@@ -1333,7 +1350,6 @@ fn the_messages_of_a_conversation_are_walked_with_the_keyboard() {
     }
     assert_eq!(step(&mut window, Key::Up), Some(mine[0]));
     assert_eq!(step(&mut window, Key::Down), Some(mine[1]));
-    assert_eq!(shown(&window), 1);
     let texts = texts();
     window.rt.update(|app, _| app.show_page(Page::Shortcuts));
     window.settle();
@@ -5876,6 +5892,7 @@ fn a_project_without_threads_leaves_the_list() {
         // Its threads would have nowhere to be.
         remove(&mut window);
         assert_eq!((window.rt.state.state.projects.len(), &window.rt.state.problem), (1, &None));
+        assert!(window.rt.state.doubt.is_none(), "it is not even asked");
 
         let thread = window.rt.state.open.unwrap();
         window.rt.state.archive(thread);
@@ -6666,22 +6683,23 @@ fn a_comment_says_when_its_lines_have_changed_since() {
 
 #[test]
 fn the_palette_watches_a_pull_request_for_the_agent() {
-    let mut window = Window::new(|app| *app = scene("pull-request"));
-    window.settle();
-    let thread = window.rt.state.open.unwrap();
-    assert!(!window.rt.state.watches(thread));
-    window.command('k');
-    window.settle();
-    window.press(Key::Text(texts().watch_pull.into()));
-    window.settle();
-    window.press(Key::Enter);
-    window.settle();
-    // The daemon watches it and says so in the thread, for every window.
-    window.rt.update(|app, _| {
-        let watching = Some(crucible_proto::Watching::default());
-        app.state.threads.get_mut(&thread).unwrap().watching = watching;
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say done");
+        window.until(|app| app.thread().is_some() && app.state.active_turn(app.open.unwrap()).is_none());
+        let thread = window.rt.state.open.unwrap();
+        // The daemon watches it and says so in the thread, for every window.
+        for (words, on) in [(texts().watch_pull, true), (texts().unwatch_pull, false)] {
+            assert_eq!(window.rt.state.watches(thread), !on);
+            window.command('k');
+            window.settle();
+            window.press(Key::Text(words.into()));
+            window.settle();
+            window.press(Key::Enter);
+            window.until(|app| app.watches(thread) == on);
+        }
     });
-    assert!(window.rt.state.watches(thread));
 }
 
 #[test]

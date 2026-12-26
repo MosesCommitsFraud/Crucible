@@ -139,7 +139,17 @@ fn a_computer_that_sleeps_is_woken_by_hand_or_by_what_is_sent_to_it() {
     // It falls asleep again before it was reached. Sending to it wakes it too.
     let gone = Box::new(Update::Disconnected { reason: "gone".into() });
     window.rt.update(|app, _| app.hear(News::Other("laptop".into(), gone)));
-    assert!(App::wakeable(window.rt.state.others.get("laptop").unwrap()).is_some());
+    assert!(matches!(reach(&window, "laptop"), Reach::Lost(_)));
+    window.rt.update(|app, _| {
+        let threads = app.state.threads.values();
+        let thread =
+            threads.filter(|it| app.state.active_turn(it.id).is_none()).map(|it| it.id).next().unwrap();
+        app.others.homes.put(Thing::Thread(thread), &"laptop".into());
+        app.open(thread);
+        app.rewrite("Go on".to_owned());
+        app.send();
+    });
+    assert_eq!(reach(&window, "laptop"), Reach::Connecting);
 }
 
 #[test]

@@ -146,15 +146,18 @@ fn the_bar_scrolls_to_the_project_the_keyboard_goes_to() {
     });
     window.settle();
     // Once through all of them, and on from the last to the first.
+    let mut seen = std::collections::BTreeSet::new();
     for _ in 0..window.rt.state.state.projects.len() + 2 {
         window.rt.key(KeyEvent { key: Key::Down, mods: Mods { cmd: true, alt: true, ..Mods::default() } });
         window.settle();
         let Some(to) = window.rt.state.railed() else { continue };
+        seen.insert(to);
         let room = window.rect("projects", |it| it.path.ends_with("/places/projects"));
         let tile = window.rect("tile", |it| it.path.ends_with(&format!("/projects/{to}")));
         let inside = tile[1] >= room[1] - 0.5 && tile[1] + tile[3] <= room[1] + room[3] + 0.5;
         assert!(inside, "{tile:?} in {room:?}");
     }
+    assert_eq!(seen.len(), window.rt.state.state.projects.len());
 }
 
 #[test]

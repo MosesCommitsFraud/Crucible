@@ -50,19 +50,26 @@ fn window(high: f32) -> Window {
 fn what_failed_goes_into_the_field_of_the_thread() {
     let texts = texts();
     let mut window = window(900.0);
+    let label = |window: &Window| {
+        let elements = window.rt.elements();
+        elements.iter().find(|it| it.path.ends_with("/state/next")).and_then(|it| it.label.clone()).unwrap()
+    };
     with_checks(&mut window, &MIXED, |_| {});
+    assert!(label(&window).starts_with(texts.fix_it));
     window.click("/state/next");
     window.settle();
     let written = window.rt.state.written_text().to_string();
+    assert!(written.starts_with("Fix the actionable findings on PR #") && written.contains("checks failed"));
     assert!(written.contains("test") && !written.contains("lint"), "{written}");
     assert!(window.shows(texts.in_composer));
 
     // Conflicts come first, and there the checks say nothing.
     with_checks(&mut window, &MIXED, |pull| pull.conflicts = true);
     assert!(!there(&window, "/own-checks-trigger/checks"));
+    assert!(label(&window).starts_with(texts.resolve));
     window.click("/state/next");
     window.settle();
-    assert!(window.rt.state.written_text().len() > written.len());
+    assert!(window.rt.state.written_text().contains("conflicts with its base branch"));
     // While they still run, there is nothing to do.
     with_checks(&mut window, &[("build", CheckState::Pending)], |_| {});
     assert!(there(&window, "/own-checks-trigger/checks") && !there(&window, "/state/next"));

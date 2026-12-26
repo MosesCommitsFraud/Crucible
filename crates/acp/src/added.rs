@@ -166,6 +166,9 @@ mod tests {
         let mut account = Account { name: "Mine".into(), ..Account::default() };
         know(&mut account, &hello, Some(&[Model::new("a", "A")]), &*agent);
         assert_eq!((account.problem, account.models), (None, vec![Model::new("a", "A")]));
-        know(&mut Account::default(), &json!({}), Some(&[]), &*agent);
+        // One without a list still has the model that it takes by itself.
+        let mut account = Account::default();
+        know(&mut account, &json!({}), Some(&[]), &*agent);
+        assert_eq!((account.problem, account.models), (None, vec![Model::new(USUAL, "Default")]));
     }
 }

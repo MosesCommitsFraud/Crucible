@@ -134,7 +134,9 @@ pub enum News {
     /// What a computer said of the machines it looks after, `None` for this one, and what it was asked for.
     Hosts(Option<Arc<str>>, Asked, Result<Reply, Failure>),
     /// Tasks, the threads with an advisor, those that lead a team, and those with a template of the user's own.
+    /// And the computer that they are on, `None` for this one.
     Tasks(
+        Option<Arc<str>>,
         Vec<crucible_proto::TaskLink>,
         Vec<ThreadId>,
         Vec<(ThreadId, crucible_proto::Team)>,
@@ -592,6 +594,8 @@ impl Wish {
             Self::Run(command) | Self::SkipSetup(_, command) => about(command),
             Self::Open(it)
             | Self::Listening(it)
+            | Self::Advised(it, _)
+            | Self::Team(it, ..)
             | Self::Written(it, _)
             | Self::EndProgram(it, ..)
             | Self::WriteTitle(it)
@@ -640,6 +644,12 @@ impl Wish {
             | Self::TakePull(it, ..)
             | Self::History(it, _)
             | Self::CommitDiff(it, _, _)
+            | Self::Steps(it)
+            | Self::Blame(it, _)
+            | Self::GoBack(it, _)
+            | Self::InitRepository(it)
+            | Self::ProjectFolders(it)
+            | Self::Clonable(it)
             | Self::Names(it)
             | Self::Releases(it)
             | Self::Runs(it)
@@ -755,6 +765,9 @@ fn from_other(address: Arc<str>, report: Report) -> Report {
             }
             News::Prices(None, prices) => News::Prices(Some(address.clone()), prices),
             News::Spent(None, spent) => News::Spent(Some(address.clone()), spent),
+            News::Tasks(None, tasks, advised, teams, templated) => {
+                News::Tasks(Some(address.clone()), tasks, advised, teams, templated)
+            }
             News::Elsewhere(None, spent) => News::Elsewhere(Some(address.clone()), spent),
             News::Browsed(None, tabs) => News::Browsed(Some(address.clone()), tabs),
             news => news,
@@ -1028,8 +1041,8 @@ impl Link {
     }
 
     /// Answered with [`News::Tasks`].
-    pub fn tasks(&self) {
-        self.wish(Wish::Tasks);
+    pub fn tasks(&self, home: Option<&str>) {
+        self.wish_at(home, Wish::Tasks);
     }
 
     /// Answered with [`News::Tasks`].
@@ -2926,7 +2939,7 @@ async fn serve(
                 Some(Wish::Advised(thread, on)) => {
                     ask(&client, Call::Advised { thread, on }, &report, |reply| match reply {
                         Reply::Tasks { tasks, advised, teams, templated } => {
-                            Some(News::Tasks(tasks, advised, teams, templated))
+                            Some(News::Tasks(None, tasks, advised, teams, templated))
                         }
                         _ => None,
                     });
@@ -2934,7 +2947,7 @@ async fn serve(
                 Some(Wish::Team(thread, team, template)) => {
                     ask(&client, Call::Team { thread, team, template }, &report, |reply| match reply {
                         Reply::Tasks { tasks, advised, teams, templated } => {
-                            Some(News::Tasks(tasks, advised, teams, templated))
+                            Some(News::Tasks(None, tasks, advised, teams, templated))
                         }
                         _ => None,
                     });
@@ -2942,7 +2955,7 @@ async fn serve(
                 Some(Wish::Tasks) => {
                     ask(&client, Call::Tasks, &report, |reply| match reply {
                         Reply::Tasks { tasks, advised, teams, templated } => {
-                            Some(News::Tasks(tasks, advised, teams, templated))
+                            Some(News::Tasks(None, tasks, advised, teams, templated))
                         }
                         _ => None,
                     });
@@ -3516,6 +3529,24 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn what_is_about_a_project_or_a_thread_goes_to_its_computer() {
+        let (project, thread) = (ProjectId::new(), ThreadId::new());
+        for wish in [
+            Wish::Steps(project),
+            Wish::Blame(project, "a".into()),
+            Wish::GoBack(project, "1b0c665".into()),
+            Wish::InitRepository(project),
+            Wish::ProjectFolders(project),
+            Wish::Clonable(project),
+        ] {
+            assert_eq!(wish.thing(), Some(Thing::Project(project)));
+        }
+        for wish in [Wish::Advised(thread, true), Wish::Team(thread, None, None)] {
+            assert_eq!(wish.thing(), Some(Thing::Thread(thread)));
+        }
+    }
 
     #[tokio::test]
     async fn only_what_is_not_asked_again_is_reported_as_lost() {

@@ -2,6 +2,8 @@
 
 mod pane;
 
+use std::sync::Arc;
+
 use crucible_chat::Chat;
 use crucible_proto::{Attachment, Command, Conversation, Delivery, Event, Quote, Thread, ThreadId};
 use rune::{Mods, TextEdit, Tx};
@@ -9,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::{App, Loading};
 use crate::field::chips;
+use crate::others::Thing;
 use crate::tabs::Tab;
 
 use pane::FIELD;
@@ -27,7 +30,7 @@ pub struct Aside {
     pub chat: Chat,
     /// Whose conversation that is, or will be once it is loaded.
     shown: Option<ThreadId>,
-    loading: Option<Loading>,
+    pub(crate) loading: Option<Loading>,
     /// A side chat the daemon still makes, and what is said in it first.
     coming: Option<Coming>,
     /// Whether the user wants to write in it as soon as it is there.
@@ -163,6 +166,18 @@ impl App {
         self.aside.chat.clear();
         self.aside.loading = shown.map(Loading::new);
         if let (Some(thread), Some(link)) = (shown, &self.link) {
+            link.open(thread);
+        }
+    }
+
+    /// Something of it may have been missed, if it is on this computer.
+    pub fn load_aside_again(&mut self, machine: Option<&Arc<str>>) {
+        let Some(thread) = self.aside.shown else { return };
+        if self.others.homes.of(Thing::Thread(thread)).as_ref() != machine {
+            return;
+        }
+        self.aside.loading = Some(Loading::new(thread));
+        if let Some(link) = &self.link {
             link.open(thread);
         }
     }

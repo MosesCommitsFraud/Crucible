@@ -7,6 +7,7 @@ use rune::El;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::app::App;
+use crate::others::Thing;
 use crate::settings::{Pick, setting};
 use crate::sounds::Sound;
 
@@ -220,7 +221,10 @@ impl App {
                     || thread.snoozed_until.is_some_and(|it| it > (self.clock)());
                 (!goes_on && !away).then_some(Why::Done)
             }
-            TurnState::Failed if turn.stopped_by().is_some() || self.used_up(&thread.account) => {
+            TurnState::Failed
+                if turn.stopped_by().is_some()
+                    || self.used_up_at(self.machine_of(Thing::Thread(thread.id)), &thread.account) =>
+            {
                 Some(Why::Limit)
             }
             TurnState::Failed => Some(Why::Failed),

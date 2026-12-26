@@ -1,7 +1,7 @@
 //! What a new user sees first: the agents that are here, and the projects in which these worked before, with their
 //! conversations. All of it can be skipped, and the settings lead back here.
 
-mod groups;
+pub mod groups;
 mod projects;
 mod view;
 

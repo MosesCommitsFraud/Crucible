@@ -261,3 +261,21 @@ fn deed(call: &Call, texts: &Texts) -> Option<&'static str> {
         | Call::Logs { .. } => return None,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use crucible_proto::ThreadId;
+
+    use super::*;
+
+    #[test]
+    fn the_same_deed_on_two_computers_is_said_of_both() {
+        let mut app = App::new();
+        let all: [Arc<str>; 2] = ["laptop".into(), "server".into()];
+        for machine in &all {
+            app.note_unanswered(Some(machine), &Call::Push { thread: ThreadId::new() }, true);
+        }
+        all.iter().for_each(|it| app.say_unanswered(Some(it)));
+        assert_eq!(app.toasts.entries().len(), 2);
+    }
+}

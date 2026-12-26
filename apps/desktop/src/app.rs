@@ -1558,11 +1558,19 @@ impl App {
                 self.templates.failed = Some(failure);
                 self.look_at_templates();
             }
-            News::Tasks(tasks, advised, teams, templated) => {
-                self.templated = templated.into_iter().collect();
-                self.tasks = tasks.into_iter().map(|it| (it.child, it.parent)).collect();
-                self.advised = Some(advised.into_iter().collect());
-                self.teams = teams.into_iter().collect();
+            News::Tasks(home, tasks, advised, teams, templated) => {
+                // Each computer only knows of its own threads.
+                let homes = self.others.homes.clone();
+                let stays = |it: &ThreadId| homes.of(Thing::Thread(*it)) != home;
+                self.templated.retain(|it, _| stays(it));
+                self.templated.extend(templated);
+                self.tasks.retain(|it, _| stays(it));
+                self.tasks.extend(tasks.into_iter().map(|it| (it.child, it.parent)));
+                let known = self.advised.get_or_insert_default();
+                known.retain(stays);
+                known.extend(advised);
+                self.teams.retain(|it, _| stays(it));
+                self.teams.extend(teams);
             }
             News::LastStorage(found) => self.storage_known(found),
             News::Cleaned(path, result) => self.storage_cleaned(&path, result),
@@ -1804,6 +1812,9 @@ impl App {
         if self.loading.is_some() && self.is_at(machine) {
             self.load();
         }
+        if self.aside.loading.is_some() {
+            self.load_aside_again(machine);
+        }
     }
 
     /// Everything about a computer was said anew.
@@ -1812,6 +1823,7 @@ impl App {
         if self.open.is_some_and(|it| !self.state.threads.contains_key(&it)) && self.is_at(machine) {
             self.new_thread(None);
         }
+        self.load_aside_again(machine);
         if self.is_at(machine) {
             // Events were missed, so the open conversation may have moved on.
             self.load();
@@ -1828,10 +1840,11 @@ impl App {
     pub fn happened(&mut self, seq: u64, event: Event) {
         self.tell(&event);
         // A new thread may be a subagent's.
-        if matches!(&event, Event::Thread(it) if !self.state.threads.contains_key(&it.id))
+        if let Event::Thread(it) = &event
+            && !self.state.threads.contains_key(&it.id)
             && let Some(link) = &self.link
         {
-            link.tasks();
+            link.tasks(self.others.homes.of(Thing::Thread(it.id)).as_deref());
         }
         if let Event::Item(Item { thread, kind: ItemKind::Tool(tool), .. }) = &event {
             self.list.steps.insert(*thread, tool.title.clone());
@@ -2341,7 +2354,7 @@ impl App {
         self.look_at_programs();
         self.look_at_pull();
         if let Some(link) = &self.link {
-            link.tasks();
+            link.tasks(self.others.homes.of(Thing::Thread(thread)).as_deref());
         }
         self.look_at_templates();
         self.look_at_aside();

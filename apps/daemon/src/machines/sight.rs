@@ -47,7 +47,7 @@ impl Sight {
         sight.to.write_all(&said).await.map_err(gone)?;
         sight.to.flush().await.map_err(gone)?;
         let end = Instant::now() + FIRST;
-        while !sight.hear(end).await? {
+        while !sight.hear(end).await?.1 {
             if Instant::now() >= end {
                 return Err(Failure::new(FailureKind::Conflict, "the screen did not show itself"));
             }
@@ -68,11 +68,11 @@ impl Sight {
         Ok(())
     }
 
-    /// Takes what comes next, until `end` at the latest. Whether the picture changed.
-    async fn hear(&mut self, end: Instant) -> Result<bool, Failure> {
+    /// Takes what comes next, until `end` at the latest. Whether something came, and whether the picture is another one.
+    async fn hear(&mut self, end: Instant) -> Result<(bool, bool), Failure> {
         let mut buffer = vec![0; 64 * 1024];
         let read = match tokio::time::timeout_at(end, self.from.read(&mut buffer)).await {
-            Err(_) => return Ok(false),
+            Err(_) => return Ok((false, false)),
             Ok(read) => read.map_err(gone)?,
         };
         if read == 0 {
@@ -88,7 +88,7 @@ impl Sight {
                 Seen::Size { .. } => {}
             }
         }
-        Ok(changed)
+        Ok((true, changed))
     }
 
     /// Goes on reading, so that the other end does not wait.
@@ -116,7 +116,8 @@ impl Sight {
     pub async fn picture(&mut self, at_least: Duration) -> Result<Vec<u8>, Failure> {
         self.wait(at_least).await?;
         let end = Instant::now() + MOST;
-        while Instant::now() < end && self.hear(end.min(Instant::now() + STILL)).await? {}
+        // A large picture comes in many parts, and is only there with the last one.
+        while Instant::now() < end && self.hear(end.min(Instant::now() + STILL)).await?.0 {}
         let (width, height) = self.size();
         let pixels = self.session.pixels().to_vec();
         let drawn = tokio::task::spawn_blocking(move || png(width, height, pixels)).await;

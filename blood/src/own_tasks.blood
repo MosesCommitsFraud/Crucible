@@ -258,7 +258,13 @@ pub fn class_of(model: str) -> Option<ModelClass> {
     if has_one(model, ["crucible-ollama/", "crucible-llama/", "ollama/"]) { return .Some(.Local) }
     if has_one(model, ["opus", "fable"]) { return .Some(.Strong) }
     if has_one(model, ["sonnet"]) { return .Some(.Medium) }
-    if has_one(model, ["haiku", "mini", "luna", "flash"]) { return .Some(.Cheap) }
+    if has_one(model, ["haiku", "luna", "flash"]) { return .Some(.Cheap) }
+    // Gemini and MiniMax are no small models by their name.
+    let words = std.bytes.Bytes.new()
+    words.push_byte(45)
+    for i in 0..model.len() { words.push_byte(if std.text.is_ascii_alnum(model.byte(i)) { model.byte(i) } else { 45 }) }
+    words.push_byte(45)
+    if std.text.contains(words.into_str_lossy(), "-mini-") { return .Some(.Cheap) }
     .None
 }
 
@@ -311,3 +317,8 @@ fn team_note(team: Team) -> str {
 }
 
 priv const LEADS: str = "Split the work into parts that each have one goal, the context they need, what they leave alone and a check that says they are done, and give each with a kind. Parts that touch the same files go one after the other, parallel ones with worktree. Ask advisor_ask after looking around and before settling on a way, when the same error comes twice or the approach changes, and before you say you are done. Check each report yourself, merge the results, and do small things yourself. If a worker fails twice, improve the task, use a harder kind or ask the advisor; never try the same a third time."
+
+test "a family is not small by its name" {
+    for small in ["gpt-5.6-mini", "o4-mini-high", "gemini-3-flash"] { assert class_of(small) == Option.Some(.Cheap) }
+    for other in ["google/gemini-3-pro", "minimax-m2", "MiniMax-M2.5"] { assert class_of(other) is .None }
+}

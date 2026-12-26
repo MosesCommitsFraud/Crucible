@@ -1355,11 +1355,16 @@ impl State {
         let open = open.filter(|it| !matches!(it.kind, ItemKind::Flow(_)));
         let (unread, open): (Vec<_>, Vec<_>) = open.partition(|it| it.unread());
         decision.events.extend(open.into_iter().map(|item| Event::Item(closed(item.clone(), state, now))));
+        // One about the goal is what the turn was stopped for, so it comes before anything else.
+        let asks = state == TurnState::Stopped
+            && context.goals == Goals::Resting
+            && thread.queue.first().is_some_and(|it| GoalWish::read(&it.text).is_some());
         // What the agent never read is still to be said.
         for item in unread.into_iter().rev() {
             let ItemKind::User { text, attachments } = item.kind.clone() else { continue };
             decision.events.push(Event::Unsaid { thread: thread.id, item: item.id });
-            thread.queue.insert(0, Queued { turn: TurnId::new(), text, attachments, fresh: false });
+            let queued = Queued { turn: TurnId::new(), text, attachments, fresh: false };
+            thread.queue.insert(usize::from(asks), queued);
         }
         let usage = match (usage, turn.usage.clone()) {
             (Some(usage), Some(old)) if usage.setup.is_empty() => Some(Usage { setup: old.setup, ..usage }),
@@ -1368,10 +1373,6 @@ impl State {
         decision.events.push(Event::Turn(Turn { state, ended: Some(now), error, usage, ..turn.clone() }));
         thread.unread = true;
         thread.updated = now;
-        // One about the goal is what the turn was stopped for.
-        let asks = state == TurnState::Stopped
-            && context.goals == Goals::Resting
-            && thread.queue.first().is_some_and(|it| GoalWish::read(&it.text).is_some());
         if (state == TurnState::Finished || asks) && !thread.queue.is_empty() {
             let next = thread.queue.remove(0);
             start_turn(decision, now, thread, next.turn, (next.text, next.attachments), next.fresh);

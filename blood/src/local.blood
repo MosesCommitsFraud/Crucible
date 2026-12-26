@@ -218,12 +218,12 @@ priv fn Found.lines(f: Found, running: Option<(crucibled.llama.Start, Option<str
 }
 
 /// What the program wrote, if it said that all went well, and else what it wrote as its error. None if it is not there or
-/// too slow.
+/// too slow. Some have nothing to say but there, such as llama-server its version.
 priv fn run(common: crucibled.common.Common, name: str, arguments: Vec<str>) -> Option<(bool, str)> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let said = crucibled.programs.run(common.places, name, arguments, crucibled.programs.Around { folder: common.folder.clone(), patience: PATIENCE }) catch {
         crucibled.programs.Trouble { .. } => return .None,
     }
-    .Some((said.fine, std.text.trim(if said.fine { said.out } else { said.errors }).clone()))
+    .Some((said.fine, std.text.trim(if said.fine && std.text.trim(said.out) != "" { said.out } else { said.errors }).clone()))
 }
 
 priv fn cards(common: crucibled.common.Common, query: str) -> Vec<str> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
@@ -245,7 +245,6 @@ priv fn of_ollama(common: crucibled.common.Common) -> Option<Ollama> needs { cru
     })
 }
 
-/// As in Rust, one that writes its version as an error and still ends well counts as not there.
 priv fn llama_version(said: str) -> Option<str> {
     for line in std.text.lines(said) {
         if !std.text.starts_with(line, "version") { continue }

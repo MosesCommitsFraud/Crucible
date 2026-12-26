@@ -209,7 +209,12 @@ async fn run_for(program: &str, arguments: &[&str], patience: Duration) -> Optio
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let output = tokio::time::timeout(patience, command.output()).await.ok()?.ok()?;
     let said = |it: &[u8]| String::from_utf8_lossy(it).trim().to_owned();
-    Some(if output.status.success() { Ok(said(&output.stdout)) } else { Err(said(&output.stderr)) })
+    Some(match output.status.success() {
+        // Some have nothing to say but there, such as llama-server its version.
+        true if output.stdout.trim_ascii().is_empty() => Ok(said(&output.stderr)),
+        true => Ok(said(&output.stdout)),
+        false => Err(said(&output.stderr)),
+    })
 }
 
 async fn gpus() -> Vec<Gpu> {

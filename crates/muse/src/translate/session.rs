@@ -36,7 +36,7 @@ impl Translator {
                 let skills = skills(result);
                 self.skills = skills.iter().map(|it| it.text[1..].to_owned()).collect();
                 step.events.push(ProviderEvent::Skills(skills));
-                return;
+                return self.begin_early(step);
             }
             _ if error.is_some() => {
                 let gone = error.as_deref().is_some_and(crucible_agent::is_gone);
@@ -110,10 +110,14 @@ impl Translator {
     }
 
     fn go(&mut self, step: &mut Step) {
-        self.ready = true;
         step.events.push(ProviderEvent::Session { native: self.native.clone() });
         let line = self.ask(Want::Skills, "skill/list", json!({ "commandId": "" }));
         step.replies.push(line);
+    }
+
+    /// Only with the skills can it be told whether the first message begins with one.
+    fn begin_early(&mut self, step: &mut Step) {
+        self.ready = true;
         let early = std::mem::take(&mut self.early);
         if early.is_empty() {
             return;

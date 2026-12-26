@@ -76,7 +76,10 @@ fn class_of(model: &str) -> Option<ModelClass> {
         Some(ModelClass::Strong)
     } else if has(&["sonnet"]) {
         Some(ModelClass::Medium)
-    } else if has(&["haiku", "mini", "luna", "flash"]) {
+    } else if has(&["haiku", "luna", "flash"])
+        || model.split(|it: char| !it.is_ascii_alphanumeric()).any(|it| it == "mini")
+    {
+        // Gemini and MiniMax are no small models by their name.
         Some(ModelClass::Cheap)
     } else {
         None
@@ -156,5 +159,15 @@ mod tests {
             classes.pick(&accounts, ModelClass::Strong, |_| true),
             Some(("codex".into(), "gpt-6.3-astra".into()))
         );
+    }
+
+    #[test]
+    fn a_family_is_not_small_by_its_name() {
+        for small in ["gpt-5.6-mini", "o4-mini-high", "gemini-3-flash"] {
+            assert_eq!(class_of(small), Some(ModelClass::Cheap), "{small}");
+        }
+        for other in ["google/gemini-3-pro", "minimax-m2", "MiniMax-M2.5"] {
+            assert_eq!(class_of(other), None, "{other}");
+        }
     }
 }

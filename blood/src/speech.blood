@@ -104,7 +104,10 @@ pub const CRUCIBLE: str = "crucible"
 pub const NOTE: str = "CRUCIBLE_NOTE"
 
 /// The name of an MCP server that is switched off, and not a skill or plugin.
-pub fn is_server(off: str) -> bool { !std.text.starts_with(off, SKILL) && !std.text.starts_with(off, PLUGIN) }
+pub fn is_server(off: str) -> bool { !std.text.starts_with(off, SKILL) && !is_plugin(off) }
+
+/// Whether it is a plugin that is switched off. Claude Code calls a server that a plugin brings `plugin:<plugin>:<server>`.
+pub fn is_plugin(off: str) -> bool { std.text.starts_with(off, PLUGIN) && !std.text.contains(off[PLUGIN.len()..], ":") }
 
 pub fn Spec.chose(s: Spec, extra: str) -> Option<str> {
     for (name, chosen) in s.extras { if name == extra { return .Some(chosen.clone()) } }

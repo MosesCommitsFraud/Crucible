@@ -71,10 +71,14 @@ fn Kept.film_of_agent(mut k: Kept, place: Place, named: Option<str>, last: Optio
     k.films.try_remove(at)
 }
 
-/// The browsers that nobody watches, and that were not used for long.
+/// The browsers that nobody watches, and that were not used for long. Nothing is asked of one that only records, but the
+/// video would be gone.
 fn Kept.idle(k: Kept, now: u64) -> Vec<Place> {
     let all: Vec<Place> = []
-    for it in k.used { if it.watched == 0 && now.saturating_sub(it.at) >= IDLE { all.push(it.place.clone()) } }
+    for it in k.used {
+        let films = k.films.any { film => film.place == it.place && k.alive.contains(film.conn) }
+        if it.watched == 0 && !films && now.saturating_sub(it.at) >= IDLE { all.push(it.place.clone()) }
+    }
     all
 }
 
@@ -95,6 +99,10 @@ test "a browser that nobody uses is idle, but not one that a window watches" {
     kept.use_at(watched, 1, 5)
     kept.use_at(left, 0, 5)
     assert kept.idle(5 + IDLE / 2).len() == 0 && kept.idle(5 + IDLE) == [left.clone()]
+    kept.alive.push(3)
+    kept.films.push(Film { place: left.clone(), tab: "t", flow: 1, conn: 3, by_user: false })
+    assert kept.idle(5 + IDLE).len() == 0
+    kept.films.clear()
     kept.use_at(watched, -1, 9)
     assert kept.idle(5 + IDLE) == [left.clone()] && kept.idle(9 + IDLE).len() == 2
 }

@@ -23,12 +23,44 @@ priv const RUNNING: str = "running:"
 /// What Crucible itself tells an agent begins with it.
 const OWN: str = "Message from Crucible, not from the user:\n\n"
 
-/// Asks the server about the pull request of the branch in the thread's folder.
-priv fn look(common: crucibled.common.Common, repo: crucibled.forge.Repo, watching: crucibled.model.Watching) -> Option<Found>
+/// So long nothing but what a short look sees counts as news. After that all is asked about anyway.
+priv const TRUSTED: u64 = 1_800_000
+
+/// What the last look saw that asked about everything. As long as a short one sees the same, there is no news: GitHub
+/// changes `updated` with every remark, but not with checks, nor when the pull request leaves the merge queue.
+pub struct Before {
+    priv at: u64,
+    priv pull: crucibled.forge.Pull,
+    priv checks: Vec<crucibled.forge.Check>,
+    priv queued: bool,
+    priv dropped: Option<crucibled.forge.Dropped>,
+    /// What was told then, and up to when. Who watches anew begins without it.
+    priv told: Vec<str>,
+    priv since: u64,
+}
+
+/// Whether a short look at the pull request is enough, if the merge queue says nothing new either.
+fn Before.is_enough(b: Before, watching: crucibled.model.Watching, pull: crucibled.forge.Pull, checks: Option<Vec<crucibled.forge.Check>>, now: u64) -> bool {
+    if now >= b.at + TRUSTED || b.pull != pull || b.since != watching.since { return false }
+    for it in b.told { if !watching.told.contains(it) { return false } }
+    checks is .Some(checks) && checks == b.checks
+}
+
+/// Asks the server about the pull request of the branch in the thread's folder, and about all that is said there only if
+/// something is not as it was before.
+priv fn look(common: crucibled.common.Common, repo: crucibled.forge.Repo, watching: crucibled.model.Watching, before: Option<Before>) -> (Option<Found>, Option<Before>)
     needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
-    let .Pull(pull) = crucibled.servers.pull(common, repo) else { return .None }
-    if !pull.is_open() { return .None }
-    let detail: Option<crucibled.forge.PullDetail> = try { .Some(crucibled.servers.detail(common, repo, pull.number)?) } catch { crucibled.Refusal { .. } => .None }
+    let now = crucibled.engine.now()
+    let (seen, checks) = crucibled.servers.pull_with_checks(common, repo)
+    let .Pull(pull) = seen else { return (.None, before.clone()) }
+    if !pull.is_open() { return (.None, .None) }
+    if before is .Some(kept) && kept.is_enough(watching, pull, checks, now) {
+        if crucibled.github.merge_state(common, repo, pull.number) is .Some(merge) && merge.queued == kept.queued && merge.dropped == kept.dropped { return (.None, before.clone()) }
+    }
+    let (detail, whole): (Option<crucibled.forge.PullDetail>, bool) = try {
+        let (detail, whole) = crucibled.servers.detail_if_whole(common, repo, pull.number)?
+        (.Some(detail), whole)
+    } catch { crucibled.Refusal { .. } => (.None, false) }
     let (found, tellings) = decide(watching, pull, detail)
     for telling in tellings {
         match telling {
@@ -40,7 +72,13 @@ priv fn look(common: crucibled.common.Common, repo: crucibled.forge.Repo, watchi
             },
         }
     }
-    if found.told.len() > 0 || found.since > watching.since { .Some(found) } else { .None }
+    let seen: Option<Before> = .None
+    if whole && checks is .Some(checks) && detail is .Some(detail) && detail.merge is .Some(merge) {
+        let told = watching.told.clone()
+        for it in found.told { told.push(it.clone()) }
+        seen = .Some(Before { at: now, pull: pull.clone(), checks: checks.clone(), queued: merge.queued, dropped: merge.dropped.clone(), told, since: found.since })
+    }
+    (if found.told.len() > 0 || found.since > watching.since { .Some(found) } else { .None }, seen)
 }
 
 priv fn Found.tell(mut f: Found, watching: crucibled.model.Watching, key: str) -> bool {
@@ -120,21 +158,24 @@ priv const PULLS: u64 = 1_800_000
 priv const WATCHED: u64 = 180_000
 
 /// A thread whose pull request is to be asked about. With `watching`, its agent wants to know.
-pub struct Look { pub thread: str, pub about: crucibled.forge.About, pub watching: Option<crucibled.model.Watching>, pub merged: bool }
+pub struct Look { pub thread: str, pub about: crucibled.forge.About, pub watching: Option<crucibled.model.Watching>, pub before: Option<Before>, pub merged: bool }
 
 /// What came of it.
 pub enum Seen {
     Nothing,
     /// Whether the pull request is still open, and if it ended so that the thread is done, when that was.
     Pull { open: bool, ended: bool, at: Option<u64> },
-    News(Found),
+    Watched { found: Option<Found>, before: Option<Before> },
 }
 
 /// Asks about the first of them. The others wait, as the server has only so much patience.
 pub fn Look.seen(l: Look, common: crucibled.common.Common) -> Seen needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     if !crucibled.trees.exists(l.about.folder) { return .Nothing }
     let repo = crucibled.forge.Repo.open(common, l.about)
-    if l.watching is .Some(watching) { return if look(common, repo, watching) is .Some(found) { .News(found) } else { .Nothing } }
+    if l.watching is .Some(watching) {
+        let (found, before) = look(common, repo, watching, l.before)
+        return .Watched { found, before }
+    }
     match crucibled.servers.pull(common, repo) {
         .Unknown => .Nothing,
         .Missing => .Pull { open: false, ended: false, at: .None },
@@ -147,11 +188,13 @@ pub struct Rounds {
     priv due: u64,
     priv pulls: std.BTreeMap<str, u64>,
     priv watched: std.Map<str, u64>,
+    /// What is known of those that are watched.
+    priv before: std.Map<str, Before>,
     /// Whether there is a pull request for a resting thread's branch that is still open.
     priv open: std.Map<str, bool>,
 }
 
-pub fn Rounds.new() -> Rounds { Rounds { due: 0, pulls: std.BTreeMap.new(), watched: std.Map.new(), open: std.Map.new() } }
+pub fn Rounds.new() -> Rounds { Rounds { due: 0, pulls: std.BTreeMap.new(), watched: std.Map.new(), before: std.Map.new(), open: std.Map.new() } }
 
 /// Says how long it is until the next round, and whom to ask about if there is one now.
 pub fn Rounds.wake(mut r: Rounds, agents: crucibled.agents.Agents, mut engine: crucibled.engine.Engine) -> (u64, Vec<Vec<Look>>)
@@ -199,15 +242,18 @@ priv fn Rounds.watching(mut r: Rounds, engine: crucibled.engine.Engine, now: u64
     engine.state.threads.for_each { id, kept => if kept.it.state == .Active && kept.it.watching is .Some(_) { watched.push(id.clone()) } }
     // One that is watched again is asked about at once.
     let was = std.mem.take(mut r.watched)
+    let known = std.mem.take(mut r.before)
     let all: Vec<Look> = []
     for thread in watched {
         let at = was.get_cloned(thread) ?? 0
         if now < at + WATCHED {
             r.watched.insert(thread.clone(), at)
+            if known.get_cloned(thread) is .Some(before) { r.before.insert(thread.clone(), before) }
             continue
         }
         if engine.look(thread) is .Some(it) {
             if engine.state.threads.get_view(thread) is .Some(kept) { it.watching = kept.it.watching.clone() }
+            it.before = known.get_cloned(thread)
             all.push(it)
             // Asked about again once this is answered and it is time.
             r.watched.insert(thread.clone(), now)
@@ -228,6 +274,9 @@ pub fn Rounds.hear(mut r: Rounds, thread: str, seen: Seen, agents: crucibled.age
             let since = if revived is .Some(revived) { at is .Some(at) && at > revived } else { true }
             if ended && rests && since && !agents.works(thread, engine) { engine.settle(thread, "its pull request ended") }
         },
-        .News(found) => engine.tell_of_pull(thread, found.told, found.since, found.said.map { it => "$OWN$it" }),
+        .Watched { found, before } => {
+            if before is .Some(before) && r.watched.contains(thread) { r.before.insert(thread.clone(), before.clone()) }
+            if found is .Some(found) { engine.tell_of_pull(thread, found.told, found.since, found.said.map { it => "$OWN$it" }) }
+        },
     }
 }

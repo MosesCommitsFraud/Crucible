@@ -59,7 +59,7 @@ pub fn Engine.project_place(e: Engine, project: str) -> crucibled.desk.Place fai
 pub fn Engine.look(e: Engine, thread: str) -> Option<crucibled.watch.Look> {
     let .Some(kept) = e.state.threads.get_view(thread) else { return .None }
     let about = crucibled.forge.About { folder: kept.it.workdir.clone(), hosts: e.state.repos.hosts.clone() }
-    .Some(crucibled.watch.Look { thread: thread.clone(), about, watching: .None, merged: e.state.terms.merged })
+    .Some(crucibled.watch.Look { thread: thread.clone(), about, watching: .None, before: .None, merged: e.state.terms.merged })
 }
 
 /// Where a command in the background of a thread writes what it says, or nothing.

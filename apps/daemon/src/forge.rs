@@ -57,22 +57,40 @@ pub enum Seen {
 
 /// The pull request of the branch checked out in `folder`.
 pub async fn pull(folder: &Path) -> Seen {
-    if let Some(it) = Forge::of(folder).await {
-        let Ok(Some(branch)) = crucible_git::branch(folder).await else { return Seen::Unknown };
-        return match it.pull(&branch).await {
-            Ok(Some(pull)) => Seen::Pull(Box::new(pull)),
-            Ok(None) => Seen::Missing,
-            Err(_) => Seen::Unknown,
-        };
+    pull_with_checks(folder).await.0
+}
+
+/// The same with each of its checks, where they come with it. On GitHub they do.
+pub async fn pull_with_checks(folder: &Path) -> (Seen, Option<Vec<Check>>) {
+    match on_server(folder).await {
+        Some(seen) => (seen, None),
+        None => on_github(folder).await,
     }
-    let Ok(output) = gh(folder, &["pr", "view", "--json", FIELDS], "").await else { return Seen::Unknown };
+}
+
+/// Unless it is on GitHub.
+async fn on_server(folder: &Path) -> Option<Seen> {
+    let it = Forge::of(folder).await?;
+    let Ok(Some(branch)) = crucible_git::branch(folder).await else { return Some(Seen::Unknown) };
+    Some(match it.pull(&branch).await {
+        Ok(Some(pull)) => Seen::Pull(Box::new(pull)),
+        Ok(None) => Seen::Missing,
+        Err(_) => Seen::Unknown,
+    })
+}
+
+async fn on_github(folder: &Path) -> (Seen, Option<Vec<Check>>) {
+    let Ok(output) = gh(folder, &["pr", "view", "--json", FIELDS], "").await else {
+        return (Seen::Unknown, None);
+    };
     if !output.status.success() {
-        return missing(&String::from_utf8_lossy(&output.stderr));
+        return (missing(&String::from_utf8_lossy(&output.stderr)), None);
     }
-    serde_json::from_slice(&output.stdout)
-        .ok()
-        .and_then(|it| read(&it))
-        .map_or(Seen::Unknown, |it| Seen::Pull(Box::new(it)))
+    let said: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    match read(&said) {
+        Some(it) => (Seen::Pull(Box::new(it)), Some(each_check(&said))),
+        None => (Seen::Unknown, None),
+    }
 }
 
 /// The program speaks English whatever the system speaks.
@@ -80,29 +98,36 @@ fn missing(said: &str) -> Seen {
     if said.contains("no pull requests found for branch") { Seen::Missing } else { Seen::Unknown }
 }
 
+/// How a pull request can be merged, on GitHub.
+pub async fn merge_state(folder: &Path, number: u64) -> Option<MergeBox> {
+    merge_box(&graph(folder, number, MERGE).await.ok()?)
+}
+
+async fn graph(folder: &Path, number: u64, query: &str) -> Result<Value, Failure> {
+    let which = format!("number={number}");
+    let asked = ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", &which, "-f", query];
+    ask(folder, &asked).await
+}
+
 pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
+    Ok(detail_if_whole(folder, number).await?.0)
+}
+
+/// Says also whether all came that an agent is told about. What is missing is left out without a word.
+pub async fn detail_if_whole(folder: &Path, number: u64) -> Result<(PullDetail, bool), Failure> {
     if let Some(it) = Forge::of(folder).await {
-        return it.pull_detail(number).await;
+        return Ok((it.pull_detail(number).await?, false));
     }
     let fields =
         format!("{FIELDS},body,comments,reviews,reviewRequests,assignees,labels,milestone,createdAt");
     let named = number.to_string();
     let view = ["pr", "view", &named, "--json", &fields];
     // Remarks on lines come from elsewhere, as does what the user may do. Without them the rest still says something.
-    let which = format!("number={number}");
-    let graph = |query: &'static str| {
-        let which = which.clone();
-        async move {
-            let asked =
-                ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", &which, "-f", query];
-            ask(folder, &asked).await
-        }
-    };
     let rest = async {
         let all = tokio::join!(
-            graph(DISCUSSIONS),
-            graph(MERGE),
-            graph(about::QUERY),
+            graph(folder, number, DISCUSSIONS),
+            graph(folder, number, MERGE),
+            graph(folder, number, about::QUERY),
             behind(folder, number),
             seen::seen(folder, number)
         );
@@ -112,6 +137,7 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
     let (said, (talks, merge, about, behind, seen)) = tokio::try_join!(ask(folder, &view), rest)?;
     let mut detail = read_detail(&said);
     detail.viewed = seen;
+    let mut whole = talks.is_ok() && about.is_ok();
     if let Ok(said) = talks {
         detail.discussions = discussions(&said);
         let lines = detail.discussions.iter().flat_map(|it| it.remarks.iter().cloned());
@@ -124,6 +150,7 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
     }
     detail.remarks.sort_by_key(|it| it.at);
     detail.merge = merge.ok().and_then(|it| merge_box(&it)).map(Box::new);
+    whole &= detail.merge.is_some();
     if let Ok(said) = about {
         about::add(&mut detail, &said);
     }
@@ -135,7 +162,7 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
     if open && detail.can.rerun && detail.merge.as_ref().is_some_and(|it| it.foreign) {
         detail.can.allow_runs = runs::wait(folder, number).await;
     }
-    Ok(detail)
+    Ok((detail, whole))
 }
 
 /// How many commits of the base its branch lacks. It is asked by itself, as GitHub refuses the whole question where
@@ -918,8 +945,6 @@ fn reviewed(said: &str) -> Option<Reviewed> {
 fn read_detail(said: &Value) -> PullDetail {
     let list = |name: &str| said[name].as_array().map_or(&[][..], Vec::as_slice);
     let cut = |it: &Value| it.as_str().unwrap_or_default().chars().take(LONGEST).collect::<String>();
-    let mut checks: Vec<_> = list("statusCheckRollup").iter().filter_map(check).collect();
-    checks.sort_by_key(|it| it.state);
     let comments = list("comments").iter().map(|it| (it, "createdAt"));
     let reviews = list("reviews").iter().map(|it| (it, "submittedAt"));
     let remarks = comments.chain(reviews).map(|(it, at)| Remark {
@@ -946,7 +971,7 @@ fn read_detail(said: &Value) -> PullDetail {
             Box::new(Pull { created, labels: list::labels(&said["labels"]), ..it })
         }),
         body: cut(&said["body"]),
-        checks,
+        checks: each_check(said),
         remarks,
         discussions: Vec::new(),
         reviewers: names("reviewRequests", "login"),
@@ -955,6 +980,14 @@ fn read_detail(said: &Value) -> PullDetail {
         milestone: said["milestone"]["title"].as_str().filter(|it| !it.is_empty()).map(str::to_owned),
         ..PullDetail::default()
     }
+}
+
+/// Failed ones come first.
+fn each_check(said: &Value) -> Vec<Check> {
+    let all = said["statusCheckRollup"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut checks: Vec<_> = all.iter().filter_map(check).collect();
+    checks.sort_by_key(|it| it.state);
+    checks
 }
 
 fn check(said: &Value) -> Option<Check> {

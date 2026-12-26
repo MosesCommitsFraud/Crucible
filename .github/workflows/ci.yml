@@ -67,8 +67,8 @@ jobs:
           echo "TEMP=$RUNNER_TEMP\\tests" >> "$GITHUB_ENV"
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Everything but the tests inside of crucible-desktop, which the jobs below run: both patterns together match each
-      # program whose name does not end in "op". Leaving out the package would build the libraries a second time with
-      # other features.
+      # program whose name does not end in "op". Leaving out the package would give rune-update other features on Windows
+      # and build it a second time. All other libraries are the same either way, see crates/alike.
       - shell: bash
         run: cargo test --workspace --locked --lib --test '*' --bin '*[!p]' --bin '*[!o]p'
       - run: cargo test --workspace --locked --doc

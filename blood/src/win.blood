@@ -24,6 +24,7 @@ pub shareable extern service Sys {
     fn create_named_pipe(@ptr name: [u16], open_mode: u32, pipe_mode: u32, instances: u32, out_size: u32, in_size: u32, timeout: u32, @ptr security: Option<[u64]>) -> u64 = "CreateNamedPipeW";
     fn security(of: Option<Raw>, kind: i32, what: u32, mut owner: u64, group: Option<Raw>, allowed: Option<Raw>, watched: Option<Raw>, mut descriptor: u64) -> u32 = "GetSecurityInfo";
     fn full_path(@ptr path: [u16], most: u32, @ptr mut into: [u16], name: Option<Raw>) -> u32 = "GetFullPathNameW";
+    fn own_file(module: u64, @ptr mut into: [u16], most: u32) -> u32 = "GetModuleFileNameW";
     fn connect_named_pipe(pipe: u64, overlapped: Option<Raw>) -> i32 = "ConnectNamedPipe";
     fn create_port(file: u64, port: u64, key: u64, threads: u32) -> u64 = "CreateIoCompletionPort";
     fn wait(port: u64, @ptr mut entries: [u64], most: u32, mut got: u32, timeout: u32, alertable: i32) -> i32 = "GetQueuedCompletionStatusEx";
@@ -209,6 +210,15 @@ pub fn absolute(path: str) -> str needs { Sys } fails { Refused } {
     let into: Vec<u16> = Vec.filled(32768, 0u16)
     let length = Sys.full_path(std.sys.utf8_to_utf16_nul(path), 32768, mut into, .None).to_u64()
     if length == 0 || length >= into.len() { fail refused("GetFullPathNameW") }
+    into.truncate(length)
+    std.utf16.utf16_to_utf8_lossy(into)
+}
+
+/// The file of this program.
+pub fn program() -> str needs { Sys } fails { Refused } {
+    let into: Vec<u16> = Vec.filled(32768, 0u16)
+    let length = Sys.own_file(0, mut into, 32768).to_u64()
+    if length == 0 || length >= into.len() { fail refused("GetModuleFileNameW") }
     into.truncate(length)
     std.utf16.utf16_to_utf8_lossy(into)
 }

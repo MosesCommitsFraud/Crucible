@@ -13,6 +13,7 @@ use super::{Making, State, place, used};
 use crate::app::App;
 use crate::handing::Home;
 use crate::screen::Shown;
+use crate::storage;
 use crate::usage::span;
 
 /// What the settings add to a machine.
@@ -24,10 +25,10 @@ pub struct More {
 }
 
 /// The machine, or one of its virtual ones, that something is about.
-struct This<'a> {
-    app: &'a App,
-    home: &'a Home,
-    now: &'a MachineNow,
+pub struct This<'a> {
+    pub app: &'a App,
+    pub home: &'a Home,
+    pub now: &'a MachineNow,
 }
 
 fn named(state: State, texts: &Texts) -> &'static str {
@@ -92,16 +93,16 @@ fn vm_state(runs: VmRuns, doing: Option<Doing>, look: &Look) -> El {
     status(mark, said, runs == VmRuns::Crashed, look)
 }
 
-fn small(words: &str) -> Button<'_> {
+pub fn small(words: &str) -> Button<'_> {
     Button::new(words).kind(Kind::Outline).size(Size::Xs)
 }
 
 impl This<'_> {
-    fn id(&self) -> &str {
+    pub fn id(&self) -> &str {
         &self.now.machine.id
     }
 
-    fn act(&self, act: MachineAct) -> impl Fn(&mut App) + 'static {
+    pub fn act(&self, act: MachineAct) -> impl Fn(&mut App) + 'static {
         let (home, id) = (self.home.clone(), self.id().to_owned());
         move |app: &mut App| app.act_on_host(home.clone(), &id, act.clone())
     }
@@ -196,7 +197,7 @@ pub fn overview(
             || small(texts.wake_machine).enabled(free).build(look, this.act(MachineAct::Wake)).key("wake");
         machine.wake.is_some().then(wake)
     };
-    let makes = more.is_some() && online && !machine.templates.is_empty();
+    let makes = more.is_some() && !machine.templates.is_empty();
     let (about, buttons, items) = match more {
         Some(More { about, buttons, items }) => (Some(about), buttons, items),
         None => (None, Vec::new(), Vec::new()),
@@ -243,18 +244,8 @@ pub fn overview(
         text(said).key("system").font(font::SMALL).color(t.muted_foreground).truncate()
     });
     let templates = makes.then(|| {
-        let all = machine.templates.iter().map(|it| {
-            let (of, id, template) = (home.clone(), machine.id.clone(), it.id.clone());
-            small(&texts.copy_new.replacen("{}", &it.name, 1))
-                .glyph(&icons::PLUS)
-                .enabled(free)
-                .build(look, move |app: &mut App| {
-                    let machine = app.host(&of, &id).map(|it| it.machine.clone());
-                    app.hosts.making = machine.and_then(|it| Making::new(of.clone(), &it, &template));
-                })
-                .key(format!("copy-{}", it.id))
-        });
-        row().key("templates").w_full().gap(8.0).flex_wrap().children(all.collect::<Vec<_>>())
+        let all = machine.templates.iter().map(|it| super::templates::line(&this, it, online, free, look));
+        col().key("templates").w_full().pt(4.0).gap(12.0).children(all.collect::<Vec<_>>())
     });
     let vms = (!machine.vms.is_empty()).then(|| {
         let list = machine.vms.iter().map(|vm| {
@@ -315,14 +306,14 @@ fn line(
             let (home, machine) = (this.home.clone(), this.now.machine.clone());
             let (id, copy) = (vm.id.clone(), copy.clone());
             let resize = move |app: &mut App| {
-                app.hosts.making = Some(Making::resize(home.clone(), &machine, &id, &copy));
+                app.hosts.making = Some(Making::resize(home.clone(), &machine, &id, &copy, on));
             };
             // Nobody can look into one that is off, so that is said right away.
             let looks = running && seen.is_some_and(|it| it.let_in == Some(true));
             let unfinished = vm.copy.as_ref().is_some_and(|it| !it.ready);
             let delete = MachineAct::Delete { vm: vm.id.clone(), unsaved: !looks && !unfinished };
             groups.push(vec![
-                MenuItem::new(texts.copy_resize).key("resize").disabled(on).on_select(resize),
+                MenuItem::new(texts.copy_resize).key("resize").on_select(resize),
                 MenuItem::new(texts.copy_delete).key("delete").danger(true).on_select(this.ask(delete)),
             ]);
         }
@@ -350,10 +341,20 @@ fn line(
     let copy = vm.copy.iter().flat_map(|it| {
         let template = this.now.machine.templates.iter().find(|of| of.id == it.template);
         let of = texts.cousin_of.replacen("{}", template.map_or(&it.template, |it| &it.name), 1);
-        let size = texts.copy_size.replacen("{}", &gigabytes(it.memory), 1);
+        // It may have given some up for others, or the user wants it smaller.
+        let has = seen.and_then(|it| it.used.memory);
+        let size = match has.filter(|has| (has >> 20) + 256 <= u64::from(it.memory)) {
+            Some(has) => texts.copy_size_now.replacen("{}", &storage::memory(has, texts), 1).replacen(
+                "{}",
+                &gigabytes(it.memory),
+                1,
+            ),
+            None => texts.copy_size.replacen("{}", &gigabytes(it.memory), 1),
+        };
+        let reserved = it.reserved.then(|| texts.copy_is_reserved.to_owned());
         let agent = it.by_agent.then(|| texts.copy_by_agent.to_owned());
         let unfinished = (!it.ready && doing.is_none()).then(|| texts.copy_unfinished.to_owned());
-        [Some(of), Some(size.replacen("{}", &it.cpus.to_string(), 1)), agent, unfinished]
+        [Some(of), Some(size.replacen("{}", &it.cpus.to_string(), 1)), reserved, agent, unfinished]
             .into_iter()
             .flatten()
     });

@@ -16,6 +16,17 @@ fn Way.call(w: Way, options: Vec<str>, command: Option<str>) -> Vec<str> {
     all
 }
 
+/// All arguments after `scp` that send `files` of the current folder.
+fn Way.send(w: Way, files: Vec<str>, to: str) -> Vec<str> {
+    // It writes the port in capitals, and in small letters that times are kept.
+    let all: Vec<str> = ["-p", "-q"]
+    for it in w.options { all.push(if it == "-p" { "-P" } else { it.clone() }) }
+    all.push("--")
+    for it in files { all.push(it.clone()) }
+    all.push("${w.target}:$to")
+    all
+}
+
 priv fn common_options(patience: u64) -> Vec<str> {
     let all: Vec<str> = []
     // An entry in the SSH settings may start a program of its own there.
@@ -207,7 +218,7 @@ fn power_script(it: Machine, restart: bool) -> str {
 }
 
 fn act_line(it: Machine, vm: MachineVm, act: VmPower) -> str {
-    let act = match act { .Start => "start", .ShutDown => "shutdown", .Reboot => "reboot", .PowerOff => "destroy" }
+    let act = match act { .Start | .StartSharing => "start", .ShutDown => "shutdown", .Reboot => "reboot", .PowerOff => "destroy" }
     "${virsh(it)} $act ${quoted(vm.domain)}"
 }
 

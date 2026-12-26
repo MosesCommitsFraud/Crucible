@@ -5,8 +5,8 @@ use std::f32::consts::FRAC_PI_2;
 use crucible_kit::{Button, Kind, Look, Size, Sunk, Texts, working};
 use crucible_proto::Call;
 use crucible_proto::machine::{
-    AGENT_COPIES, AGENT_MEMORY, AgentAccess, BROADCAST, KEEPS, LIBVIRT, MachineSeen, VNC_PORT, WAKE_PORT,
-    Wrong,
+    AGENT_COPIES, AGENT_MEMORY, AgentAccess, BROADCAST, KEEPS, LEAST, LIBVIRT, MachineSeen, VNC_PORT,
+    WAKE_PORT, Wrong,
 };
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, LiveRegion, TextEdit, Tx, col, icon, row, spacer, text};
@@ -362,12 +362,23 @@ impl Form<'_> {
         let size = vec![
             self.field("memory", of(TemplateField::Memory), texts.copy_memory, "8"),
             self.field("cpus", of(TemplateField::Cpus), texts.copy_cpus, "4"),
+            self.field("least", of(TemplateField::Least), texts.copy_least, &gigabytes(LEAST)),
         ];
         let rows = [
             self.line("first", names),
             self.line("ways", ways),
             self.line("called", vec![called]),
             self.line("size", size),
+            self.switch(
+                "renews",
+                [texts.template_renews, texts.template_renews_why],
+                self.draft.templates[at].renews,
+                move |draft| {
+                    if let Some(it) = draft.templates.get_mut(at) {
+                        it.renews = !it.renews;
+                    }
+                },
+            ),
         ];
         col()
             .key(format!("template-{at}"))
@@ -402,6 +413,32 @@ impl Form<'_> {
         self.part("templates", texts.templates, rows)
     }
 
+    fn switch(
+        &self,
+        key: &'static str,
+        said: [&str; 2],
+        on: bool,
+        then: impl Fn(&mut Draft) + 'static,
+    ) -> El {
+        let [name, why] = said;
+        let switch = Switch::new(on)
+            .key("switch")
+            .label(name)
+            .hide_label()
+            .control_size(ControlSize::Regular)
+            .on_toggle(move |app: &mut App| {
+                if let Some(draft) = &mut app.hosts.editing {
+                    then(draft);
+                }
+            })
+            .build(&self.look.theme.kit)
+            .min_h(size::TARGET)
+            // Beside the name, although there is more to hit than is seen.
+            .my(-3.0);
+        let words = col().key("words").w(0.0).grow(1.0).child(self.words(name)).child(self.note(why));
+        row().key(key).w_full().items_start().gap(16.0).py(4.0).child(words).child(switch)
+    }
+
     fn agents(&self) -> El {
         let (texts, may) = (self.look.texts, self.draft.agents);
         let AgentAccess { see, run, power, control, copies, .. } = may;
@@ -432,22 +469,7 @@ impl Form<'_> {
             ),
         ];
         let rows = rows.map(|(key, name, why, on, then)| {
-            let switch = Switch::new(on)
-                .key("switch")
-                .label(name)
-                .hide_label()
-                .control_size(ControlSize::Regular)
-                .on_toggle(move |app: &mut App| {
-                    if let Some(draft) = &mut app.hosts.editing {
-                        draft.agents = then;
-                    }
-                })
-                .build(&self.look.theme.kit)
-                .min_h(size::TARGET)
-                // Beside the name, although there is more to hit than is seen.
-                .my(-3.0);
-            let words = col().key("words").w(0.0).grow(1.0).child(self.words(name)).child(self.note(why));
-            row().key(key).w_full().items_start().gap(16.0).py(4.0).child(words).child(switch)
+            self.switch(key, [name, why], on, move |draft| draft.agents = then)
         });
         let most = copies.then(|| {
             let (count, memory) = (AGENT_COPIES.to_string(), gigabytes(AGENT_MEMORY));
@@ -455,7 +477,13 @@ impl Form<'_> {
                 self.field("count", At::Own(Field::MostCopies), texts.agent_copies_most, &count),
                 self.field("memory", At::Own(Field::MostMemory), texts.agent_memory_most, &memory),
             ];
-            self.line("most", fields)
+            let shares = self.switch(
+                "shares",
+                [texts.agent_shares, texts.agent_shares_why],
+                may.shares,
+                move |draft| draft.agents.shares = !may.shares,
+            );
+            col().key("limits").w_full().gap(8.0).child(self.line("most", fields)).child(shares)
         });
         let part = self.part("agents", texts.host_agents, vec![self.note(texts.host_agents_why)]);
         part.gap(8.0).children(rows).children(most)

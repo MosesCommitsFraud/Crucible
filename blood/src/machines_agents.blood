@@ -76,6 +76,20 @@ priv fn own_vm(machine: Machine, asked: Asked) -> (MachineVm, CopyOf) fails { cr
     fail crucibled.Refusal { kind: "not_allowed", message: "${vm.name} was not made by an agent, so only the user can change or delete it." }
 }
 
+/// Tells an agent in words who has the memory that is missing.
+priv fn in_words(machine: Machine, kind: str, message: str, reason: Option<str>) -> crucibled.Refusal {
+    let others = sharers(message)
+    if others.len() == 0 { return crucibled.Refusal { kind: kind.clone(), message: message.clone(), reason: reason.clone() } }
+    let needs = reason == Option.Some("needs_memory")
+    let words: Vec<str> = []
+    for (domain, has, then) in others {
+        let name = if machine.vms.find_index({ it => it.domain == domain }) is .Some(at) { machine.vms[at].name.clone() } else { domain.clone() }
+        words.push(if needs { "$name from $has to $then MB" } else { "$name needs $then of its $has MB" })
+    }
+    let end = if needs { ". Ask for it again with share set to true for that." } else { "." }
+    crucibled.Refusal { kind: kind.clone(), message: "${std.text.lines(message)[0]}: ${std.text.join(words, ", ")}$end", reason: reason.clone() }
+}
+
 /// The memory that was asked for, if the user lets agents have so much.
 priv fn fair(machine: Machine, memory: u32) -> u32 fails { crucibled.Refusal } {
     let most = machine.agents.most_memory ?? AGENT_MEMORY
@@ -121,7 +135,7 @@ pub fn question(all: Vec<Machine>, tool: str, given: str) -> Option<(str, str)> 
     let turn = vm_turn_of(asked.act)?
     // What agents made is theirs to use.
     if vm.copy is .Some(it) && it.by_agent { return .None }
-    let what = match turn { .Start => return .None, .ShutDown => "Shut down", .Reboot => "Restart", .PowerOff => "Force off" }
+    let what = match turn { .Start | .StartSharing => return .None, .ShutDown => "Shut down", .Reboot => "Restart", .PowerOff => "Force off" }
     .Some(("$what the virtual machine ${vm.name} on $name", crucibled.wire.object([act, ("machine", std.json.encode(name)), ("vm", std.json.encode(vm.name))])))
 }
 
@@ -161,19 +175,25 @@ pub fn use_tool(common: crucibled.common.Common, tool: str, given: str) -> str n
         },
         "machine_vm_power" => {
             let vm = find_vm(machine, asked.vm ?? "")?
-            act(common, machine.id, .Vm { vm: vm.id.clone(), act: vm_turn_of(asked.act)? })?
+            let turn = vm_turn_of(asked.act)?
+            if turn == VmPower.Start && asked.share { turn = .StartSharing }
+            act_for(common, machine.id, .Vm { vm: vm.id.clone(), act: turn }, true) catch { crucibled.Refusal { kind, message, reason } => fail in_words(machine, kind, message, reason) }
             "Done: ${asked.act} ${vm.name}. machine_look says how it is."
         },
         "machine_vm_create" => {
             let template = wanted_template(machine, asked)?
             let memory = fair(machine, asked.memory ?? template.memory)?
-            let vm = make_copy(common, machine.id, Wanted { template: template.id.clone(), name: asked.name.clone(), memory: .Some(memory), cpus: asked.cpus, by_agent: true })?
+            let vm = make_copy(common, machine.id, Wanted { template: template.id.clone(), name: asked.name.clone(), memory: .Some(memory), cpus: asked.cpus, by_agent: true, share: asked.share }) catch { crucibled.Refusal { kind, message, reason } => fail in_words(machine, kind, message, reason) }
             "${vm.name} (${vm.id}) is ready on ${machine.name}: a copy of ${template.name} with $memory MB of memory. Delete it once nobody needs it."
         },
         "machine_vm_resize" => {
             let (vm, copy) = own_vm(machine, asked)?
             let (memory, cpus) = (fair(machine, asked.memory ?? copy.memory)?, asked.cpus ?? copy.cpus)
-            resize_copy(common, machine.id, vm.id, memory, cpus)?
+            resize_copy(common, machine.id, vm.id) { old =>
+                let least: Option<u32> = if old.least is .Some(it) { .Some(std.num.min(it, memory)) } else { .None }
+                let now: Option<u32> = if old.now is .Some(it) { .Some(std.num.min(it, memory)) } else { .None }
+                CopyOf { memory, cpus, least, now, ..old.clone() }
+            }?
             "${vm.name} has $memory MB of memory and $cpus processors from its next start on."
         },
         "machine_vm_delete" => {
@@ -324,6 +344,10 @@ priv fn Machines.said(m: Machines, machine: Machine, now: u64) -> str {
             let template = if machine.template(copy.template) is .Some(it) { it.name.clone() } else { copy.template.clone() }
             let who = if copy.by_agent { "made by an agent" } else { "made by the user" }
             line.push(", a copy of $template with ${copy.memory} MB and ${copy.cpus} processors, $who")
+            // It may have given some up for others.
+            if seen is .Some(it) && it.vms.find_index({ one => one.id == Option.Some(vm.id.clone()) && one.runs == .Running }) is .Some(at) && it.vms[at].used.memory is .Some(has) && has / 1_048_576 < copy.memory.to_u64() {
+                line.push(", ${has / 1_048_576} MB of them now")
+            }
         }
         said.push(line)
     }
@@ -363,7 +387,7 @@ test "only what the user allows is done" {
     for tool in [LOOK_AT, RUN, READ, WRITE, SHOT, USE] { assert refused(all, tool, "Atlas") == "not_allowed" }
     // One without any access is not even known.
     assert refused(all, WAKE, "own") == "invalid" && refused(all, WAKE, " ATLAS ") == ""
-    let machines = Machines { all, known: std.Map.new(), held: [], used: [], due: [], changes: 0 }
+    let machines = Machines { all, known: std.Map.new(), held: [], used: [], due: [], renewing: [], renews: [], woken: [], changes: 0 }
     let told = machines.told(0)
     assert std.text.contains(told, "Atlas (atlas). You may: turn it on and off.") && !std.text.contains(told, "Own") && !std.text.contains(told, "State")
 }

@@ -1,0 +1,378 @@
+/// Updates of templates. All of it happens in a copy: it gets the updates, shows that everything still works, and only then
+/// the template takes over its disk. If anything fails, the template stays as it was. As in Rust
+/// (`apps/daemon/src/machines/renew.rs`).
+namespace crucibled.machines
+
+/// Where everything for an update lies in the copy, as `scp` and PowerShell write it.
+priv const RENEWAL: str = "C:/ProgramData/Crucible/renew"
+priv const PROGRAMS: [str; 3] = ["crucible.exe", "crucibled.exe", "crucible-desktop.exe"]
+// All in seconds.
+priv const UPLOAD: u64 = 1200
+priv const PART: u64 = 2400
+priv const SHORT: u64 = 60
+/// How long a copy may take to let the daemon in, also while Windows finishes updates at a start.
+priv const COMING: u64 = 1200
+priv const SYSTEM: u64 = 7200
+priv const KEEPING: u64 = 3600
+/// Updates of Windows bring others, and it starts again in between.
+priv const ROUNDS: u64 = 6
+
+priv const DAY: u64 = 86_400_000
+/// How old an update is before the next one comes by itself, and how long after it at least another try waits.
+priv const OLD: u64 = 604_800_000
+/// So long a machine has been on before anything starts there by itself, in seconds.
+priv const SETTLED: u64 = 300
+
+struct Renewing { machine: str, template: str, step: RenewStep }
+
+/// The programs of this Crucible, and from when they are.
+priv struct Own { folder: str, built: u64 }
+
+priv fn own(common: crucibled.common.Common) -> Option<Own> needs { crucibled.win.Sys, std.sys.Fs } {
+    // An installed daemon runs from a copy, without the window beside it.
+    let folders: Vec<str> = []
+    if common.places.variable("CRUCIBLE_ORIGIN") is .Some(it) { folders.push(it.clone()) }
+    let program = crucibled.win.program() catch { crucibled.win.Refused { .. } => "" }
+    if crucibled.last_cut(program, "\\") is .Some((above, _)) { folders.push(above) }
+    for it in folders { if all_in(it) is .Some(own) { return .Some(own) } }
+    .None
+}
+
+priv fn all_in(folder: str) -> Option<Own> needs { crucibled.win.Sys, std.sys.Fs } {
+    for it in PROGRAMS { if !crucibled.win.is_there("$folder\\$it") { return .None } }
+    try { .Some(Own { folder: folder.clone(), built: std.sys.Fs.stat("$folder\\crucibled.exe")?.modified.ns.to_u64() / 1_000_000 }) } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+/// Whether a template is to be updated without anybody asking for it.
+priv fn is_old(template: Template, built: Option<u64>, now: u64) -> bool {
+    if !template.renews || !template.guest.windows { return false }
+    let .Some(last) = template.renewed else { return true }
+    let age = if now > last.at { now - last.at } else { 0 }
+    age >= OLD || age >= DAY && (last.why is .Some(_) || built is .Some(_) && built != last.built)
+}
+
+/// Nothing runs there that an update would take memory from.
+priv fn is_free(seen: MachineSeen) -> bool {
+    let settled = seen.host is .Some(it) && it.up >= SETTLED
+    seen.answers == .Yes && seen.no_libvirt is .None && settled && !seen.vms.any({ it => it.runs != .Off && it.runs != .Crashed })
+}
+
+/// What the script in the copy said. With `early`, the updates of Windows could not begin, because it was about to start
+/// again.
+priv struct Told { news: Vec<str> = [], failed: Vec<str> = [], busy: bool = false, restart: bool = false, early: bool = false }
+
+priv fn told_of(text: str) -> Told {
+    let told = Told {}
+    for line in std.text.lines(text) {
+        let line = std.text.trim(line)
+        if std.text.starts_with(line, "\u{feff}") { line = line[3..line.len()].clone() }
+        let parts = std.text.split(line, "|")
+        while parts.len() < 4 { parts.push("") }
+        let (what, first, second) = (parts[1].clone(), parts[2].clone(), parts[3].clone())
+        match parts[0] {
+            "new" => told.news.push(if second == "" { what } else if first == second { "$what $second" } else { "$what $first → $second" }),
+            "failed" => if first == "its updates ended early" { told.early = true } else { told.failed.push("$what: $first") },
+            "busy" => told.busy = true,
+            "restart" => told.restart = true,
+            _ => (),
+        }
+    }
+    told
+}
+
+priv fn renew_part(name: str) -> str {
+    "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ${std.text.replace(RENEWAL, "/", "\\")}\\renew.ps1 $name"
+}
+
+/// A copy while it gets the updates. `new` says that it has the key of its template.
+priv struct Inside { machine: Machine, vm: MachineVm, new: bool }
+
+priv fn Inside.way(i: Inside, common: crucibled.common.Common) -> Way needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let found = address(tell(common, i.machine, address_line(i.machine, i.vm), SCREEN)?)
+    let way = if i.new { way_inside_new(i.machine, i.vm, found, 10) } else { way_inside(i.machine, i.vm, found, 10) }
+    way ?? fail crucibled.Refusal.because(.NoAnswer)
+}
+
+priv fn text_of(said: Said) -> str fails { crucibled.Refusal } {
+    let .Some(code) = said.code else { fail crucibled.Refusal.because(.NoAnswer) }
+    if code != 0 { fail unreachable(said.complaint()) }
+    said.text()
+}
+
+priv fn Inside.run(i: Inside, common: crucibled.common.Common, line: str, seconds: u64) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    text_of(run_long(common, "ssh", [i.way(common)?.call([], .Some(line.clone()))], "", common.folder, seconds)?[0])?
+}
+
+/// The same for somebody who goes on in any case.
+priv fn Inside.try_run(i: Inside, common: crucibled.common.Common, line: str, seconds: u64) -> Option<str> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    try { .Some(i.run(common, line, seconds)?) } catch { crucibled.Refusal { .. } => .None }
+}
+
+/// Says that the update goes on, so that nobody else begins one.
+priv fn Inside.beat(i: Inside, common: crucibled.common.Common) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    order(common, i.machine, i.vm, "beat") catch { crucibled.Refusal { .. } => () }
+}
+
+/// When it started, once it lets the daemon in, and later than `before`.
+priv fn Inside.up(i: Inside, common: crucibled.common.Common, before: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let line = powershell("'up|'+(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.Ticks")
+    let end = moment() + COMING * 1000
+    loop {
+        if i.try_run(common, line, SHORT) is .Some(said) {
+            for it in std.text.lines(said) {
+                let it = std.text.trim(it)
+                if std.text.starts_with(it, "up|") && it[3..it.len()] != before { return it[3..it.len()].clone() }
+            }
+        }
+        if moment() > end || common.is_over() { fail crucibled.Refusal.because(.CopyUnfinished) }
+        std.time.sleep(std.time.millis(4000))
+    }
+}
+
+/// Brings the script and the programs of this Crucible.
+priv fn Inside.bring(i: Inside, common: crucibled.common.Common, own: Option<Own>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let within = if own is .Some(_) { "/crucible" } else { "" }
+    let _ = i.run(common, powershell("Remove-Item $RENEWAL -Recurse -Force -ErrorAction SilentlyContinue\nNew-Item -ItemType Directory -Force $RENEWAL$within | Out-Null"), SHORT)?
+    let here = "${crucibled.forge.nowhere(common)}\\crucible-renew-${crucibled.win.unique()}"
+    defer { std.sys.Fs.remove_tree(here) catch { std.sys.IoError { .. } => () } }
+    try {
+        std.sys.Fs.make_dir_all(here)?
+        std.sys.Fs.write(std.path.join(here, "renew.ps1"), std.bytes.of_str(RENEW))?
+    } catch { std.sys.IoError { .. } => fail crucibled.Refusal { kind: "internal", message: "cannot send the update: its script cannot be written" } }
+    let _ = text_of(run_long(common, "scp", [i.way(common)?.send(["renew.ps1"], "$RENEWAL/")], "", here, UPLOAD)?[0])?
+    if own is .Some(it) {
+        let files: Vec<str> = []
+        for name in PROGRAMS { files.push(name.clone()) }
+        let _ = text_of(run_long(common, "scp", [i.way(common)?.send(files, "$RENEWAL/crucible/")], "", it.folder, UPLOAD)?[0])?
+    }
+}
+
+/// Lets Windows update itself until there is nothing more, and starts it again as often as it wants.
+priv fn Inside.system(i: Inside, common: crucibled.common.Common) -> Told needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let all = Told {}
+    for _ in 0..ROUNDS {
+        let up = i.up(common, "")?
+        let said = Told { early: true }
+        if i.try_run(common, renew_part("system"), SHORT) is .Some(_) {
+            let end = moment() + SYSTEM * 1000
+            loop {
+                std.time.sleep(std.time.millis(10_000))
+                i.beat(common)
+                // It may start again while it is asked.
+                said = if i.try_run(common, renew_part("system-said"), SHORT) is .Some(it) { told_of(it) } else { Told { early: true } }
+                if !said.busy || moment() > end || common.is_over() { break }
+            }
+        }
+        for it in said.news { all.news.push(it.clone()) }
+        all.failed = said.failed.clone()
+        if said.busy {
+            all.failed.push("Windows: its updates take too long")
+            return all
+        }
+        if said.early {
+            std.time.sleep(std.time.millis(20_000))
+            continue
+        }
+        if !said.restart { return all }
+        // The connection may end before it says anything.
+        let _ = i.try_run(common, "shutdown /r /t 0", SHORT)
+        let _ = i.up(common, up)?
+    }
+    all.failed.push("Windows: its updates do not end")
+    all
+}
+
+/// How far the updates of a machine are, by the id of the template.
+fn Machines.renewing_of(m: Machines, id: str) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = []
+    for it in m.renewing { if it.machine == id { all.push((it.template.clone(), std.json.encode(it.step))) } }
+    all.sort_by_key { it => it.0.clone() }
+    all
+}
+
+/// Takes those that are to begin.
+pub fn renews(common: crucibled.common.Common) -> Vec<(str, str)> { common.machines.with { mut it => std.mem.take(mut it.renews) } }
+
+fn is_renewing(common: crucibled.common.Common, machine: Machine, domain: str) -> bool {
+    common.machines.with { mut m => m.renewing.any({ it => it.machine == machine.id && machine.template(it.template) is .Some(of) && of.domain == domain }) }
+}
+
+/// Starts to update a template. The one that is on it already goes on.
+fn renew(common: crucibled.common.Common, id: str, template: str) fails { crucibled.Refusal } {
+    let of = get(common, id)?.template(template) ?? fail crucibled.Refusal.because(.NoTemplate)
+    if !of.guest.windows { fail crucibled.conflict("${of.name} has to be a Windows for now") }
+    common.machines.with { mut m =>
+        if !m.renewing.any({ it => it.machine == id && it.template == template }) {
+            m.renewing.push(Renewing { machine: id.clone(), template: template.clone(), step: .Waiting })
+            m.renews.push((id.clone(), template.clone()))
+        }
+    }
+}
+
+/// Starts what is due on a machine that is on and has nothing else to do.
+fn renew_due(common: crucibled.common.Common, machine: Machine, seen: MachineSeen) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if machine.templates.len() == 0 || !is_free(seen) { return }
+    let busy = common.machines.with { mut m =>
+        let begun = m.known.get_view(machine.id) is .Some(it) && (it.begun is .Some(_) || it.vms.len() > 0)
+        begun || m.renewing.any({ it => it.machine == machine.id })
+    }
+    if busy { return }
+    let built: Option<u64> = if own(common) is .Some(it) { .Some(it.built) } else { .None }
+    let now = crucibled.engine.now()
+    for it in machine.templates {
+        if !is_old(it, built, now) { continue }
+        renew(common, machine.id, it.id) catch { crucibled.Refusal { .. } => () }
+        return
+    }
+}
+
+priv fn Machines.step(mut m: Machines, machine: str, template: str, step: RenewStep) {
+    for it in mut m.renewing { if it.machine == machine && it.template == template { it.step = step } }
+}
+
+priv fn step(common: crucibled.common.Common, machine: str, template: str, step: RenewStep) { common.machines.with { mut m => m.step(machine, template, step) } }
+
+/// Whether it is the turn of this one: each needs the memory of a virtual machine, so one comes after the other.
+priv fn Machines.is_next(mut m: Machines, machine: str, template: str) -> bool {
+    if m.renewing.any({ it => it.machine == machine && it.template != template && it.step != RenewStep.Waiting }) { return false }
+    m.step(machine, template, .Copying)
+    true
+}
+
+priv fn Machines.keep_renewed(mut m: Machines, machine: str, template: str, renewed: Renewed) -> Option<crucibled.Refusal> {
+    let .Some(at) = m.all.find_index { it => it.id == machine } else { return .Some(crucibled.Refusal.because(.NoMachine)) }
+    for it in mut m.all[at].templates { if it.id == template { it.renewed = .Some(renewed.clone()) } }
+    .None
+}
+
+/// Whether the machine was only woken for updates and this was the last one.
+priv fn Machines.is_last(mut m: Machines, machine: str, template: str) -> bool {
+    m.renewing.retain { it => it.machine != machine || it.template != template }
+    if m.renewing.any({ it => it.machine == machine }) || !m.woken.contains(machine) { return false }
+    m.woken.retain { it => it != machine }
+    true
+}
+
+/// Updates a template once it is its turn, and keeps how it went.
+fn renew_in_turn(common: crucibled.common.Common, machine: str, template: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    while !common.machines.with({ mut m => m.is_next(machine, template) }) {
+        if common.is_over() { return }
+        std.time.sleep(std.time.millis(2000))
+    }
+    let own = own(common)
+    let built: Option<u64> = if own is .Some(it) { .Some(it.built) } else { .None }
+    let renewed = try {
+        let told = renew_awake(common, machine, template, own)?
+        Renewed { at: crucibled.engine.now(), news: told.news.clone(), failed: told.failed.clone(), built }
+    } catch { crucibled.Refusal { message, .. } => Renewed { at: crucibled.engine.now(), why: .Some(message) } }
+    // The daemon ends. That says nothing about the template.
+    if common.is_over() { return }
+    change(common) { mut m => m.keep_renewed(machine, template, renewed) } catch { crucibled.Refusal { .. } => () }
+    // It stays on if something failed, so that the user can look.
+    if !common.machines.with({ mut m => m.is_last(machine, template) }) || renewed.why is .Some(_) { return }
+    try {
+        order(common, get(common, machine)?, MachineVm { id: "", name: "", domain: "-" }, "idle")?
+        act(common, machine, .ShutDown)?
+    } catch { crucibled.Refusal { .. } => () }
+}
+
+/// Wakes the machine if it is off and updates the template there.
+priv fn renew_awake(common: crucibled.common.Common, id: str, template: str, own: Option<Own>) -> Told needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let machine = get(common, id)?
+    let seen = look(common, machine)
+    if seen.answers == .No && machine.wake is .Some(_) {
+        step(common, id, template, .Waking)
+        common.machines.with { mut m => if !m.woken.contains(id) { m.woken.push(id.clone()) } }
+        wake(common, machine)?
+        step(common, id, template, .Copying)
+    } else if seen.answers != .Yes { fail crucibled.conflict(seen.why ?? crucibled.Refusal.because(.NoAnswer).message) }
+    let of = machine.template(template) ?? fail crucibled.Refusal.because(.NoTemplate)
+    let copy = CopyOf { template: of.id.clone(), made: crucibled.engine.now(), memory: of.memory, cpus: of.cpus }
+    let guest = Guest { address: .None, ..of.guest.clone() }
+    let vm = MachineVm { id: "${of.id}-renewal", name: of.name.clone(), domain: "${of.domain}-renewal", guest: .Some(guest), copy: .Some(copy) }
+    order(common, machine, vm, "renewal")?
+    let told = renew_inside(common, id, template, Inside { machine: machine.clone(), vm: vm.clone(), new: true }, own) catch {
+        crucibled.Refusal { kind, message, reason } => {
+            order(common, machine, vm, "abandon") catch { crucibled.Refusal { .. } => () }
+            fail crucibled.Refusal { kind, message, reason }
+        },
+    }
+    step(common, id, template, .Copies)
+    renew_copies(common, id, template, own)
+    told
+}
+
+priv fn renew_inside(common: crucibled.common.Common, id: str, template: str, inside: Inside, own: Option<Own>) -> Told needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let _ = inside.up(common, "")?
+    step(common, id, template, .Programs)
+    inside.bring(common, own)?
+    let way = inside.way(common)?
+    let calls: Vec<Vec<str>> = []
+    for it in ["crucible", "agents", "programs"] { calls.push(way.call([], .Some(renew_part(it)))) }
+    let said = run_long(common, "ssh", calls, "", common.folder, PART)?
+    inside.beat(common)
+    let all = Told {}
+    for it in said {
+        let told = told_of(text_of(it)?)
+        for it in told.news { all.news.push(it.clone()) }
+        for it in told.failed { all.failed.push(it.clone()) }
+    }
+    step(common, id, template, .System)
+    let system = inside.system(common)?
+    for it in system.news { all.news.push(it.clone()) }
+    for it in system.failed { all.failed.push(it.clone()) }
+    step(common, id, template, .Checking)
+    let checked = inside.run(common, renew_part("check"), PART)?
+    let wrong = told_of(checked).failed
+    if wrong.len() > 0 { fail crucibled.conflict(std.text.join(wrong, "\n")) }
+    if !std.text.lines(checked).any({ it => std.text.trim(it) == "checked" }) { fail crucibled.conflict(checked) }
+    let _ = inside.try_run(common, "shutdown /s /t 0", SHORT)
+    order_within(common, inside.machine, inside.vm, "until_off", PART)?
+    inside.beat(common)
+    step(common, id, template, .Keeping)
+    order_within(common, inside.machine, inside.vm, "adopt", KEEPING)?
+    all
+}
+
+/// The copies that run and in which nobody works get Crucible and the agents. The rest comes with the next copy.
+priv fn renew_copies(common: crucibled.common.Common, id: str, template: str, own: Option<Own>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let machine = get(common, id) catch { crucibled.Refusal { .. } => return }
+    let seen = look(common, machine)
+    for vm in machine.vms {
+        if !(vm.copy is .Some(copy) && copy.ready && copy.template == template) { continue }
+        if !seen.vms.any({ it => it.id == Option.Some(vm.id.clone()) && it.runs == .Running }) { continue }
+        let inside = Inside { machine: machine.clone(), vm: vm.clone(), new: false }
+        inside.bring(common, own) catch { crucibled.Refusal { .. } => continue }
+        let _ = inside.try_run(common, renew_part("agents -Idle"), PART)
+        let _ = inside.try_run(common, renew_part("crucible -Idle"), PART)
+        let _ = inside.try_run(common, powershell("Remove-Item $RENEWAL -Recurse -Force -ErrorAction SilentlyContinue"), SHORT)
+    }
+}
+
+test "what a copy says is put into words" {
+    let told = told_of("same|Git|2.56.1\r\nnew|Node.js|24.1.0|24.2.0\r\nnew|Security update (KB1)||\r\nnew|Crucible|0.2.4|0.2.4\r\nfailed|CMake|no way\r\nrestart\r\n")
+    assert told.news == ["Node.js 24.1.0 → 24.2.0", "Security update (KB1)", "Crucible 0.2.4"] && told.failed == ["CMake: no way"]
+    assert told.restart && !told.busy && !told.early
+    assert told_of("busy|install 2").busy && told_of("failed|Windows|its updates ended early").early
+}
+
+test "a template is due after a week, or a day after something changed" {
+    let now = 100 * DAY
+    let bob = Template { id: "bob", name: "Bob", domain: "bob", guest: Guest { windows: true } }
+    assert is_old(bob, .None, now) && !is_old(Template { renews: false, ..bob.clone() }, .None, now)
+    let (fine, bad) = (Renewed { at: now - DAY, built: .Some(5) }, Renewed { at: now - DAY, why: .Some("no") })
+    assert is_old(Template { renewed: .Some(Renewed { at: now - OLD, built: .Some(5) }), ..bob.clone() }, .Some(5), now)
+    assert !is_old(Template { renewed: .Some(fine.clone()), ..bob.clone() }, .Some(5), now)
+    assert is_old(Template { renewed: .Some(fine.clone()), ..bob.clone() }, .Some(6), now)
+    assert !is_old(Template { renewed: .Some(fine), ..bob.clone() }, .Some(6), now - 1)
+    assert is_old(Template { renewed: .Some(bad), ..bob }, .Some(5), now)
+}
+
+test "a machine that works is left alone" {
+    let idle = MachineSeen { answers: .Yes, host: .Some(HostSeen { up: SETTLED }), vms: [VmSeen { domain: "a", runs: .Off }] }
+    assert is_free(idle) && !is_free(MachineSeen { answers: .No, ..idle.clone() })
+    assert !is_free(MachineSeen { vms: [VmSeen { domain: "a", runs: .Running }], ..idle.clone() })
+    assert !is_free(MachineSeen { host: .Some(HostSeen { up: SETTLED - 1 }), ..idle })
+}

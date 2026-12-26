@@ -41,7 +41,7 @@ test "a copy is known by when it was made" {
     let it = Machine { id: "atlas", templates: [template], ..server() }
     assert way_inside(it, vm, .Some("10.0.0.5"), 5) is .Some(way) && way.options.contains("HostKeyAlias=crucible-atlas-rob-77") && way.options.contains("StrictHostKeyChecking=accept-new")
     assert way_inside_new(it, vm, .Some("10.0.0.5"), 5) is .Some(way) && way.options.contains("UserKnownHostsFile=/dev/null")
-    let script = copies_script(it, vm, "make")
-    assert std.text.contains(script, "\nname='rob' template='bob'\\''s' memory=4096 cpus=2 keeps=2048\n")
+    let script = copies_script(it, vm, "make", Room {})
+    assert std.text.contains(script, "\nname='rob' template='bob'\\''s' memory=4096 cpus=2 keeps=2048 share=no others=''\n")
     assert std.text.ends_with(script, "\n}\nmake\n")
 }

@@ -39,6 +39,41 @@ pub const SCENES: &[Scene] = &[
         let failure = Failure { message: message.into(), ..Reason::WorkLeft.into() };
         app.hosts_said(None, Asked::Act("atlas/rob".into()), Err(failure));
     }),
+    ("hosts-memory", |app| {
+        let mut atlas = with_copies();
+        for (vm, reserved) in atlas.machine.vms.iter_mut().zip([false, false, true]) {
+            if let Some(copy) = &mut vm.copy {
+                (copy.memory, copy.reserved, copy.now) =
+                    (24 * 1024, reserved, (!reserved).then_some(16 * 1024));
+            }
+        }
+        let machine = atlas.machine.clone();
+        show(app, vec![atlas]);
+        let copy = machine.vms[0].copy.clone().expect("a copy");
+        app.hosts.making = Some(Making::resize(None, &machine, "rob", &copy, true));
+    }),
+    ("hosts-share", |app| {
+        show(app, vec![with_copies()]);
+        let act = MachineAct::Vm { vm: "bobby".into(), act: VmPower::Start };
+        app.hosts.pressed(None, "atlas/bobby", act);
+        let failure = Failure::from(Reason::NeedsMemory);
+        let message = format!("{}\nrob|16384|8448", failure.message);
+        app.hosts_said(None, Asked::Act("atlas/bobby".into()), Err(Failure { message, ..failure }));
+    }),
+    ("hosts-updating", |app| {
+        let mut atlas = with_copies();
+        atlas.renewing.insert("bob".into(), RenewStep::System);
+        let mut home = asleep();
+        home.machine.templates = atlas.machine.templates.clone();
+        home.machine.templates[0].renewed =
+            Some(Renewed { at: NOW - 9 * 24 * 60 * 60 * 1000, ..Renewed::default() });
+        let mut other = home.machine.templates[0].clone();
+        (other.id, other.name) = ("eve".into(), "Eve".into());
+        let why = Some("rustc.exe: it does not start".into());
+        other.renewed = Some(Renewed { at: NOW - 2 * 60 * 60 * 1000, why, ..Renewed::default() });
+        home.machine.templates.push(other);
+        show(app, vec![atlas, home]);
+    }),
     ("hosts-templates", |app| {
         let atlas = with_copies();
         app.hosts.editing = Some(Draft::of(None, &atlas.machine));
@@ -156,11 +191,27 @@ fn with_copies() -> MachineNow {
         names: ["rob", "robin", "bobby", "robert"].map(str::to_owned).to_vec(),
         memory: 8192,
         cpus: 4,
+        least: None,
+        renews: true,
+        renewed: Some(Renewed {
+            at: NOW - 3 * 24 * 60 * 60 * 1000,
+            news: vec!["Git 2.55.0 → 2.56.1".into(), "Claude Code 2.1.350 → 2.1.358".into()],
+            failed: vec!["CMake: could not load it".into()],
+            ..Renewed::default()
+        }),
     }];
     (now.machine.agents.see, now.machine.agents.copies) = (true, true);
     let copy = |id: &str, name: &str, by_agent, ready| MachineVm {
         guest: Some(guest.clone()),
-        copy: Some(CopyOf { template: "bob".into(), made: NOW, memory: 8192, cpus: 4, by_agent, ready }),
+        copy: Some(CopyOf {
+            template: "bob".into(),
+            made: NOW,
+            memory: 8192,
+            cpus: 4,
+            by_agent,
+            ready,
+            ..CopyOf::default()
+        }),
         ..vm(id, name)
     };
     now.machine.vms = vec![

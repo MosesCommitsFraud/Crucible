@@ -36,6 +36,8 @@ struct Known {
     looking: bool = false,
     looked: Option<u64> = Option.None,
     ports: Ports = Ports {},
+    /// When memory was last given back there.
+    balanced: Option<u64> = Option.None,
 }
 
 /// The machines, and what is known of each. All windows and agents share them.
@@ -49,6 +51,12 @@ pub struct Machines {
     used: Vec<(Spot, u64)>,
     /// Those that are to be looked at now.
     due: Vec<Machine>,
+    /// The updates of templates.
+    renewing: Vec<Renewing>,
+    /// Those that are to begin now, by the ids of the machine and the template.
+    renews: Vec<(str, str)>,
+    /// The machines that were woken only for that.
+    woken: Vec<str>,
     /// How often the descriptions changed.
     changes: u64,
 }
@@ -68,7 +76,7 @@ pub fn Described.renew(mut d: Described, common: crucibled.common.Common) {
     }
 }
 
-priv fn Machines.of(all: Vec<Machine>) -> Machines { Machines { all: all.clone(), known: std.Map.new(), held: [], used: [], due: [], changes: 1 } }
+priv fn Machines.of(all: Vec<Machine>) -> Machines { Machines { all: all.clone(), known: std.Map.new(), held: [], used: [], due: [], renewing: [], renews: [], woken: [], changes: 1 } }
 
 pub fn open(folder: str) -> Machines needs { crucibled.win.Sys, std.sys.Fs } {
     let all: Vec<Machine> = if crucibled.private.read("$folder\\$FILE") is .Some(text) { try { std.json.decode<Vec<Machine>>(text)? } catch { std.json.Bad { .. } => [] } } else { [] }
@@ -100,7 +108,7 @@ priv fn Machines.is_due(m: Machines, machine: Machine, watched: bool, now: u64) 
     now - looked >= wait
 }
 
-priv fn Machines.change(mut m: Machines, id: str, how: |mut Known| -> ()) {
+fn Machines.change(mut m: Machines, id: str, how: |mut Known| -> ()) {
     let known = m.known.take_or(id, Known {})
     how(mut known)
     let _ = m.known.put(id.clone(), move known)
@@ -135,6 +143,8 @@ priv fn Machines.shown(m: Machines, machine: Machine, now: u64) -> str {
         vms.sort_by_key { it => it.0.clone() }
         if vms.len() > 0 { fields.push(("vms_doing", crucibled.read.object(vms))) }
     }
+    let renewing = m.renewing_of(machine.id)
+    if renewing.len() > 0 { fields.push(("renewing", crucibled.read.object(renewing))) }
     let uses = m.uses(machine.id, now)
     if uses.len() > 0 { fields.push(("agent_uses", std.json.encode(uses))) }
     crucibled.read.object(fields)
@@ -166,7 +176,7 @@ priv fn Machines.drop(mut m: Machines, id: str) -> Option<crucibled.Refusal> {
 priv fn Machines.forget(mut m: Machines, id: str) { let _ = m.known.remove(id) }
 
 /// Changes them all or none. `how` says no with a refusal.
-priv fn change(common: crucibled.common.Common, how: |mut Machines| -> Option<crucibled.Refusal>) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+fn change(common: crucibled.common.Common, how: |mut Machines| -> Option<crucibled.Refusal>) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
     let refused: Option<crucibled.Refusal> = common.machines.with { mut it =>
         let before = it.all.clone()
         let why = how(mut it)
@@ -233,6 +243,7 @@ pub fn look(common: crucibled.common.Common, machine: Machine) -> MachineSeen ne
     let seen = probe(common, machine, mut ports)
     let now = moment()
     common.machines.with { mut it => it.saw(machine, seen, ports, began, now) }
+    renew_due(common, machine, seen)
     seen
 }
 
@@ -279,7 +290,10 @@ priv fn give_up(common: crucibled.common.Common, id: str, vm: Option<str>) {
     common.machines.with { mut it => if it.known.contains(id) { it.change(id) { mut known => known.does(vm, .None) } } }
 }
 
-pub fn act(common: crucibled.common.Common, id: str, act: MachineAct) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+pub fn act(common: crucibled.common.Common, id: str, act: MachineAct) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } { act_for(common, id, act, false)? }
+
+/// An agent may not take memory from everybody.
+fn act_for(common: crucibled.common.Common, id: str, act: MachineAct, by_agent: bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let machine = get(common, id)?
     match act {
         .Look => { let _ = look(common, machine) },
@@ -295,14 +309,14 @@ pub fn act(common: crucibled.common.Common, id: str, act: MachineAct) needs { cr
         },
         .Vm { vm, act } => {
             let .Some(vm) = machine.vm(vm) else { fail crucibled.Refusal.because(.NoMachine) }
-            if (act == VmPower.Start || act == VmPower.Reboot) && machine.is_in_use(vm.domain) { fail crucibled.Refusal.because(.TemplateInUse) }
+            if act != VmPower.ShutDown && act != VmPower.PowerOff && (machine.is_in_use(vm.domain) || is_renewing(common, machine, vm.domain)) { fail crucibled.Refusal.because(.TemplateInUse) }
             match act {
-                .Start => begin(common, id, .Some(vm.id.clone()), .Starting),
+                .Start | .StartSharing => begin(common, id, .Some(vm.id.clone()), .Starting),
                 // Without a way in, nobody can say when it is back.
                 .Reboot => if vm.guest is .Some(_) { begin(common, id, .Some(vm.id.clone()), .Restarting) },
                 .ShutDown | .PowerOff => begin(common, id, .Some(vm.id.clone()), .Stopping),
             }
-            turn(common, machine, vm, act) catch {
+            turn(common, machine, vm, act, by_agent) catch {
                 crucibled.Refusal { kind, message, reason } => {
                     give_up(common, id, .Some(vm.id.clone()))
                     fail crucibled.Refusal { kind, message, reason }
@@ -310,20 +324,23 @@ pub fn act(common: crucibled.common.Common, id: str, act: MachineAct) needs { cr
             }
             let _ = look(common, machine)
         },
-        .Copy { template, name, memory, cpus } => { let _ = make_copy(common, id, Wanted { template: template.clone(), name: name.clone(), memory, cpus })? },
-        .Resize { vm, memory, cpus } => resize_copy(common, id, vm, memory, cpus)?,
+        .Copy { template, name, memory, cpus, share } => { let _ = make_copy(common, id, Wanted { template: template.clone(), name: name.clone(), memory, cpus, by_agent, share: share ?? false })? },
+        .Resize { vm, memory, cpus, least, now, reserved } => resize_copy(common, id, vm) { old => CopyOf { memory, cpus, least, now, reserved: reserved ?? false, ..old.clone() } }?,
         .Delete { vm, unsaved } => delete_copy(common, id, vm, unsaved ?? false)?,
+        .Renew { template } => renew(common, id, template)?,
     }
 }
 
-priv fn turn(common: crucibled.common.Common, machine: Machine, vm: MachineVm, act: VmPower) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+priv fn turn(common: crucibled.common.Common, machine: Machine, vm: MachineVm, act: VmPower, by_agent: bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     // A copy only starts if there is room for it.
-    if act == VmPower.Start && vm.copy is .Some(_) { return order(common, machine, vm, "start")? }
+    if (act == VmPower.Start || act == VmPower.StartSharing) && vm.copy is .Some(_) {
+        return order_beside(common, machine, vm, "start", Room.beside(machine, .Some(vm.id.clone()), by_agent, act == VmPower.StartSharing))?
+    }
     let _ = tell(common, machine, act_line(machine, vm, act), ACT)?
 }
 
 /// Waits until the machine answers.
-priv fn wake(common: crucibled.common.Common, machine: Machine) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn wake(common: crucibled.common.Common, machine: Machine) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let .Some(way) = machine.wake.clone() else { fail crucibled.Refusal.because(.BadMachine) }
     begin(common, machine.id, .None, .Starting)
     call(way) catch {
@@ -460,17 +477,25 @@ priv fn look_into(common: crucibled.common.Common, machine: Machine, mut vms: Ve
     }
 }
 
-/// The guest knows better than its machine what it uses.
+/// The guest knows better than its machine what it uses. How much memory it has, the machine knows: Windows goes on to count
+/// what it gave up.
 priv fn together(outside: Used, inside: Used) -> Used {
     let all = inside.clone()
     if all.cpus is .None { all.cpus = outside.cpus }
     if all.cpu is .None { all.cpu = outside.cpu }
-    if all.memory is .None { all.memory = outside.memory }
+    if outside.memory is .Some(_) { all.memory = outside.memory }
     if all.memory_free is .None { all.memory_free = outside.memory_free }
     all
 }
 
 priv fn atlas() -> Machine { Machine { id: "atlas", name: "Atlas", ssh: SshWay { target: "atlas" } } }
+
+test "a guest that gave up memory does not have it" {
+    let inside = Used { memory: .Some(16), memory_free: .Some(2) }
+    let both = together(Used { memory: .Some(8), memory_free: .Some(3) }, inside)
+    assert both.memory == Option.Some(8u64) && both.memory_free == Option.Some(2u64)
+    assert together(Used {}, inside).memory == Option.Some(16u64)
+}
 
 test "a machine is looked at more often while someone watches or something changes" {
     let m = Machines.of([atlas()])

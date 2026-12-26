@@ -1,7 +1,7 @@
 //! Servers that the user looks after from one of their computers over SSH: whether they are on, what they use, and their
 //! virtual machines. The daemon of that computer asks them, the window only shows it and passes orders on.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use crucible_proto::machine::{Answers, Doing, Machine, MachineAct, MachineNow, MachineSeen};
@@ -20,6 +20,7 @@ mod draft;
 mod editor;
 mod overview;
 mod page;
+mod templates;
 mod used;
 
 pub use aside::{changing, popover};
@@ -50,11 +51,11 @@ pub struct Hosts {
     /// What each computer looks after.
     pub known: BTreeMap<Home, Vec<MachineNow>>,
     /// What was pressed for and is not answered yet.
-    busy: BTreeSet<(Home, String)>,
+    busy: BTreeMap<(Home, String), MachineAct>,
     pub editing: Option<Draft>,
     /// What waits for a yes, and on which machine.
     pub asking: Option<(Home, String, MachineAct)>,
-    /// The folders with work that was not pushed, in the copy that is asked about.
+    /// What that is about: folders with work that was not pushed, or who gives up how much memory.
     left: Vec<String>,
     /// A copy that is about to be made or gets another size.
     pub making: Option<Making>,
@@ -67,6 +68,11 @@ pub struct Hosts {
 }
 
 impl Hosts {
+    /// As if something had been pressed for, for the scenes and tests.
+    pub fn pressed(&mut self, home: Home, place: &str, act: MachineAct) {
+        self.busy.insert((home, place.to_owned()), act);
+    }
+
     /// Opens the menu of a machine, for the scenes.
     pub fn open_menu(&mut self, home: Home, id: &str) {
         self.menus.entry(format!("{}:{id}", home.as_deref().unwrap_or_default())).or_default().open();
@@ -152,9 +158,10 @@ impl App {
     }
 
     pub fn hosts_said(&mut self, home: Home, asked: Asked, said: Result<Reply, Failure>) {
-        if let Asked::Act(place) = &asked {
-            self.hosts.busy.remove(&(home.clone(), place.clone()));
-        }
+        let act = match &asked {
+            Asked::Act(place) => self.hosts.busy.remove(&(home.clone(), place.clone())),
+            _ => None,
+        };
         match said {
             Ok(Reply::Machines { machines }) => {
                 self.hosts.known.insert(home.clone(), machines);
@@ -171,7 +178,9 @@ impl App {
                 }
                 Asked::Save | Asked::Test => self.tested(Tested::Failed(failure)),
                 Asked::Act(place) if self.copy_stays(&home, &place, &failure) => {}
-                Asked::Act(_) | Asked::Remove => self.problem = Some(failure),
+                Asked::Act(place) if self.asks_to_share(&home, &place, act, &failure) => {}
+                Asked::Act(place) => self.problem = Some(self.told_who_needs(&home, &place, failure)),
+                Asked::Remove => self.problem = Some(failure),
             },
         }
     }
@@ -188,10 +197,10 @@ impl App {
         };
         link.hosts(
             home.as_deref(),
-            Call::MachineAct { machine: id.to_owned(), act },
+            Call::MachineAct { machine: id.to_owned(), act: act.clone() },
             Asked::Act(place.clone()),
         );
-        self.hosts.busy.insert((home, place));
+        self.hosts.busy.insert((home, place), act);
     }
 
     fn act_as_asked(&mut self) {
@@ -212,7 +221,7 @@ impl App {
     }
 
     pub fn is_host_busy(&self, home: &Home, id: &str, vm: Option<&str>) -> bool {
-        self.hosts.busy.contains(&(home.clone(), place(id, vm)))
+        self.hosts.busy.contains_key(&(home.clone(), place(id, vm)))
     }
 
     pub fn host(&self, home: &Home, id: &str) -> Option<&MachineNow> {

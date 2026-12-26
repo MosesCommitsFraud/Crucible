@@ -4,10 +4,11 @@
 use std::time::{Duration, Instant, SystemTime};
 
 use crucible_proto::machine::{
-    AGENT_COPIES, Answers, CPUS, CopyOf, Doing, MEMORY, Machine, MachineSeen, MachineVm, Template, copy_name,
+    AGENT_COPIES, Answers, CopyOf, Doing, KEEPS, Machine, MachineSeen, MachineVm, Template, VmRuns, copy_name,
 };
 use crucible_proto::{Failure, FailureKind, Reason};
 
+use super::ways::Room;
 use super::{LOOK_SIZE, Machines, SCREEN, no_ssh, seen, ssh, tell, unreachable, ways};
 
 /// The machine may have others to make first.
@@ -24,14 +25,44 @@ pub struct Wanted {
     pub memory: Option<u32>,
     pub cpus: Option<u32>,
     pub by_agent: bool,
+    /// Others may give up memory for it.
+    pub share: bool,
 }
+
+/// How long to wait before more memory is given back. Each time takes up to half a minute, and another start may go between.
+const BALANCING: Duration = Duration::from_secs(5);
+/// Less than this is not worth it, in MB.
+const NOTHING: u64 = 256;
 
 fn conflict(said: String) -> Failure {
     Failure::new(FailureKind::Conflict, said)
 }
 
-fn size(memory: u32, cpus: u32) -> Result<(), Failure> {
-    if MEMORY.contains(&memory) && CPUS.contains(&cpus) { Ok(()) } else { Err(Reason::BadVmSize.into()) }
+fn size(copy: &CopyOf) -> Result<(), Failure> {
+    if copy.is_fine() { Ok(()) } else { Err(Reason::BadVmSize.into()) }
+}
+
+/// What a refusal says of others: their name in libvirt, the memory they have, and what they would keep or need, in MB.
+pub fn told_of(said: &str) -> Vec<(&str, u32, u32)> {
+    let of = |line: &'_ str| -> Option<(usize, u32, u32)> {
+        let mut parts = line.trim().rsplitn(3, '|');
+        let (then, has, name) = (parts.next()?, parts.next()?, parts.next()?);
+        Some((name.len(), has.parse().ok()?, then.parse().ok()?))
+    };
+    said.lines().filter_map(|it| of(it).map(|(name, has, then)| (&it.trim()[..name], has, then))).collect()
+}
+
+/// Whether a copy that runs has another size than it is meant to have, and there is room if it is to grow.
+fn is_uneven(machine: &Machine, seen: &MachineSeen) -> bool {
+    let mb = |it: Option<u64>| it.map(|it| it / (1 << 20));
+    let free = mb(seen.host.as_ref().and_then(|it| it.used.memory_free)).unwrap_or_default();
+    let room = free >= u64::from(machine.keeps.unwrap_or(KEEPS)) + NOTHING;
+    machine.vms.iter().any(|vm| {
+        let now = seen.vms.iter().find(|it| it.id.as_ref() == Some(&vm.id) && it.runs == VmRuns::Running);
+        let (Some(copy), Some(has)) = (&vm.copy, mb(now.and_then(|it| it.used.memory))) else { return false };
+        let wants = u64::from(copy.wants());
+        copy.ready && (has >= wants + NOTHING || room && has + NOTHING <= wants)
+    })
 }
 
 /// One of the names that nobody has, by chance, or with a number once all are taken.
@@ -61,7 +92,16 @@ fn entry(machine: &Machine, seen: &MachineSeen, wanted: &Wanted) -> Result<Machi
         return Err(conflict(format!("{} has to be a Windows for now", template.name)));
     }
     let (memory, cpus) = (wanted.memory.unwrap_or(template.memory), wanted.cpus.unwrap_or(template.cpus));
-    size(memory, cpus)?;
+    let copy = CopyOf {
+        template: template.id.clone(),
+        made: crate::engine::now(),
+        memory,
+        cpus,
+        least: template.least.map(|it| it.min(memory)),
+        by_agent: wanted.by_agent,
+        ..CopyOf::default()
+    };
+    size(&copy)?;
     let mine = |it: &&MachineVm| it.copy.as_ref().is_some_and(|it| it.by_agent);
     let most = machine.agents.most_copies.unwrap_or(AGENT_COPIES);
     if wanted.by_agent && machine.vms.iter().filter(mine).count() >= most as usize {
@@ -87,14 +127,6 @@ fn entry(machine: &Machine, seen: &MachineSeen, wanted: &Wanted) -> Result<Machi
     while machine.vms.iter().any(|it| it.id == id) {
         id.push_str("-2");
     }
-    let copy = CopyOf {
-        template: template.id.clone(),
-        made: crate::engine::now(),
-        memory,
-        cpus,
-        by_agent: wanted.by_agent,
-        ready: false,
-    };
     let guest = crucible_proto::machine::Guest { address: None, ..template.guest.clone() };
     let (guest, copy) = (Some(guest), Some(copy));
     Ok(MachineVm { id, name: shown(&name), domain: name, guest, screen: None, copy })
@@ -102,9 +134,33 @@ fn entry(machine: &Machine, seen: &MachineSeen, wanted: &Wanted) -> Result<Machi
 
 /// Lets the machine do one of the things in the script.
 pub async fn order(machine: &Machine, vm: &MachineVm, what: &str) -> Result<(), Failure> {
-    let script = ways::copies(machine, vm, what);
+    order_within(machine, vm, what, MAKING).await
+}
+
+/// The same for one that needs memory, beside others that have some.
+pub async fn order_beside(machine: &Machine, vm: &MachineVm, what: &str, room: &Room) -> Result<(), Failure> {
+    ordered(machine, vm, what, MAKING, room).await
+}
+
+pub async fn order_within(
+    machine: &Machine,
+    vm: &MachineVm,
+    what: &str,
+    patience: Duration,
+) -> Result<(), Failure> {
+    ordered(machine, vm, what, patience, &Room::default()).await
+}
+
+async fn ordered(
+    machine: &Machine,
+    vm: &MachineVm,
+    what: &str,
+    patience: Duration,
+    room: &Room,
+) -> Result<(), Failure> {
+    let script = ways::copies(machine, vm, what, room);
     let way = ways::machine(machine, 10);
-    let said = ssh::run(&way, "sh -s", Some(script.as_bytes()), MAKING, LOOK_SIZE).await;
+    let said = ssh::run(&way, "sh -s", Some(script.as_bytes()), patience, LOOK_SIZE).await;
     let said = said.map_err(|it| no_ssh(&it))?;
     let reason = match said.code {
         Some(0) => return Ok(()),
@@ -114,9 +170,25 @@ pub async fn order(machine: &Machine, vm: &MachineVm, what: &str) -> Result<(), 
         Some(63) => Reason::VmNameTaken,
         Some(64) => Reason::VmNotOff,
         Some(65) => Reason::NoCopy,
+        Some(69) => Reason::NeedsMemory,
         Some(_) => return Err(unreachable(&said.complaint())),
     };
-    Err(Failure { message: seen::trouble(&said.complaint()), ..reason.into() })
+    let (mut others, mut other) = (Vec::new(), Vec::new());
+    let complaint = said.complaint();
+    for line in complaint.lines() {
+        match line.strip_prefix("gives|").or(line.strip_prefix("needs|")) {
+            Some(it) => others.push(it.trim()),
+            None => other.push(line),
+        }
+    }
+    let failure = Failure::from(reason);
+    let first = if other.iter().all(|it| it.trim().is_empty()) && !others.is_empty() {
+        failure.message
+    } else {
+        seen::trouble(&other.join("\n"))
+    };
+    let message = std::iter::once(first.as_str()).chain(others).collect::<Vec<_>>().join("\n");
+    Err(Failure { message, ..failure })
 }
 
 /// Runs a script in a copy that is not known by its own key yet.
@@ -154,7 +226,7 @@ async fn work(machine: &Machine, vm: &MachineVm) -> Option<Vec<String>> {
 
 impl Machines {
     /// Changes what is written of a machine, all or nothing. What is known of it stays.
-    fn change<T>(
+    pub(super) fn change<T>(
         &self,
         id: &str,
         how: impl FnOnce(&mut Machine) -> Result<T, Failure>,
@@ -213,7 +285,8 @@ impl Machines {
             Ok((it.clone(), vm))
         })?;
         self.begin(id, Some(&vm.id), Some(Doing::Creating));
-        if let Err(failure) = order(&machine, &vm, "make").await {
+        let room = Room::beside(&machine, Some(&vm.id), wanted.by_agent, wanted.share);
+        if let Err(failure) = order_beside(&machine, &vm, "make", &room).await {
             self.give_up(id, Some(&vm.id));
             self.drop_vm(id, &vm.id)?;
             return Err(failure);
@@ -226,14 +299,69 @@ impl Machines {
         Ok(vm)
     }
 
-    pub(super) async fn resize(&self, id: &str, vm: &str, memory: u32, cpus: u32) -> Result<(), Failure> {
+    /// Gives a copy the size that `how` makes of the one it has.
+    pub(super) async fn resize(
+        &self,
+        id: &str,
+        vm: &str,
+        how: impl FnOnce(&mut CopyOf),
+    ) -> Result<(), Failure> {
         let (machine, mut vm) = self.copied(id, vm)?;
-        size(memory, cpus)?;
-        if let Some(copy) = &mut vm.copy {
-            (copy.memory, copy.cpus) = (memory, cpus);
+        let old = vm.copy.clone().unwrap_or_default();
+        let mut new = old.clone();
+        how(&mut new);
+        new.now = new.now.filter(|it| *it != new.memory);
+        size(&new)?;
+        vm.copy = Some(new.clone());
+        if (new.memory, new.cpus) != (old.memory, old.cpus) {
+            order(&machine, &vm, "resize").await?;
         }
-        order(&machine, &vm, "resize").await?;
-        self.change_vm(id, &vm.id, |it| (it.memory, it.cpus) = (memory, cpus))
+        self.change_vm(id, &vm.id, |it| {
+            (it.memory, it.cpus, it.least) = (new.memory, new.cpus, new.least);
+            (it.now, it.reserved) = (new.now, new.reserved);
+        })?;
+        if new.wants() != old.wants() {
+            self.balance(&self.get(id)?).await;
+        }
+        Ok(())
+    }
+
+    /// Lets the copies that run have the memory they are meant to have, as far as there is room.
+    async fn balance(&self, machine: &Machine) {
+        // The next look tries again, so nobody has to know what kept it from being done.
+        let _ = order_beside(
+            machine,
+            &MachineVm::default(),
+            "balance",
+            &Room::beside(machine, None, false, false),
+        )
+        .await;
+    }
+
+    /// Gives memory back that was given up for others, once there is room again.
+    pub(super) fn balance_due(&self, machine: &Machine, seen: &MachineSeen) {
+        if seen.answers != Answers::Yes || !is_uneven(machine, seen) {
+            return;
+        }
+        {
+            let mut inner = self.lock();
+            if inner.renewing.keys().any(|it| it.0 == machine.id) {
+                return;
+            }
+            let known = inner.known.entry(machine.id.clone()).or_default();
+            let lately = known.balanced.is_some_and(|it| it.elapsed() < BALANCING);
+            if lately || known.begun.is_some() || !known.vms.is_empty() {
+                return;
+            }
+            known.balanced = Some(Instant::now());
+        }
+        let (machines, machine) = (self.clone(), machine.clone());
+        tokio::spawn(async move {
+            machines.balance(&machine).await;
+            if let Some(known) = machines.lock().known.get_mut(&machine.id) {
+                known.balanced = Some(Instant::now());
+            }
+        });
     }
 
     pub(super) async fn delete(&self, id: &str, vm: &str, unsaved: bool) -> Result<(), Failure> {
@@ -285,6 +413,9 @@ mod tests {
             names,
             memory: 8192,
             cpus: 4,
+            least: Some(6144),
+            renews: false,
+            renewed: None,
         }
     }
 
@@ -328,6 +459,9 @@ mod tests {
         assert_eq!((vm.id.as_str(), vm.name.as_str(), vm.domain.as_str()), ("rob", "Rob", "rob"));
         let copy = vm.copy.unwrap();
         assert_eq!((copy.memory, copy.cpus, copy.ready, copy.by_agent), (8192, 4, false, false));
+        assert_eq!((copy.least, copy.now, copy.reserved), (Some(6144), None, false));
+        let smaller = entry(&machine, &seen, &Wanted { memory: Some(4096), ..wanted("x") }).unwrap();
+        assert_eq!(smaller.copy.unwrap().least, Some(4096));
         assert_eq!(why(entry(&machine, &seen, &wanted("Robin"))), Some(Reason::VmNameTaken));
         assert_eq!(why(entry(&machine, &seen, &wanted("bob"))), Some(Reason::VmNameTaken));
         assert_eq!(why(entry(&machine, &seen, &wanted("a b"))), Some(Reason::BadVmName));
@@ -335,6 +469,39 @@ mod tests {
         assert_eq!(why(entry(&machine, &seen, &small)), Some(Reason::BadVmSize));
         let other = Wanted { template: "eve".into(), ..Wanted::default() };
         assert_eq!(why(entry(&machine, &seen, &other)), Some(Reason::NoTemplate));
+    }
+
+    #[test]
+    fn memory_is_only_given_back_if_there_is_room() {
+        use crucible_proto::machine::{HostSeen, Used};
+        let mb = |it: u64| Some(it << 20);
+        let mut machine = atlas(&[]);
+        let copy = CopyOf { memory: 16384, cpus: 4, ready: true, ..CopyOf::default() };
+        machine.vms = vec![MachineVm { id: "rob".into(), copy: Some(copy), ..MachineVm::default() }];
+        let uneven = |machine: &Machine, has, free| {
+            let used = |memory, memory_free| Used { memory, memory_free, ..Used::default() };
+            let vm = VmSeen {
+                id: Some("rob".into()),
+                runs: VmRuns::Running,
+                used: used(mb(has), None),
+                ..VmSeen::default()
+            };
+            let host = HostSeen { used: used(None, mb(free)), ..HostSeen::default() };
+            is_uneven(machine, &MachineSeen { host: Some(host), vms: vec![vm], ..MachineSeen::default() })
+        };
+        assert!(uneven(&machine, 8192, 4096) && !uneven(&machine, 8192, 2100));
+        assert!(!uneven(&machine, 16300, 9000));
+        // The user wants it smaller, which needs no room.
+        machine.vms[0].copy.as_mut().unwrap().now = Some(8192);
+        assert!(uneven(&machine, 16384, 0) && !uneven(&machine, 8192, 9000));
+        machine.vms[0].copy.as_mut().unwrap().ready = false;
+        assert!(!uneven(&machine, 16384, 0));
+    }
+
+    #[test]
+    fn a_refusal_says_who_has_the_memory() {
+        let said = "it only fits then\nrob|16384|8448\nbobby|8192|x\n a|b|1|2 ";
+        assert_eq!(told_of(said), [("rob", 16384, 8448), ("a|b", 1, 2)]);
     }
 
     #[test]

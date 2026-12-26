@@ -11,6 +11,9 @@ use crucible_proto::Time;
 use crate::Profile;
 use crate::profile::fingerprint;
 
+/// Tells a daemon that runs from a copy in which folder all programs of its Crucible are.
+pub const ORIGIN: &str = "CRUCIBLE_ORIGIN";
+
 /// Starts the daemon that came with this program, on its own: it outlives the program that started it. A second
 /// one for the same profile ends by itself.
 pub fn launch(profile: &Profile) -> Result<()> {
@@ -20,6 +23,7 @@ pub fn launch(profile: &Profile) -> Result<()> {
 /// With `path` for finding the agents, if it is not the one of this program.
 pub(crate) fn start(profile: &Profile, path: Option<&OsStr>) -> Result<()> {
     let mut program = program()?;
+    let origin = program.parent().map(Path::to_path_buf);
     let mounted = std::env::var_os("APPDIR").and_then(|it| PathBuf::from(it).canonicalize().ok());
     if mounted.is_some_and(|it| program.starts_with(it)) || is_set_up(&program) {
         program = kept(&profile.programs(), &program)?;
@@ -32,6 +36,9 @@ pub(crate) fn start(profile: &Profile, path: Option<&OsStr>) -> Result<()> {
     }
     if let Some(path) = path {
         command.env("PATH", path);
+    }
+    if let Some(origin) = origin {
+        command.env(ORIGIN, origin);
     }
     command.env(variable, data).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     detach(&mut command);

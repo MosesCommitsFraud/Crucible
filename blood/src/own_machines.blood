@@ -90,12 +90,12 @@ priv fn all() -> Vec<crucibled.own.Tool> {
         crucibled.own.Tool {
             name: "machine_vm_power",
             about: r"Start a virtual machine of a machine, shut it down, start it again or pull its plug. The user is asked each time, except for a start and for one that an agent made.",
-            takes: r#"{"properties":{"act":{"enum":["start","shut_down","reboot","power_off"],"type":"string"},"machine":{"description":"Its id or name, from machine_list","type":"string"},"vm":{"description":"Its id or name","type":"string"}},"required":["machine","vm","act"],"type":"object"}"#,
+            takes: r#"{"properties":{"act":{"enum":["start","shut_down","reboot","power_off"],"type":"string"},"machine":{"description":"Its id or name, from machine_list","type":"string"},"share":{"description":"Let virtual machines that run give up memory that they do not need. Say so once you were told that it only fits then","type":"boolean"},"vm":{"description":"Its id or name","type":"string"}},"required":["machine","vm","act"],"type":"object"}"#,
         },
         crucibled.own.Tool {
             name: "machine_vm_create",
             about: r"Make a new virtual machine on a machine from one of its templates, with everything that the template has installed. It gets a name of its own. Waits until commands can run in it, about a minute. Delete it once your work there is pushed and nobody needs it.",
-            takes: r#"{"properties":{"cpus":{"description":"How many processors; as the template if left out","type":"integer"},"machine":{"description":"Its id or name, from machine_list","type":"string"},"memory":{"description":"In MB; that of the template if left out","type":"integer"},"name":{"description":"1 to 15 small letters, digits and hyphens; best left out, then it gets one","type":"string"},"template":{"description":"Its id or name; may be left out if there is only one","type":"string"}},"required":["machine"],"type":"object"}"#,
+            takes: r#"{"properties":{"cpus":{"description":"How many processors; as the template if left out","type":"integer"},"machine":{"description":"Its id or name, from machine_list","type":"string"},"memory":{"description":"In MB; that of the template if left out","type":"integer"},"name":{"description":"1 to 15 small letters, digits and hyphens; best left out, then it gets one","type":"string"},"share":{"description":"Let virtual machines that run give up memory that they do not need. Say so once you were told that it only fits then","type":"boolean"},"template":{"description":"Its id or name; may be left out if there is only one","type":"string"}},"required":["machine"],"type":"object"}"#,
         },
         crucibled.own.Tool {
             name: "machine_vm_resize",

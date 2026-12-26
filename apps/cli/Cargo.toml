@@ -12,6 +12,7 @@ name = "crucible"
 path = "src/main.rs"
 
 [dependencies]
+crucible-alike.workspace = true
 anyhow.workspace = true
 crucible-client.workspace = true
 crucible-proto.workspace = true

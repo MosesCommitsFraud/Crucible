@@ -42,9 +42,42 @@ A template is a VM with Windows and everything you need installed. Crucible make
 
 1. Edit the machine and choose **Add template**. Enter its libvirt domain, the SSH user and names for new VMs.
 2. Choose **New VM from …** below the machine. Leave the name empty to get one from your collection, and set memory and processors.
-3. The menu of a VM changes its size while it is off, and deletes it with its disk.
+3. The menu of a VM changes its size, and deletes it with its disk. The most memory it can have and its processors only
+   change while it is off.
 
-- A VM only starts if enough memory is free. How much always stays free is set beside the templates.
+- A VM only starts if enough memory is free. How much always stays free is set beside the templates. If other VMs could make
+  room, Crucible asks first, see below.
 - Before deleting, Crucible looks for Git work that was not pushed and asks again if there is any.
 - Crucible only deletes VMs that were made from a template. The template itself stays off while there are any.
 - Agents may create and delete VMs if you allow it, up to a number and size that you set. They only change those that an agent made, and you are asked before one is deleted.
+
+### Sharing memory between VMs
+
+If there is not enough memory for a VM, Crucible looks which of the running ones have more than they need, and asks whether
+they may give it up. Their programs keep running. They get it back once there is room again.
+
+- Only VMs from a template take part. Each keeps what it uses, some room besides, and at least 4 GB. **Change size** sets
+  another least for a VM, and the template one for new VMs.
+- **Reserve its memory** keeps a VM out of it. A VM with a graphics card passed through gives up nothing either.
+- **At most for now** makes a VM smaller by hand while it runs.
+- If it does not fit even then, nothing changes, and Crucible says which VMs need their memory.
+- What an agent starts only gets memory from VMs that agents made. **Your VMs may give up memory** lets it have some of yours too.
+
+A VM that is made smaller has less room for the next large program until it gets its memory back.
+
+### Keeping templates up to date
+
+**Update** beside a template brings Windows, Git, GitHub CLI, CMake, Node.js, the C++ build tools, Rust, Claude Code, Codex
+and Crucible up to date. What is not installed there stays away. Crucible itself comes from this computer, in the same
+build, or from the newest release if this computer has no Windows.
+
+- All of it happens in a copy. The copy has to start every program and build a small one with Rust. Only then the template
+  takes over its disk. If anything fails, the template stays as it was, and the page says why.
+- Copies that exist stay as they are. Those that run get Crucible and the agents too, unless somebody works in them.
+- If the machine is off, **Update** wakes it and turns it off again afterwards. It stays on if the update failed, a VM runs
+  there or somebody is signed in.
+- **Update by itself** does this every week, and a day after this computer got a new Crucible. It never wakes the machine,
+  and it waits while a VM runs.
+
+An update needs as much memory as a VM from that template, and for a while the room of its disk once more. It takes a few
+minutes, or up to an hour or two if Windows has large updates.

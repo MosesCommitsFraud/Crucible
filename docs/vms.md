@@ -1,6 +1,6 @@
 # Plan: virtual machines of any size, on demand
 
-Status: the scripts of the first template are in [tools/vm-template](../tools/vm-template). Steps 1 and 2 are in Crucible, except for updates and
+Status: the scripts of the first template are in [tools/vm-template](../tools/vm-template). Steps 1 and 2 are in Crucible, except for
 the graphics card. What Crucible can do with machines and VMs today is in
 [Other computers](guide/other-computers.md) and in sections 7.8 and 7.9 of the [plan](plan.md).
 
@@ -80,7 +80,8 @@ somebody once clicked. A check at the end builds a small Rust program and starts
 - **One press:** Crucible starts a new version of the template, updates it, runs the check and only then uses it for new
   copies. If the check fails, the version before stays and Crucible says what went wrong. Nobody has to open Windows.
 - **What is updated:** Windows, Git, the build tools, Rust, Node, the agents and Crucible. The page shows for each what is there
-  and what is new. Single ones can be held at a version.
+  and what is new. Holding single ones at a
+  version is still missing.
 - **Crucible comes from the user's own installation,** in the same version, also when it is a build that was never released. So
   window and daemon always fit together, and nothing has to be downloaded again for each VM.
 - **Copies that run** get Crucible and the agents right away, once no agent works in them. The big things stay as they are
@@ -143,6 +144,9 @@ Today they hold the ways to it (SSH, Wake-on-LAN, screen, libvirt), the VMs ente
 
 ### 3. Sharing memory while running
 
+**Built.** The part on the machine is in `apps/daemon/src/machines/copies.sh`: `fits` finds room for one more, `balance` gives
+memory back after a look. Both work under the lock that all changes to copies take.
+
 - Minimum, maximum and "reserved" for each VM, and the rules above. The page of the machine shows who has how much.
 
 **Done when:** the example above works, and a VM that needs its memory is left alone and named.
@@ -169,7 +173,6 @@ Today they hold the ways to it (SSH, Wake-on-LAN, screen, libvirt), the VMs ente
 
 - **Speed:** the same build in one large, well set up Windows VM and on Windows directly. If the VM is far slower, step 2
   has to be thought over.
-- **Balloon under load:** shrink a Windows VM while it builds. Idle is measured, see below.
 - **Template:** whether a copy needs `sysprep`, or a new name and host key are enough. Which license the copies use.
 
 ## Measured
@@ -180,11 +183,17 @@ On 25 December 2026 on a computer with 8 cores and 32 GB, libvirt 12.0 and QEMU 
 |---|---|
 | Thin copy of an installed Windows, from start to SSH | 14 s, 50 MB on the disk at first |
 | Shrink from 16 to 8 GB without a graphics card | all 8 GB back, about 600 MB/s |
+| Shrink from 16 to 10 GB while a program uses 6 GB of it all the time | 12 s, the program does not get slower, its longest pause is 0.1 s |
+| Then ask for 7 GB | Windows stops at 9.1 GB by itself, the program goes on as before |
+| Start a program with 4.5 GB in a VM that was shrunk to 3.5 GB | it runs, but some 300 times slower. Windows takes nothing back by itself, so the machine is safe |
+| Give 6 GB back to a VM | about 120 MB/s, so it is done in parts of 20 s |
 | Then start a second copy with 8 GB beside it | works, ready after 14 s |
 | Shrink from 16 to 8 GB with the graphics card passed through | nothing back |
-
-Templates and sizes are for libvirt only. Both daemons, Rust and Blood, need every change to the protocol.
 | Hand the graphics card from the desktop to a VM and back | 3 s there; the desktop is back by itself after the VM ends |
 | Install the template: Windows, then all programs | about 31 min and 7 min |
 | Build Crucible from nothing in the template, 12 processors and 16 GB | 6 min 16 s |
+| Update a template that is current already, checks and new disk of 37 GB included | 2 min 35 s |
+| Five updates of Windows, one of them the monthly one | about 16 min |
 | Three copies with 8 GB each at the same time, each with its own name and SSH key | ready after 45 s, under 200 MB each |
+
+Templates and sizes are for libvirt only. Both daemons, Rust and Blood, need every change to the protocol.

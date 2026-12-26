@@ -7,6 +7,7 @@ use crate::app::App;
 use crate::link::News;
 use crate::overview;
 use crate::settings::Page;
+use crate::way::Board;
 
 #[test]
 fn a_project_gets_another_name_and_picture() {
@@ -210,6 +211,11 @@ fn folders_dropped_on_the_sidebar_become_projects_and_files_go_to_a_thread() {
         let id = window.rt.state.open.unwrap();
         let notes = first.path().join("notes.md");
         std::fs::write(&notes, "text").unwrap();
+        // A list that is open makes room for them, and what was chosen for the last new thread is over.
+        window.rt.update(|app, _| {
+            app.show_board(Board::Inbox);
+            app.on_branch = Some("sail".into());
+        });
         window.settle();
 
         let [x, y, width, high] = window.rect("the sidebar", |it| it.path.ends_with("/sidebar/column"));
@@ -224,7 +230,8 @@ fn folders_dropped_on_the_sidebar_become_projects_and_files_go_to_a_thread() {
         assert!(!window.rt.state.dropping_folders && window.shows(texts().only_folders));
         window.until(|app| app.state.projects.len() == 2);
         window.settle();
-        assert!(window.rt.state.open.is_none());
+        let app = &window.rt.state;
+        assert!(app.open.is_none() && app.board.is_none() && app.on_branch.is_none());
 
         let [x, y, ..] = window.rect("the thread", |it| it.path.ends_with(&format!("/{id}")));
         window.rt.drop_files(vec![notes], Some((x + 20.0, y + 10.0)));

@@ -5,6 +5,7 @@ use rune::Key;
 
 use super::{Window, scene, texts, with_daemon};
 use crate::app::App;
+use crate::palette::View;
 
 #[test]
 fn a_folder_is_written_and_added_or_made() {
@@ -61,6 +62,21 @@ fn the_way_back_leads_through_the_lists() {
     window.press(Key::Escape);
     window.press(Key::Escape);
     assert!(window.rt.state.palette.is_none());
+}
+
+#[test]
+fn going_back_leaves_the_computer_that_was_chosen() {
+    let mut window = Window::new(|app| *app = scene("harbor"));
+    window.rt.update(|app, tx| {
+        app.open_palette(Some(View::Machines), tx);
+        app.add_on(Some("anna@server".into()), tx);
+    });
+    window.settle();
+    assert!(window.rt.state.palette.as_ref().unwrap().adding.machine.is_some());
+    window.press(Key::Escape);
+    window.settle();
+    let palette = window.rt.state.palette.as_ref().unwrap();
+    assert!(palette.view() == Some(View::Machines) && palette.adding.machine.is_none());
 }
 
 #[test]

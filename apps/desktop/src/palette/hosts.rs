@@ -27,6 +27,15 @@ pub fn mark(host: HostKind, look: &Look) -> El {
 
 /// The address behind a short name. Anything else stays as it is.
 pub fn address(host: HostKind, said: &str) -> String {
+    let server = match host {
+        HostKind::Github => "github.com/",
+        HostKind::Gitlab => "gitlab.com/",
+        HostKind::Azure => "dev.azure.com/",
+    };
+    if let Some(short) = said.strip_prefix(server) {
+        let whole = address(host, short);
+        return if whole == short { format!("https://{said}") } else { whole };
+    }
     let short = said.trim_matches('/');
     let parts: Vec<&str> = short.split('/').collect();
     if said.contains([':', '\\']) || said.starts_with(['/', '~', '.']) || parts.contains(&"") {
@@ -119,6 +128,11 @@ mod tests {
             (HostKind::Github, "team/tool.git", "https://github.com/team/tool.git"),
             (HostKind::Gitlab, "team/inner/tool", "https://gitlab.com/team/inner/tool.git"),
             (HostKind::Azure, "team/idea/tool", "https://dev.azure.com/team/idea/_git/tool"),
+            // The server may be written as well, as it stands in a browser.
+            (HostKind::Github, "github.com/team/tool", "https://github.com/team/tool.git"),
+            (HostKind::Gitlab, "gitlab.com/team/tool", "https://gitlab.com/team/tool.git"),
+            (HostKind::Azure, "dev.azure.com/team/idea/tool", "https://dev.azure.com/team/idea/_git/tool"),
+            (HostKind::Azure, "dev.azure.com/a/b/_git/c", "https://dev.azure.com/a/b/_git/c"),
         ] {
             assert_eq!(address(host, said), whole);
         }

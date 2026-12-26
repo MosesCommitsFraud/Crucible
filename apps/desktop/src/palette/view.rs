@@ -470,7 +470,7 @@ fn end(app: &App, end: &End, pointed: bool, faint: Color, look: &Look) -> Option
                 .size(Size::Xs)
                 .help(&said)
                 .build(look, move |app: &mut App| {
-                    app.run(Command::PinProject { project: id, pinned: on });
+                    app.run_for_alike(id, |project| Command::PinProject { project, pinned: on });
                 })
                 .key("pin")
         }
@@ -516,8 +516,8 @@ fn below(app: &App, below: &Below, faint: Color, look: &Look) -> El {
             if *current {
                 parts.add(parts.words("current", texts.current));
             }
-            let machine = app.machine_of(Thing::Project(*id));
-            parts.add(parts.words("machine", machine.unwrap_or(texts.on_this_machine)));
+            let machine = app.place_of(Thing::Project(*id));
+            parts.add(parts.words("machine", machine.as_deref().unwrap_or(texts.on_this_machine)));
             parts.add(parts.words("path", &project.root));
             parts.row()
         }
@@ -549,8 +549,8 @@ fn about(app: &App, id: ThreadId, mut parts: Parts) -> El {
         let sign = emblem(app, project, look, SIGN);
         parts.add(row().key("in").min_w(0.0).shrink().gap(4.0).center_y().child(sign).child(name));
     }
-    let machine = app.machine_of(Thing::Thread(id)).unwrap_or(texts.on_this_machine);
-    parts.add(parts.words("machine", machine));
+    let machine = app.place_of(Thing::Thread(id));
+    parts.add(parts.words("machine", machine.as_deref().unwrap_or(texts.on_this_machine)));
     if let Some(branch) = &thread.branch {
         let sign = parts.sign(&icons::FOLDER_GIT_2);
         let name = parts.words("name", branch);

@@ -2835,9 +2835,10 @@ impl App {
         self.run(Command::AddProject { id, name, root });
         self.page = None;
         self.leave();
-        self.open = None;
+        (self.board, self.open, self.listed) = (None, None, None);
         self.free = false;
         self.project = Some(id);
+        self.anywhere();
     }
 
     pub fn turn_pin(&mut self, thread: ThreadId) {

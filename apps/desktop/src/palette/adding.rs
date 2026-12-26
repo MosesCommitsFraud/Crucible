@@ -57,6 +57,13 @@ fn whole_address(said: &str, host: Option<HostKind>) -> String {
     hosts::of_page(&host.map_or_else(|| hosts::address_of_two(said), |it| hosts::address(it, said)))
 }
 
+impl Adding {
+    /// What was chosen and asked for in a list is over when the user goes back from it.
+    pub fn back(&mut self) {
+        *self = Self { hosts: std::mem::take(&mut self.hosts), on: self.on, ..Self::default() };
+    }
+}
+
 impl Palette {
     /// Whether the field holds the path of a folder.
     pub fn browses(&self) -> bool {
@@ -99,10 +106,12 @@ impl Palette {
         match self.folder() {
             Some(Ok(folder)) if name.is_empty() => Some((folder.path.clone(), true)),
             Some(Ok(folder)) => {
-                // Names on Windows and macOS mean the same in small letters.
-                let known = folder.folders.iter().find(|it| {
-                    *it == name || !cfg!(target_os = "linux") && it.to_lowercase() == name.to_lowercase()
-                });
+                // Names on Windows and macOS mean the same in small letters. What another computer runs is
+                // not known here.
+                let alike = !cfg!(target_os = "linux") && self.adding.machine.is_none();
+                let same = |it: &&String| alike && it.to_lowercase() == name.to_lowercase();
+                let known = folder.folders.iter().find(|it| *it == name);
+                let known = known.or_else(|| folder.folders.iter().find(same));
                 // The list leaves these out.
                 let hidden = name.starts_with(['.', '$']);
                 let path = below(&folder.path, known.map_or(name, String::as_str));
@@ -453,6 +462,15 @@ mod tests {
         assert_eq!(of("~/app").place(), Some(("/work/app".into(), true)));
         assert_eq!(of("~/").place(), Some(("/work".into(), true)));
         assert_eq!(of("~/.config").place(), Some(("/work/.config".into(), true)));
+        // The very name comes before one that means the same on some systems.
+        let mut both = of("~/tool");
+        let folders = vec!["Tool".into(), "tool".into()];
+        both.adding.found = Some(Ok(Folder { folders, ..found.clone() }));
+        assert_eq!(both.place(), Some(("/work/tool".into(), true)));
+        // Another computer may tell them apart.
+        both.search = TextEdit::new("~/TOOL");
+        both.adding.machine = Some("anna@server".into());
+        assert_eq!(both.place(), Some(("/work/TOOL".into(), false)));
         // Another folder than the listed one.
         assert_eq!(of("~/app/").place(), None);
         assert!(of("~/app/").is_reading());

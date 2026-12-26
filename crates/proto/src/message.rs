@@ -1779,6 +1779,8 @@ reasons! {
     NoSignIn NotAllowed "Git could not sign in to the server",
     Diverged Conflict "the branch and its branch on the server went apart",
     NoFile NotFound "this file does not exist",
+    OutsideProject NotAllowed "this file is outside the project",
+    IsFolder Invalid "this is a folder and no file",
     Moved Conflict "the file has changed since",
     NoFit Conflict "the changes do not fit the files there",
     Working Conflict "an agent is working there",

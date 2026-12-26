@@ -308,6 +308,8 @@ fn an_older_database_gets_an_index_and_can_get_smaller() {
     MIGRATIONS[..6].iter().for_each(|it| old.execute_batch(it).unwrap());
     old.pragma_update(None, "user_version", 6).unwrap();
     let text = "The bridge is open. ".repeat(500);
+    // In one go, as each on its own waits for the disk.
+    old.execute_batch("BEGIN").unwrap();
     for at in 0..2000 {
         let kind = ItemKind::Text { text: format!("{text}{at}") };
         let item = Item { id: ItemId::new(), thread, turn: TurnId::new(), started: None, ended: None, kind };
@@ -317,6 +319,7 @@ fn an_older_database_gets_an_index_and_can_get_smaller() {
         )
         .unwrap();
     }
+    old.execute_batch("COMMIT").unwrap();
     drop(old);
     let store = Store::open(&path).unwrap();
     let (hits, _) = search(&path, &["1234".into(), "bridge".into()], None, 10, 10).unwrap();

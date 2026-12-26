@@ -6,7 +6,7 @@ use crucible_kit::{Link, Look, explorer, left_for_files};
 use crucible_theme::font;
 use rune::{El, Image, PointerPress, Tx, col, row, text};
 
-use crate::{Browser, Change, bar, browse, crumbs, manage, page};
+use crate::{Browser, Change, bar, browse, is_outside, manage, page};
 
 /// The field that looks for a file.
 pub(crate) const NAMES: &str = "find-a-file";
@@ -104,9 +104,9 @@ pub fn browser<S: 'static>(
     let shown = match browser.open.as_deref() {
         None => browse::pane(state, look, access),
         Some(path) => {
-            let alone = browser.habits.alone || crumbs::is_foreign(path);
+            let alone = browser.habits.alone || is_outside(path);
             let left = if alone { room } else { left_for_files(room, browser.habits.wide, SHARE) };
-            let page = page::page(state, path, left, look, access);
+            let page = page::page(state, path, left, look, access, programs);
             if alone {
                 page
             } else {

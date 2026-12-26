@@ -31,6 +31,15 @@ Set the environment variable `CRUCIBLE_DATA` to use another data folder. That wa
 
 ```sh
 cargo fmt --all
+cargo xtask check
+```
+
+It looks at the format, runs Clippy and all tests, and checks dependencies and contributions. What is fine takes one line. Of what is wrong you see only that part, and everything that was said is in the folder `check` in Cargo's target folder. While you work, `--fast` leaves the tests out, and `cargo xtask check -p crucible-git` runs only the tests of one package.
+
+These are the single steps:
+
+```sh
+cargo fmt --all
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo xtask deps verify

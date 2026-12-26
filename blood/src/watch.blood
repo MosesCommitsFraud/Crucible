@@ -67,7 +67,7 @@ priv fn look(common: crucibled.common.Common, repo: crucibled.forge.Repo, watchi
             .Said(it) => found.said.push(it.clone()),
             .Check { name, url } => {
                 let log: Option<str> = .None
-                if url is .Some(url) { log = try { .Some(crucibled.servers.log(common, repo, url)?) } catch { crucibled.Refusal { .. } => .None } }
+                if url is .Some(url) { log = try { .Some(crucibled.servers.log(common, repo, url, true)?) } catch { crucibled.Refusal { .. } => .None } }
                 found.said.push(fix(name, pull.number, log))
             },
         }

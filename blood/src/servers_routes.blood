@@ -72,12 +72,13 @@ fn options(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> cruci
     }
 }
 
-pub fn log(common: crucibled.common.Common, repo: crucibled.forge.Repo, url: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
-    match repo.kind {
-        .GitHub => crucibled.github.log(common, repo, url)?,
+pub fn log(common: crucibled.common.Common, repo: crucibled.forge.Repo, url: str, agent: bool) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = match repo.kind {
+        .GitHub => return crucibled.github.log(common, repo, url, agent)?,
         .GitLab => crucibled.gitlab.log(common, repo, url)?,
         .Azure => crucibled.azure.log(common, repo, url)?,
     }
+    if agent { crucibled.read.last_lines(crucibled.read.without_passed(std.text.lines(said))) } else { said }
 }
 
 fn artifacts(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, page: u64) -> crucibled.forge.PullArtifacts needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {

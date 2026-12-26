@@ -424,6 +424,17 @@ fn background_work_is_known_until_the_list_is_empty() {
 }
 
 #[test]
+fn work_in_the_background_gets_its_answer_after_the_turn() {
+    let mut run = Run::new();
+    let tasks = json!([{ "task_id": "a1", "task_type": "local_agent", "description": "Look" }]);
+    run.read(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": tasks }));
+    run.read(ask("Bash", json!({ "command": "ls" })));
+    run.read(json!({ "type": "result", "subtype": "success", "is_error": false }));
+    let answer = run.0.answer("r1", &Answer::Allow).unwrap();
+    assert!(answer.contains(r#""updatedInput":{"command":"ls"}"#), "{answer}");
+}
+
+#[test]
 fn a_command_in_the_background_says_which_file_it_writes_to() {
     let folder = std::env::temp_dir().join("tasks");
     let file = |id: &str| folder.join(format!("{id}.output")).to_string_lossy().into_owned();

@@ -339,6 +339,14 @@ def message(line):
         result()
     elif first == "serve":
         background()
+    elif first == "asks later":
+        # What works in the background needs leave, and Claude only waits for it.
+        background()
+        time.sleep(0.4)
+        said = ask("Bash", {"command": "ls"})
+        say(type="system", subtype="background_tasks_changed", tasks=[])
+        speak(json.dumps(said["response"], sort_keys=True))
+        result()
     elif first == "halted":
         # A limit stops what goes on in the background, and Claude is not told until somebody writes.
         background()

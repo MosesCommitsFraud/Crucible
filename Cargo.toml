@@ -61,12 +61,13 @@ getrandom = "0.4"
 hashbrown = { version = "0.17", default-features = false }
 hybrid-array = "0.4"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "pnm", "webp"] }
-ironrdp-client = { version = "0.3", default-features = false, features = ["clipboard", "rustls"] }
+ironrdp-client = { version = "0.3", default-features = false, features = ["clipboard", "rdpdr", "rustls"] }
 ironrdp-cliprdr = "0.10"
 ironrdp-cliprdr-format = "0.3"
 ironrdp-core = "0.3"
 ironrdp-input = "0.10"
 ironrdp-pdu = "0.12"
+ironrdp-rdpsnd = "0.12"
 ironrdp-tls = { version = "0.3", default-features = false, features = ["rustls"] }
 libc = "0.2"
 libloading = "0.9"

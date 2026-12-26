@@ -266,27 +266,41 @@ fn gone(error: std::io::Error) -> Failure {
     }
 }
 
+/// Whether a path has only names that go further into a folder.
+fn goes_in(path: &str) -> bool {
+    Path::new(path).components().all(|it| matches!(it, Component::Normal(_)))
+}
+
 /// Where a file really is. One that a link leads to outside of the folder does not belong to it.
 fn inside(folder: &Path, path: &str) -> Result<PathBuf, Failure> {
-    let own = |it: Component| matches!(it, Component::Normal(_));
-    if !Path::new(path).components().all(own) {
-        return Err(Reason::NoFile.into());
+    if !goes_in(path) {
+        return Err(Reason::OutsideProject.into());
     }
     let folder = folder.canonicalize().map_err(|_| Failure::from(Reason::NoFolder))?;
     let found = folder.join(path).canonicalize().map_err(gone)?;
-    if found.starts_with(&folder) && found.is_file() { Ok(found) } else { Err(Reason::NoFile.into()) }
+    if !found.starts_with(&folder) {
+        Err(Reason::OutsideProject.into())
+    } else if found.is_dir() {
+        Err(Reason::IsFolder.into())
+    } else if found.is_file() {
+        Ok(found)
+    } else {
+        Err(Failure::new(FailureKind::Invalid, "this is no file that can be read"))
+    }
 }
 
 /// Where a file would be, even if there is none. No link on the way there leads outside of the folder.
 fn place(folder: &Path, path: &str) -> Result<PathBuf, Failure> {
-    let own = |it: Component| matches!(it, Component::Normal(_));
-    if path.is_empty() || !Path::new(path).components().all(own) {
+    if path.is_empty() {
         return Err(Reason::NoFile.into());
+    }
+    if !goes_in(path) {
+        return Err(Reason::OutsideProject.into());
     }
     let folder = folder.canonicalize().map_err(|_| Failure::from(Reason::NoFolder))?;
     let path = folder.join(path);
     let real = path.ancestors().skip(1).find_map(|it| it.canonicalize().ok());
-    if real.is_some_and(|it| it.starts_with(&folder)) { Ok(path) } else { Err(Reason::NoFile.into()) }
+    if real.is_some_and(|it| it.starts_with(&folder)) { Ok(path) } else { Err(Reason::OutsideProject.into()) }
 }
 
 /// Only this daemon compares them.
@@ -417,13 +431,13 @@ mod tests {
         let took = take(from.path().to_owned(), ".env".into()).await.unwrap();
         let Reply::Taken { data } = took else { panic!("{took:?}") };
         assert_eq!(reason(take(from.path().to_owned(), "dump".into()).await), Some(Reason::TooLargeToCopy));
-        assert_eq!(reason(take(from.path().to_owned(), "../x".into()).await), Some(Reason::NoFile));
+        assert_eq!(reason(take(from.path().to_owned(), "../x".into()).await), Some(Reason::OutsideProject));
         let put = |path: &str, data: &[u8]| put(to.path().to_owned(), path.into(), data.to_vec());
         put("web/.env", &data.0).await.unwrap();
         assert_eq!(fs::read(to.path().join("web/.env")).unwrap(), data.0);
         assert_eq!(reason(put("web/.env", b"other").await), Some(Reason::FileExists));
         assert_eq!(fs::read(to.path().join("web/.env")).unwrap(), data.0);
-        assert_eq!(reason(put("../out", b"x").await), Some(Reason::NoFile));
+        assert_eq!(reason(put("../out", b"x").await), Some(Reason::OutsideProject));
     }
 
     #[tokio::test]
@@ -445,9 +459,9 @@ mod tests {
         assert!(read(whole.len() + 5).await.data.0.is_empty());
         fs::write(folder.join("film"), "new").unwrap();
         assert_ne!(read(0).await.version, first.version);
-        assert_eq!(reason(part("../secret", 0).await), Some(Reason::NoFile));
+        assert_eq!(reason(part("../secret", 0).await), Some(Reason::OutsideProject));
         let whole = around.path().join("secret").to_string_lossy().into_owned();
-        assert_eq!(reason(part(&whole, 0).await), Some(Reason::NoFile));
+        assert_eq!(reason(part(&whole, 0).await), Some(Reason::OutsideProject));
     }
 
     #[tokio::test]
@@ -475,16 +489,33 @@ mod tests {
         fs::write(around.path().join("secret"), "s").unwrap();
         fs::write(folder.join("own"), "o").unwrap();
         let absolute = around.path().join("secret").to_str().unwrap().to_owned();
-        // Without links, that one is missing as well.
-        let paths = ["../secret", &absolute, "missing", "", "own/x", "link"];
+        // Only what is really gone is said to be. Whether there is anything outside is not looked at.
+        let mut paths = vec![
+            ("../secret", Reason::OutsideProject),
+            ("../missing", Reason::OutsideProject),
+            (&absolute, Reason::OutsideProject),
+            ("missing", Reason::NoFile),
+            ("own/x", Reason::NoFile),
+            ("", Reason::IsFolder),
+            ("sub", Reason::IsFolder),
+        ];
+        fs::create_dir(folder.join("sub")).unwrap();
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(around.path().join("secret"), folder.join("link")).unwrap();
             std::os::unix::fs::symlink("own", folder.join("near")).unwrap();
             assert_eq!(text(&folder, "near").await.0, "o");
+            paths.push(("link", Reason::OutsideProject));
         }
-        for path in paths {
-            assert_eq!(reason(read(folder.clone(), path.to_owned()).await), Some(Reason::NoFile), "{path}");
+        #[cfg(windows)]
+        {
+            let link = [folder.join("way"), around.path().to_owned()];
+            let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args(link).output();
+            assert!(made.unwrap().status.success());
+            paths.push(("way/secret", Reason::OutsideProject));
+        }
+        for (path, why) in paths {
+            assert_eq!(reason(read(folder.clone(), path.to_owned()).await), Some(why), "{path}");
         }
     }
 
@@ -507,10 +538,15 @@ mod tests {
         assert_eq!(rename("a/b", "c/d").await, Ok(Reply::Done));
         assert_eq!(fs::read_to_string(folder.join("c/d/One")).unwrap(), "1");
         assert_eq!(reason(rename("a/b", "e").await), Some(Reason::NoFile));
-        for path in ["", "../out", "/out", "a/../../out"] {
-            assert_eq!(reason(create(path).await), Some(Reason::NoFile), "{path}");
-            assert_eq!(reason(rename("two", path).await), Some(Reason::NoFile), "{path}");
-            assert_eq!(reason(rename(path, "three").await), Some(Reason::NoFile), "{path}");
+        for (path, why) in [
+            ("", Reason::NoFile),
+            ("../out", Reason::OutsideProject),
+            ("/out", Reason::OutsideProject),
+            ("a/../../out", Reason::OutsideProject),
+        ] {
+            assert_eq!(reason(create(path).await), Some(why), "{path}");
+            assert_eq!(reason(rename("two", path).await), Some(why), "{path}");
+            assert_eq!(reason(rename(path, "three").await), Some(why), "{path}");
         }
     }
 
@@ -521,7 +557,7 @@ mod tests {
         std::os::unix::fs::symlink(outside.path(), folder.path().join("link")).unwrap();
         for path in ["link/new", "link/sub/new"] {
             let refused = create(folder.path().to_owned(), path.to_owned()).await.unwrap_err();
-            assert_eq!(refused.reason, Some(Reason::NoFile), "{path}");
+            assert_eq!(refused.reason, Some(Reason::OutsideProject), "{path}");
         }
         assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
     }

@@ -21,6 +21,8 @@ To the right of the chat is a panel with tabs. `Ctrl+Alt+B` shows and hides it, 
 
 You can edit files here too. Markdown, pictures, PDFs, tables, notebooks and videos have a preview.
 
+A link in the chat may also lead to a file outside the project. A click shows it read only, with buttons for your editor and its folder. This works for threads on this computer. From another computer, Crucible only gets files of the project.
+
 ## Browser
 
 ![A local web page beside the chat](../images/browser.webp)

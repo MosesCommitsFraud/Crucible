@@ -23,9 +23,11 @@ use rune_kit::{FileNode, FileTree, MenuState, TreeModel};
 use serde::{Deserialize, Serialize};
 
 pub use browse::Dragged;
+pub use crumbs::is_outside;
 pub use habits::Habits;
 pub use manage::Change;
 pub use page::place;
+pub use prose::unescaped;
 pub use view::{Access, Programs, browser};
 
 /// The text of the open file.
@@ -234,6 +236,11 @@ impl Browser {
     /// The path of the open file.
     pub fn opened(&self) -> Option<&str> {
         self.open.as_deref()
+    }
+
+    /// Whether the open file may be changed here.
+    pub(crate) fn may_write(&self) -> bool {
+        !self.open.as_deref().is_some_and(is_outside)
     }
 
     /// The text of the open file, once it was read.

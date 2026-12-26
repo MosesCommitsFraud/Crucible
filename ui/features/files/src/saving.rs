@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use rune::{TextEdit, Tx};
 
-use crate::{Browser, Edit, Save, Text};
+use crate::{Browser, Edit, Save, Text, is_outside};
 
 /// So long nothing may be typed before it is written.
 const REST: f64 = 0.5;
@@ -38,7 +38,13 @@ impl Browser {
         self.typed = self.typed.filter(|_| self.texts.values().any(|it| it.saving.is_some()));
         let mut all = Vec::new();
         for (path, page) in &mut self.texts {
-            if !page.changed() || page.saved.is_none() || page.newer.is_some() || page.saving.is_some() {
+            // The daemon would refuse it as well.
+            if is_outside(path)
+                || !page.changed()
+                || page.saved.is_none()
+                || page.newer.is_some()
+                || page.saving.is_some()
+            {
                 continue;
             }
             let text = page.edit.text.clone();

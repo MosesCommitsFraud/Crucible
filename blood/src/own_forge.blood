@@ -286,10 +286,14 @@ fn refresh_links(common: crucibled.common.Common, thread: str, open: str) needs 
     for line in std.text.lines(open) {
         let .Some((project, number)) = crucibled.git.cut(line, " ") else { continue }
         let number = std.text.parse_u64(number) catch { std.Malformed { .. } | std.Overflow { .. } => continue }
-        let .About(about) = common.ask(.About { project: project.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
-        let .Some(pull) = crucibled.servers.brief(common, crucibled.forge.Repo.open(common, about), number)?.pull else { continue }
-        link(common, thread, project, "pull", std.json.encode(pull))?
+        // One that cannot be looked at says nothing about the others.
+        refresh_link(common, thread, project, number) catch { crucibled.Refusal { message, .. } => crucibled.log.note(common.log, "thread $thread: its pull request $number was not looked at: $message") }
     }
+}
+
+priv fn refresh_link(common: crucibled.common.Common, thread: str, project: str, number: u64) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let .About(about) = common.ask(.About { project: project.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
+    if crucibled.servers.brief(common, crucibled.forge.Repo.open(common, about), number)?.pull is .Some(pull) { link(common, thread, project, "pull", std.json.encode(pull))? }
 }
 
 test "only open pull requests are looked at after a turn" {

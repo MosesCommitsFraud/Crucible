@@ -63,6 +63,8 @@ pub fn pulls(common: crucibled.common.Common, repo: crucibled.forge.Repo, query:
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let g = GitLab.of(repo)
     let me = g.me(common)
+    // It would list those of everybody.
+    if me == "" && (query.role is .Some(_) || query.traits.author is .Some(it) && crucibled.forge.is_me(it)) { fail crucibled.Refusal.because(.NotOffered) }
     let states: Vec<str> = match query.which {
         .None => ["all"],
         .Some(.Open) => ["opened"],

@@ -69,6 +69,12 @@ pub fn same(one: &str, other: &str) -> bool {
     one.strip_suffix('/').unwrap_or(one) == other.strip_suffix('/').unwrap_or(other)
 }
 
+/// Whether `url` lies at that place or below it. A server may speak for all that it has.
+fn holds(place: &str, url: &str) -> bool {
+    let (Some((server, path)), Some((own, below))) = (halves(place), halves(url)) else { return false };
+    server == own && below.strip_prefix(path).is_some_and(|it| it.is_empty() || it.starts_with('/'))
+}
+
 async fn about(url: String) -> Option<Value> {
     let said = ask("GET", &url, &[], None).await?;
     (said.status == 200 && said.body.is_object()).then_some(said.body)
@@ -102,7 +108,7 @@ pub async fn discover(url: &str) -> Option<Found> {
     }
     let resource = resource.unwrap_or_default();
     // It speaks of another server.
-    if resource["resource"].as_str().is_some_and(|it| !same(it, url)) {
+    if resource["resource"].as_str().is_some_and(|it| !holds(it, url)) {
         return None;
     }
     let issuer = safe(resource["authorization_servers"][0].as_str().unwrap_or(server))?;
@@ -142,6 +148,25 @@ fn read(issuer: &str, resource: &Value, said: &Value) -> Option<Found> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_speaks_for_all_below_it() {
+        let url = "https://mcp.example.com/a/mcp";
+        for good in ["https://mcp.example.com", "https://mcp.example.com/", "https://mcp.example.com/a", url]
+        {
+            assert!(holds(good, url), "{good}");
+        }
+        for bad in [
+            "https://example.com",
+            "https://mcp.example.com.evil.org",
+            "http://mcp.example.com",
+            "https://mcp.example.com/a/m",
+            "https://mcp.example.com/a/mcp/x",
+            "",
+        ] {
+            assert!(!holds(bad, url), "{bad}");
+        }
+    }
 
     #[test]
     fn nothing_secret_goes_out_in_the_open() {

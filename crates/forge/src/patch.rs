@@ -65,16 +65,20 @@ pub struct Line {
 
 /// Finds the line `number` of a file, counted as before the change if it was `removed`.
 pub fn line(patch: &str, path: &str, removed: bool, number: u32) -> Option<Line> {
-    let (mut old_path, mut new_path) = ("", "");
+    let (mut old_path, mut new_path) = (String::new(), String::new());
+    let read = |name: &str, side: &str| {
+        let name = crucible_git::header_path(name).unwrap_or_else(|| name.to_owned());
+        name.strip_prefix(side).map(str::to_owned).unwrap_or(name)
+    };
     let (mut old, mut new) = (0, 0);
     // How many lines of the section are left on each side, since a line may look like the head of a file.
     let mut left = (0, 0);
     for line in patch.lines() {
         if left == (0, 0) {
             if let Some(it) = line.strip_prefix("--- ") {
-                old_path = it.strip_prefix("a/").unwrap_or(it);
+                old_path = read(it, "a/");
             } else if let Some(it) = line.strip_prefix("+++ ") {
-                new_path = it.strip_prefix("b/").unwrap_or(it);
+                new_path = read(it, "b/");
             } else if let Some((before, after)) = section(line) {
                 (old, new, left) = (before.0, after.0, (before.1, after.1));
             }
@@ -94,8 +98,8 @@ pub fn line(patch: &str, path: &str, removed: bool, number: u32) -> Option<Line>
         if found {
             let named = |it: &str, other: &str| if it == "/dev/null" { other } else { it }.to_owned();
             return Some(Line {
-                old_path: named(old_path, new_path),
-                new_path: named(new_path, old_path),
+                old_path: named(&old_path, &new_path),
+                new_path: named(&new_path, &old_path),
                 old: of_old.then_some(old),
                 new: of_new.then_some(new),
             });
@@ -136,6 +140,11 @@ mod tests {
         assert_eq!(at("a.rs", true, 4), Some((Some(4), None)));
         assert_eq!(at("b.rs", false, 5), Some((Some(5), Some(5))));
         assert_eq!(at("b.rs", false, 9), None);
+        // As Git writes a path with a space and one with other letters.
+        let patch = "--- a/my file.txt\t\n+++ b/my file.txt\t\n@@ -1 +1 @@\n-a\n+b\n\
+                     --- /dev/null\n+++ \"b/\\303\\274 \\\"x\\\".txt\"\n@@ -0,0 +1 @@\n+one\n";
+        assert_eq!(line(patch, "my file.txt", true, 1).unwrap().new_path, "my file.txt");
+        assert_eq!(line(patch, "ü \"x\".txt", false, 1).unwrap().old_path, "ü \"x\".txt");
         let made = line(PATCH, "c.rs", false, 1).unwrap();
         assert_eq!((made.old_path.as_str(), made.new_path.as_str(), made.old), ("c.rs", "c.rs", None));
     }

@@ -166,11 +166,13 @@ priv fn range(it: str) -> Option<(u32, u32)> {
     if start + count > 0xFFFF_FFFF { .None } else { .Some((start.to_u32(), (start + count).to_u32())) }
 }
 
-/// The path in a header. Git puts one with a tab, a quote or a backslash in quotes, and a tab after one with a space.
-priv fn named(name: str, prefix: str) -> Option<str> {
+priv fn named(name: str, prefix: str) -> Option<str> { behind(header_path(name)?, prefix) }
+
+/// The path in a header, still behind its `a/` or `b/`. Git puts one with a tab, a quote or a backslash in quotes, and
+/// a tab after one with a space.
+pub fn header_path(name: str) -> Option<str> {
     let name = std.text.split(name, "\t")[0].clone()
-    if name.len() > 1 && std.text.starts_with(name, "\"") && std.text.ends_with(name, "\"") { name = unquoted(name[1..name.len() - 1])? }
-    behind(name, prefix)
+    if name.len() > 1 && std.text.starts_with(name, "\"") && std.text.ends_with(name, "\"") { unquoted(name[1..name.len() - 1]) } else { .Some(name) }
 }
 
 priv fn unquoted(quoted: str) -> Option<str> {

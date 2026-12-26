@@ -78,8 +78,9 @@ pub fn Place.read(address: str) -> Option<Place> {
     let path = std.text.trim_bytes(path, { it => it == 47 })
     let path = std.text.strip_suffix(path, ".git") catch { std.NotFound { .. } => path }
     let host = std.text.lower(host)
-    // Where a firewall lets only pages through, GitLab also takes the shell under another name.
+    // Where a firewall lets only pages through, both also take the shell under another name.
     if host == "altssh.gitlab.com" { host = "gitlab.com" }
+    if host == "ssh.github.com" { host = "github.com" }
     if host == "" || !std.text.contains(path, "/") { .None } else { .Some(Place { host, path }) }
 }
 
@@ -111,4 +112,10 @@ pub fn without_login(address: str) -> str {
     if !shell { return "$scheme://${behind(place)}/${before(before(path, "?"), "#")}" }
     let login = if std.text.contains(place, "@") { before(before(place, "@"), ":") } else { "" }
     if login == "" { "$scheme://${behind(place)}/$path" } else { "$scheme://$login@${behind(place)}/$path" }
+}
+
+test "a server is the same under its name for the shell" {
+    for (address, host) in [("ssh://git@ssh.github.com:443/a/b.git", "github.com"), ("ssh://git@altssh.gitlab.com:443/a/b.git", "gitlab.com"), ("git@github.com:a/b.git", "github.com")] {
+        assert Place.read(address) is .Some(it) && it.host == host && it.path == "a/b"
+    }
 }

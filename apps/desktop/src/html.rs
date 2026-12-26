@@ -2,7 +2,7 @@
 //! as they are shown here.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
@@ -45,6 +45,32 @@ pub struct Pages {
     known: RefCell<HashMap<u64, Known>>,
     /// The last drawing of each page, which stands there until the next has come.
     last: RefCell<HashMap<String, u64>>,
+    /// The pages that are being drawn.
+    asked: RefCell<HashSet<String>>,
+}
+
+impl Pages {
+    /// Whether this drawing is to be asked for now. One comes after the other, also while the window is made wider.
+    fn begin(&self, path: &str, mark: u64) -> bool {
+        let (mut known, mut last) = (self.known.borrow_mut(), self.last.borrow_mut());
+        if !self.asked.borrow_mut().insert(path.to_owned()) {
+            return false;
+        }
+        if known.len() >= MOST {
+            // What stands there until the next has come is still needed.
+            let shown: HashSet<u64> = last.values().copied().collect();
+            known.retain(|mark, it| matches!(it, Known::Asked) || shown.contains(mark));
+        }
+        known.insert(mark, Known::Asked);
+        last.entry(path.to_owned()).or_insert(mark);
+        true
+    }
+
+    fn arrived(&mut self, path: &str, mark: u64, drawn: Known) {
+        self.asked.get_mut().remove(path);
+        self.known.get_mut().insert(mark, drawn);
+        self.last.get_mut().insert(path.to_owned(), mark);
+    }
 }
 
 /// The one in full size.
@@ -69,33 +95,25 @@ impl App {
     fn drawing(&self, look: &Look, page: &HtmlPage, version: Option<&str>, wide: f32) -> Page {
         let width = ((wide / STEP).floor() * STEP).max(STEP);
         let mark = mark((&page.path, version), width, &look.theme);
-        let mut known = self.pages.known.borrow_mut();
-        let mut last = self.pages.last.borrow_mut();
-        if !known.contains_key(&mark) {
-            let waits = last.get(&page.path).is_some_and(|it| matches!(known.get(it), Some(Known::Asked)));
-            // One after the other, also while the window is being made wider.
-            if !waits && let (Some(link), Some(thread)) = (&self.link, self.open) {
-                if known.len() >= MOST {
-                    known.retain(|_, it| matches!(it, Known::Asked));
-                }
-                known.insert(mark, Known::Asked);
-                let (path, dark) = (page.path.clone(), look.theme.dark);
-                link.draw_page(
-                    thread,
-                    Asked {
-                        path,
-                        width: width as u32,
-                        colors: colors(&look.theme),
-                        dark,
-                        file: version.is_some(),
-                        mark,
-                    },
-                );
-                if !last.contains_key(&page.path) {
-                    last.insert(page.path.clone(), mark);
-                }
-            }
+        let missing = !self.pages.known.borrow().contains_key(&mark);
+        if missing
+            && let (Some(link), Some(thread)) = (&self.link, self.open)
+            && self.pages.begin(&page.path, mark)
+        {
+            let (path, dark) = (page.path.clone(), look.theme.dark);
+            link.draw_page(
+                thread,
+                Asked {
+                    path,
+                    width: width as u32,
+                    colors: colors(&look.theme),
+                    dark,
+                    file: version.is_some(),
+                    mark,
+                },
+            );
         }
+        let (known, last) = (self.pages.known.borrow(), self.pages.last.borrow());
         let shown =
             if matches!(known.get(&mark), Some(Known::Asked) | None) { last.get(&page.path) } else { None };
         match known.get(shown.unwrap_or(&mark)) {
@@ -119,8 +137,7 @@ impl App {
             },
             Err(_) => Known::Failed,
         };
-        self.pages.known.get_mut().insert(asked.mark, known);
-        self.pages.last.get_mut().insert(asked.path, asked.mark);
+        self.pages.arrived(&asked.path, asked.mark, known);
     }
 
     pub fn forget_pages(&mut self) {
@@ -250,6 +267,23 @@ pub fn dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_is_drawn_once_at_a_time_and_the_one_in_sight_stays() {
+        let mut pages = Pages::default();
+        let drawn = || Known::Drawn { width: 1.0, height: 1.0, parts: Vec::new() };
+        assert!(pages.begin("a", 1) && !pages.begin("a", 2) && pages.begin("b", 3));
+        pages.arrived("a", 1, drawn());
+        // Another size of it, twice in a row.
+        assert!(pages.begin("a", 2) && !pages.begin("a", 4));
+        pages.arrived("a", 2, drawn());
+        for it in 10..100 {
+            assert!(pages.begin("c", it));
+            pages.arrived("c", it, drawn());
+        }
+        assert!(pages.known.borrow().len() <= MOST + 3);
+        assert!(matches!(pages.known.borrow().get(&2), Some(Known::Drawn { .. })), "it is still shown");
+    }
 
     #[test]
     fn pages_get_the_colours_as_css() {

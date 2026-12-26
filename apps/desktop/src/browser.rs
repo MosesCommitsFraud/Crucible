@@ -2,7 +2,7 @@
 //! for each project. The tab shows its pictures and sends back what the user does there, so `localhost` is always
 //! where the agent runs.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -113,6 +113,8 @@ pub struct Live {
     /// One of them could not be made, and why.
     not_taken: Option<(NotTaken, String)>,
     saving: Option<asks::Saving>,
+    /// What is saved after it, by its name there. The pieces do not say which file they are of.
+    waiting: VecDeque<(String, asks::Saving)>,
     /// The file that could not be saved.
     lost: Option<String>,
     /// A picture that came from another computer.
@@ -126,6 +128,28 @@ pub struct Live {
     wish: Option<BrowserWish>,
     /// Of a site, until the window takes it.
     icon: Option<(String, Pixels)>,
+}
+
+impl Live {
+    /// Says which file is to be asked for now, if none is on its way.
+    fn keep(&mut self, id: &str, saving: asks::Saving) -> Option<String> {
+        self.waiting.push_back((id.to_owned(), saving));
+        self.keep_next()
+    }
+
+    fn keep_next(&mut self) -> Option<String> {
+        if self.saving.is_some() {
+            return None;
+        }
+        let (id, saving) = self.waiting.pop_front()?;
+        self.saving = Some(saving);
+        Some(id)
+    }
+
+    /// The names of what did not come whole yet.
+    fn unsaved(&self) -> Vec<&str> {
+        self.saving.iter().chain(self.waiting.iter().map(|it| &it.1)).map(|it| it.name.as_str()).collect()
+    }
 }
 
 /// The room for a page before one was laid out.
@@ -473,7 +497,7 @@ pub fn take(bytes: ScreenBytes, live: &Mutex<Live>, show: impl Fn(u32, u32, Vec<
             let Some(mut saving) = live.saving.take() else { return false };
             if written {
                 live.came = saving.came();
-                return live.came.is_some();
+                return live.came.is_some() || !live.waiting.is_empty();
             }
             live.lost = Some(saving.name.clone());
             true
@@ -598,9 +622,14 @@ impl App {
     }
 
     fn show_browser_tab(&mut self, tab: String) {
-        let Some(link) = &self.link else { return };
         let Some((home, project)) = self.browser.place.clone() else { return };
-        let Some(cache) = self.browser.cache.clone() else { return };
+        let Some(cache) = self.browser.cache.clone().filter(|_| self.link.is_some()) else { return };
+        // What is still on its way ends with the page it came from.
+        let lost = lock(&self.browser.live).unsaved().join(", ");
+        if !lost.is_empty() {
+            self.not_saved(&lost);
+        }
+        let Some(link) = &self.link else { return };
         let browsing = &mut self.browser;
         (browsing.live, browsing.screening, browsing.pixels) =
             (Arc::default(), Arc::default(), Pixels::new());
@@ -985,5 +1014,29 @@ mod tests {
             assert_eq!(std::fs::read_to_string(path).ok().as_deref(), left);
             assert_eq!(lock(&live).lost.take().is_some(), left.is_none());
         }
+    }
+
+    #[test]
+    fn a_second_download_waits_until_the_first_is_whole() {
+        let folder = tempfile::tempdir().unwrap();
+        let live = Mutex::new(Live::default());
+        let come = |piece| take(ScreenBytes::Bytes(BrowserSeen::Piece(piece).encode()), &live, |_, _, _| {});
+        let path = |name: &str| folder.path().join(name);
+        let saving = |name: &str| asks::Saving::new(name, asks::Goal::file(path(name)).unwrap());
+        assert_eq!(lock(&live).keep("1", saving("a")), Some("1".to_owned()));
+        come(FilePiece::More(b"one".to_vec()));
+        // Its pieces do not say which file they are of.
+        assert_eq!(lock(&live).keep("2", saving("b")), None);
+        come(FilePiece::More(b" more".to_vec()));
+        assert!(come(FilePiece::End), "the window asks for the next");
+        assert_eq!(lock(&live).keep_next(), Some("2".to_owned()));
+        come(FilePiece::More(b"two".to_vec()));
+        assert!(!come(FilePiece::End));
+        assert_eq!(lock(&live).keep_next(), None);
+        assert_eq!(["a", "b"].map(|it| std::fs::read_to_string(path(it)).unwrap()), ["one more", "two"]);
+        // What is still on its way is lost with the page.
+        lock(&live).keep("3", saving("c"));
+        lock(&live).keep("4", saving("d"));
+        assert_eq!(lock(&live).unsaved(), ["c", "d"]);
     }
 }

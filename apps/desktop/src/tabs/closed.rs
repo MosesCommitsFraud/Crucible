@@ -33,7 +33,7 @@ impl App {
             let page = match tab {
                 Tab::New | Tab::Browser | Tab::Terminal(_) => continue,
                 Tab::Page(_) if private => continue,
-                Tab::Page(id) => match self.browser.page_of(id.text()) {
+                Tab::Page(id) => match self.browser.page_of(id.text(), self.settings.browsing.view()) {
                     Some(it) => Some(it),
                     None => continue,
                 },

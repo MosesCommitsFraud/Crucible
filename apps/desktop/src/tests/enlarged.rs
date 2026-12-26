@@ -74,6 +74,25 @@ fn an_image_comes_closer_and_the_others_of_the_message_follow() {
 }
 
 #[test]
+fn the_keys_lead_past_an_image_that_is_missing() {
+    let folder = tempfile::tempdir().unwrap();
+    let both = [image(folder.path(), "one.png"), image(folder.path(), "two.png")];
+    std::fs::remove_file(folder.path().join("one.png")).unwrap();
+    let mut window = Window::new(|app| *app = scene("harbor"));
+    window.rt.update(|app, _| {
+        both.iter().for_each(|it| app.add(app.open, it.clone()));
+        app.pictures.start(Arc::new(|| {}));
+        assert!(app.pictures.enlarged(&both[0].path).unwrap().wait().is_err());
+        app.enlarge(both[0].clone());
+    });
+    window.settle();
+    assert!(window.shows("one.png (1/2)"));
+    window.press(Key::Right);
+    window.settle();
+    assert!(window.shows("two.png (2/2)"));
+}
+
+#[test]
 fn what_is_drawn_can_be_undone_and_is_not_lost_by_accident() {
     let mut window = Window::new(|app| *app = scene("enlarged"));
     let folder = tempfile::tempdir().unwrap();

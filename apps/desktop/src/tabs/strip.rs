@@ -391,7 +391,7 @@ fn menu(app: &App, look: &Look, layer: &mut Vec<El>) {
             }))
         }
         Tab::Page(id) => {
-            let known = app.browser.page_of(id.text()).is_some();
+            let known = app.browser.page_of(id.text(), app.settings.browsing.view()).is_some();
             let item = MenuItem::new(texts.duplicate_page).key("duplicate").aria_disabled(!known);
             Some(item.on_select(move |app: &mut App| {
                 app.strip.menu = None;

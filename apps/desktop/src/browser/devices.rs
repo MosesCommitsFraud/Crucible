@@ -16,15 +16,12 @@ pub(super) const HIGH: f32 = 38.0;
 
 impl App {
     /// Gives the page a size of its own, or the one of its place again.
-    pub(super) fn toggle_devices(&mut self) {
+    pub(crate) fn toggle_devices(&mut self) {
         /// What stays free around the page at first.
         const AROUND: f32 = 10.0;
         let (view, room) = (self.browser.view, self.browser.room);
-        let times = view.times();
-        let size = view
-            .size
-            .is_none()
-            .then(|| Size::free((room.0 - 2.0 * AROUND) / times, (room.1 - HIGH - AROUND) / times));
+        // As large as it is seen. How much of the page fits into it goes by the zoom.
+        let size = view.size.is_none().then(|| Size::free(room.0 - 2.0 * AROUND, room.1 - HIGH - AROUND));
         self.view_browser(View { size, ..view });
     }
 

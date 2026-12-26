@@ -56,7 +56,7 @@ impl App {
             let done = match (chosen, there) {
                 (Ok(Some(to)), Some(Some((thread, inside)))) => return app.bring_copy(thread, inside, to),
                 (Ok(Some(_)), Some(None)) => Err(Reason::OutsideProject.into()),
-                (Ok(Some(to)), None) => std::fs::copy(from, to).map(drop).map_err(|error| own(&error)),
+                (Ok(Some(to)), None) => copy(Path::new(&from), &to).map_err(|error| own(&error)),
                 (Ok(None), _) => Ok(()),
                 (Err(error), _) => Err(own(&error)),
             };
@@ -65,6 +65,12 @@ impl App {
             }
         });
     }
+}
+
+/// Leaves a file alone that is to take the place of itself. On some systems it would be emptied before it is read.
+pub fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+    let same = from.canonicalize().is_ok_and(|from| to.canonicalize().is_ok_and(|to| from == to));
+    if same { Ok(()) } else { std::fs::copy(from, to).map(drop) }
 }
 
 /// The whole path of a file that an answer names, in the folder `root` of the thread. On another computer only
@@ -129,4 +135,20 @@ pub fn overlay(app: &App, look: &Look, layer: &mut Vec<El>) {
         .fold(context_menu("image-menu", el(), Some(menu.at)).label(texts.more), |menu, it| menu.item(it))
         .on_close(|app: &mut App| app.picture_menu = None)
         .build_overlay(&look.theme.kit, layer);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_that_is_saved_over_itself_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let (one, two) = (folder.path().join("one"), folder.path().join("two"));
+        std::fs::write(&one, "words").unwrap();
+        copy(&one, &one).unwrap();
+        copy(&one, &folder.path().join(".").join("one")).unwrap();
+        copy(&one, &two).unwrap();
+        assert_eq!([&one, &two].map(|it| std::fs::read_to_string(it).unwrap()), ["words", "words"]);
+    }
 }

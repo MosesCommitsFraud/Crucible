@@ -118,8 +118,18 @@ fn round(look: &Look, glyph: &'static Icon, said: &str) -> El {
 }
 
 fn pressed(it: &mut Enlarged, key: &KeyEvent, fitted: Option<[f32; 2]>, room: [f32; 2]) -> bool {
-    let Some(fitted) = fitted.filter(|_| it.drawing.is_none() && key.mods == rune::Mods::default()) else {
+    if it.drawing.is_some() || key.mods != rune::Mods::default() {
         return false;
+    }
+    let several = it.images.len() > 1;
+    let Some(fitted) = fitted else {
+        // One that is missing or still comes can be left all the same.
+        match &key.key {
+            Key::Left if several => it.step(false),
+            Key::Right if several => it.step(true),
+            _ => return false,
+        }
+        return true;
     };
     let over = |side: usize| fitted[side] * it.zoom > room[side];
     match &key.key {
@@ -127,8 +137,8 @@ fn pressed(it: &mut Enlarged, key: &KeyEvent, fitted: Option<[f32; 2]>, room: [f
         Key::Right if over(0) => it.move_by([STEP, 0.0], fitted, room),
         Key::Up if over(1) => it.move_by([0.0, -STEP], fitted, room),
         Key::Down if over(1) => it.move_by([0.0, STEP], fitted, room),
-        Key::Left if it.images.len() > 1 => it.step(false),
-        Key::Right if it.images.len() > 1 => it.step(true),
+        Key::Left if several => it.step(false),
+        Key::Right if several => it.step(true),
         Key::Text(said) => match said.as_str() {
             "+" | "=" => it.zoom_to(it.zoom * 1.5, None, fitted, room),
             "-" => it.zoom_to(it.zoom / 1.5, None, fitted, room),

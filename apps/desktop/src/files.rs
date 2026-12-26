@@ -453,7 +453,7 @@ impl App {
             let done = match (text, there, from) {
                 (Some(text), ..) => std::fs::write(to, text),
                 (None, Some(Some((thread, inside))), _) => return app.bring_copy(thread, inside, to),
-                (None, None, Some(from)) => std::fs::copy(from, to).map(drop),
+                (None, None, Some(from)) => crate::picture_menu::copy(&from, &to),
                 (None, Some(None), _) => return app.problem = Some(Reason::OutsideProject.into()),
                 _ => return app.problem = Some(Reason::NoFile.into()),
             };

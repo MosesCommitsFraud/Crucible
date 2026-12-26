@@ -42,6 +42,8 @@ pub struct Clip {
     player: Player,
     /// Where the knob is held, until it is let go.
     held: Option<f64>,
+    /// How loud it was last, before it was silent.
+    loud: f32,
     /// What was drawn last: the time in tenths, and whether it could be played.
     drawn: (u64, PlayerState),
     /// How wide the rail for the time is, which only shows once it is laid out.
@@ -62,7 +64,7 @@ impl Clip {
         player.preload();
         let (path, waker) = (path.to_owned(), waker.cloned());
         let drawn = (0, PlayerState::Loading);
-        Self { whose, player, held: None, drawn, wide: 0.0, full: false, path, waker }
+        Self { whose, player, held: None, loud: 1.0, drawn, wide: 0.0, full: false, path, waker }
     }
 
     pub fn plays(&self) -> bool {
@@ -441,8 +443,13 @@ fn volume(clip: &Clip, look: &Look, inks: &Inks, wide: f32) -> Option<El> {
     } else {
         (&icons::VOLUME_2, look.texts.clip_mute)
     };
-    let mute = press("mute", glyph, said, look, inks)
-        .on_press(on(clip, move |clip: &mut Clip| clip.player.set_muted(!muted)));
+    let mute = press("mute", glyph, said, look, inks).on_press(on(clip, move |clip: &mut Clip| {
+        clip.player.set_muted(!muted);
+        // Pulled down to nothing, it would stay silent.
+        if muted && clip.player.volume() == 0.0 {
+            clip.player.set_volume(clip.loud);
+        }
+    }));
     let loud = if muted { 0.0 } else { clip.player.volume() };
     let whose = clip.whose.clone();
     let slider = (wide >= ROOMY).then(|| {
@@ -455,6 +462,9 @@ fn volume(clip: &Clip, look: &Look, inks: &Inks, wide: f32) -> Option<El> {
             .content(face(loud, VOLUME, inks, look))
             .on_change(move |app: &mut App, loud, _| {
                 if let Some(clip) = app.previews.clip(&whose) {
+                    if loud > 0.0 {
+                        clip.loud = loud;
+                    }
                     clip.player.set_volume(loud);
                     clip.player.set_muted(loud == 0.0);
                 }

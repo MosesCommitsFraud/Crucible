@@ -101,8 +101,11 @@ impl App {
             tx.copy(words);
         }
         if let Some(name) = lost {
-            let said = self.texts(self.language.as_deref()).browser_not_saved.replace("{name}", &name);
-            self.problem = Some(own(&said));
+            self.not_saved(&name);
+        }
+        let next = lock(&self.browser.live).keep_next();
+        if let Some(id) = next {
+            self.browser.send(&BrowserInput::Keep { id });
         }
         let id = ask.as_ref().map(|it| it.id);
         if id != self.browser.answering.id {
@@ -125,6 +128,11 @@ impl App {
         if let Some(left) = agent.and_then(|it| CLEAR.checked_sub(it)) {
             tx.wake_after(left);
         }
+    }
+
+    pub(super) fn not_saved(&mut self, name: &str) {
+        let said = self.texts(self.language.as_deref()).browser_not_saved.replace("{name}", name);
+        self.problem = Some(own(&said));
     }
 
     fn answer_page(&mut self, answer: BrowserAnswer) {
@@ -180,9 +188,11 @@ impl App {
                     let mut live = lock(&app.browser.live);
                     live.downloaded.retain(|it| it.id != given.id);
                     live.taken.retain(|it| it.file.id != given.id);
-                    live.saving = Some(saving);
+                    let now = live.keep(&given.id, saving);
                     drop(live);
-                    app.browser.send(&BrowserInput::Keep { id: given.id.clone() });
+                    if let Some(id) = now {
+                        app.browser.send(&BrowserInput::Keep { id });
+                    }
                 }
                 Err(error) => app.problem = Some(own(&error)),
             }

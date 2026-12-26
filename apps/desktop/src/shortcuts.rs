@@ -634,10 +634,14 @@ impl App {
 
     /// Of the pull request or issue in front of the user.
     fn number_at_hand(&self) -> Option<u64> {
-        if self.board == Some(Board::Pulls) {
-            return self.pulls.viewing.map(|it| it.1);
+        match self.board {
+            _ if self.page.is_some() => None,
+            Some(Board::Pulls) => self.pulls.viewing.map(|it| it.1),
+            Some(Board::Issues) => self.issues.viewing.map(|it| it.1),
+            // The thread lies behind it.
+            Some(_) => None,
+            None => self.shown_pull().map(|it| it.number),
         }
-        self.shown_pull().map(|it| it.number)
     }
 
     /// The parts of the window that are there now, in the order the keyboard goes through them.

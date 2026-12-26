@@ -72,9 +72,10 @@ pub struct Menus {
 
 /// What an amount consists of, such as `$20k` or `$5-10/month`.
 fn amount(word: &str) -> bool {
-    let number = word.trim_start_matches('.');
+    // What it is for each of may be any word.
+    let number = word.split('/').next().unwrap_or(word).trim_start_matches('.');
     number.starts_with(|it: char| it.is_ascii_digit())
-        && number.trim_start_matches(|it: char| it.is_ascii_digit() || ",._-+/%".contains(it)).len() < 3
+        && number.trim_start_matches(|it: char| it.is_ascii_digit() || ",._-+%".contains(it)).len() < 3
 }
 
 /// Whether the word names a line already, as in `table.rs:12`.
@@ -383,9 +384,20 @@ mod tests {
         assert_eq!(asked("with $no|"), Some((Sign::Skill, 5, "no".into())));
         assert_eq!(asked("see (#12|)"), Some((Sign::Pull, 5, "12".into())));
         // Paths, amounts, lines, addresses and headings are none.
-        for written in
-            ["/usr/a|", "/us|r/a", "$20|", "$5-10|", "$20/m|", "@a.rs:12|", "me@home|", "##|", "x#1|", "|/"]
-        {
+        for written in [
+            "/usr/a|",
+            "/us|r/a",
+            "$20|",
+            "$5-10|",
+            "$20/m|",
+            "$20k/mon|",
+            "$5-10/month|",
+            "@a.rs:12|",
+            "me@home|",
+            "##|",
+            "x#1|",
+            "|/",
+        ] {
             assert_eq!(asked(written), None, "{written}");
         }
     }

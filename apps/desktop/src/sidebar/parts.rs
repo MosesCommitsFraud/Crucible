@@ -272,10 +272,9 @@ pub fn pulls(facts: &Facts, most: usize, look: &Look) -> Option<El> {
         let badge = badge.cursor(Cursor::Pointer).role("button");
         match it.linked {
             None => badge.on_press(move |app: &mut App, tx: &mut Tx| app.open_pull_of(thread, tx)),
-            Some(key) => badge.on_press(move |app: &mut App| {
-                app.open(thread);
-                app.show_beside(Tab::Pull(key.project, key.number));
-            }),
+            Some(key) => {
+                badge.on_press(move |app: &mut App, tx: &mut Tx| app.open_linked_of(thread, key, tx))
+            }
         }
     });
     let more = (more > 0).then(|| {

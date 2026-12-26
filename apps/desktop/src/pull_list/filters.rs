@@ -582,17 +582,19 @@ fn labels(app: &App, traits: &PullTraits, look: &Look) -> MenuItem {
         let item = MenuItem::new(label.name.clone()).key(format!("label-{}", label.name)).lead(sign);
         let item = if count > 0 { item.shortcut(count.to_string()) } else { item };
         let item = if on { item.a11y_description(texts.marked) } else { item };
-        let mut next = chosen.clone();
+        // Those that were written as a choice between them stay one.
+        let mut next = traits.labels.clone();
         if on {
-            next.retain(|it| !it.eq_ignore_ascii_case(&label.name));
+            next.iter_mut().for_each(|it| it.retain(|it| !it.eq_ignore_ascii_case(&label.name)));
+            next.retain(|it| !it.is_empty());
         } else {
-            next.push(label.name);
+            next.push(vec![label.name]);
         }
         MenuEntry::item(item.close_on_select(false).on_select(move |app: &mut App| {
             let next = next.clone();
             app.want_pulls(|page| {
                 page.words = query::without(&page.words, |it| !it.labels.is_empty());
-                page.traits.labels = next.into_iter().take(LABELS).map(|it| vec![it]).collect();
+                page.traits.labels = next.into_iter().take(LABELS).collect();
             });
         }))
     }));

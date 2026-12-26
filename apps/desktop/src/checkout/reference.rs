@@ -21,7 +21,7 @@ const COMMANDS: [&[&str]; 5] = [
 ];
 
 /// What stands between the repository and the number, on each kind of server.
-const BETWEEN: [&str; 3] = ["/-/merge_requests/", "/pullrequest/", "/pull/"];
+pub const BETWEEN: [&str; 3] = ["/-/merge_requests/", "/pullrequest/", "/pull/"];
 
 impl Reference {
     pub fn read(typed: &str) -> Option<Self> {

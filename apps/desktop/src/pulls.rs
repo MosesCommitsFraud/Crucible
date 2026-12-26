@@ -44,6 +44,8 @@ pub struct Pulls {
     pub files: Review,
     files_asked: bool,
     pub files_failed: Option<Failure>,
+    /// The same of the one commit that is shown.
+    pub commit_failed: Option<Failure>,
     /// The newest commit when the changes were asked for. A review and a merge are of this one.
     pub seen: Option<String>,
     /// What one of its commits changes, in place of all of it.
@@ -152,6 +154,11 @@ pub enum Start {
 }
 
 impl Pulls {
+    /// Why the changes that are shown are missing.
+    pub fn failed(&self) -> Option<&Failure> {
+        if self.commit.is_some() { self.commit_failed.as_ref() } else { self.files_failed.as_ref() }
+    }
+
     /// What is known of it, once it is.
     pub fn known(&self) -> Option<&PullDetail> {
         self.detail.as_ref()?.as_ref().ok()
@@ -349,10 +356,12 @@ impl App {
 
     /// The same for what could not be read.
     pub fn read_pull_files_again(&mut self) {
-        self.pulls.files_failed = None;
         match self.pulls.commit.take() {
             Some(commit) => self.show_pull_commit(Some(commit)),
-            None => self.look_at_pull_files(),
+            None => {
+                self.pulls.files_failed = None;
+                self.look_at_pull_files();
+            }
         }
     }
 
@@ -368,7 +377,7 @@ impl App {
             return;
         }
         self.pulls.commit.clone_from(&commit);
-        self.pulls.files_failed = None;
+        self.pulls.commit_failed = None;
         self.pulls.commit_files = self.unfolded_review();
         self.pulls.commit_files.hide_space(self.pulls.files.ignores_space());
         if let (Some(commit), Some((project, number)), Some(link)) = (commit, self.pulls.viewing, &self.link)
@@ -388,16 +397,19 @@ impl App {
         if !self.is_in_sight(project, number) || other {
             return;
         }
+        let pulls = &mut self.pulls;
+        let (files, failed) = match commit {
+            Some(_) => (&mut pulls.commit_files, &mut pulls.commit_failed),
+            None => (&mut pulls.files, &mut pulls.files_failed),
+        };
         match found {
             Ok(changes) => {
-                let files =
-                    if commit.is_some() { &mut self.pulls.commit_files } else { &mut self.pulls.files };
                 files.show(Some(changes));
-                self.pulls.files_failed = None;
+                *failed = None;
                 self.cut_guide();
                 self.place_ticks();
             }
-            Err(failure) => self.pulls.files_failed = Some(failure),
+            Err(failure) => *failed = Some(failure),
         }
     }
 

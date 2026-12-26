@@ -50,7 +50,7 @@ const COMMIT: Access<App> = Access {
 
 pub fn code(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let access = if app.pulls.commit.is_some() { COMMIT } else { FILES };
-    let body = match &app.pulls.files_failed {
+    let body = match app.pulls.failed() {
         Some(failure) => {
             let t = &look.theme.t;
             let retry = Button::new(look.texts.retry).kind(Kind::Ghost).size(Size::Xs);

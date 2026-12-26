@@ -198,3 +198,26 @@ fn what_is_written_while_something_is_sent_stays() {
     assert_eq!(pulls.files.comments(), [new]);
     assert_eq!((pulls.summary.text.as_str(), pulls.comment.text.as_str()), ("Almost. But", "Thanks, and"));
 }
+
+#[test]
+fn changes_that_could_not_be_read_do_not_hide_those_of_a_commit() {
+    const COMMIT: &str = "1b0c665";
+    let mut window = shown("harbor-pull-code");
+    let (project, number) = viewed(&window);
+    window.rt.update(|app, _| {
+        let refused = || Err(Reason::NoForgeLogin.into());
+        app.pull_diff_known(project, number, None, refused());
+        assert!(app.pulls.failed().is_some());
+        app.show_pull_commit(Some(COMMIT.into()));
+        assert!(app.pulls.failed().is_none());
+        // Back to all of them, that they are missing is still said.
+        app.show_pull_commit(None);
+        assert!(app.pulls.failed().is_some());
+        app.show_pull_commit(Some(COMMIT.into()));
+        app.pull_diff_known(project, number, None, refused());
+        assert!(app.pulls.failed().is_none());
+        app.pull_diff_known(project, number, Some(COMMIT), refused());
+        app.pull_diff_known(project, number, None, Ok(Changes::default()));
+        assert!(app.pulls.failed().is_some(), "the commit is still missing");
+    });
+}

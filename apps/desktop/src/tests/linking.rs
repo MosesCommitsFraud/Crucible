@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::link::{IssuesFound, PullsFound};
+use crate::way::Board;
 use crucible_proto::{LinkKey, LinkedItem};
 
 fn shown(name: &'static str) -> Window {
@@ -276,4 +277,30 @@ fn a_pull_request_is_only_that_of_the_thread_that_opened_it() {
         app.state.threads.get_mut(&other).unwrap().workdir = "/srv/own".into();
         assert_eq!(of(app, other), Some(7));
     });
+}
+
+#[test]
+fn the_number_that_is_copied_is_the_one_in_front_of_the_user() {
+    let works = |window: &Window| Shortcut::CopyNumber.works(&window.rt.state);
+    let mut window = Window::new(|app| *app = scene("harbor-links"));
+    window.settle();
+    window.rt.update(|app, _| {
+        let pull = Pull { number: 41, ..Pull::default() };
+        app.pull = app.open.map(|it| (it, pull));
+    });
+    assert!(works(&window));
+    window.rt.update(|app, _| app.page = Some(Page::Threads));
+    assert!(!works(&window), "the settings cover the thread");
+    window.rt.update(|app, _| {
+        app.page = None;
+        app.board = Some(Board::Issues);
+        app.issues.viewing = app.project().map(|it| (it, 7));
+    });
+    assert!(works(&window));
+    let clipboard = rune::clipboard::memory();
+    window.rt.use_clipboard(&clipboard);
+    window.rt.update(|app, tx| {
+        Shortcut::CopyNumber.run(app, tx);
+    });
+    assert_eq!(clipboard.text().unwrap().as_str(), "#7");
 }

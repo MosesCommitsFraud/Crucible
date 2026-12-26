@@ -17,6 +17,8 @@ As of 20 December 2026. Reason: A thread mostly works on a branch, and that bran
 - Bitbucket, Forgejo and Gitea and the issues from Linear and Jira existed until December 2026. The user does not need them, so they are gone again. The daemon skips entries for them in `services.json`.
 - `gh` must never wait for input. It runs without input, without prompts (`GH_PROMPT_DISABLED`) and on Windows without a window of its own. After 20 seconds it counts as silent.
 - If `gh` is missing, is not signed in, or the branch has no pull request, the answer is the same: There is none to show. Whether `gh` is installed is shown in the settings under source control.
+- While agents build something, a program takes several times as long to start. On Windows, whatever asks a server therefore starts with a higher priority.
+- The window shows at once what it heard last of a pull request and asks again meanwhile. If nobody can be asked, that stays.
 - The query goes to a server. The window therefore asks only for the open thread: when it is opened, after a push and then once a minute.
 
 ## What the window shows
@@ -31,7 +33,9 @@ As of 20 December 2026. Reason: A thread mostly works on a branch, and that bran
 **Derived:**
 
 - It is on the page of the project next to threads and actions: open or finished ones, newest first, at most 50. A button in the sidebar and the command palette lead there.
-- It asks when the list is visible, and at the press of a button. Nothing asks in the background.
+- It asks when the list is visible, and at the press of a button. Nothing asks in the background, except once for a project of which nothing is known yet.
+- One question to GitHub brings the whole list. Checks are only counted there, as each pull request may have dozens.
+- The window writes the last answers, and the pages seen last, to `heard.json` in its data folder. The next window shows them at once and asks again.
 - Description, checks and comments only come when one is expanded.
 - Here Crucible says why it cannot show anything: no `gh`, no sign-in, no server at GitHub.
 - What stands there may have been written by strangers. Only web pages open from the text, and only on a click.

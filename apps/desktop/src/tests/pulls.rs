@@ -1,5 +1,7 @@
 //! The page with the pull requests of all projects.
 
+use crucible_proto::{LinkKey, PullDetail};
+
 use super::*;
 use crate::link::{PullsAsked, PullsFound};
 use crate::pull_list::{PullList, State};
@@ -514,4 +516,29 @@ fn a_line_says_more_the_more_room_there_is() {
     };
     assert_eq!(shown(1280.0), [true; 4]);
     assert_eq!(shown(640.0), [false, false, false, true]);
+}
+
+#[test]
+fn the_next_window_shows_the_pull_requests_and_issues_of_the_last_one_at_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut window = Window::sized((1280.0, 820.0), |app| {
+        *app = scene("harbor-pulls-page");
+        app.remember(folder.path()).unwrap();
+    });
+    window.settle();
+    let id = project(&window, "harbor-api");
+    let of = LinkKey { project: id, issue: false, number: 7 };
+    window.rt.update(|app, _| {
+        app.keep_pull_ahead(of, PullDetail { body: "Why".into(), ..PullDetail::default() }, 1);
+        app.write_heard();
+    });
+    let mut later = App::new();
+    later.remember(folder.path()).unwrap();
+    let before = window.rt.state.pull_list.waiting(id).unwrap();
+    assert!(!before.is_empty());
+    assert_eq!(later.pull_list.waiting(id), Some(before));
+    assert_eq!(later.ahead.pull(of).map(|it| it.body.as_str()), Some("Why"));
+    // It is old, so it is asked for again.
+    let at = later.pull_ahead(of).map(|it| it.0);
+    assert!(!later.is_ahead(of, at));
 }

@@ -14,6 +14,7 @@ use rune_kit::MenuState;
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
+use crate::heard::{ANSWERS, LINES};
 use crate::issue_list::keeper;
 use crate::link::{PullsAsked, PullsFound};
 use crate::others::Thing;
@@ -211,6 +212,35 @@ struct Shown<'a> {
 }
 
 impl PullList {
+    /// What the next window goes on with: the last answers of each project, but none to what was searched for.
+    pub fn kept(&self) -> Vec<(ProjectId, PullQuery, Vec<Pull>, bool)> {
+        let of = |(project, answers): (&ProjectId, &Vec<Answer>)| {
+            let whole = answers.iter().rev().filter(|it| it.query.words.is_empty());
+            let known = whole.filter_map(|it| Some((*project, it.query.clone(), it.found.as_ref()?)));
+            let cut = |(project, query, found): (_, _, &PullsFound)| {
+                let some: Vec<_> = found.pulls.iter().take(LINES).cloned().collect();
+                let more = found.more || found.pulls.len() > LINES;
+                (project, query, some, more)
+            };
+            known.take(ANSWERS).map(cut).collect::<Vec<_>>()
+        };
+        self.answers.iter().flat_map(of).collect()
+    }
+
+    pub fn recall(&mut self, kept: Vec<(ProjectId, PullQuery, Vec<Pull>, bool)>) {
+        // The newest stands last.
+        for (project, query, pulls, more) in kept.into_iter().rev() {
+            let found = Some(PullsFound { pulls, more });
+            let answer = Answer { query, most: 0, found, failed: None, asking: false, wants: 0 };
+            self.answers.entry(project).or_default().push(answer);
+        }
+    }
+
+    /// Whether anything was asked about the project, whatever came of it.
+    pub fn knows(&self, project: ProjectId) -> bool {
+        self.answers.contains_key(&project)
+    }
+
     fn answer(&self, project: ProjectId, query: &PullQuery) -> Option<&Answer> {
         self.answers.get(&project)?.iter().find(|it| it.query == *query)
     }
@@ -319,7 +349,7 @@ impl App {
         (self.pull_list.asked, self.pull_list.due) = ((self.clock)(), None);
     }
 
-    fn ask_for_pulls(&mut self, project: ProjectId, query: &PullQuery, most: u16) {
+    pub fn ask_for_pulls(&mut self, project: ProjectId, query: &PullQuery, most: u16) {
         let answers = self.pull_list.answers.entry(project).or_default();
         let at = answers.iter().position(|it| it.query == *query).unwrap_or_else(|| {
             let query = query.clone();
@@ -358,8 +388,12 @@ impl App {
         (answer.asking, answer.most) = (false, asked.most);
         let wants = std::mem::take(&mut answer.wants);
         let more = wants > asked.most && found.is_ok();
+        let mut new = false;
         match found {
-            Ok(found) => (answer.found, answer.failed) = (Some(found), None),
+            Ok(found) => {
+                (answer.found, answer.failed) = (Some(found), None);
+                new = true;
+            }
             Err(failure) => answer.failed = Some(failure),
         }
         answers.push(answer);
@@ -367,6 +401,9 @@ impl App {
             && let Some(at) = answers.iter().position(|it| !it.asking && it.query != PullQuery::open())
         {
             answers.remove(at);
+        }
+        if new {
+            self.heard_something();
         }
         if more {
             self.ask_for_pulls(project, &asked.query, wants);

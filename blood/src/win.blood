@@ -851,7 +851,13 @@ pub struct Process {
 priv const ERRORS: u64 = 4096
 
 /// Starts `line`, which is quoted as Windows wants it, in `folder` with this environment alone.
-pub fn Process.start(mut port: Port, line: str, folder: str, environment: Vec<str>) -> Process needs { Sys } fails { Refused } {
+pub fn Process.start(mut port: Port, line: str, folder: str, environment: Vec<str>) -> Process needs { Sys } fails { Refused } { begin(mut port, line, folder, environment, 0)? }
+
+/// Goes before what agents build at the same time. For a program that somebody waits for and that does little but wait
+/// for a server: it would take several times as long to start.
+priv const SOON: u32 = 0x8000
+
+priv fn begin(mut port: Port, line: str, folder: str, environment: Vec<str>, class: u32) -> Process needs { Sys } fails { Refused } {
     let input = pair(mut port, .In, PIECE)?
     defer { let _ = Sys.close_handle(input.theirs) }
     errdefer input.pipe.close()
@@ -893,7 +899,7 @@ pub fn Process.start(mut port: Port, line: str, folder: str, environment: Vec<st
     defer let_go(startup)
     let started = Started { process: 0, thread: 0, pid: 0, thread_id: 0 }
     // No window, and an environment in UTF-16.
-    if Sys.create_process(.None, raw(line), .None, .None, 1, 0x0808_0400, raw(environment), raw(folder), raw(startup), mut started) == 0 {
+    if Sys.create_process(.None, raw(line), .None, .None, 1, 0x0808_0400 | class, raw(environment), raw(folder), raw(startup), mut started) == 0 {
         fail refused("CreateProcessW")
     }
     let _ = Sys.close_handle(started.thread)
@@ -1109,8 +1115,8 @@ pub struct Limits {
 /// So much is kept of what a program complains about.
 priv const COMPLAINTS: u64 = 1_048_576
 
-/// What a program is started with. `input` is all that it can read.
-pub struct Order { pub line: str, pub folder: str, pub environment: Vec<str>, pub input: std.bytes.Bytes = std.bytes.Bytes.new() }
+/// What a program is started with. `input` is all that it can read, and with `soon` it goes before others.
+pub struct Order { pub line: str, pub folder: str, pub environment: Vec<str>, pub input: std.bytes.Bytes = std.bytes.Bytes.new(), pub soon: bool = false }
 
 priv struct Running { of: u64, process: Process, ran: Ran, sent: u64, ended: bool }
 
@@ -1141,7 +1147,7 @@ priv fn attend(orders: Vec<Order>, limits: Limits, pace: u64, together: bool, he
         let due = std.sys.Clock.now() + limits.milliseconds * 1_000_000
         for of in 0..orders.len() {
             let it = orders[of]
-            let process = Process.start(mut port, it.line, it.folder, it.environment) catch {
+            let process = begin(mut port, it.line, it.folder, it.environment, if it.soon { SOON } else { 0 }) catch {
                 Refused { what, code } => {
                     if !together { continue }
                     fail Refused { what, code }

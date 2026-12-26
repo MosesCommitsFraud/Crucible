@@ -22,6 +22,17 @@ impl App {
         }
     }
 
+    /// Shows the pull request of a thread that was just opened as it was last seen, until the forge has answered.
+    pub fn recall_pull(&mut self, thread: ThreadId) {
+        if self.is_beyond() {
+            return;
+        }
+        if let Some(pull) = self.list.pulls.get(&thread) {
+            (self.pull, self.no_pull) = (Some((thread, pull.clone())), None);
+            self.look_into_pull();
+        }
+    }
+
     pub fn pulled(&mut self, thread: ThreadId, pull: Option<Pull>, missing: bool) {
         match &pull {
             // The list shows what came of the thread's own branch.
@@ -31,7 +42,9 @@ impl App {
             None if missing => _ = self.list.pulls.remove(&thread),
             None => {}
         }
-        if self.open == Some(thread) {
+        // Where nobody could be asked, what was seen last still says more than nothing.
+        let unheard = pull.is_none() && !missing && self.pull.as_ref().is_some_and(|it| it.0 == thread);
+        if self.open == Some(thread) && !unheard {
             self.pull = pull.map(|it| (thread, it));
             self.no_pull = missing.then_some(thread);
             self.offer_beside();

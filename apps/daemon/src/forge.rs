@@ -850,7 +850,7 @@ async fn gh(folder: &Path, arguments: &[&str], input: &str) -> Result<Output> {
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
-    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    command.creation_flags(crucible_forge::AT_ONCE);
     let mut child = command.spawn().context("gh")?;
     let mut writer = child.stdin.take().context("gh takes no input")?;
     let answer = async {

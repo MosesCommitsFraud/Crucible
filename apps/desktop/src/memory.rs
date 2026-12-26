@@ -318,7 +318,7 @@ pub fn place(folder: &Path) -> Option<Place> {
 }
 
 /// Replaces the file as a whole, so that a crash leaves the old or the new one.
-fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }

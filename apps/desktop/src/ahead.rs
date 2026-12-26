@@ -44,7 +44,34 @@ fn read(line: &str) -> Option<LinkKey> {
     Some(LinkKey { project: project.parse().ok()?, issue, number: number.parse().ok()? })
 }
 
+/// The longest that the next window gets to know, in bytes. Longer ones are rare, and asked for again.
+const LONGEST: usize = 256 * 1024;
+
+fn is_short(it: &impl serde::Serialize) -> bool {
+    serde_json::to_vec(it).is_ok_and(|it| it.len() <= LONGEST)
+}
+
+/// Details with what they are of.
+type Known<T> = Vec<(LinkKey, T)>;
+
 impl Ahead {
+    pub fn pull(&self, of: LinkKey) -> Option<&PullDetail> {
+        self.pulls.iter().find(|it| it.0 == of).map(|it| &it.2)
+    }
+
+    /// What the next window goes on with.
+    pub fn kept(&self) -> (Known<PullDetail>, Known<IssueDetail>) {
+        let pulls = self.pulls.iter().filter(|it| is_short(&it.2)).map(|it| (it.0, it.2.clone()));
+        let issues = self.issues.iter().filter(|it| is_short(&it.2)).map(|it| (it.0, it.2.clone()));
+        (pulls.collect(), issues.collect())
+    }
+
+    /// It is old by now, so each is asked for again once it is opened.
+    pub fn recall(&mut self, pulls: Known<PullDetail>, issues: Known<IssueDetail>) {
+        self.pulls = pulls.into_iter().take(KEPT).map(|(of, it)| (of, 0, it)).collect();
+        self.issues = issues.into_iter().take(KEPT).map(|(of, it)| (of, 0, it)).collect();
+    }
+
     /// What the last answer about one said of the thing itself.
     pub fn item(&self, of: LinkKey) -> Option<LinkedItem> {
         if of.issue {
@@ -116,6 +143,7 @@ impl App {
 
     /// `at` is when the forge said so.
     pub fn keep_pull_ahead(&mut self, of: LinkKey, detail: PullDetail, at: Time) {
+        self.heard_something();
         let kept = &mut self.ahead.pulls;
         kept.retain(|it| it.0 != of);
         kept.insert(0, (of, at, detail));
@@ -129,6 +157,7 @@ impl App {
     }
 
     pub fn keep_issue_ahead(&mut self, of: LinkKey, detail: IssueDetail, at: Time) {
+        self.heard_something();
         let kept = &mut self.ahead.issues;
         kept.retain(|it| it.0 != of);
         kept.insert(0, (of, at, detail));

@@ -29,6 +29,8 @@ pub use keys::{any_token, know, token};
 pub use making::{Made, hosts, make};
 pub use read::log;
 pub use remote::{Remote, Way, without_login};
+#[cfg(windows)]
+pub use run::AT_ONCE;
 pub use run::Trouble;
 
 /// The server a project is on.

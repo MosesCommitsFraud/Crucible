@@ -11,13 +11,17 @@ impl Engine {
     pub async fn compared(&self, thread: ThreadId, against: Option<&str>) -> Answered {
         let place = self.place(thread, None).await?;
         let folder = &place.folder;
-        if !folder.exists() || crucible_git::repository(folder).await.map_err(refused)?.is_none() {
+        if !folder.exists() || !crucible_git::has_commit(folder).await.map_err(refused)? {
             return Ok(Reply::Compared { compared: None });
         }
         let base = place.base(against).await.map_err(refused)?;
-        let beyond = crucible_git::beyond_base(folder, &base, MOST).await.map_err(refused)?;
         let of = format!("{PREFIX}{thread}/");
-        let kept = crucible_git::checkpoints(folder, &of).await.map_err(refused)?;
+        let (beyond, kept, head) = tokio::try_join!(
+            crucible_git::beyond_base(folder, &base, MOST),
+            crucible_git::checkpoints(folder, &of),
+            crucible_git::branch(folder),
+        )
+        .map_err(refused)?;
         // One that still runs has no end yet.
         let ended = kept.iter().filter_map(|it| it.name.strip_prefix(&of)?.strip_suffix("/end"));
         let commits = beyond.commits.into_iter().map(|it| Logged {
@@ -29,7 +33,7 @@ impl Engine {
             parents: it.parents,
         });
         let compared = Compared {
-            head: crucible_git::branch(folder).await.map_err(refused)?,
+            head,
             base: base.name,
             commits: commits.collect(),
             more: beyond.more,

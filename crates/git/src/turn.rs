@@ -26,7 +26,7 @@ pub async fn changes_of_turn(
         {
             return Ok(Changes::default());
         }
-        let scratch = Scratch::new(&part.folder).await?.without_a_trace().await?.below(&part.prefix);
+        let scratch = Scratch::new(&part.folder).await?.without_a_trace()?.below(&part.prefix);
         in_one(&scratch, from, to, limit, ignore_space).await
     })
     .await

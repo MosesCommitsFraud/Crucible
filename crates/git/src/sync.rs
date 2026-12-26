@@ -23,18 +23,19 @@ pub struct Tracking {
 
 /// `None` without a branch, or before the first commit.
 pub async fn tracking(folder: &Path) -> Result<Option<Tracking>> {
-    let head = run(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]).await?;
-    if !head.status.success()
-        || !run(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]).await?.status.success()
-    {
+    let (head, begun, upstream, counted) = tokio::try_join!(
+        run(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
+        run(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]),
+        run(folder, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]),
+        run(folder, ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]),
+    )?;
+    if !head.status.success() || !begun.status.success() {
         return Ok(None);
     }
     let branch = text(&head.stdout);
-    let upstream = run(folder, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]).await?;
     let Some(upstream) = upstream.status.success().then(|| text(&upstream.stdout)) else {
         return Ok(Some(Tracking { branch, ..Tracking::default() }));
     };
-    let counted = run(folder, ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]).await?;
     let said = text(&counted.stdout);
     done(counted)?;
     let mut counts = said.split_whitespace().map(|it| it.parse().unwrap_or(0));

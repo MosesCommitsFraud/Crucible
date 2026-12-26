@@ -86,7 +86,7 @@ async fn bundle(folder: &Path, base: &str) -> Result<Vec<u8>> {
 }
 
 async fn changed(folder: &Path, base: Option<&str>) -> Result<Vec<String>> {
-    let scratch = crate::Scratch::new(folder).await?.without_a_trace().await?;
+    let scratch = crate::Scratch::new(folder).await?.without_a_trace()?;
     scratch.add().await?;
     // Against the empty tree when everything is new.
     let empty = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";

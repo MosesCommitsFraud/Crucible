@@ -37,10 +37,9 @@ pub enum Forge {
     Azure(Azure),
 }
 
-/// Whether the branches of the folder are pushed to GitHub.
-pub async fn on_github(folder: &Path) -> bool {
-    let address = crucible_git::origin(folder).await.ok().flatten();
-    address.and_then(|it| Remote::read(&it)).is_some_and(|it| known::is_github(it.name()))
+/// Whether a server with this address is GitHub.
+pub fn is_github(address: &str) -> bool {
+    Remote::read(address).is_some_and(|it| known::is_github(it.name()))
 }
 
 /// Passes a call on to the server in question.

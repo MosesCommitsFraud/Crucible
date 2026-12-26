@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{Placement, Popover, Switch, TextInput};
 
 use super::{Ref, SEARCH};
@@ -48,7 +48,7 @@ pub fn bar(app: &App, look: &Look, shared: bool, layer: &mut Vec<El>) -> Option<
         .on_press(App::toggle_against);
     let mut popover = Popover::new("against")
         .trigger(trigger)
-        .label(texts.search_refs.trim_end_matches('.'))
+        .label(texts.search_refs.trim_end_matches(['.', '…', ' ']))
         .open(app.against.choosing.is_some())
         .placement(Placement::BottomStart)
         .boundary(crate::view::BELOW_BAR)
@@ -85,14 +85,13 @@ pub(crate) fn head_and_arrow(head: &str, ink: Color) -> El {
 fn list(app: &App, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let Some(shown) = &app.against.choosing else { return el() };
-    let label = texts.search_refs.trim_end_matches('.');
+    let label = texts.search_refs.trim_end_matches(['.', '…', ' ']);
     let field = TextInput::new(&shown.search)
         .label(label)
         .placeholder(texts.search_refs)
         .on_edit(|app: &mut App| &mut app.against.choosing.get_or_insert_default().search)
         .on_key_preview(App::against_key);
-    let small = TextStyle::new(10.0, 500.0).lh(14.0);
-    let name = |words: &str| text(words.to_uppercase()).font(small).color(t.muted_foreground);
+    let name = |words: &str| text(words.to_owned()).font(font::TINY).color(t.muted_foreground);
     let head = row()
         .key("columns")
         .w_full()

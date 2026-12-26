@@ -46,7 +46,7 @@ fn named(state: State, texts: &Texts) -> &'static str {
     }
 }
 
-fn dot(color: Color) -> El {
+pub fn dot(color: Color) -> El {
     el().key("dot").size(6.0, 6.0).radius(3.0).fill(color)
 }
 
@@ -55,7 +55,7 @@ fn ring(look: &Look) -> El {
     el().key("dot").size(6.0, 6.0).radius(3.0).border(1.0, muted.alpha(muted.a * 0.5))
 }
 
-fn status(mark: El, said: &str, bad: bool, look: &Look) -> El {
+pub fn status(mark: El, said: &str, bad: bool, look: &Look) -> El {
     let t = &look.theme.t;
     let ink = if bad { t.destructive_foreground } else { t.muted_foreground };
     let said = text(said.to_owned()).key("said").font(font::SMALL).color(ink);
@@ -142,7 +142,7 @@ impl This<'_> {
         let state = self.app.hosts.menus.get(&of).cloned().unwrap_or_default();
         let name = vm.map_or(&self.now.machine.name, |it| &it.name);
         let label = look.texts.more_for.replacen("{}", name, 1);
-        let face = Button::sign(&icons::ELLIPSIS_VERTICAL, &label)
+        let face = Button::sign(&icons::ELLIPSIS, &label)
             .kind(Kind::GhostMuted)
             .size(Size::Xs)
             .enabled(enabled)

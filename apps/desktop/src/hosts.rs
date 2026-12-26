@@ -18,7 +18,7 @@ mod aside;
 mod copies;
 mod draft;
 mod editor;
-mod overview;
+pub mod overview;
 mod page;
 mod templates;
 mod used;

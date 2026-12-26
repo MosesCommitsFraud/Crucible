@@ -181,7 +181,7 @@ fn nothing(look: &Look) -> El {
 }
 
 fn search(app: &App, look: &Look) -> El {
-    let (t, texts, typed) = (&look.theme.t, look.texts, &app.archive.search);
+    let (texts, typed) = (look.texts, &app.archive.search);
     let clear = |app: &mut App, tx: &mut Tx| {
         app.archive.search = TextEdit::new("");
         app.archive.more = 0;
@@ -199,8 +199,7 @@ fn search(app: &App, look: &Look) -> El {
         })
         .build(&look.theme.kit)
         .key("archive-search");
-    let glass =
-        icon(&icons::SEARCH, size::ICON).color(t.foreground.alpha(t.foreground.a * 0.8)).a11y_hidden();
+    let glass = crucible_kit::glass(look);
     let well = well(look)
         .key("search")
         .w_full()

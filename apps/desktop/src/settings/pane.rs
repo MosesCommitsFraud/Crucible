@@ -313,11 +313,7 @@ fn list(
     let entry = |it: Page| {
         let on = beside.is_some() && it == page && !searching;
         let ink = if on { t.foreground } else { t.foreground.alpha(0.88) };
-        let name = text(it.name(texts))
-            .key("name")
-            .font(if on { font::UI_MEDIUM } else { font::UI })
-            .color(ink)
-            .truncate();
+        let name = text(it.name(texts)).key("name").font(font::UI).color(ink).truncate();
         // Beside its page nobody has to be told what is set there.
         let ends = beside.is_none().then(|| {
             let says = text(summary::of(app, it, texts)).key("says").font(font::LINE);

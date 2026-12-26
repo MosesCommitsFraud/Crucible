@@ -6,7 +6,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row, text};
 use rune_kit::{Menu, MenuItem, Placement, Popover, TextInput};
 
-use super::{button, quiet};
+use super::button;
 use crate::app::App;
 use crate::emblem::emblem;
 use crate::overview::{self, Only};
@@ -135,7 +135,7 @@ fn search(app: &App, open: bool, look: &Look, layer: &mut Vec<El>) -> El {
         .radius(size::SMALL_ROW_RADIUS)
         .fill(t.row_hover)
         .focus_within_ring(1.0, -1.0, look.theme.calm.ring)
-        .child(icon(&icons::SEARCH, 14.0).color(quiet(look)).a11y_hidden())
+        .child(crucible_kit::glass(look))
         .child(words.ml(-3.0).grow(1.0).min_w(0.0))
         .children((!app.list.searched.is_empty()).then(|| searches(app, look, layer)))
         .children(clear)
@@ -268,7 +268,7 @@ fn body(app: &App, scope: &Scope, look: &Look) -> El {
         .w_full()
         .h(26.0)
         .center_y()
-        .child(icon(&icons::SEARCH, size::ICON).color(t.muted_foreground.alpha(0.55)).a11y_hidden())
+        .child(crucible_kit::glass(look))
         .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(field));
     let line = el().key("line").w_full().h(1.0).fill(t.primary);
     let entries = app.scope_entries(scope);

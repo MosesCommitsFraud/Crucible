@@ -148,7 +148,7 @@ pub fn body(work: &'static Work, look: &Look) -> El {
 }
 
 fn search(app: &App, look: &Look) -> El {
-    let (t, texts, typed) = (&look.theme.t, look.texts, &app.licenses.search);
+    let (texts, typed) = (look.texts, &app.licenses.search);
     let clear = |app: &mut App, tx: &mut Tx| {
         app.licenses.search = TextEdit::new("");
         tx.focus("licenses-search", false);
@@ -165,8 +165,7 @@ fn search(app: &App, look: &Look) -> El {
         })
         .build(&look.theme.kit)
         .key("licenses-search");
-    let glass =
-        icon(&icons::SEARCH, size::ICON).color(t.foreground.alpha(t.foreground.a * 0.8)).a11y_hidden();
+    let glass = crucible_kit::glass(look);
     let well = well(look)
         .key("search")
         .w_full()

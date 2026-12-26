@@ -436,21 +436,30 @@ fn shown_release(app: &App, look: &Look) -> Option<El> {
 fn form(app: &App, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let form = &app.releases.form;
-    let framed = |key: &str, input: El| {
-        crucible_kit::well(look).key(key.to_owned()).w_full().px(8.0).child(input.grow(1.0))
+    let framed = |key: &str, label: &str, input: El| {
+        let well = crucible_kit::well(look).key(key.to_owned()).w_full().px(8.0).child(input.grow(1.0));
+        let label = text(label.to_owned()).font(font::SMALL_MEDIUM).color(theme.muted).a11y_hidden();
+        col().w_full().gap(4.0).child(label).child(well)
     };
-    let field = |edit: &TextEdit, label: &str| {
-        TextArea::new(edit).plain().label(label).placeholder(label).width(None)
+    let field = |edit: &TextEdit, label: &str, example: &str| {
+        TextArea::new(edit).plain().label(label).placeholder(example).width(None)
     };
-    let tag = field(&form.tag, texts.release_tag).auto_grow(1, 1).on_edit(App::release_tag).build(&theme.kit);
-    let name =
-        field(&form.name, texts.release_name).auto_grow(1, 2).on_edit(App::release_name).build(&theme.kit);
-    let target = field(&form.target, texts.release_target)
+    let tag = field(&form.tag, texts.release_tag, "v1.2.0")
+        .auto_grow(1, 1)
+        .on_edit(App::release_tag)
+        .build(&theme.kit);
+    let name = field(&form.name, texts.release_name, "")
+        .auto_grow(1, 2)
+        .on_edit(App::release_name)
+        .build(&theme.kit);
+    let target = field(&form.target, texts.release_target, texts.release_target_usual)
         .auto_grow(1, 1)
         .on_edit(App::release_target)
         .build(&theme.kit);
-    let body =
-        field(&form.body, texts.release_notes).auto_grow(6, 20).on_edit(App::release_body).build(&theme.kit);
+    let body = field(&form.body, texts.release_notes, "Markdown")
+        .auto_grow(6, 20)
+        .on_edit(App::release_body)
+        .build(&theme.kit);
     let switch = |key: &str, on: bool, label: &str, flip: fn(&mut Form)| {
         Switch::new(on)
             .key(key.to_owned())
@@ -473,6 +482,11 @@ fn form(app: &App, look: &Look) -> El {
     let tagged = !form.tag.text.trim().is_empty();
     let generate = button(look, texts.release_generate, false, tagged && !busy, App::generate_release_notes)
         .key("generate");
+    let (heading, done) = if form.was.is_some() {
+        (texts.release_edit, texts.save)
+    } else {
+        (texts.release_new, texts.release_create)
+    };
     let actions = row()
         .key("actions")
         .w_full()
@@ -481,18 +495,19 @@ fn form(app: &App, look: &Look) -> El {
         .child(generate)
         .child(spacer())
         .child(button(look, texts.cancel, false, true, App::close_release_form).key("cancel"))
-        .child(button(look, texts.save, true, tagged && !busy, App::save_release).key("save"));
-    let heading = if form.was.is_some() { texts.edit } else { texts.release_new };
+        .child(button(look, done, true, tagged && !busy, App::save_release).key("save"));
     col()
         .key("form")
         .w_full()
         .gap(10.0)
         .child(text(heading).key("heading").font(font::QUESTION).color(theme.text))
-        .child(framed("tag-frame", tag.key("tag")))
+        .child(framed("tag-frame", texts.release_tag, tag.key("tag")))
         // A tag that is already there keeps where it was made.
-        .children(form.was.is_none().then(|| framed("target-frame", target.key("target"))))
-        .child(framed("name-frame", name.key("name")))
-        .child(framed("notes-frame", body.key("notes")))
+        .children(
+            form.was.is_none().then(|| framed("target-frame", texts.release_target, target.key("target"))),
+        )
+        .child(framed("name-frame", texts.release_name, name.key("name")))
+        .child(framed("notes-frame", texts.release_notes, body.key("notes")))
         .child(switches)
         .child(actions)
         .on_escape(|app: &mut App, _| app.close_release_form())

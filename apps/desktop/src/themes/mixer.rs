@@ -247,7 +247,6 @@ fn field(mixing: &Mixing, as_hex: bool, words: &str, look: &Look) -> El {
         .border(1.0, if edit.focused { t.ring } else { t.input })
         .children(dot)
         .child(row().grow(1.0).min_w(0.0).child(input.w_full()));
-    let title =
-        text(title).font(TextStyle::new(10.0, 600.0).lh(14.0).tracking(1.0)).color(t.muted_foreground);
+    let title = text(title).font(font::TINY).color(t.muted_foreground);
     col().gap(4.0).child(row().px(4.0).child(title)).child(well)
 }

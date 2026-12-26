@@ -86,11 +86,10 @@ fn field(search: &Search, look: &Look) -> El {
         })
         .build(&theme.kit)
         .key(FIELD);
-    let ink = t.foreground.alpha(t.foreground.a * 0.8);
     let sign = if search.searching {
-        spinner(look, 16.0, ink)
+        spinner(look, size::ICON, t.muted_foreground)
     } else {
-        icon(&icons::SEARCH, 16.0).color(ink).a11y_hidden()
+        crucible_kit::glass(look)
     };
     well(look)
         .key("field")
@@ -279,8 +278,7 @@ pub fn question(search: &Search, look: &Look, layer: &mut Vec<El>) {
 /// Between the search and the files.
 pub fn or_a_file(look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let style = font::TINY.tracking(0.55);
     let line = || el().h(1.0).grow(1.0).fill(t.border);
-    let words = text(texts.or_import_a_file.to_uppercase()).font(style).color(t.muted_foreground);
+    let words = text(texts.or_import_a_file).font(font::TINY).color(t.muted_foreground);
     row().key("or").w_full().gap(12.0).center_y().child(line()).child(words).child(line()).a11y_hidden()
 }

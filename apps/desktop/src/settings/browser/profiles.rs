@@ -103,11 +103,11 @@ fn one(app: &App, profile: Cookies, name: &str, look: &Look, layer: &mut Vec<El>
         Cookies::Named(id) => row().key("name").grow(1.0).max_w(NAME).child(field(app, id, name, look)),
         _ => text(name.to_owned()).key("name").font(font::UI).color(t.foreground).truncate().shrink(),
     };
-    let mark = chosen.then(|| badge(look, Tone::Main, texts.browser_profile_usual, false).key("usual"));
+    let mark = chosen.then(|| badge(look, Tone::Secondary, texts.browser_profile_usual, false).key("usual"));
     let written = &app.browser_written.profiles;
     let state = written.menu.as_ref().filter(|it| it.0 == profile).map(|it| it.1.clone()).unwrap_or_default();
     let options = texts.browser_profile_options.replace("{name}", name);
-    let trigger = Button::sign(&icons::ELLIPSIS_VERTICAL, &options)
+    let trigger = Button::sign(&icons::ELLIPSIS, &options)
         .kind(Kind::GhostMuted)
         .size(Size::Xs)
         .build(look, |_: &mut App| {});

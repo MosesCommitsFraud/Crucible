@@ -130,7 +130,7 @@ pub(crate) fn way<S: 'static>(
             (false, true) => theme.t.muted_foreground.alpha(0.7),
         };
         past |= current;
-        let style = if current { font::SMALL_MEDIUM } else { font::SMALL };
+        let style = font::SMALL;
         let name = text(crumb.name.to_owned()).key("name").font(style).color(ink).truncate();
         // It is hit over more than its letters, without taking more room.
         let name = row()

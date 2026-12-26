@@ -20,8 +20,7 @@ fn discussions_stand_below_their_lines_and_settled_ones_wait_behind_faces() {
     window.settle();
     window.press(Key::Text("Moved.".into()));
     window.settle();
-    let answering = window.rt.state.pulls.answering.as_ref();
-    assert_eq!(answering.map(|it| (it.0.as_str(), it.1.text.as_str())), Some(("d1", "Moved.")));
+    assert_eq!(window.rt.state.pulls.answer("d1").unwrap().text, "Moved.");
     // Folded, only its head is left.
     window.click("/inline-d1/around/card/head/turn");
     window.settle();
@@ -159,14 +158,14 @@ fn a_comment_and_an_answer_that_were_not_sent_are_there_again() {
     let (project, number) = viewed(&window);
     window.rt.update(|app, _| {
         app.pulls.comment = TextEdit::new("A long one.");
-        app.pulls.answering = Some(("d1".into(), TextEdit::new("Moved.")));
+        app.pulls.answering = vec![("d1".into(), TextEdit::new("Moved."))];
         app.view_pull(project, number + 1);
-        assert!(app.pulls.comment.text.is_empty() && app.pulls.answering.is_none());
+        assert!(app.pulls.comment.text.is_empty() && app.pulls.answering.is_empty());
         app.view_pull(project, number);
     });
     let pulls = &window.rt.state.pulls;
-    let answering = pulls.answering.as_ref().map(|it| (it.0.as_str(), it.1.text.as_str()));
-    assert_eq!((pulls.comment.text.as_str(), answering), ("A long one.", Some(("d1", "Moved."))));
+    let answer = pulls.answer("d1").unwrap();
+    assert_eq!((pulls.comment.text.as_str(), answer.text.as_str()), ("A long one.", "Moved."));
     // What arrives while another one is in sight is not there any more, and what does not is said.
     let act = PullAct::Comment { body: "A long one.".into() };
     window.rt.update(|app, _| {
@@ -176,7 +175,7 @@ fn a_comment_and_an_answer_that_were_not_sent_are_there_again() {
         app.pull_acted(project, number, &act, Ok(()));
         app.view_pull(project, number);
     });
-    assert!(window.rt.state.pulls.comment.text.is_empty() && window.rt.state.pulls.answering.is_some());
+    assert!(window.rt.state.pulls.comment.text.is_empty() && window.rt.state.pulls.answering.len() == 1);
 }
 
 #[test]

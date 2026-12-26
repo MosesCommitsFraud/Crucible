@@ -41,7 +41,7 @@ pub fn head(
     let body = if app.pulls.scrolled {
         condensed(app, pull, detail, look)
     } else {
-        let editing = matches!(&app.pulls.desk.writing, Some((Field::Title, _)));
+        let editing = words::is_writing(app, On::Pull, &Field::Title);
         let title = if editing {
             words::title(app, On::Pull, look.texts.pull_title, look)
         } else {
@@ -128,8 +128,7 @@ fn title(pull: &Pull, detail: Option<&PullDetail>, look: &Look) -> El {
     let whole = pull.title.clone();
     let edit = detail.is_some_and(|it| it.can.edit).then(|| {
         words::pencil(look, look.texts.edit_title, move |app: &mut App, tx: &mut Tx| {
-            app.pulls.desk.write(Field::Title, &whole);
-            tx.focus_when_shown(words::TITLE, tx.focus_visible());
+            words::write(app, On::Pull, Field::Title, &whole, tx);
         })
     });
     row()

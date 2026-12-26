@@ -776,6 +776,9 @@ texts! {
     open_number: "Nummer {} öffnen", "Open #{}";
     open_on: "Auf {} öffnen", "Open on {}";
     edit_title: "Titel bearbeiten", "Edit title";
+    original_changed: "Das Original wurde inzwischen geändert. Speichern ersetzt es.", "The original has changed since. Saving replaces it.";
+    show_original: "Original anzeigen", "Show original";
+    hide_original: "Original ausblenden", "Hide original";
     edit_description: "Beschreibung bearbeiten", "Edit description";
     describe_pull: "Beschreibe diesen Pull Request", "Describe this pull request";
     edit_comment: "Kommentar bearbeiten", "Edit comment";

@@ -13,6 +13,7 @@ use std::collections::HashSet;
 
 use crucible_proto::{Failure, IssueAct, ProjectId, PullAct, PullEdit, PullFacet, PullOptions, ReactionKind};
 use rune::TextEdit;
+use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::way::Board;
@@ -41,19 +42,48 @@ pub struct Desk {
     pub looks_for: TextEdit,
     /// The line of the list that the keys are on.
     pub line: usize,
-    /// What is being written anew, and whether it is shown as it will look.
-    pub writing: Option<(Field, TextEdit)>,
-    pub preview: bool,
+    /// What is being written anew.
+    pub writing: Vec<Writing>,
+    /// What comes for a field that is closed already.
+    gone: TextEdit,
     /// The remark that gets a reaction.
     pub reacting: Option<String>,
 }
 
 /// A text that can be written anew.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Field {
     Title,
     Body,
     Remark(String),
+}
+
+/// One that is being written anew.
+pub struct Writing {
+    pub field: Field,
+    /// What stood there when it was begun. If something else stands there now, somebody was faster.
+    pub from: String,
+    pub words: TextEdit,
+    /// It is shown as it will look.
+    pub preview: bool,
+    /// It is on its way.
+    pub saving: bool,
+}
+
+impl Writing {
+    pub fn new(field: Field, from: String, words: String) -> Self {
+        Self { field, from, words: TextEdit::new(words), preview: false, saving: false }
+    }
+
+    /// Whether anything of it would be lost.
+    pub fn is_changed(&self) -> bool {
+        !is_same(&self.words.text, &self.from)
+    }
+}
+
+/// Servers end lines in their own way, and take away what is empty around a text.
+pub fn is_same(one: &str, other: &str) -> bool {
+    one.trim().lines().eq(other.trim().lines())
 }
 
 impl Desk {
@@ -74,13 +104,43 @@ impl Desk {
         }
     }
 
-    /// Opens the field to write something anew.
+    /// Opens the field to write something anew. What was begun of others stays.
     pub fn write(&mut self, field: Field, now: &str) {
-        (self.writing, self.preview) = (Some((field, TextEdit::new(now))), false);
+        self.unwrite(&field);
+        self.writing.push(Writing::new(field, now.to_owned(), now.to_owned()));
     }
 
-    pub fn words(&mut self) -> &mut TextEdit {
-        &mut self.writing.get_or_insert_with(|| (Field::Body, TextEdit::new(""))).1
+    pub fn written(&self, field: &Field) -> Option<&Writing> {
+        self.writing.iter().find(|it| it.field == *field)
+    }
+
+    pub fn written_mut(&mut self, field: &Field) -> Option<&mut Writing> {
+        self.writing.iter_mut().find(|it| it.field == *field)
+    }
+
+    pub fn words(&mut self, field: &Field) -> &mut TextEdit {
+        let found = self.writing.iter_mut().find(|it| it.field == *field);
+        found.map_or(&mut self.gone, |it| &mut it.words)
+    }
+
+    /// Closes the field again.
+    pub fn unwrite(&mut self, field: &Field) {
+        self.writing.retain(|it| it.field != *field);
+    }
+
+    /// This stands there now. What was written while it was on its way stays, to be saved as well.
+    pub fn saved(&mut self, field: &Field, said: &str) {
+        let Some(it) = self.written_mut(field) else { return };
+        if !it.is_changed() || is_same(&it.words.text, said) {
+            self.unwrite(field);
+        } else if std::mem::take(&mut it.saving) {
+            said.clone_into(&mut it.from);
+        }
+    }
+
+    /// Whatever was on its way did not get there.
+    pub fn not_saved(&mut self) {
+        self.writing.iter_mut().for_each(|it| it.saving = false);
     }
 }
 
@@ -150,40 +210,75 @@ impl App {
         }
     }
 
-    /// Whether what was written anew is on its way.
-    pub fn is_saving(&self, on: On) -> bool {
-        let pull = matches!(
-            self.pulls.acting,
-            Some(PullAct::Rename { .. } | PullAct::Describe { .. } | PullAct::Reword { .. })
-        );
-        let issue = matches!(self.issues.acting, Some(IssueAct::Rename { .. } | IssueAct::Describe { .. }));
-        match on {
-            On::Pull => pull,
-            On::Issue => issue,
+    /// Only the description may be empty. Before the page is known, nobody can see what would be replaced.
+    pub fn can_save(&self, on: On, field: &Field) -> bool {
+        let known = match on {
+            On::Pull => self.pulls.known().is_some(),
+            On::Issue => self.issues.known().is_some(),
             On::New => false,
-        }
+        };
+        let Some(it) = self.desk(on).written(field) else { return false };
+        known && !self.is_acting(on) && (*field == Field::Body || !it.words.text.trim().is_empty())
     }
 
-    /// Only the description may be empty.
-    pub fn can_save(&self, on: On) -> bool {
-        let Some((field, words)) = &self.desk(on).writing else { return false };
-        !self.is_acting(on) && (*field == Field::Body || !words.text.trim().is_empty())
-    }
-
-    pub fn save_writing(&mut self, on: On) {
-        if !self.can_save(on) {
+    pub fn save_writing(&mut self, on: On, field: &Field) {
+        if !self.can_save(on, field) {
             return;
         }
-        let Some((field, words)) = &self.desk(on).writing else { return };
-        let (field, body) = (field.clone(), words.text.clone());
+        let Some(it) = self.desk(on).written(field) else { return };
+        let body = it.words.text.clone();
         let title = body.trim().to_owned();
-        match (on, field) {
+        match (on, field.clone()) {
             (On::Pull, Field::Title) => self.act_on_pull(PullAct::Rename { title }),
             (On::Pull, Field::Body) => self.act_on_pull(PullAct::Describe { body }),
             (On::Pull, Field::Remark(remark)) => self.act_on_pull(PullAct::Reword { remark, body }),
             (On::Issue, Field::Title) => self.act_on_issue(IssueAct::Rename { title }),
             (On::Issue, Field::Body) => self.act_on_issue(IssueAct::Describe { body }),
             (On::Issue, Field::Remark(_)) | (On::New, _) => {}
+        }
+        let sent = self.is_acting(on);
+        if let Some(it) = self.desk_mut(on).written_mut(field) {
+            it.saving = sent;
+        }
+    }
+
+    /// What stands there now, of a text that can be written anew.
+    fn original(&self, on: On, field: &Field) -> Option<&str> {
+        match (on, field) {
+            (On::Pull, Field::Title) => Some(&self.viewed_pull()?.title),
+            (On::Pull, Field::Body) => Some(&self.pulls.known()?.body),
+            (On::Pull, Field::Remark(id)) => {
+                let known = self.pulls.known()?;
+                let talks = known.discussions.iter().flat_map(|it| &it.remarks);
+                Some(&known.remarks.iter().chain(talks).find(|it| it.id == *id)?.body)
+            }
+            (On::Issue, Field::Title) => Some(&self.viewed_issue()?.title),
+            (On::Issue, Field::Body) => Some(&self.issues.known()?.body),
+            (On::Issue, Field::Remark(_)) | (On::New, _) => None,
+        }
+    }
+
+    /// What somebody else made of the original since this was begun, if they did.
+    pub fn changed_meanwhile(&self, on: On, field: &Field) -> Option<&str> {
+        let it = self.desk(on).written(field).filter(|it| !it.saving)?;
+        let now = self.original(on, field)?;
+        (!is_same(now, &it.from) && !is_same(now, &it.words.text)).then_some(now)
+    }
+
+    /// Fields in which nothing was changed yet show what stands there now.
+    pub fn follow_originals(&mut self, on: On) {
+        let now = self.desk(on).writing.iter().map(|it| self.original(on, &it.field).map(str::to_owned));
+        let now: Vec<_> = now.collect();
+        for (it, now) in self.desk_mut(on).writing.iter_mut().zip(now) {
+            let Some(now) = now.filter(|now| !is_same(now, &it.from)) else { continue };
+            if !it.is_changed() {
+                let focused = it.words.focused;
+                it.words = TextEdit::new(now.clone());
+                it.words.focused = focused;
+            }
+            if is_same(&it.words.text, &now) {
+                it.from = now;
+            }
         }
     }
 

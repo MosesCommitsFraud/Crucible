@@ -1,12 +1,14 @@
-//! What the user began with pull requests and issues and did not finish: comments, answers, reviews, and which files
-//! were seen. It is there again whenever the pull request or the issue is, also after the next start.
+//! What the user began with pull requests and issues and did not finish: comments, answers, reviews, texts that are
+//! written anew, and which files were seen. It is there again whenever the pull request or the issue is, also after
+//! the next start.
 
 use crucible_diff::Comment;
 use crucible_proto::{LinkKey, ProjectId, PullAct, PullDetail};
 use rune::TextEdit;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::app::App;
+use crate::desk::{Desk, Field, Writing, is_same};
 
 /// Of more than this, the oldest are forgotten.
 const MOST: usize = 200;
@@ -21,9 +23,12 @@ pub struct Begun {
     /// The one below everything.
     #[serde(default)]
     comment: String,
-    /// The discussion that is being answered, and the answer.
+    /// The discussions that are being answered, and the answers. Earlier versions knew only one, by another name.
+    #[serde(default, alias = "answering", deserialize_with = "answers")]
+    answers: Vec<(String, String)>,
+    /// What is being written anew: which text, what stood there, and the words so far.
     #[serde(default)]
-    answering: Option<(String, String)>,
+    writing: Vec<(Field, String, String)>,
     #[serde(default)]
     comments: Vec<Comment>,
     #[serde(default)]
@@ -33,6 +38,21 @@ pub struct Begun {
     /// The review that is on its way.
     #[serde(skip)]
     sent: Option<Sent>,
+}
+
+/// One answer, as earlier versions wrote it down, none, or all of them.
+fn answers<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<(String, String)>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Answers {
+        One((String, String)),
+        All(Vec<(String, String)>),
+    }
+    Ok(match Option::deserialize(from)? {
+        None => Vec::new(),
+        Some(Answers::One(it)) => vec![it],
+        Some(Answers::All(all)) => all,
+    })
 }
 
 /// The comments on lines and the summary of a review, as they were sent.
@@ -45,7 +65,8 @@ impl Begun {
             number,
             issue,
             comment: String::new(),
-            answering: None,
+            answers: Vec::new(),
+            writing: Vec::new(),
             comments: Vec::new(),
             summary: String::new(),
             viewed: Vec::new(),
@@ -59,7 +80,8 @@ impl Begun {
 
     fn is_empty(&self) -> bool {
         self.comment.trim().is_empty()
-            && self.answering.as_ref().is_none_or(|it| it.1.trim().is_empty())
+            && self.answers.is_empty()
+            && self.writing.is_empty()
             && self.comments.is_empty()
             && self.summary.trim().is_empty()
             && self.viewed.is_empty()
@@ -76,7 +98,12 @@ impl Begun {
     }
 
     pub fn answered(&mut self, discussion: &str, said: &str) {
-        self.answering.take_if(|it| it.0 == discussion && it.1.trim() == said);
+        self.answers.retain(|it| it.0 != discussion || it.1.trim() != said);
+    }
+
+    /// A text that was written anew stands there.
+    pub fn saved(&mut self, field: &Field, said: &str) {
+        self.writing.retain(|it| it.0 != *field || !is_same(&it.2, said));
     }
 
     /// What was sent of the review leaves, unless it `failed`.
@@ -89,17 +116,32 @@ impl Begun {
     }
 }
 
+/// What is being written anew there and differs from what stood there.
+fn written(desk: &Desk) -> Vec<(Field, String, String)> {
+    let changed = desk.writing.iter().filter(|it| it.is_changed());
+    changed.map(|it| (it.field.clone(), it.from.clone(), it.words.text.clone())).collect()
+}
+
+fn writing(kept: Vec<(Field, String, String)>) -> Vec<Writing> {
+    kept.into_iter().map(|(field, from, words)| Writing::new(field, from, words)).collect()
+}
+
 impl App {
     /// All of it, that of what is in sight last.
     pub fn all_begun(&self) -> Vec<Begun> {
         let pulls = &self.pulls;
         let issue = self.issues.viewing.map(|(project, number)| {
             let comment = self.issues.comment.text.clone();
-            Begun { comment, ..Begun::of(LinkKey { project, issue: true, number }) }
+            let writing = written(&self.issues.desk);
+            Begun { comment, writing, ..Begun::of(LinkKey { project, issue: true, number }) }
         });
         let pull = pulls.viewing.map(|(project, number)| Begun {
             comment: pulls.comment.text.clone(),
-            answering: pulls.answering.as_ref().map(|it| (it.0.clone(), it.1.text.clone())),
+            answers: {
+                let some = pulls.answering.iter().filter(|it| !it.1.text.trim().is_empty());
+                some.map(|it| (it.0.clone(), it.1.text.clone())).collect()
+            },
+            writing: written(&pulls.desk),
             comments: pulls.files.comments(),
             summary: pulls.summary.text.clone(),
             viewed: pulls.files.viewed().to_vec(),
@@ -132,7 +174,8 @@ impl App {
         self.pulls.files.set_viewed(it.viewed);
         self.pulls.summary = TextEdit::new(it.summary);
         self.pulls.comment = TextEdit::new(it.comment);
-        self.pulls.answering = it.answering.map(|(of, said)| (of, TextEdit::new(said)));
+        self.pulls.answering = it.answers.into_iter().map(|(of, said)| (of, TextEdit::new(said))).collect();
+        self.pulls.desk.writing = writing(it.writing);
         self.pulls.sent = it.sent;
     }
 
@@ -140,6 +183,7 @@ impl App {
         let Some((project, number)) = self.issues.viewing else { return };
         if let Some(it) = self.begun_of(LinkKey { project, issue: true, number }) {
             self.issues.comment = TextEdit::new(it.comment);
+            self.issues.desk.writing = writing(it.writing);
         }
     }
 

@@ -95,7 +95,14 @@ fn description(app: &App, detail: &IssueDetail, look: &Look, layer: &mut Vec<El>
         let felt = detail.about.as_deref().and_then(|it| reactions(app, On::Issue, it, look, layer));
         let felt = felt.map(|it| row().key("felt").w_full().mt(8.0).child(it));
         if writing {
-            let editor = words::editor(app, On::Issue, look, texts.edit_description, texts.issue_body_hint);
+            let editor = words::editor(
+                app,
+                On::Issue,
+                &Field::Body,
+                look,
+                texts.edit_description,
+                texts.issue_body_hint,
+            );
             return [Some(editor), felt].into_iter().flatten().collect();
         }
         let said = detail.body.trim();

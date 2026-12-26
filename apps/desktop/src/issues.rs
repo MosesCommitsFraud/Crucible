@@ -7,7 +7,7 @@ use rune::{TextEdit, Tx};
 use rune_kit::MenuState;
 
 use crate::app::App;
-use crate::desk::Desk;
+use crate::desk::{Desk, Field, On};
 use crate::issue_list::row::tags;
 use crate::overview;
 
@@ -87,6 +87,7 @@ impl App {
         let ahead = self.issue_ahead(of);
         let asks = !self.is_ahead(of, ahead.as_ref().map(|it| it.0));
         self.issues.detail = ahead.map(|it| Ok(it.1));
+        self.follow_originals(On::Issue);
         if asks {
             self.ask_for_issue();
         }
@@ -163,6 +164,7 @@ impl App {
             Err(failure) if self.issues.known().is_some() => self.problem = Some(failure),
             found => self.issues.detail = Some(found),
         }
+        self.follow_originals(On::Issue);
     }
 
     pub fn act_on_issue(&mut self, act: IssueAct) {
@@ -183,8 +185,13 @@ impl App {
         done: Result<(), Failure>,
     ) {
         if self.issues.viewing != Some((project, number)) {
-            if let (IssueAct::Comment { body }, Ok(())) = (&act, &done) {
-                self.sent_unseen(LinkKey { project, issue: true, number }, |it| it.commented(body));
+            if done.is_ok() {
+                self.sent_unseen(LinkKey { project, issue: true, number }, |it| match &act {
+                    IssueAct::Comment { body } => it.commented(body),
+                    IssueAct::Rename { title } => it.saved(&Field::Title, title),
+                    IssueAct::Describe { body } => it.saved(&Field::Body, body),
+                    _ => {}
+                });
             }
             self.problem = done.err().or(self.problem.take());
             return;
@@ -192,6 +199,7 @@ impl App {
         self.issues.acting = None;
         if let Err(failure) = done {
             self.problem = Some(failure);
+            self.issues.desk.not_saved();
             // It may have been done in part, or somebody else was faster.
             return self.refresh_issue();
         }
@@ -203,11 +211,11 @@ impl App {
                 }
             }
             IssueAct::Rename { title } => {
-                self.issues.desk.writing = None;
+                self.issues.desk.saved(&Field::Title, &title);
                 self.change_issue(project, number, |it| it.title.clone_from(&title));
             }
             IssueAct::Describe { body } => {
-                self.issues.desk.writing = None;
+                self.issues.desk.saved(&Field::Body, &body);
                 if let Some(Ok(detail)) = &mut self.issues.detail {
                     detail.body = body;
                 }

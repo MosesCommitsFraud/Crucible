@@ -176,8 +176,7 @@ fn title(issue: &Issue, detail: Option<&IssueDetail>, look: &Look) -> El {
     let whole = issue.title.clone();
     let edit = detail.is_some_and(|it| it.can.rename).then(|| {
         words::pencil(look, look.texts.edit_title, move |app: &mut App, tx: &mut Tx| {
-            app.issues.desk.write(Field::Title, &whole);
-            tx.focus_when_shown(words::TITLE, tx.focus_visible());
+            words::write(app, On::Issue, Field::Title, &whole, tx);
         })
     });
     row()

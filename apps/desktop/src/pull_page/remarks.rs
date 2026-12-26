@@ -17,7 +17,10 @@ use crate::pull_list::row::good;
 use crate::pulls::Start;
 
 /// The field for an answer.
-pub const ANSWER: &str = "answer";
+/// The key of the field for an answer. There may be several at once.
+pub fn field(discussion: &str) -> String {
+    format!("answer-field-{discussion}")
+}
 
 /// How a review decided.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,7 +123,7 @@ pub fn settle(app: &App, it: &Discussion, look: &Look) -> El {
 
 /// The button to answer in a discussion.
 pub fn to_answer(app: &App, it: &Discussion, look: &Look) -> Option<El> {
-    let answering = app.pulls.answering.as_ref().is_some_and(|(id, _)| *id == it.id);
+    let answering = app.pulls.answer(&it.id).is_some();
     let id = it.id.clone();
     let button = Button::new(look.texts.discussion_answer).kind(Kind::Ghost).size(Size::Xs);
     let button = button.enabled(app.pulls.discussing.is_none());
@@ -133,7 +136,8 @@ pub fn to_answer(app: &App, it: &Discussion, look: &Look) -> Option<El> {
 /// The answer that is being written.
 pub fn answer(app: &App, it: &Discussion, look: &Look) -> Option<El> {
     let texts = look.texts;
-    let (_, said) = app.pulls.answering.as_ref().filter(|(id, _)| *id == it.id)?;
+    let said = app.pulls.answer(&it.id)?;
+    let [edited, pressed, dropped, sent] = std::array::from_fn(|_| it.id.clone());
     let busy = app.pulls.discussing.is_some();
     let field = TextArea::new(said)
         .plain()
@@ -142,20 +146,23 @@ pub fn answer(app: &App, it: &Discussion, look: &Look) -> Option<El> {
         .width(None)
         .auto_grow(2, 12)
         .return_inserts_newline(true)
-        .on_edit(App::discussion_answer)
-        .on_key_preview(|app: &mut App, key: &KeyEvent, _: &mut Tx| {
+        .on_edit(move |app: &mut App| app.discussion_answer(&edited))
+        .on_key_preview(move |app: &mut App, key: &KeyEvent, _: &mut Tx| {
             if app.completing_key(key) {
                 return true;
             }
             if words::is_send(key) {
-                app.send_answer();
+                app.send_answer(&pressed);
                 return true;
             }
-            key.key == Key::Escape && app.pulls.discussing.is_none() && app.pulls.answering.take().is_some()
+            key.key == Key::Escape && app.drop_answer(&pressed)
         })
         .build(&look.theme.kit)
-        .key(ANSWER);
+        .key(self::field(&it.id));
     let cancel = Button::new(texts.cancel).kind(Kind::Ghost).size(Size::Xs).enabled(!busy);
+    let cancel = cancel.build(look, move |app: &mut App| {
+        app.drop_answer(&dropped);
+    });
     let can = !busy && !said.text.trim().is_empty();
     let send = Button::new(texts.discussion_answer).size(Size::Xs).enabled(can);
     let acts = row()
@@ -163,8 +170,8 @@ pub fn answer(app: &App, it: &Discussion, look: &Look) -> Option<El> {
         .w_full()
         .gap(8.0)
         .justify_end()
-        .child(cancel.build(look, |app: &mut App| app.pulls.answering = None).key("cancel"))
-        .child(send.build(look, App::send_answer).key("send"));
+        .child(cancel.key("cancel"))
+        .child(send.build(look, move |app: &mut App| app.send_answer(&sent)).key("send"));
     let key = format!("answer-{}", it.id);
     Some(col().key(key).w_full().gap(8.0).child(words::frame(look, field)).child(acts))
 }

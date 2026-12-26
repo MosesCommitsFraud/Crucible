@@ -199,6 +199,8 @@ impl<S: 'static> Written<S> {
             .input_transform(transform)
             .selectable(true)
             .scroll_wide(true)
+            // Only the blocks and rows of tables in sight are laid out.
+            .windowed(true)
             // Agents may quote anything, so nothing else opens.
             .link_targets(move |url| {
                 let named = [SKILL, KEY, MACHINE, MODEL].iter().any(|it| url.starts_with(it));

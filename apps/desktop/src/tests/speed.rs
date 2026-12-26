@@ -229,3 +229,80 @@ fn measures_the_list_by_projects() {
         print(&format!("a thread that changed, {what}"), (0..200).map(&mut heard).collect());
     }
 }
+
+/// What is long in a conversation is mostly one answer or something that was pasted into a message.
+#[test]
+#[ignore = "takes its time and checks nothing, start it by hand"]
+fn measures_a_long_text() {
+    let report = "## What was found\n\nA paragraph with `code` and **words** in it, and more of them so that it wraps at \
+        the end of the line as most do.\n\n- one of `src/main.rs`\n- two\n\n";
+    let table = "| a row | with some | words |\n";
+    let line = "2026-12-26 10:00:00 INFO a line of a log that somebody pasted\n";
+    let shapes: [(&str, &str, &str, &str); 4] = [
+        ("an answer", "", report, ""),
+        ("a table", "| a | b | c |\n|---|---|---|\n", table, ""),
+        ("a block of code", "```\n", line, "```\n"),
+        ("a pasted log", "", line, ""),
+    ];
+    for (shape, begin, part, end) in shapes {
+        for size in [2, 20, 50, 100] {
+            let mut window = Window::new(|app| *app = scene("windows"));
+            window.settle();
+            let mut item = window.rt.state.chat.items().last().expect("something was said").clone();
+            let text = format!("{begin}{}{end}", part.repeat(size * 1000 / part.len()));
+            item.id = crucible_proto::ItemId::new();
+            item.kind = match shape {
+                "a pasted log" => ItemKind::User { text, attachments: Vec::new() },
+                _ => ItemKind::Text { text },
+            };
+            let begin = Instant::now();
+            let event = crucible_proto::Event::Item(item);
+            window.rt.update(|app, _| assert!(app.chat.apply(1_000_000, &event)));
+            window.frame();
+            println!("{shape} of {size} kB, first: {:.1} ms", begin.elapsed().as_secs_f64() * 1000.0);
+            window.settle();
+            let mut frame = |what: &str, change: &dyn Fn(&mut Window)| {
+                let one = |_| {
+                    let start = Instant::now();
+                    change(&mut window);
+                    window.frame();
+                    start.elapsed()
+                };
+                print(&format!("{shape} of {size} kB, {what}"), (0..100).map(one).collect());
+            };
+            frame("after a change", &|window| window.rt.update(|app, _| app.now += 1));
+            frame("scrolling up", &|window| window.rt.wheel(700.0, 400.0, 40.0));
+            frame("scrolling down", &|window| window.rt.wheel(700.0, 400.0, -40.0));
+        }
+    }
+}
+
+/// A file that is read as it looks, such as a list of all changes.
+#[test]
+#[ignore = "takes its time and checks nothing, start it by hand"]
+fn measures_a_long_text_of_a_file() {
+    let part = "## 1.2.3\n\nA paragraph with `code` and **words** in it, and more of them.\n\n- one of these\n- two\n\n";
+    for size in [20, 100, 500, 2000] {
+        let mut window = Window::new(|app| *app = scene("file-markdown"));
+        window.settle();
+        let text = part.repeat(size * 1000 / part.len());
+        let begin = Instant::now();
+        reading::opened(&mut window, text);
+        window.frame();
+        println!("a file of {size} kB, first: {:.1} ms", begin.elapsed().as_secs_f64() * 1000.0);
+        window.settle();
+        let place = window.rect("the text", |it| it.path.ends_with("/middle"));
+        let (x, y) = (place[0] + place[2] / 2.0, 400.0);
+        let mut frame = |what: &str, change: &dyn Fn(&mut Window)| {
+            let one = |_| {
+                let start = Instant::now();
+                change(&mut window);
+                window.frame();
+                start.elapsed()
+            };
+            print(&format!("a file of {size} kB, {what}"), (0..60).map(one).collect());
+        };
+        frame("after a change", &|window| window.rt.update(|app, _| app.now += 1));
+        frame("scrolling", &|window| window.rt.wheel(x, y, -40.0));
+    }
+}

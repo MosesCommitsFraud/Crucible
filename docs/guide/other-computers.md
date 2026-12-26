@@ -42,12 +42,28 @@ A template is a VM with Windows and everything you need installed. Crucible make
 
 1. Edit the machine and choose **Add template**. Enter its libvirt domain, the SSH user and names for new VMs.
 2. Choose **New VM from …** below the machine. Leave the name empty to get one from your collection, and set memory and processors.
-3. The menu of a VM changes its size while it is off, and deletes it with its disk.
+3. The menu of a VM changes its size, and deletes it with its disk. The most memory it can have and its processors only
+   change while it is off.
 
-- A VM only starts if enough memory is free. How much always stays free is set beside the templates.
+- A VM only starts if enough memory is free. How much always stays free is set beside the templates. If other VMs could make
+  room, Crucible asks first, see below.
 - Before deleting, Crucible looks for Git work that was not pushed and asks again if there is any.
 - Crucible only deletes VMs that were made from a template. The template itself stays off while there are any.
 - Agents may create and delete VMs if you allow it, up to a number and size that you set. They only change those that an agent made, and you are asked before one is deleted.
+
+### Sharing memory between VMs
+
+If there is not enough memory for a VM, Crucible looks which of the running ones have more than they need, and asks whether
+they may give it up. Their programs keep running. They get it back once there is room again.
+
+- Only VMs from a template take part. Each keeps what it uses, some room besides, and at least 4 GB. **Change size** sets
+  another least for a VM, and the template one for new VMs.
+- **Reserve its memory** keeps a VM out of it. A VM with a graphics card passed through gives up nothing either.
+- **At most for now** makes a VM smaller by hand while it runs.
+- If it does not fit even then, nothing changes, and Crucible says which VMs need their memory.
+- What an agent starts only gets memory from VMs that agents made. **Your VMs may give up memory** lets it have some of yours too.
+
+A VM that is made smaller has less room for the next large program until it gets its memory back.
 
 ### Keeping templates up to date
 

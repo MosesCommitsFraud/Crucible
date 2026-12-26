@@ -14,6 +14,8 @@ const KEEPS: u32 = 2048
 /// How many copies agents may have on a machine if nothing else is said, and how much memory each, in MB.
 const AGENT_COPIES: u32 = 3
 const AGENT_MEMORY: u32 = 16_384
+/// What a copy keeps when others need memory, if nothing else is said, in MB.
+const LEAST: u32 = 4096
 
 /// Whether a virtual machine can have so much memory in MB.
 fn is_memory(it: u32) -> bool { it >= 1024 && it <= 1_048_576 }
@@ -53,6 +55,8 @@ pub struct Template {
     /// What a copy gets if nothing else is said: memory in MB, and processors.
     pub memory: u32 = 8192,
     pub cpus: u32 = 4,
+    /// The memory in MB that a copy keeps when others need some, or [[LEAST]].
+    @std.Json(omit_empty: true) pub least: Option<u32> = Option.None,
     /// Whether it is updated by itself while its machine is on and has nothing else to do.
     pub renews: bool = true,
     /// How its last update went.
@@ -98,13 +102,30 @@ pub struct CopyOf {
     pub template: str,
     /// Names are used again, so this tells two copies apart.
     pub made: u64,
+    /// The most it can have while it runs, in MB.
     pub memory: u32,
     pub cpus: u32,
+    /// What it keeps when others need memory, or [[LEAST]].
+    @std.Json(omit_empty: true) pub least: Option<u32> = Option.None,
+    /// What it is to have for now, if that is less than it could.
+    @std.Json(omit_empty: true) pub now: Option<u32> = Option.None,
+    /// It never gives up memory for others.
+    pub reserved: bool = false,
     /// An agent made it, so agents may also change and delete it.
     pub by_agent: bool = false,
     /// It has a name and keys of its own by now.
     pub ready: bool = false,
 }
+
+/// What it keeps in any case, in MB.
+fn CopyOf.keeps(c: CopyOf) -> u32 { std.num.min(c.least ?? LEAST, c.memory) }
+
+/// What it has while nobody else needs some of it, in MB.
+fn CopyOf.wants(c: CopyOf) -> u32 { std.num.min(c.now ?? c.memory, c.memory) }
+
+fn CopyOf.is_fine(c: CopyOf) -> bool { is_memory(c.memory) && is_cpus(c.cpus) && is_part(c.least, c.memory) && is_part(c.now, c.memory) }
+
+priv fn is_part(it: Option<u32>, all: u32) -> bool { if it is .Some(it) { is_memory(it) && it <= all } else { true } }
 
 @derive(std.Json, std.Eq)
 pub struct SshWay {
@@ -227,6 +248,8 @@ pub struct AgentAccess {
     @std.Json(omit_empty: true) pub most_copies: Option<u32> = Option.None,
     /// How much memory each may have in MB, or [[AGENT_MEMORY]].
     @std.Json(omit_empty: true) pub most_memory: Option<u32> = Option.None,
+    /// For what they start, virtual machines of the user may give up memory that they do not need.
+    pub shares: bool = false,
 }
 
 pub fn AgentAccess.any(a: AgentAccess) -> bool { a.see || a.run || a.power || a.control || a.copies }
@@ -263,7 +286,7 @@ priv fn Template.wrong(t: Template) -> Option<Wrong> {
     let vm = MachineVm { id: t.id.clone(), name: t.name.clone(), domain: t.domain.clone(), guest: .Some(t.guest.clone()) }
     if vm.wrong() is .Some(why) { return .Some(why) }
     if t.names.any({ it => !is_copy_name(it) }) { return .Some(.CopyName) }
-    if is_memory(t.memory) && is_cpus(t.cpus) { .None } else { .Some(.Size) }
+    if is_memory(t.memory) && is_cpus(t.cpus) && is_part(t.least, t.memory) { .None } else { .Some(.Size) }
 }
 
 /// Whether a copy can be called that, in libvirt and as a computer with Windows.
@@ -591,9 +614,11 @@ pub enum MachineAct {
     Restart,
     Vm { vm: str, act: VmPower },
     /// Makes a copy of a template, starts it and waits until it is ready. What is left out is chosen.
-    Copy { template: str, name: Option<str>, memory: Option<u32>, cpus: Option<u32> },
-    /// Gives a copy that is off another size.
-    Resize { vm: str, memory: u32, cpus: u32 },
+    /// Others may give up memory for it that they do not need if it `share`s. Otherwise it is only said which could.
+    Copy { template: str, name: Option<str>, memory: Option<u32>, cpus: Option<u32>, share: Option<bool> },
+    /// Gives a copy another size. What it can have at most and its processors only change while it is off, all else at once.
+    /// See [[CopyOf]].
+    Resize { vm: str, memory: u32, cpus: u32, least: Option<u32>, now: Option<u32>, reserved: Option<bool> },
     /// Deletes a copy with its disk. It stays if there is work in it that was not pushed, or if nobody can look, unless
     /// `unsaved` says that this may go too.
     Delete { vm: str, unsaved: Option<bool> },
@@ -606,6 +631,8 @@ pub enum MachineAct {
 @std.Json(rename_all: "snake_case")
 pub enum VmPower {
     Start,
+    /// The same, and others may give up memory for it that they do not need.
+    StartSharing,
     /// Asks the guest.
     ShutDown,
     Reboot,

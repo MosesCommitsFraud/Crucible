@@ -218,7 +218,7 @@ fn power_script(it: Machine, restart: bool) -> str {
 }
 
 fn act_line(it: Machine, vm: MachineVm, act: VmPower) -> str {
-    let act = match act { .Start => "start", .ShutDown => "shutdown", .Reboot => "reboot", .PowerOff => "destroy" }
+    let act = match act { .Start | .StartSharing => "start", .ShutDown => "shutdown", .Reboot => "reboot", .PowerOff => "destroy" }
     "${virsh(it)} $act ${quoted(vm.domain)}"
 }
 

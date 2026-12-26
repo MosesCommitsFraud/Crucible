@@ -1802,6 +1802,7 @@ reasons! {
     StillAsleep Conflict "the machine was called, but did not answer over SSH in three minutes",
     NoAnswer Conflict "the machine did not answer in time",
     MachineFull Conflict "there is not enough memory free on the machine",
+    NeedsMemory Conflict "it only fits if others give up memory that they do not need now",
     NoTemplate Conflict "the template has to be there and off",
     TemplateInUse Conflict "this template cannot be started while there are copies of it",
     VmNameTaken Conflict "there is already a virtual machine with this name",

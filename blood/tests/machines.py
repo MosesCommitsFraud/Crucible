@@ -110,6 +110,23 @@ class Daemon(base["Daemon"]):
         self.said.append((what, answer))
         return answer["ok"]["machines"]
 
+    def given_back(self, what):
+        """What is asked once a look finds that a virtual machine has less than it should. That goes on by itself."""
+        end = time.perf_counter() + 30
+        while True:
+            self.quiet("machines", watched=True)
+            found = [json.load(open(os.path.join(self.noted, it), encoding="utf-8")) for it in os.listdir(self.noted) if it.endswith(".json")]
+            found = [it for it in found if it.get("read", "").endswith("\nbalance\n")]
+            if found:
+                break
+            assert time.perf_counter() < end, "memory was given back"
+            time.sleep(0.05)
+        time.sleep(0.2)
+        self.said.append((what, found[0]))
+        for it in os.listdir(self.noted):
+            if it.endswith(".json"):
+                os.remove(os.path.join(self.noted, it))
+
     def end(self):
         self.send("shutdown")
         try:
@@ -251,9 +268,9 @@ def copies(d):
         d.ask("machine_act", what, machine="lab", act=it)
         d.notes(what, sort=True, looks=False)
 
-    for more in ({"templates": [{**BOB, "names": ["Rob"]}]}, {"templates": [{**BOB, "memory": 5}]}, {"templates": [BOB, BOB]}, {"templates": [{**BOB, "domain": "-b"}]}, {"keeps": 9000000}, {"agents": {"most_memory": 5}}):
+    for more in ({"templates": [{**BOB, "names": ["Rob"]}]}, {"templates": [{**BOB, "memory": 5}]}, {"templates": [{**BOB, "least": 4097}]}, {"templates": [BOB, BOB]}, {"templates": [{**BOB, "domain": "-b"}]}, {"keeps": 9000000}, {"agents": {"most_memory": 5}}):
         d.ask("save_machine", machine={**ATLAS, "id": "bad", **more})
-    lab = {**ATLAS, "id": "lab", "name": "Lab", "ssh": {"target": "lab"}, "templates": [BOB], "keeps": 512, "vms": [{"id": "bob", "name": "B", "domain": "bob"}]}
+    lab = {**ATLAS, "id": "lab", "name": "Lab", "ssh": {"target": "lab"}, "templates": [BOB], "keeps": 512, "vms": [{"id": "bob", "name": "B", "domain": "bob"}, {"id": "builder", "name": "Builder", "domain": "builder"}]}
     d.quiet("save_machine", machine=lab)
     d.looked("with a template")
     d.notes("a template", sort=True, looks=False)
@@ -281,6 +298,28 @@ def copies(d):
     act("it runs", resize={"vm": "rob", "memory": 2048, "cpus": 1})
     d.plays()
     act("resized", resize={"vm": "rob", "memory": 2048, "cpus": 1})
+    # What it shares with others changes at once, also while it runs.
+    act("shares", resize={"vm": "rob", "memory": 2048, "cpus": 1, "least": 1024, "now": 1536, "reserved": True})
+    act("all of it", resize={"vm": "rob", "memory": 2048, "cpus": 1, "now": 2048})
+    act("keeps more than all", resize={"vm": "rob", "memory": 2048, "cpus": 1, "least": 4096})
+    act("has too little", resize={"vm": "rob", "memory": 2048, "cpus": 1, "now": 512})
+    # Another one needs memory that this one does not.
+    d.plays(make=[69, "gives|rob|2048|1024\r\n"], named="EVE")
+    act("others could give some", copy={"template": "bob", "name": "eve"})
+    d.plays(make=[61, "needs|rob|2048|1900\n9 MB are needed and 5 MB are free\n"])
+    act("others need theirs", copy={"template": "bob", "name": "eve", "share": True})
+    d.plays(start=[69, "gives|rob|2048|1024\n"])
+    act("the same at a start", vm={"vm": "rob", "act": "start"})
+    d.plays()
+    act("started beside others", vm={"vm": "rob", "act": "start_sharing"})
+    act("one that is no copy", vm={"vm": "builder", "act": "start_sharing"})
+    act("nothing starts any more", vm={"vm": "builder", "act": "power_off"})
+    d.plays(host="vm|rob|shut off\n")
+    act("off again", vm={"vm": "rob", "act": "power_off"})
+    # It gets back what it gave up.
+    d.plays(host="vm|rob|running\ndom|1|Domain: 'rob'\ndom|1|balloon.current=1048576\n")
+    d.given_back("it has all of it again")
+    d.plays()
     act("resized to nothing", resize={"vm": "rob", "memory": 2, "cpus": 1})
     act("no copy", resize={"vm": "bob", "memory": 2048, "cpus": 1})
     act("not a copy", delete={"vm": "bob", "unsaved": True})

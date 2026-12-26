@@ -255,7 +255,7 @@ sudo -n systemctl {how} 2>/dev/null || systemctl --no-ask-password {how}
 
 pub fn act(it: &Machine, vm: &MachineVm, act: VmPower) -> String {
     let act = match act {
-        VmPower::Start => "start",
+        VmPower::Start | VmPower::StartSharing => "start",
         VmPower::ShutDown => "shutdown",
         VmPower::Reboot => "reboot",
         VmPower::PowerOff => "destroy",
@@ -263,19 +263,43 @@ pub fn act(it: &Machine, vm: &MachineVm, act: VmPower) -> String {
     format!("{} {act} {}", virsh(it), quoted(&vm.domain))
 }
 
+/// Who else has memory on a machine, for one that needs some.
+#[derive(Clone, Debug, Default)]
+pub struct Room {
+    others: Vec<String>,
+    /// Whether they may give it up now. Otherwise it is only said which could.
+    pub share: bool,
+}
+
+impl Room {
+    /// All copies but this one. An agent only gets memory of those that agents made, unless the user lets it have more.
+    pub fn beside(it: &Machine, vm: Option<&str>, by_agent: bool, share: bool) -> Self {
+        let other = |of: &MachineVm| {
+            let copy = of.copy.as_ref().filter(|it| it.ready && vm != Some(&of.id))?;
+            let gives = !copy.reserved && (!by_agent || copy.by_agent || it.agents.shares);
+            let gives = if gives { "yes" } else { "no" };
+            Some(format!("{}:{}:{}:{gives}", of.domain, copy.keeps(), copy.wants()))
+        };
+        Self { others: it.vms.iter().filter_map(other).collect(), share }
+    }
+}
+
 /// Makes, starts, resizes or deletes a copy of a template, as `what` says.
-pub fn copies(it: &Machine, vm: &MachineVm, what: &str) -> String {
+pub fn copies(it: &Machine, vm: &MachineVm, what: &str, room: &Room) -> String {
     let copy = vm.copy.clone().unwrap_or_default();
     let template = it.templates.iter().find(|it| it.id == copy.template);
     let template = template.map(|it| it.domain.as_str()).unwrap_or_default();
     format!(
-        "export LC_ALL=C\nv() {{ {} \"$@\"; }}\nname={} template={} memory={} cpus={} keeps={}\n{}{what}\n",
+        "export LC_ALL=C\nv() {{ {} \"$@\"; }}\nname={} template={} memory={} cpus={} keeps={} share={} \
+         others={}\n{}{what}\n",
         virsh(it),
         quoted(&vm.domain),
         quoted(template),
         copy.memory,
         copy.cpus,
         it.keeps.unwrap_or(KEEPS),
+        if room.share { "yes" } else { "no" },
+        quoted(&room.others.join(" ")),
         include_str!("copies.sh")
     )
 }
@@ -414,12 +438,36 @@ mod tests {
         );
         let way = guest_options(&new_guest(&it, &vm, Some("10.0.0.5"), 5));
         assert!(way.contains("UserKnownHostsFile=/dev/null") && !way.contains("HostKeyAlias"), "{way}");
-        let script = copies(&it, &vm, "make");
+        let script = copies(&it, &vm, "make", &Room::default());
         assert!(
-            script.contains("\nname='rob' template='bob'\\''s' memory=4096 cpus=2 keeps=2048\n"),
+            script.contains(
+                "\nname='rob' template='bob'\\''s' memory=4096 cpus=2 keeps=2048 share=no others=''\n"
+            ),
             "{script}"
         );
         assert!(script.ends_with("\n}\nmake\n"));
+    }
+
+    #[test]
+    fn those_that_are_reserved_or_not_of_agents_keep_their_memory() {
+        let copy = |id: &str, by_agent, reserved, ready| {
+            let copy =
+                CopyOf { memory: 8192, now: Some(6144), by_agent, reserved, ready, ..CopyOf::default() };
+            MachineVm { id: id.into(), domain: id.into(), copy: Some(copy), ..MachineVm::default() }
+        };
+        let mut it = server();
+        it.vms = vec![
+            copy("rob", false, false, true),
+            copy("bobby", true, false, true),
+            copy("eve", true, true, true),
+            copy("new", true, false, false),
+        ];
+        let others = |it: &Machine, by_agent| Room::beside(it, Some("bobby"), by_agent, true).others;
+        assert_eq!(others(&it, false), ["rob:4096:6144:yes", "eve:4096:6144:no"]);
+        assert_eq!(others(&it, true), ["rob:4096:6144:no", "eve:4096:6144:no"]);
+        it.agents.shares = true;
+        assert_eq!(others(&it, true), ["rob:4096:6144:yes", "eve:4096:6144:no"]);
+        assert_eq!(Room::beside(&it, None, false, false).others.len(), 3);
     }
 
     fn guest_way(it: &Machine, vm: &MachineVm) -> Option<Way> {

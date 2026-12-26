@@ -297,7 +297,7 @@ impl Chat {
 
     fn refresh(&mut self, changed: Option<ItemId>) {
         let Some((_, conversation)) = &self.conversation else { return };
-        if self.places.len() != conversation.items.len() {
+        if changed.is_none() || self.places.len() != conversation.items.len() {
             self.places =
                 conversation.items.iter().enumerate().map(|(place, item)| (item.id, place)).collect();
         }

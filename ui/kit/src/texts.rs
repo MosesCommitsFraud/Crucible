@@ -4717,7 +4717,7 @@ texts! {
     tools_count: ("1 Werkzeug", "{n} Werkzeuge"), ("1 tool", "{n} tools");
     taken_back: ("1 Nachricht zurückgenommen", "{n} Nachrichten zurückgenommen"), ("1 message taken back", "{n} messages taken back");
     goal_checks: ("1 Prüfung", "{n} Prüfungen"), ("1 check", "{n} checks");
-    in_background_agents: ("1 Subagent", "{n} Subagents"), ("1 subagent", "{n} subagents");
+    in_background_agents: ("1 Subagent", "{n} Subagenten"), ("1 subagent", "{n} subagents");
     subagents_wait: ("Subagent", "{n} Subagenten"), ("Subagent", "{n} subagents");
     side_chats_wait: ("Nebenchat", "{n} Nebenchats"), ("Side chat", "{n} side chats");
     threads_wait: ("Thread", "{n} Threads"), ("Thread", "{n} threads");
@@ -4738,8 +4738,8 @@ texts! {
     starred_count: ("1 Favorit", "{n} Favoriten"), ("1 favorite", "{n} favorites");
     hidden_count: ("1 ausgeblendet", "{n} ausgeblendet"), ("1 hidden", "{n} hidden");
     import_and_start: ("1 Projekt importieren und starten", "{n} Projekte importieren und starten"), ("Import 1 project and start", "Import {n} projects and start");
-    import_some_projects: ("1 Projekt mit seinen Threads importieren", "{n} Projekte mit ihren Threads importieren"), ("Import 1 project and their threads", "Import {n} projects and their threads");
-    review_all: ("Alle 1 prüfen", "Alle {n} prüfen"), ("Review all 1", "Review all {n}");
+    import_some_projects: ("1 Projekt mit seinen Threads importieren", "{n} Projekte mit ihren Threads importieren"), ("Import 1 project and its threads", "Import {n} projects and their threads");
+    review_all: ("1 prüfen", "Alle {n} prüfen"), ("Review 1", "Review all {n}");
     folder_count: ("1 Ordner", "{n} Ordner"), ("1 folder", "{n} folders");
     threads_brought: ("1 Thread importiert", "{n} Threads importiert"), ("Imported 1 thread", "Imported {n} threads");
     threads_not_brought: ("1 Thread konnte nicht importiert werden.", "{n} Threads konnten nicht importiert werden."), ("1 thread could not be imported.", "{n} threads could not be imported.");
@@ -4878,6 +4878,10 @@ mod tests {
         assert_eq!(Texts::of(None).send, "Submit message");
         assert_eq!((GERMAN.files_read)(1), "1 Datei gelesen");
         assert_eq!((GERMAN.files_read)(3), "3 Dateien gelesen");
+        assert_eq!((GERMAN.in_background_agents)(2), "2 Subagenten");
+        assert_eq!((GERMAN.review_all)(1), "1 prüfen");
+        assert_eq!((ENGLISH.review_all)(1), "Review 1");
+        assert_eq!((ENGLISH.import_some_projects)(1), "Import 1 project and its threads");
         for of in [&GERMAN, &ENGLISH] {
             assert_eq!(of.in_halves(false).half_days, GERMAN.half_days);
             assert_eq!(of.in_halves(true).half_days, ENGLISH.half_days);

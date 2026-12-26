@@ -35,22 +35,22 @@ pub(crate) struct Table {
     sizes: Vec<f32>,
 }
 
-/// The last file that was taken apart, with the revision of its text.
+/// The last file that was taken apart, with the mark of its text.
 #[derive(Default)]
 pub(crate) struct Kept {
-    last: RefCell<Option<(String, u64, Rc<Table>)>>,
+    last: RefCell<Option<(String, String, Rc<Table>)>>,
     /// How far it was scrolled to the right, and how much of it is in sight.
     pub sight: (f32, f32),
 }
 
 impl Kept {
-    pub fn of(&self, path: &str, revision: u64, written: &str, between: char) -> Rc<Table> {
+    pub fn of(&self, path: &str, mark: &str, written: &str, between: char) -> Rc<Table> {
         let mut kept = self.last.borrow_mut();
-        if let Some((_, _, table)) = kept.as_ref().filter(|it| it.0 == path && it.1 == revision) {
+        if let Some((_, _, table)) = kept.as_ref().filter(|it| it.0 == path && it.1 == mark) {
             return table.clone();
         }
         let table = Rc::new(Table::read(written, between));
-        *kept = Some((path.to_owned(), revision, table.clone()));
+        *kept = Some((path.to_owned(), mark.to_owned(), table.clone()));
         table
     }
 }
@@ -297,8 +297,8 @@ mod tests {
     #[test]
     fn a_text_is_taken_apart_again_only_when_it_is_another() {
         let kept = Kept::default();
-        let first = kept.of("a.csv", 1, "a\n1", ',');
-        assert!(Rc::ptr_eq(&first, &kept.of("a.csv", 1, "a\n1", ',')));
-        assert_eq!(kept.of("a.csv", 2, "a\n2", ',').lines, [["2"]]);
+        let first = kept.of("a.csv", "1", "a\n1", ',');
+        assert!(Rc::ptr_eq(&first, &kept.of("a.csv", "1", "a\n1", ',')));
+        assert_eq!(kept.of("a.csv", "2", "a\n2", ',').lines, [["2"]]);
     }
 }

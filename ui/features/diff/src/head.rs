@@ -28,8 +28,8 @@ fn touched(file: &FileDiff) -> Vec<String> {
 
 /// The first line that is new, to open the file there.
 fn first_change(file: &FileDiff) -> Option<usize> {
-    let changed = file.hunks.iter().flat_map(|it| &it.lines).find(|it| it.kind != LineKind::Context);
-    changed.and_then(|it| it.new).map(|it| it as usize)
+    let mut changed = file.hunks.iter().flat_map(|it| &it.lines).filter(|it| it.kind != LineKind::Context);
+    changed.find_map(|it| it.new).map(|it| it as usize)
 }
 
 /// The sign of what happened to a file and what it says.
@@ -350,5 +350,23 @@ fn mark<S>(state: &mut S, access: Access<S>, file: usize, viewed: bool) {
     let path = (access.write)(state).view(file, viewed);
     if let Some(ticked) = access.ticked {
         ticked(state, &path, viewed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rune_kit::diff::parse_folded;
+
+    use super::first_change;
+
+    #[test]
+    fn a_file_opens_at_its_first_new_line() {
+        let first = |lines: &str| {
+            let patch = format!("diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,3 +1,3 @@\n{lines}");
+            first_change(&parse_folded(&patch, 3)[0])
+        };
+        assert_eq!(first(" a\n+b\n c\n"), Some(2));
+        assert_eq!(first(" a\n-b\n+B\n c\n"), Some(2));
+        assert_eq!(first(" a\n-b\n c\n"), None);
     }
 }

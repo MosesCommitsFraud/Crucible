@@ -31,11 +31,16 @@ pub fn as_source(text: &str) -> Vec<InputEdit> {
     if !math::may_have_math(text) {
         return found;
     }
-    let mut fence = Fence::default();
+    let (mut fence, mut indented) = (Fence::default(), Indented::default());
+    // Where the code between ticks ends that goes on in the next line.
+    let mut past = 0;
     for line in lines(text) {
         let written = &text[line.clone()];
+        if fence.0.is_none() && indented.pass(written) {
+            continue;
+        }
         match fence.pass(written) {
-            Passed::Text => in_line(text, line, &mut found),
+            Passed::Text => past = in_line(text, line.start.max(past)..line.end, &mut found),
             Passed::Code => {}
             Passed::Begins => {
                 let sign = written.trim_start_matches([' ', '\t', '>']);
@@ -51,9 +56,53 @@ pub fn as_source(text: &str) -> Vec<InputEdit> {
     found
 }
 
-fn in_line(text: &str, line: Range<usize>, found: &mut Vec<InputEdit>) {
+/// Whether lines are code because they are indented. In a list they belong to one of its points.
+struct Indented {
+    /// The last line was empty, or code.
+    apart: bool,
+    listed: bool,
+}
+
+impl Default for Indented {
+    fn default() -> Self {
+        Self { apart: true, listed: false }
+    }
+}
+
+impl Indented {
+    fn pass(&mut self, line: &str) -> bool {
+        let words = line.trim_start();
+        let deep = line.starts_with("    ") || line.starts_with('\t');
+        if words.is_empty() {
+            self.apart = true;
+        } else if !deep || !self.apart || self.listed {
+            let number = words.trim_start_matches(|it: char| it.is_ascii_digit());
+            let point = words.starts_with(['-', '*', '+']) || number.len() < words.len();
+            let sign = if number.len() < words.len() { number } else { words };
+            let point =
+                point && (sign.starts_with(['-', '*', '+', '.', ')'])) && sign[1..].starts_with([' ', '\t']);
+            self.listed = point || self.listed && (!self.apart || line.starts_with([' ', '\t']));
+            self.apart = false;
+        } else {
+            return true;
+        }
+        false
+    }
+}
+
+/// Where the code between ticks ends that begins here, at the latest before an empty line.
+fn closes_later(text: &str, ticks: usize) -> Option<usize> {
+    let rest = lines(text).skip(1).find(|it| {
+        let line = &text[it.clone()];
+        line.trim().is_empty() || fenced(line).is_some()
+    });
+    closes(&text[..rest.map_or(text.len(), |it| it.start)], ticks)
+}
+
+/// Goes through what is left of a line and says up to where the text is known then.
+fn in_line(text: &str, line: Range<usize>, found: &mut Vec<InputEdit>) -> usize {
     let mut at = line.start;
-    while let Some(letter) = text[at..line.end].chars().next() {
+    while let Some(letter) = text.get(at..line.end).and_then(|it| it.chars().next()) {
         let start = at;
         at += letter.len_utf8();
         match letter {
@@ -70,12 +119,13 @@ fn in_line(text: &str, line: Range<usize>, found: &mut Vec<InputEdit>) {
             '`' => {
                 let ticks = 1 + text[at..line.end].chars().take_while(|it| *it == '`').count();
                 let inner = start + ticks;
-                at = inner + closes(&text[inner..line.end], ticks).map_or(0, |it| it + ticks);
+                at = inner + closes_later(&text[inner..], ticks).map_or(0, |it| it + ticks);
             }
             '$' => found.push(InputEdit::insert(start, "\\")),
             _ => {}
         }
     }
+    at
 }
 
 /// What a line is to the code blocks of its text.
@@ -159,5 +209,13 @@ mod tests {
         for same in ["It costs \\$5", "Run `echo $HOME`", "```sh\necho $HOME\n```", "Mathe"] {
             assert_eq!(shown(same), same);
         }
+        // Code may also be indented or go on in the next line.
+        for same in ["Run:\n\n    echo $HOME\n\n    echo $USER", "\techo $HOME", "Run `echo\n$HOME` now"] {
+            assert_eq!(shown(same), same);
+        }
+        assert_eq!(shown("Pay\n    $5"), "Pay\n    \\$5");
+        assert_eq!(shown("- a\n\n    $5"), "- a\n\n    \\$5");
+        assert_eq!(shown("A ` and\n\n$b$ ` c"), "A ` and\n\n\\$b\\$ ` c");
+        assert_eq!(shown("`a\nb` $c"), "`a\nb` \\$c");
     }
 }

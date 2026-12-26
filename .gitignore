@@ -1,5 +1,6 @@
 # Build
 /target/
+__pycache__/
 **/*.rs.bk
 
 # Lokale Werkzeuge und Zugangsdaten

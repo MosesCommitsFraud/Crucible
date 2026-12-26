@@ -121,7 +121,7 @@ fn a_review_that_was_not_sent_is_there_again() {
     assert!(window.rt.state.pulls.files.comments().is_empty());
     assert!(window.rt.state.pulls.summary.text.is_empty());
     // It is written down and read again as it was.
-    let kept = serde_json::to_string(&window.rt.state.begun_pulls()).unwrap();
+    let kept = serde_json::to_string(&window.rt.state.all_begun()).unwrap();
     window.rt.update(|app, _| {
         app.begun = serde_json::from_str(&kept).unwrap();
         app.view_pull(project, number);
@@ -151,4 +151,50 @@ fn lines_below_the_last_change_come_when_they_are_asked_for() {
     assert!(!window.shows("hydrogen"));
     assert!(window.shows(texts().more_context));
     assert_eq!(window.rt.state.toasts.entries().len(), 1);
+}
+
+#[test]
+fn a_comment_and_an_answer_that_were_not_sent_are_there_again() {
+    let mut window = shown("harbor-pull-talks");
+    let (project, number) = viewed(&window);
+    window.rt.update(|app, _| {
+        app.pulls.comment = TextEdit::new("A long one.");
+        app.pulls.answering = Some(("d1".into(), TextEdit::new("Moved.")));
+        app.view_pull(project, number + 1);
+        assert!(app.pulls.comment.text.is_empty() && app.pulls.answering.is_none());
+        app.view_pull(project, number);
+    });
+    let pulls = &window.rt.state.pulls;
+    let answering = pulls.answering.as_ref().map(|it| (it.0.as_str(), it.1.text.as_str()));
+    assert_eq!((pulls.comment.text.as_str(), answering), ("A long one.", Some(("d1", "Moved."))));
+    // What arrives while another one is in sight is not there any more, and what does not is said.
+    let act = PullAct::Comment { body: "A long one.".into() };
+    window.rt.update(|app, _| {
+        app.leave_pull();
+        app.pull_acted(project, number, &act, Err(Reason::NoForgeLogin.into()));
+        assert!(app.problem.take().is_some());
+        app.pull_acted(project, number, &act, Ok(()));
+        app.view_pull(project, number);
+    });
+    assert!(window.rt.state.pulls.comment.text.is_empty() && window.rt.state.pulls.answering.is_some());
+}
+
+#[test]
+fn what_is_written_while_something_is_sent_stays() {
+    let mut window = shown("harbor-pull-review");
+    let (project, number) = viewed(&window);
+    let sent = window.rt.state.pulls.files.comments();
+    let new = Comment { text: "One more".into(), ..sent[0].clone() };
+    window.rt.update(|app, _| {
+        app.pulls.summary = TextEdit::new("Almost.");
+        app.pulls.sent = Some((sent.clone(), "Almost.".into()));
+        app.pulls.files.set_comments(sent.iter().cloned().chain([new.clone()]).collect());
+        app.pulls.summary = TextEdit::new("Almost. But");
+        app.reviewed(project, number, Ok(()));
+        app.pulls.comment = TextEdit::new("Thanks, and");
+        app.pull_acted(project, number, &PullAct::Comment { body: "Thanks".into() }, Ok(()));
+    });
+    let pulls = &window.rt.state.pulls;
+    assert_eq!(pulls.files.comments(), [new]);
+    assert_eq!((pulls.summary.text.as_str(), pulls.comment.text.as_str()), ("Almost. But", "Thanks, and"));
 }

@@ -15,6 +15,7 @@ use rune_kit::{Markdown, MarkdownStyle, MenuState};
 
 use crate::app::{App, Notice};
 use crate::artifacts::Artifacts;
+use crate::begun::Sent;
 use crate::desk::{Desk, On};
 use crate::project::{Listed, hint};
 use crate::pull_page::approve::Approval;
@@ -55,7 +56,8 @@ pub struct Pulls {
     /// The review that is being written, beside the comments on the lines.
     pub verdict: Verdict,
     pub summary: TextEdit,
-    pub sending: bool,
+    /// What of it is on its way.
+    pub sent: Option<Sent>,
     pub approval: Approval,
     /// The comment that is being written.
     pub comment: TextEdit,
@@ -188,7 +190,7 @@ impl App {
 
     /// What is known of the one in sight is kept for when it is opened again. The forge is asked then all the same.
     fn keep_viewed_pull(&mut self) {
-        self.put_pull_by();
+        self.put_begun_by();
         if let (Some((project, number)), Some(Ok(detail))) = (self.pulls.viewing, self.pulls.detail.take()) {
             self.keep_pull_ahead(LinkKey { project, issue: false, number }, detail, 0);
         }
@@ -455,7 +457,7 @@ impl App {
     /// Whether what is written makes a review. Only an approval may say nothing.
     pub fn can_send_review(&self) -> bool {
         let said = !self.pulls.summary.text.trim().is_empty() || !self.pulls.files.comments().is_empty();
-        !self.pulls.sending && (said || self.pulls.verdict == Verdict::Approve)
+        self.pulls.sent.is_none() && (said || self.pulls.verdict == Verdict::Approve)
     }
 
     /// Sends the comments on the lines with the summary, as of the commit that was looked at.
@@ -471,14 +473,17 @@ impl App {
         });
         let body = self.pulls.summary.text.trim().to_owned();
         link.review_pull(project, number, head, self.pulls.verdict, body, remarks.collect());
-        self.pulls.sending = true;
+        self.pulls.sent = Some((self.pulls.files.comments(), self.pulls.summary.text.clone()));
     }
 
     pub fn reviewed(&mut self, project: ProjectId, number: u64, done: Result<(), Failure>) {
         if !self.is_in_sight(project, number) {
+            let of = LinkKey { project, issue: false, number };
+            self.sent_unseen(of, |it| it.reviewed(done.is_err()));
+            self.problem = done.err().or(self.problem.take());
             return;
         }
-        self.pulls.sending = false;
+        let sent = self.pulls.sent.take();
         if std::mem::take(&mut self.pulls.approval) == Approval::Sending {
             // What was begun meanwhile is still to be sent.
             match done {
@@ -492,10 +497,16 @@ impl App {
             return;
         }
         match done {
+            // What was written meanwhile is still to be sent.
             Ok(()) => {
-                self.pulls.files.set_comments(Vec::new());
-                self.pulls.summary = TextEdit::new("");
-                self.pulls.composing = false;
+                let (gone, summary) = sent.unwrap_or_default();
+                let mut left = self.pulls.files.comments();
+                left.retain(|it| !gone.contains(it));
+                self.pulls.composing &= !left.is_empty() || self.pulls.summary.text != summary;
+                self.pulls.files.set_comments(left);
+                if self.pulls.summary.text == summary {
+                    self.pulls.summary = TextEdit::new("");
+                }
             }
             // What was written stays, to be sent again.
             Err(failure) => self.problem = Some(failure),
@@ -542,16 +553,22 @@ impl App {
         project: ProjectId,
         number: u64,
         discussion: &str,
+        act: &Discussing,
         done: Result<(), Failure>,
     ) {
         if !self.is_in_sight(project, number) {
+            if let (Discussing::Answer(said), Ok(())) = (act, &done) {
+                let of = LinkKey { project, issue: false, number };
+                self.sent_unseen(of, |it| it.answered(discussion, said));
+            }
+            self.problem = done.err().or(self.problem.take());
             return;
         }
         self.pulls.discussing = None;
         match done {
             Ok(()) => {
-                if self.pulls.answering.as_ref().is_some_and(|it| it.0 == discussion) {
-                    self.pulls.answering = None;
+                if let Discussing::Answer(said) = act {
+                    self.pulls.answering.take_if(|it| it.0 == discussion && it.1.text.trim() == said);
                 }
                 self.refresh_pull();
             }
@@ -646,6 +663,12 @@ impl App {
         };
         self.quick_done((project, number), state, &done);
         if !self.is_in_sight(project, number) {
+            if let (PullAct::Comment { body } | PullAct::Close { body } | PullAct::Reopen { body }, Ok(())) =
+                (act, &done)
+            {
+                self.sent_unseen(LinkKey { project, issue: false, number }, |it| it.commented(body));
+            }
+            self.problem = done.err().or(self.problem.take());
             return;
         }
         if let PullAct::Seen { path, seen } = act {
@@ -661,10 +684,10 @@ impl App {
             return;
         }
         match act {
-            PullAct::Comment { .. } => self.commented(),
+            PullAct::Comment { body } => self.commented(body),
             PullAct::Close { body } | PullAct::Reopen { body } => {
                 if !body.is_empty() {
-                    self.commented();
+                    self.commented(body);
                 }
                 let closed = matches!(act, PullAct::Close { .. });
                 let state = if closed { PullState::Closed } else { PullState::Open };
@@ -701,8 +724,11 @@ impl App {
         self.refresh_pull();
     }
 
-    fn commented(&mut self) {
-        (self.pulls.comment, self.pulls.composing) = (TextEdit::new(""), false);
+    /// What was written since then stays.
+    fn commented(&mut self, body: &str) {
+        if self.pulls.comment.text.trim() == body {
+            (self.pulls.comment, self.pulls.composing) = (TextEdit::new(""), false);
+        }
     }
 
     /// Whether this waits for its second press.

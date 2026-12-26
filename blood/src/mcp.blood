@@ -69,10 +69,8 @@ pub fn Mcp.open(folder: str, environment: Vec<str>) -> Mcp needs { crucibled.win
     let m = Mcp.new()
     m.folder = folder.clone()
     for it in environment { if crucibled.git.cut(it, "=") is .Some(pair) { m.environment.push(pair) } }
-    if crucibled.private.read("$folder\\$FILE") is .Some(text) {
-        let all = std.json.decode<Vec<Setup>>(text) catch { std.json.Bad { .. } => [] }
-        for it in all { if it.is_whole() { m.all.push(with_headers(it)) } }
-    }
+    let kept: Option<Vec<Setup>> = crucibled.private.load_own("$folder\\$FILE")
+    for it in kept ?? [] { if it.is_whole() { m.all.push(with_headers(it)) } else { crucibled.private.unread("$folder\\$FILE") } }
     m.off = switched_off(folder)
     m.grants = granted(folder)
     m
@@ -152,6 +150,8 @@ fn fill_in(said: str, known: Vec<(str, str)>) -> std.Result<str, str> {
 
 /// Adds the server, or replaces the one of the same name for the same place.
 pub fn Mcp.set(mut m: Mcp, server: Setup) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let before = m.all.clone()
+    errdefer m.all = before
     m.put(server)?
     m.keep_setups()?
 }
@@ -181,6 +181,8 @@ priv fn Setup.secret_of(s: Setup, name: str) -> str {
 }
 
 pub fn Mcp.remove(mut m: Mcp, name: str, project: Option<str>) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let before = m.all.clone()
+    errdefer m.all = before
     m.all = m.all.filter { it => !(it.name == name && it.project == project) }
     m.keep_setups()?
 }

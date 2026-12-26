@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use crucible_client::Profile;
 use crucible_proto::{Failure, FailureKind, ThreadId};
 
+use crate::private::{load, write};
+
 const FILE: &str = "tasks.json";
 /// How many subagents may work at once on this computer, as the user chose it.
 const MOST_FILE: &str = "tasks-at-once.json";
@@ -58,26 +60,12 @@ impl Tasks {
     /// What was kept. A file that cannot be read counts as no tasks.
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);
-        let parent =
-            std::fs::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
+        let parent = load(&path).unwrap_or_default();
         let most_path = profile.data().join(MOST_FILE);
-        let most = std::fs::read(&most_path)
-            .ok()
-            .and_then(|it| serde_json::from_slice(&it).ok())
-            .filter(|it| MOST_CHOICES.contains(it))
-            .unwrap_or(MOST);
-        let per_account = std::fs::read(profile.data().join(ACCOUNTS_FILE))
-            .ok()
-            .and_then(|it| serde_json::from_slice(&it).ok())
-            .unwrap_or_default();
-        let advised = std::fs::read(profile.data().join(ADVISED_FILE))
-            .ok()
-            .and_then(|it| serde_json::from_slice(&it).ok())
-            .unwrap_or_default();
-        let teams = std::fs::read(profile.data().join(TEAMS_FILE))
-            .ok()
-            .and_then(|it| serde_json::from_slice(&it).ok())
-            .unwrap_or_default();
+        let most = load(&most_path).filter(|it| MOST_CHOICES.contains(it)).unwrap_or(MOST);
+        let per_account = load(&profile.data().join(ACCOUNTS_FILE)).unwrap_or_default();
+        let advised = load(&profile.data().join(ADVISED_FILE)).unwrap_or_default();
+        let teams = load(&profile.data().join(TEAMS_FILE)).unwrap_or_default();
         Self { path: Some(path), parent, most, most_path: Some(most_path), per_account, advised, teams }
     }
 
@@ -102,7 +90,7 @@ impl Tasks {
         };
         let internal = |error: String| Failure::new(FailureKind::Internal, error);
         let written = serde_json::to_vec_pretty(&self.teams).map_err(|error| internal(error.to_string()))?;
-        std::fs::write(path, written).map_err(|error| internal(error.to_string()))
+        write(&path, &written).map_err(|error| internal(error.to_string()))
     }
 
     pub fn advise(&mut self, thread: ThreadId, on: bool) -> Result<(), Failure> {
@@ -118,7 +106,7 @@ impl Tasks {
         let internal = |error: String| Failure::new(FailureKind::Internal, error);
         let written =
             serde_json::to_vec_pretty(&self.advised).map_err(|error| internal(error.to_string()))?;
-        std::fs::write(path, written).map_err(|error| internal(error.to_string()))
+        write(&path, &written).map_err(|error| internal(error.to_string()))
     }
 
     /// The accounts whose subagents are limited, with how many of them may work at once.
@@ -145,7 +133,7 @@ impl Tasks {
         let internal = |error: String| Failure::new(FailureKind::Internal, error);
         let written =
             serde_json::to_vec_pretty(&self.per_account).map_err(|error| internal(error.to_string()))?;
-        std::fs::write(path, written).map_err(|error| internal(error.to_string()))
+        write(&path, &written).map_err(|error| internal(error.to_string()))
     }
 
     /// Whether a subagent with `account` may start, with `account_of` saying which account each subagent runs with.
@@ -181,7 +169,7 @@ impl Tasks {
         }
         self.most = most;
         let Some(path) = &self.most_path else { return Ok(()) };
-        std::fs::write(path, most.to_string())
+        write(path, most.to_string().as_bytes())
             .map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))
     }
 
@@ -244,7 +232,7 @@ impl Tasks {
         let Some(path) = &self.path else { return Ok(()) };
         let internal = |error: String| Failure::new(FailureKind::Internal, error);
         let written = serde_json::to_vec_pretty(&self.parent).map_err(|error| internal(error.to_string()))?;
-        std::fs::write(path, written).map_err(|error| internal(error.to_string()))
+        write(path, &written).map_err(|error| internal(error.to_string()))
     }
 }
 

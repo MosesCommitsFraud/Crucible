@@ -95,26 +95,19 @@ priv const OFF_FILE: str = "tool-groups-off.json"
 priv const ON_FILE: str = "tool-groups-on.json"
 priv const LEAVES_FILE: str = "tool-leaves.json"
 
-/// What is in a file of the daemon, if it can be read.
-fn kept(folder: str, name: str) -> Option<str> needs { std.sys.Fs } { try { .Some(std.sys.Fs.read_text("$folder\\$name")?) } catch { std.sys.IoError { .. } | std.Malformed { .. } => .None } }
-
 /// Keeps it whole or not at all.
-fn keep(folder: str, name: str, text: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
-    std.sys.Fs.write_atomic("$folder\\$name", crucibled.bytes_of(text).view_of()) catch {
-        std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "could not keep it: $kind" },
-    }
-}
+fn keep(folder: str, name: str, text: str) needs { std.sys.Fs } fails { crucibled.Refusal } { crucibled.choices.keep("$folder\\$name", text)? }
 
 priv fn names(folder: str, name: str) -> Vec<str> needs { std.sys.Fs } {
-    let .Some(text) = kept(folder, name) else { return [] }
-    try { std.json.decode<Vec<str>>(text)? } catch { std.json.Bad { .. } => [] }
+    let all: Option<Vec<str>> = stored(folder, name)
+    all ?? []
 }
 
 pub fn Own.open(folder: str) -> Own needs { std.sys.Fs } {
-    let leaves: Vec<Leave> = if kept(folder, LEAVES_FILE) is .Some(text) { try { std.json.decode<Vec<Leave>>(text)? } catch { std.json.Bad { .. } => [] } } else { [] }
+    let leaves: Option<Vec<Leave>> = stored(folder, LEAVES_FILE)
     Own {
         folder: folder.clone(), program: .None, version: "", started: 0, tokens: std.Map.new(), found: std.Map.new(), off: names(folder, OFF_FILE),
-        on: names(folder, ON_FILE), leaves, tasks: Tasks.open(folder), hops: std.Map.new(), advisors: std.Map.new(), quiet: Quiet.open(folder), afterwards: std.Map.new(),
+        on: names(folder, ON_FILE), leaves: leaves ?? [], tasks: Tasks.open(folder), hops: std.Map.new(), advisors: std.Map.new(), quiet: Quiet.open(folder), afterwards: std.Map.new(),
         waiting: [], answers: [], errands: [], done: [], ids: crucibled.model.Ids.new(),
     }
 }

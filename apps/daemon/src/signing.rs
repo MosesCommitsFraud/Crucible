@@ -227,8 +227,7 @@ async fn register(place: &str, back: &str) -> Result<(String, Option<String>), F
 impl SignIns {
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);
-        let grants = path.exists().then(|| crate::private::read(&path).ok()).flatten();
-        let grants = grants.and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
+        let grants = crate::private::load(&path).unwrap_or_default();
         Self(Arc::new(Inner {
             path,
             grants: Mutex::new(grants),

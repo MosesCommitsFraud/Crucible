@@ -33,8 +33,7 @@ pub struct Services {
 }
 
 /// Those of services that Crucible knew once are left out, and go with the next change.
-fn read(file: &[u8]) -> Vec<Kept> {
-    let all: Vec<Value> = serde_json::from_slice(file).unwrap_or_default();
+fn read(all: Vec<Value>) -> Vec<Kept> {
     let ours = all.into_iter().filter(|it| it["service"].as_str().is_none_or(|it| it == "github"));
     ours.filter_map(|it| serde_json::from_value(it).ok()).collect()
 }
@@ -42,7 +41,7 @@ fn read(file: &[u8]) -> Vec<Kept> {
 impl Services {
     pub fn open(profile: &Profile, secrets: &Secrets) -> Self {
         let path = profile.data().join(FILE);
-        let all = crate::private::read(&path).map(|it| read(&it)).unwrap_or_default();
+        let all = crate::private::load(&path).map(read).unwrap_or_default();
         let services = Self { path, all, secrets: secrets.clone() };
         services.tell();
         services
@@ -157,7 +156,7 @@ mod tests {
         services.change(Change::Keep(key("github.com", "two"), String::new())).unwrap();
         let all = services.all();
         assert_eq!((all.len(), all[0].host.as_str(), all[0].name.as_str()), (1, "github.com", ""));
-        let kept = read(&std::fs::read(&path).unwrap());
+        let kept = read(crate::private::load(&path).unwrap());
         assert_eq!((kept.len(), &kept[0].key), (1, &key("github.com", "two")));
         // One for another server stands beside it.
         services.change(Change::Keep(key("git.work.org", "three"), "Ben".into())).unwrap();
@@ -175,10 +174,9 @@ mod tests {
         let file = br#"[{"service":"bitbucket","token":"a","name":"Anna"},
             {"service":"jira","site":"https://acme.atlassian.net","user":"a@b.org","token":"b"},
             {"service":"github","id":"github.com","site":"github.com","user":"","token":"c","name":"Ben"}]"#;
-        let kept = read(file);
+        let kept = read(serde_json::from_slice(file).unwrap());
         assert_eq!(kept.len(), 1);
         assert_eq!((&kept[0].key, kept[0].name.as_str()), (&key("github.com", "c"), "Ben"));
-        assert!(read(b"nothing").is_empty());
     }
 
     #[tokio::test]

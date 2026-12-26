@@ -12,7 +12,7 @@ const FILE: &str = "servers-off.json";
 /// Stands for every account. None has such an id.
 const ALL: &str = "";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Off {
     path: Option<PathBuf>,
     by_account: BTreeMap<String, BTreeSet<String>>,
@@ -22,8 +22,7 @@ impl Off {
     /// What was kept. A file that cannot be read counts as none switched off.
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);
-        let by_account =
-            std::fs::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
+        let by_account = crate::private::load(&path).unwrap_or_default();
         Self { path: Some(path), by_account }
     }
 
@@ -33,8 +32,11 @@ impl Off {
     }
 
     pub fn bar(&mut self, name: &str, barred: bool) -> Result<(), Failure> {
-        self.set(ALL, name, !barred);
-        self.keep()
+        let mut new = self.clone();
+        new.set(ALL, name, !barred);
+        new.keep()?;
+        *self = new;
+        Ok(())
     }
 
     /// The names of the account's servers that are off, sorted.
@@ -44,12 +46,15 @@ impl Off {
 
     /// One that is off for all and comes back for this account stays off for the `others`.
     pub fn switch(&mut self, account: &str, name: &str, on: bool, others: &[String]) -> Result<(), Failure> {
+        let mut new = self.clone();
         if on && self.barred().iter().any(|it| it == name) {
-            self.set(ALL, name, true);
-            others.iter().filter(|it| *it != account).for_each(|it| self.set(it, name, false));
+            new.set(ALL, name, true);
+            others.iter().filter(|it| *it != account).for_each(|it| new.set(it, name, false));
         }
-        self.set(account, name, on);
-        self.keep()
+        new.set(account, name, on);
+        new.keep()?;
+        *self = new;
+        Ok(())
     }
 
     fn set(&mut self, account: &str, name: &str, on: bool) {
@@ -67,7 +72,7 @@ impl Off {
         serde_json::to_vec_pretty(&self.by_account)
             .map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))
             .and_then(|it| {
-                std::fs::write(path, it)
+                crate::private::write(path, &it)
                     .map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))
             })
     }

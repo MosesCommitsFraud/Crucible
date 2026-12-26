@@ -257,9 +257,17 @@ fn Own.keep_quiet(o: Own) needs { std.sys.Fs } fails { crucibled.Refusal } { kee
 
 /// Going on brings what waited where it was to go, the oldest first.
 fn pause(mut engine: crucibled.engine.Engine, paused: bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
-    engine.own.quiet.paused = paused
+    let before = engine.own.quiet.paused
     let free: Vec<Held> = if paused { [] } else { move std.mem.take(mut engine.own.quiet.held) }
-    engine.own.keep_quiet()?
+    engine.own.quiet.paused = paused
+    engine.own.keep_quiet() catch {
+        crucibled.Refusal { kind, message, reason } => {
+            engine.own.quiet.paused = before
+            // They still wait.
+            if !paused { engine.own.quiet.held = free }
+            fail crucibled.Refusal { kind, message, reason }
+        },
+    }
     for it in free {
         send(mut engine, it.to, it.text, it.files, false) catch {
             crucibled.Refusal { message, .. } => crucibled.log.note(engine.log, "a message from thread ${it.from} to ${it.to} was lost: $message"),

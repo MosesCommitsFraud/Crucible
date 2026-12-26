@@ -49,6 +49,8 @@ pub fn usable(profile: &Profile) -> Vec<Time> {
 pub fn restore(profile: &Profile, backup: Option<Time>) -> Result<()> {
     let (database, folder) = (profile.database(), profile.backups());
     let fresh = database.with_extension("new");
+    // Left there by an attempt that failed.
+    let _ = std::fs::remove_file(&fresh);
     match backup {
         Some(at) => {
             let backup =
@@ -144,5 +146,18 @@ mod tests {
         make(&profile, UPGRADE, UPGRADES, 7).unwrap();
         make(&profile, UPGRADE, UPGRADES, 8).unwrap();
         assert_eq!(times(&profile), [5 * DAY, 3 * DAY, DAY + 1, 8]);
+    }
+
+    #[test]
+    fn an_empty_database_is_empty_after_an_attempt_that_failed() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = Profile::new(dir.path());
+        std::fs::write(profile.database(), "damaged").unwrap();
+        std::fs::write(profile.database().with_extension("new"), "left").unwrap();
+        restore(&profile, None).unwrap();
+        assert_eq!(
+            Store::open(&profile.database()).unwrap().load().unwrap(),
+            crucible_core::State::default()
+        );
     }
 }

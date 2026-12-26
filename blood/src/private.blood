@@ -1,10 +1,66 @@
-/// Files that nobody else on this computer may read, and those that are only small.
+/// Files that nobody else on this computer may read, and what the user set up.
 namespace crucibled.private
 
 priv fn unkept(what: str) -> crucibled.Refusal { crucibled.Refusal { kind: "internal", message: "could not keep it: $what" } }
 
+/// Notes that not all of the file could be read. It stays as it is, and is set aside before something new takes its place.
+pub fn unread(file: str) needs { std.sys.Fs } { std.sys.Fs.write_atomic("$file.unread", "") catch { std.sys.IoError { .. } => () } }
+
+/// Nothing if there is no such file, or if it cannot be read, which is noted.
+pub fn text_of(file: str) -> Option<str> needs { std.sys.Fs } {
+    if !(std.sys.Fs.exists(file) catch { std.sys.IoError { .. } => true }) { return .None }
+    try { .Some(std.sys.Fs.read_text(file)?) } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => {
+            unread(file)
+            .None
+        },
+    }
+}
+
+/// What was kept there, or nothing. One that says something else is noted too.
+pub fn load<T: std.Json>(file: str) -> Option<T> needs { std.sys.Fs } {
+    let text = text_of(file)?
+    let found: T = std.json.decode<T>(text) catch {
+        std.json.Bad { .. } => {
+            unread(file)
+            return .None
+        },
+    }
+    was_read(file)
+    .Some(found)
+}
+
+/// The same for one that nobody else may read. It is closed to everyone if an older version left it open to them.
+pub fn load_own<T: std.Json>(file: str) -> Option<T> needs { crucibled.win.Sys, std.sys.Fs } {
+    let found: Option<T> = load(file)
+    if found is .Some(_) { let _ = read(file) }
+    found
+}
+
+pub fn was_read(file: str) needs { std.sys.Fs } { std.sys.Fs.remove("$file.unread") catch { std.sys.IoError { .. } => () } }
+
+/// Puts what could not be read beside its place. Whoever writes there has to ask for it first.
+pub fn set_aside(file: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    try {
+        if !std.sys.Fs.exists("$file.unread")? { return }
+        let free = "$file.unreadable"
+        let number = 2u64
+        while std.sys.Fs.exists(free)? {
+            free = "$file.unreadable-$number"
+            number += 1
+        }
+        if std.sys.Fs.exists(file)? { std.sys.Fs.rename(crucibled.win.plain(file), crucibled.win.plain(free))? }
+        std.sys.Fs.remove("$file.unread")?
+    } catch { std.sys.IoError { kind, .. } => fail unkept("$kind") }
+}
+
 /// Whole or not at all.
 pub fn write(file: str, bytes: [u8]) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    set_aside(file)?
+    put(file, bytes)?
+}
+
+priv fn put(file: str, bytes: [u8]) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
     let new = "$file.new"
     std.sys.Fs.remove(new) catch { std.sys.IoError { .. } => () }
     crucibled.win.write_own(new, bytes) catch { crucibled.win.Refused { what, code } => fail unkept("$what failed with $code") }
@@ -15,6 +71,32 @@ pub fn write(file: str, bytes: [u8]) needs { crucibled.win.Sys, std.sys.Fs } fai
 pub fn read(file: str) -> Option<str> needs { crucibled.win.Sys, std.sys.Fs } {
     let text = std.sys.Fs.read_text(file) catch { std.sys.IoError { .. } | std.Malformed { .. } => return .None }
     let bytes = std.bytes.of_str(text)
-    write(file, bytes.view_of()) catch { crucibled.Refusal { .. } => () }
+    put(file, bytes.view_of()) catch { crucibled.Refusal { .. } => () }
     .Some(text)
+}
+
+test "what cannot be read is not written over" {
+    provide { std.sys.MemFs } {
+        let file = "/crucible/tasks.json"
+        std.sys.Fs.make_dir_all("/crucible")?
+        let none: Option<Vec<u64>> = load(file)
+        assert none is .None && !std.sys.Fs.exists("$file.unread")?
+        for (broken, beside) in [("[1", "$file.unreadable"), ("[2", "$file.unreadable-2")] {
+            std.sys.Fs.write_atomic(file, broken)?
+            let none: Option<Vec<u64>> = load(file)
+            assert none is .None && std.sys.Fs.read_text(file)? == broken
+            crucibled.choices.keep(file, "[3]")?
+            assert std.sys.Fs.read_text(beside)? == broken
+            let some: Option<Vec<u64>> = load(file)
+            assert some == Option.Some([3u64])
+        }
+        // Whoever puts it right finds it again.
+        std.sys.Fs.write_atomic(file, "[4")?
+        let none: Option<Vec<u64>> = load(file)
+        std.sys.Fs.write_atomic(file, "[4]")?
+        let some: Option<Vec<u64>> = load(file)
+        assert none is .None && some == Option.Some([4u64])
+        crucibled.choices.keep(file, "[5]")?
+        assert !std.sys.Fs.exists("$file.unreadable-3")? && !std.sys.Fs.exists("$file.unread")?
+    }
 }

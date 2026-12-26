@@ -43,8 +43,7 @@ pub struct Generators {
 impl Generators {
     pub fn open(profile: &Profile, secrets: &Secrets) -> Self {
         let path = profile.data().join(FILE);
-        let read = crate::private::read(&path).ok();
-        let all = read.and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
+        let all = crate::private::load(&path).unwrap_or_default();
         Self { path, all, secrets: secrets.clone() }
     }
 

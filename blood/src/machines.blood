@@ -79,8 +79,11 @@ pub fn Described.renew(mut d: Described, common: crucibled.common.Common) {
 priv fn Machines.of(all: Vec<Machine>) -> Machines { Machines { all: all.clone(), known: std.Map.new(), held: [], used: [], due: [], renewing: [], renews: [], woken: [], changes: 1 } }
 
 pub fn open(folder: str) -> Machines needs { crucibled.win.Sys, std.sys.Fs } {
-    let all: Vec<Machine> = if crucibled.private.read("$folder\\$FILE") is .Some(text) { try { std.json.decode<Vec<Machine>>(text)? } catch { std.json.Bad { .. } => [] } } else { [] }
+    let file = "$folder\\$FILE"
+    let kept: Option<Vec<Machine>> = crucibled.private.load_own(file)
+    let all = kept ?? []
     // The file may have been written by hand.
+    if all.any({ it => it.wrong() is .Some(_) }) { crucibled.private.unread(file) }
     all.retain { it => it.wrong() is .None }
     Machines.of(all)
 }

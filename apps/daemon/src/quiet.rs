@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 const FILE: &str = "agents-paused.json";
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Kept {
     paused: bool,
     held: Vec<Held>,
@@ -34,8 +34,7 @@ impl Quiet {
     /// What was kept. A file that cannot be read counts as not paused.
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);
-        let kept =
-            std::fs::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
+        let kept = crate::private::load(&path).unwrap_or_default();
         Self { path: Some(path), kept }
     }
 
@@ -48,23 +47,29 @@ impl Quiet {
     }
 
     pub fn hold(&mut self, held: Held) -> Result<(), Failure> {
-        self.kept.held.push(held);
-        self.save()
+        let mut kept = self.kept.clone();
+        kept.held.push(held);
+        self.keep(kept)
     }
 
     /// Going on gives back what waited, oldest first.
     pub fn pause(&mut self, paused: bool) -> Result<Vec<Held>, Failure> {
-        self.kept.paused = paused;
-        let free = if paused { Vec::new() } else { std::mem::take(&mut self.kept.held) };
-        self.save()?;
+        let mut kept = self.kept.clone();
+        kept.paused = paused;
+        let free = if paused { Vec::new() } else { std::mem::take(&mut kept.held) };
+        self.keep(kept)?;
         Ok(free)
     }
 
-    fn save(&self) -> Result<(), Failure> {
-        let Some(path) = &self.path else { return Ok(()) };
-        let failed = |error: String| Failure::new(FailureKind::Internal, error);
-        let bytes = serde_json::to_vec_pretty(&self.kept).map_err(|error| failed(error.to_string()))?;
-        std::fs::write(path, bytes).map_err(|error| failed(error.to_string()))
+    /// Nothing changes that could not be written down, so that no message gets lost.
+    fn keep(&mut self, kept: Kept) -> Result<(), Failure> {
+        if let Some(path) = &self.path {
+            let failed = |error: String| Failure::new(FailureKind::Internal, error);
+            let bytes = serde_json::to_vec_pretty(&kept).map_err(|error| failed(error.to_string()))?;
+            crate::private::write(path, &bytes).map_err(|error| failed(error.to_string()))?;
+        }
+        self.kept = kept;
+        Ok(())
     }
 }
 
@@ -85,5 +90,20 @@ mod tests {
         assert_eq!(free.iter().map(|it| it.text.as_str()).collect::<Vec<_>>(), ["one", "two"]);
         assert_eq!((quiet.paused(), quiet.held()), (false, 0));
         assert_eq!(quiet.pause(false).unwrap(), []);
+    }
+
+    #[test]
+    fn what_waits_still_waits_if_it_could_not_be_written_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut quiet = Quiet::open(&Profile::new(dir.path().join("data")));
+        assert!(quiet.pause(true).is_err() && !quiet.paused());
+        std::fs::create_dir(dir.path().join("data")).unwrap();
+        quiet.pause(true).unwrap();
+        let held = Held { from: ThreadId::new(), to: ThreadId::new(), text: "one".into(), files: Vec::new() };
+        quiet.hold(held.clone()).unwrap();
+        std::fs::remove_dir_all(dir.path().join("data")).unwrap();
+        assert!(quiet.pause(false).is_err());
+        std::fs::create_dir(dir.path().join("data")).unwrap();
+        assert_eq!(quiet.pause(false).unwrap(), [held]);
     }
 }

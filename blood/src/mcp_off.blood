@@ -8,9 +8,8 @@ priv const ALL: str = ""
 
 fn switched_off(folder: str) -> std.Map<str, Vec<str>> needs { std.sys.Fs } {
     let all: std.Map<str, Vec<str>> = std.Map.new()
-    let text = std.sys.Fs.read_text("$folder\\$OFF") catch { std.sys.IoError { .. } | std.Malformed { .. } => return all }
-    let read = std.json.decode<std.Map<str, Vec<str>>>(text) catch { std.json.Bad { .. } => return all }
-    read.for_each { account, names => all.insert(account.clone(), sorted(names)) }
+    let read: Option<std.Map<str, Vec<str>>> = crucibled.private.load("$folder\\$OFF")
+    if read is .Some(read) { read.for_each { account, names => all.insert(account.clone(), sorted(names)) } }
     all
 }
 
@@ -28,12 +27,16 @@ pub fn Mcp.barred(m: Mcp) -> Vec<str> { m.off_of(ALL) }
 pub fn Mcp.off_of(m: Mcp, account: str) -> Vec<str> { m.off.get_cloned(account) ?? [] }
 
 pub fn Mcp.bar(mut m: Mcp, name: str, barred: bool) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let before = m.off.clone()
+    errdefer m.off = before
     m.turn(ALL, name, !barred)
     m.keep_off()?
 }
 
 /// One that is off for all and comes back for this account stays off for the `others`.
 pub fn Mcp.switch(mut m: Mcp, account: str, name: str, on: bool, others: Vec<str>) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let before = m.off.clone()
+    errdefer m.off = before
     if on && m.barred().contains(name) {
         m.turn(ALL, name, true)
         for it in others { if it != account { m.turn(it, name, false) } }
@@ -54,9 +57,7 @@ priv fn Mcp.keep_off(m: Mcp) needs { std.sys.Fs } fails { crucibled.Refusal } {
     accounts.sort()
     let all: Vec<(str, str)> = []
     for it in accounts { all.push((it.clone(), std.json.encode(m.off_of(it)))) }
-    std.sys.Fs.write_atomic("${m.folder}\\$OFF", crucibled.bytes_of(crucibled.wire.object(all)).into_vec()) catch {
-        std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "could not write $OFF: $kind" },
-    }
+    crucibled.choices.keep("${m.folder}\\$OFF", crucibled.wire.object(all))?
 }
 
 /// Marks what is off, and adds those that the agent no longer names because they are off. `own` are the names of those

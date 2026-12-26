@@ -16,6 +16,7 @@ pub fn Choices.open(folder: str) -> Choices needs { std.sys.Fs } {
 
 /// Whole or not at all.
 pub fn keep(file: str, text: str) needs { std.sys.Fs } fails { crucibled.Refusal } {
+    crucibled.private.set_aside(file)?
     std.sys.Fs.write_atomic(file, crucibled.bytes_of(text).view_of()) catch {
         std.sys.IoError { kind, .. } => fail crucibled.Refusal { kind: "internal", message: "could not keep it: $kind" },
     }

@@ -263,3 +263,14 @@ fn the_real_open_vsx_answers() {
         }
     }
 }
+
+#[test]
+fn an_installation_that_failed_is_said_also_without_words() {
+    let mut app = crate::app::App::new();
+    app.themes.adding = Some(Default::default());
+    let of = look_for(&Pages::quiet(), "quiet").expect("found").remove(0);
+    let (search, port) = app.searching().unwrap();
+    search.installing = Some(super::Installing { of, before: Vec::new(), work: port.work(|_, _, _| {}) });
+    app.installed_themes(Err(Fault::Download));
+    assert!(app.searching().unwrap().0.fault.is_some());
+}

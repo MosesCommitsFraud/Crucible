@@ -14,10 +14,15 @@ pub fn linked<'a>(said: &'a str, page: &str) -> Cow<'a, str> {
     let mut fence = None;
     for line in said.split_inclusive('\n') {
         let start = line.trim_start();
-        let mark = ["```", "~~~"].into_iter().find(|it| start.starts_with(it));
+        // Only as many signs as at its beginning end it, with nothing behind them.
+        let mark = ['`', '~'].into_iter().find_map(|it| {
+            let after = start.trim_start_matches(it);
+            let long = start.len() - after.len();
+            (long >= 3).then_some((it, long, after.trim().is_empty()))
+        });
         match (fence, mark) {
-            (None, Some(_)) => fence = mark,
-            (Some(open), Some(it)) if open == it => fence = None,
+            (None, Some((it, long, _))) => fence = Some((it, long)),
+            (Some((open, least)), Some((it, long, true))) if open == it && long >= least => fence = None,
             (None, None) => {
                 of_line(line, repository, &mut out);
                 continue;
@@ -105,9 +110,18 @@ mod tests {
 
     #[test]
     fn code_links_headings_and_other_words_stay() {
-        for said in
-            ["`#3`", "```\n#3\n```\n", "[see #3](https://a.b/#4)", "# 3 things", "#3a", "a#3", "ä#3", "#"]
-        {
+        for said in [
+            "`#3`",
+            "```\n#3\n```\n",
+            "````\n```\n#3\n```\n#3\n````\n",
+            "```\n#3\n```a\n#3\n```\n",
+            "[see #3](https://a.b/#4)",
+            "# 3 things",
+            "#3a",
+            "a#3",
+            "ä#3",
+            "#",
+        ] {
             assert_eq!(linked(said, PAGE), said);
         }
         assert_eq!(linked("#3", "https://gitlab.com/a/b/-/merge_requests/7"), "#3");

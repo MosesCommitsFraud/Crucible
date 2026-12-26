@@ -58,9 +58,9 @@ impl App {
         }
     }
 
-    pub(super) fn tested(&mut self, tested: Tested) {
+    pub(super) fn tested(&mut self, saved: bool, tested: Tested) {
         if let Some(draft) = &mut self.hosts.editing {
-            draft.answered(tested);
+            draft.answered(saved, tested);
         }
     }
 

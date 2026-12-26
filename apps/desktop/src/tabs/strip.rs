@@ -31,7 +31,7 @@ pub fn strip(app: &App, look: &Look, lights: f32, buttons: f32, end: Option<El>,
     let start = if bare { sidebar::signs(app, lights) } else { 8.0 };
     let tabs = app.panel.tabs.iter().map(|it| tab(app, look, *it));
     let list = row()
-        .key("list")
+        .key("open-tabs")
         .shrink()
         .min_w(0.0)
         .h_full()
@@ -95,7 +95,7 @@ fn arrows(app: &App, look: &Look) -> Option<El> {
     let step = (seen * 0.75).max(120.0);
     let arrow = |key: &'static str, glyph, said, works, to: f32| {
         let button = Button::sign(glyph, said).size(Size::Xs).enabled(works);
-        button.build(look, move |_: &mut App, tx: &mut Tx| tx.scroll_to("list", to, 0.0)).key(key)
+        button.build(look, move |_: &mut App, tx: &mut Tx| tx.scroll_to("open-tabs", to, 0.0)).key(key)
     };
     let texts = look.texts;
     let left = arrow("left", &icons::CHEVRON_LEFT, texts.scroll_tabs_left, at > 1.0, at - step);

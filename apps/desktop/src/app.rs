@@ -1550,7 +1550,7 @@ impl App {
             News::SecretChecked(secret, answer) => self.secret_checked(&secret, answer),
             News::KeyKept(draft, number, answer) => self.key_kept(draft, number, answer),
             News::SecretGiven(id, answer) => self.secret_given(id, answer),
-            News::Services(answer) => self.services_known(answer),
+            News::Services(sent, answer) => self.services_known(sent, answer),
             News::Generators(number, answer) => self.generators_said(number, answer),
             News::Registry(number, answer) => self.registry_said(number, answer),
             News::AccountAdded(answer) => self.account_added(answer),

@@ -29,7 +29,7 @@ const KIND: Kind = if cfg!(windows) {
 /// `formats` replaces the usual ones of this system.
 pub fn run(formats: Option<&str>) -> Result<()> {
     let root = root();
-    let target = root.join("target");
+    let target = crate::target();
     let built = target.join("release");
     run_in(
         &root,

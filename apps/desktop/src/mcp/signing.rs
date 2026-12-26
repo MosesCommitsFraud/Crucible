@@ -22,6 +22,8 @@ pub struct Signs {
     pub wanted: Option<(Which, String)>,
     /// It was just added. If it wants a sign-in, that begins by itself.
     pub next: Option<Which>,
+    /// There may be more servers since the check began that is under way.
+    again: bool,
     asked: u64,
 }
 
@@ -68,6 +70,7 @@ impl App {
     /// Asks how the user stands with those over HTTP, if there are any.
     pub fn look_at_signs(&mut self, fresh: bool) {
         let wanted = self.set_up.list.iter().flatten().any(|it| it.url.is_some() && !it.off);
+        self.set_up.signs.again = wanted && self.set_up.signs.checking;
         if wanted && !self.set_up.signs.checking {
             self.set_up.signs.checking = self.ask_signs(Call::McpStates { fresh }).is_some();
         }
@@ -144,9 +147,15 @@ impl App {
                 let known =
                     states.into_iter().map(|McpState { name, project, sign }| ((name, project), sign));
                 signs.known = known.collect();
-                let next = signs.next.take().filter(|it| signs.known.get(it) == Some(&McpSign::Out));
+                let known = &signs.known;
+                let next = signs.next.take_if(|it| known.contains_key(it));
+                let next = next.filter(|it| known.get(it) == Some(&McpSign::Out));
+                let again = std::mem::take(&mut signs.again);
                 if let Some(next) = next {
                     self.sign_in_mcp(&next);
+                }
+                if again {
+                    self.look_at_signs(true);
                 }
             }
             (Ok(_), Some(open)) => open.step = Step::Failed(Reason::Unknown.into()),

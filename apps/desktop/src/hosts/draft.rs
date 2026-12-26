@@ -402,9 +402,14 @@ impl Draft {
         self.tested.as_ref().filter(|it| matches!(it, Tested::Running) || self.tried == self.own())
     }
 
-    /// The answer to what was tried or saved. Nothing else waits for one.
-    pub fn answered(&mut self, tested: Tested) {
-        if std::mem::take(&mut self.saving) || matches!(self.tested, Some(Tested::Running)) {
+    /// The answer to what was tried, or to what was `saved`. Nothing else waits for one.
+    pub fn answered(&mut self, saved: bool, tested: Tested) {
+        let waits = if saved {
+            std::mem::take(&mut self.saving)
+        } else {
+            matches!(self.tested, Some(Tested::Running))
+        };
+        if waits {
             self.tested = Some(tested);
         }
     }
@@ -506,6 +511,19 @@ mod tests {
         assert_eq!(free_id("Home  Server!", &taken, "machine"), "home-server-3");
         assert_eq!(free_id("Größe", &[], "machine"), "groesse");
         assert_eq!(free_id("サーバー", &[], "machine"), "machine");
+    }
+
+    #[test]
+    fn a_late_answer_to_a_test_is_not_that_of_saving() {
+        let mut draft = typed(&[(At::Own(Field::Target), "anna@server")]);
+        draft.found(Some(Tested::Running));
+        // It is saved while the test still runs.
+        draft.found(None);
+        draft.saving = true;
+        draft.answered(false, Tested::Seen(Box::default()));
+        assert!(draft.saving && draft.result().is_none());
+        draft.answered(true, Tested::Failed(crucible_proto::Reason::BadMachine.into()));
+        assert!(!draft.saving && draft.result().is_some());
     }
 
     #[test]

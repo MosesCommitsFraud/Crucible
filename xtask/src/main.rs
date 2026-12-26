@@ -59,6 +59,12 @@ fn root() -> PathBuf {
     manifest.parent().unwrap_or(manifest).to_path_buf()
 }
 
+/// Cargo's target folder.
+fn target() -> PathBuf {
+    let root = root();
+    std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), |it| root.join(it))
+}
+
 /// Runs a program in `dir` and returns its stdout.
 fn output(dir: &Path, program: &str, args: &[&str]) -> Result<String> {
     let out = Command::new(program)

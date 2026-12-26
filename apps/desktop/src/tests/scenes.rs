@@ -105,7 +105,9 @@ fn fits(at: &str, window: &Window, found: &mut Vec<String>) {
     // Nothing to press lies beside the window, but for what scrolls sideways: code, the tabs beside the chat, and
     // what goes along with a message.
     let scrolls = |path: &str| {
-        path.contains("/scroll-x/") || path.contains("/beside/tabs/list/") || path.contains("/foot/chips/")
+        path.contains("/scroll-x/")
+            || path.contains("/beside/tabs/open-tabs/")
+            || path.contains("/foot/chips/")
     };
     for element in elements.iter().filter(|it| it.focusable && !it.inert && it.opacity > 0.0) {
         let [x, _, width, _] = element.rect;

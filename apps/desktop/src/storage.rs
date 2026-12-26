@@ -43,6 +43,8 @@ pub struct Storage {
     pub worktrees: Vec<Worktree>,
     pub own: OwnData,
     pub measuring: bool,
+    /// Why nothing is known, if measuring did not work.
+    pub failed: Option<Failure>,
     pub measured: Option<Time>,
     /// How many bytes are free on the fullest drive.
     pub free: Option<u64>,
@@ -134,9 +136,13 @@ impl App {
 
     pub fn storage_measured(&mut self, result: Result<Measured, Failure>) {
         self.storage.measuring = false;
+        self.storage.failed = None;
         match result {
             Ok(found) => self.show_storage(found),
-            Err(problem) => self.problem = Some(problem),
+            Err(problem) => {
+                self.storage.failed = Some(problem.clone());
+                self.problem = Some(problem);
+            }
         }
     }
 
@@ -232,7 +238,15 @@ pub fn page(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Vec<El> 
     // What can be set does not depend on what is found.
     let Some(folders) = &storage.folders else {
         let wait = row().key("wait").px(16.0).pb(24.0).gap(8.0).center_y().child(working(look, theme.muted));
-        let mut page = vec![wait.child(note(texts.measuring.into()).shrink())];
+        let first = match storage.failed.as_ref().filter(|_| !storage.measuring) {
+            Some(failure) => {
+                let again = button(look, texts.measure, false, true, App::measure_storage).key("measure");
+                let said = note(crate::reason::said(failure, texts).to_string()).shrink();
+                row().key("failed").px(16.0).pb(24.0).gap(8.0).center_y().child(said).child(again)
+            }
+            None => wait.child(note(texts.measuring.into()).shrink()),
+        };
+        let mut page = vec![first];
         page.extend(rules(app, look));
         return page;
     };

@@ -29,7 +29,7 @@ pub fn run(track: &str) -> Result<()> {
         found.with_context(|| format!("Cargo.toml does not name the {name}"))
     };
     let (version, home) = (field("version")?, field("repository")?);
-    let folder = root.join("target/pakete");
+    let folder = crate::target().join("pakete");
     let mut targets = Vec::new();
     let files = std::fs::read_dir(&folder).context("build the packages first: cargo xtask pakete")?;
     for file in files {
@@ -46,7 +46,7 @@ pub fn run(track: &str) -> Result<()> {
     targets.sort();
 
     let (url, rev) = rune(&manifest).context("Cargo.toml does not name Rune's commit")?;
-    let tools = root.join("target/tools");
+    let tools = crate::target().join("tools");
     let install = ["install", "--git", url, "--rev", rev, "--locked", "--root", path(&tools)?];
     let what = ["rune-update", "--features", "manifest-sign", "--bin", "rune-update-sign"];
     run_in(&root, "cargo", &[&install[..], &what].concat())?;

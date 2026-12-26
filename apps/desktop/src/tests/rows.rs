@@ -376,6 +376,31 @@ fn settled_threads_are_found_on_a_page_of_their_own() {
 }
 
 #[test]
+fn a_search_among_settled_threads_begins_anew_with_other_filters() {
+    let mut window = Window::new(|app| *app = scene("harbor-settled"));
+    window.settle();
+    let thread = crate::settled::listed(&window.rt.state).0[0].thread.id;
+    window.rt.update(move |app, _| {
+        app.settled.search = TextEdit::new("somewhere");
+        app.settled.asked = true;
+    });
+    window.settle();
+    window.click("/settled-by-2-trigger");
+    window.settle();
+    window.click("/rows/2");
+    window.settle();
+    let line = crucible_proto::SaidLine {
+        thread,
+        item: crucible_proto::ItemId::new(),
+        text: "somewhere".into(),
+        own: false,
+    };
+    let said = crucible_proto::Said { lines: vec![line], cut: false };
+    window.rt.update(move |app, _| app.settled_found("somewhere".into(), said));
+    assert!(crate::settled::listed(&window.rt.state).0.is_empty(), "it was asked for with other filters");
+}
+
+#[test]
 fn the_filters_of_the_settled_threads_leave_what_they_name() {
     let mut window = Window::new(|app| *app = scene("harbor-settled"));
     window.settle();

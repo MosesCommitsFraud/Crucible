@@ -319,7 +319,11 @@ pub fn style(edit: &mut TextEdit, mark: &str) {
         && after.starts_with(mark)
         && whole(before.len() - before.trim_end_matches(mark).len())
         && whole(after.len() - after.trim_start_matches(mark).len());
-    let within = inside.len() > 2 * length && inside.starts_with(mark) && inside.ends_with(mark);
+    let within = inside.len() > 2 * length
+        && inside.starts_with(mark)
+        && inside.ends_with(mark)
+        && whole(inside.len() - inside.trim_start_matches(mark).len())
+        && whole(inside.len() - inside.trim_end_matches(mark).len());
     edit.undo_group(|edit| {
         if around {
             change(edit, end..end + length, "");
@@ -488,6 +492,8 @@ mod tests {
         assert_eq!(after("a **|b|** c", |it| style(it, "**")), "a |b| c");
         assert_eq!(after("a |**b**| c", |it| style(it, "**")), "a |b| c");
         assert_eq!(after("a **|b|** c", |it| style(it, "*")), "a ***|b|*** c");
+        assert_eq!(after("a |**b**| c", |it| style(it, "*")), "a *|**b**|* c");
+        assert_eq!(after("a |***b***| c", |it| style(it, "*")), "a |**b**| c");
         assert_eq!(after("a |", |it| style(it, "`")), "a `|`");
         let mut it = edit("a |b| c");
         assert!(pair(&mut it, "(") && !pair(&mut it, "x"));

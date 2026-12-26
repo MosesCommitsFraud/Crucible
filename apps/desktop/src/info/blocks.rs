@@ -56,6 +56,7 @@ pub fn sections(app: &App, blocks: Vec<(Block, Vec<El>)>, look: &Look) -> El {
         let apart = if group == Group::Meters { APART } else { 0.0 };
         parts.extend(section(&name, run).map(|it| it.px(0.0).gap(apart)));
     }
+    let (hovered, dropped) = (shown.clone(), shown);
     col()
         .key("sections")
         .w_full()
@@ -65,12 +66,12 @@ pub fn sections(app: &App, blocks: Vec<(Block, Vec<El>)>, look: &Look) -> El {
             tx.live_only();
         })
         .accepts_payload(|_: &App, it: &DragPayload| it.downcast_ref::<Block>().is_some())
-        .on_payload_hover(|app: &mut App, hover: &PayloadHover, _| match hover.point() {
-            Some(point) if hover.over() => app.details.moving.drag(point),
+        .on_payload_hover(move |app: &mut App, hover: &PayloadHover, _| match hover.point() {
+            Some(point) if hover.over() => app.details.moving.drag(point, &hovered),
             _ => app.details.moving.over = None,
         })
-        .on_payload_drop(|app: &mut App, _: &DragPayload, point: PointerEvent, _: &mut Tx| {
-            app.details.moving.drag(point);
+        .on_payload_drop(move |app: &mut App, _: &DragPayload, point: PointerEvent, _: &mut Tx| {
+            app.details.moving.drag(point, &dropped);
             app.drop_block();
         })
 }
@@ -162,8 +163,9 @@ impl Moving {
         (self.block, self.over) = (None, None);
     }
 
-    /// The block whose middle is closest to that of the one at the pointer, which holds it by its grip.
-    fn drag(&mut self, point: PointerEvent) {
+    /// The block of those `shown` whose middle is closest to that of the one at the pointer, which holds it by its
+    /// grip.
+    fn drag(&mut self, point: PointerEvent, shown: &[Block]) {
         let Some(block) = self.block else { return };
         let middle = |it: &[f32; 4]| it[1] + it[3] / 2.0;
         let inset = if block.group().is_some() { 0.0 } else { ENDS };
@@ -172,6 +174,7 @@ impl Moving {
         let near = self
             .places
             .iter()
+            .filter(|it| shown.contains(it.0))
             .min_by(|one, two| (middle(one.1) - at).abs().total_cmp(&(middle(two.1) - at).abs()));
         self.over = near.map(|it| *it.0).filter(|it| *it != block);
     }
@@ -228,5 +231,22 @@ impl App {
         };
         tx.announce(said, LiveRegion::Polite);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_block_that_is_no_longer_shown_takes_none() {
+        let mut moving = Moving { block: Some(Block::Branch), ..Moving::default() };
+        for (block, y) in [(Block::Environment, 0.0), (Block::Branch, 40.0), (Block::Scripts, 80.0)] {
+            moving.places.insert(block, [0.0, y, 100.0, 40.0]);
+        }
+        moving.places.insert(Block::Context, [0.0, 0.0, 100.0, 40.0]);
+        moving.places.remove(&Block::Environment);
+        moving.drag(PointerEvent::default(), &[Block::Branch, Block::Scripts]);
+        assert_ne!(moving.over, Some(Block::Context));
     }
 }

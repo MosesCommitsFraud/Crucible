@@ -176,7 +176,8 @@ pub enum News {
     /// Whether the agent got what it asked for.
     SecretGiven(RequestId, Result<(), Failure>),
     /// The services there is a token for, or why a change of them failed.
-    Services(Result<Vec<crucible_proto::SignedIn>, Failure>),
+    /// And whether something was to be changed.
+    Services(bool, Result<Vec<crucible_proto::SignedIn>, Failure>),
     /// To what was asked with that number.
     Generators(u64, Result<Option<Box<WritingNow>>, Failure>),
     /// What the registry of agents has, or the one that was fetched.
@@ -3042,12 +3043,14 @@ async fn serve(
                 }
                 Some(Wish::Services(call)) => {
                     let (client, report) = (client.clone(), report.clone());
+                    let sent = !matches!(call, Call::Services);
                     tokio::spawn(async move {
-                        report(match client.call(call).await {
-                            Ok(Reply::Services { services }) => News::Services(Ok(services)),
-                            Ok(_) => News::Services(Err(Reason::Unknown.into())),
-                            Err(error) => News::Services(Err(error.into())),
-                        });
+                        let answer = match client.call(call).await {
+                            Ok(Reply::Services { services }) => Ok(services),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Services(sent, answer));
                     });
                 }
                 Some(Wish::Generators(number, call)) => {

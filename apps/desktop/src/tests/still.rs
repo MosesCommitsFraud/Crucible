@@ -7,7 +7,10 @@ use std::process::Command;
 #[test]
 #[ignore = "started by the test below"]
 fn the_program() {
-    crate::main();
+    // Whoever runs all ignored tests by hand would get the window with their own threads.
+    if std::env::args().any(|it| it == "--tree") {
+        crate::main();
+    }
 }
 
 #[test]

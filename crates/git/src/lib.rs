@@ -13,11 +13,14 @@ mod naming;
 mod outgoing;
 mod parts;
 mod picking;
+#[cfg(windows)]
+mod program;
 mod remotes;
 mod removal;
 mod revision;
 mod running;
 mod search;
+mod settings;
 mod steps;
 mod study;
 mod summary;
@@ -50,7 +53,7 @@ pub use history::{Logged, history};
 pub use hooks::{Ear, Heard, nobody};
 pub use naming::{drop_branch, free_name, has_branch, pushed, rename};
 pub use outgoing::{
-    Commit, Outgoing, beyond, branch, commit_all, fit_to_push, origin, outgoing, push, push_first,
+    Commit, Leaving, Outgoing, branch, commit_all, fit_to_push, leaving, origin, outgoing, push, push_first,
 };
 pub use picking::{Touched, commit_some, touched};
 pub use remotes::{add_remote, remotes};
@@ -83,16 +86,26 @@ pub struct Repository {
 /// More branches than this are of no help to anyone who looks for one.
 const BRANCHES: &str = "--count=500";
 
+/// Whether `folder` belongs to a repository with at least one commit.
+pub async fn has_commit(folder: &Path) -> Result<bool> {
+    Ok(run(folder, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await?.status.success())
+}
+
 /// The repository `folder` belongs to, or `None` if there is none with at least one commit.
 pub async fn repository(folder: &Path) -> Result<Option<Repository>> {
-    if !run(folder, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await?.status.success() {
-        return Ok(None);
-    }
-    let head = run(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]).await?;
-    let branch = head.status.success().then(|| text(&head.stdout));
     let format = "--format=%(refname)%09%(symref)";
     let list = ["for-each-ref", "--sort=-committerdate", BRANCHES, format, "refs/heads", "refs/remotes"];
-    let list = run(folder, list).await?;
+    let (here, list, servers) = tokio::try_join!(
+        run(folder, ["rev-parse", "--show-prefix", "--symbolic-full-name", "HEAD"]),
+        run(folder, list),
+        run(folder, ["remote"]),
+    )?;
+    if !here.status.success() {
+        return Ok(None);
+    }
+    let here = String::from_utf8_lossy(&here.stdout).into_owned();
+    let within = here.lines().next().unwrap_or_default().trim_end_matches('/').to_owned();
+    let branch = here.lines().last().and_then(|it| it.strip_prefix("refs/heads/")).map(str::to_owned);
     let names = text(&list.stdout);
     done(list)?;
     let name = |line: &str| {
@@ -109,9 +122,7 @@ pub async fn repository(folder: &Path) -> Result<Option<Repository>> {
     }
     let usual = |line| str::strip_prefix(line, "refs/remotes/origin/HEAD\trefs/remotes/origin/");
     let usual = names.lines().find_map(usual).map(str::to_owned);
-    let servers = text(&run(folder, ["remote"]).await?.stdout).lines().map(str::to_owned).collect();
-    let within = text(&run(folder, ["rev-parse", "--show-prefix"]).await?.stdout);
-    let within = within.trim_end_matches('/').to_owned();
+    let servers = text(&servers.stdout).lines().map(str::to_owned).collect();
     Ok(Some(Repository { branch, branches, servers, usual, within }))
 }
 
@@ -142,14 +153,12 @@ pub async fn switch(folder: &Path, branch: &str, create: bool) -> Result<()> {
 
 /// The commit of one of the [`Repository::branches`], if there still is such a branch.
 async fn tip(repository: &Path, branch: &str) -> Result<Option<String>> {
-    for kind in ["heads", "remotes"] {
+    let of = |kind: &str| {
         let name = format!("refs/{kind}/{branch}^{{commit}}");
-        let found = run(repository, ["rev-parse", "--verify", "--quiet", &name]).await?;
-        if found.status.success() {
-            return Ok(Some(text(&found.stdout)));
-        }
-    }
-    Ok(None)
+        async move { run(repository, ["rev-parse", "--verify", "--quiet", &name]).await }
+    };
+    let (own, server) = tokio::try_join!(of("heads"), of("remotes"))?;
+    Ok([own, server].iter().find(|it| it.status.success()).map(|it| text(&it.stdout)))
 }
 
 /// `name` itself, if it is the whole name of a commit that is there.
@@ -303,8 +312,8 @@ pub async fn files(folder: &Path) -> Result<Option<Vec<String>>> {
         done(output)?;
         anyhow::Ok(names.split_terminator('\0').map(str::to_owned).collect::<BTreeSet<_>>())
     };
-    let mut found = list(&["--cached", "--others"]).await?;
-    for gone in list(&["--deleted"]).await? {
+    let (mut found, gone) = tokio::try_join!(list(&["--cached", "--others"]), list(&["--deleted"]))?;
+    for gone in gone {
         found.remove(&gone);
     }
     Ok(Some(found.into_iter().collect()))
@@ -341,6 +350,8 @@ struct Scratch<'a> {
     prefix: String,
     /// Where new objects go and where the known ones are, unless they belong in the repository.
     objects: Option<(PathBuf, OsString)>,
+    /// Where those of the repository are.
+    known: PathBuf,
     _dir: TempDir,
 }
 
@@ -358,16 +369,18 @@ const ADD: &[&str] = &["add", "--all", "--ignore-errors", "--", "."];
 
 impl<'a> Scratch<'a> {
     async fn new(folder: &'a Path) -> Result<Self> {
-        let found = run(folder, ["rev-parse", "--git-path", "index"]).await?;
-        let original = folder.join(text(&found.stdout));
+        let found = run(folder, ["rev-parse", "--git-path", "index", "--git-path", "objects"]).await?;
+        let places = text(&found.stdout);
         done(found)?;
+        let (original, known) = places.split_once('\n').context("Git named no index")?;
+        let (original, known) = (folder.join(original.trim_end()), folder.join(known));
         let dir = tempfile::tempdir().context("could not make a temporary folder")?;
         let index = dir.path().join("index");
         if original.exists() {
             copy_index(&original, &index)?;
         }
         let place = original.parent().context("Git's index is in no folder")?.to_owned();
-        Ok(Self { folder, index, place, prefix: String::new(), objects: None, _dir: dir })
+        Ok(Self { folder, index, place, prefix: String::new(), objects: None, known, _dir: dir })
     }
 
     /// Names the paths in patches as they are seen from the repository around this one.
@@ -377,14 +390,11 @@ impl<'a> Scratch<'a> {
     }
 
     /// Leaves nothing behind in the repository.
-    async fn without_a_trace(mut self) -> Result<Self> {
-        let found = run(self.folder, ["rev-parse", "--git-path", "objects"]).await?;
-        let known = self.folder.join(text(&found.stdout));
-        done(found)?;
+    fn without_a_trace(mut self) -> Result<Self> {
         let own = self._dir.path().join("objects");
         std::fs::create_dir(&own).context("could not make a temporary folder")?;
         // A path with the list's own separator in it cannot be handed over. Git then cleans up later.
-        self.objects = std::env::join_paths([known]).ok().map(|known| (own, known));
+        self.objects = std::env::join_paths([&self.known]).ok().map(|known| (own, known));
         Ok(self)
     }
 
@@ -476,7 +486,7 @@ impl<'a> Scratch<'a> {
 /// count as the same.
 pub async fn changes(folder: &Path, since: &str, limit: usize, ignore_space: bool) -> Result<Changes> {
     parts::together(folder, since, limit, |part| async move {
-        let scratch = Scratch::new(&part.folder).await?.without_a_trace().await?.below(&part.prefix);
+        let scratch = Scratch::new(&part.folder).await?.without_a_trace()?.below(&part.prefix);
         scratch.add().await?;
         scratch.diff(&["--cached", since], limit, ignore_space).await
     })
@@ -511,7 +521,7 @@ pub async fn carry(from: &Path, to: &Path) -> Result<()> {
 /// What is not committed in the worktree `folder`, also new files, as a binary patch against its last commit. What
 /// is ignored is left out.
 async fn uncommitted(folder: &Path) -> Result<Vec<u8>> {
-    let scratch = Scratch::new(folder).await?.without_a_trace().await?;
+    let scratch = Scratch::new(folder).await?.without_a_trace()?;
     scratch.add().await?;
     let patch = scratch
         .run(&[
@@ -536,7 +546,7 @@ async fn uncommitted(folder: &Path) -> Result<Vec<u8>> {
 
 /// Folders within this one that have a repository of their own, and what was in them is not in the checkpoint `name`.
 pub async fn inner_repositories(folder: &Path, name: &str) -> Result<Vec<String>> {
-    let scratch = Scratch::new(folder).await?.without_a_trace().await?;
+    let scratch = Scratch::new(folder).await?.without_a_trace()?;
     scratch.add().await?;
     let listed = async |arguments: &[&str]| {
         let output = scratch.run(arguments).await?;
@@ -891,23 +901,6 @@ fn clip(mut patch: String, limit: usize, whole: bool) -> Changes {
     Changes { patch, cut }
 }
 
-/// The last commit a worktree has in common with the branch `base`, or without one, or if it is gone, with what
-/// `repository` is on now.
-pub async fn fork_point(repository: &Path, worktree: &Path, base: Option<&str>) -> Result<String> {
-    let chosen = match base {
-        Some(base) => tip(repository, base).await?,
-        None => None,
-    };
-    let start = match chosen {
-        Some(commit) => commit,
-        None => text(&run(repository, ["rev-parse", "HEAD"]).await?.stdout),
-    };
-    let base = run(worktree, ["merge-base", "HEAD", &start]).await?;
-    let commit = text(&base.stdout);
-    done(base)?;
-    Ok(commit)
-}
-
 /// Where a branch is checked out.
 async fn checked_out(repository: &Path, name: &str) -> Result<Option<String>> {
     let output = run(repository, ["worktree", "list", "--porcelain"]).await?;
@@ -956,6 +949,14 @@ pub async fn git_dir(folder: &Path) -> Result<PathBuf> {
 }
 
 fn git(folder: &Path) -> Command {
+    #[cfg(windows)]
+    let mut command = {
+        let mut command = Command::new(program::program());
+        // Git Bash sets it, and Git then believes that it finds its own tools in the path.
+        command.env_remove("MSYSTEM");
+        command
+    };
+    #[cfg(not(windows))]
     let mut command = Command::new("git");
     command.arg("-C").arg(folder);
     // Unless it is told to, Git passes over files whose path is longer than Windows once allowed, without failing.

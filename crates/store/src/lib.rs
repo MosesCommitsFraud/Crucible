@@ -45,6 +45,8 @@ const INCREMENTAL: u32 = 2;
 const SPARE: u32 = 1000;
 /// How many events a reconnecting client can catch up on.
 const EVENT_WINDOW: u64 = 20_000;
+/// More than this is not sent again to a client that was away. The state of everything is a fraction of it.
+const MOST_MISSED: usize = 4_000_000;
 /// How long a command can be repeated and still gets its first answer.
 const RECEIPT_TIME: Time = 7 * 24 * 60 * 60 * 1000;
 
@@ -233,7 +235,8 @@ impl Store {
         last_seq(&self.db)
     }
 
-    /// The events after `after`, or `None` if some of them are gone and the client needs a snapshot.
+    /// The events after `after`, or `None` if the client needs a snapshot: some of them are gone, or they are too
+    /// many.
     pub fn events_after(&self, after: u64) -> Result<Option<Vec<(u64, Event)>>> {
         let last = self.last_seq()?;
         let first: Option<u64> = self.db.query_row("SELECT min(seq) FROM events", [], |row| row.get(0))?;
@@ -242,9 +245,13 @@ impl Store {
         }
         let mut query = self.db.prepare_cached("SELECT seq, data FROM events WHERE seq > ?1 ORDER BY seq")?;
         let rows = query.query_map([after], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?;
-        let mut events = Vec::new();
+        let (mut events, mut size) = (Vec::new(), 0);
         for row in rows {
             let (seq, data) = row?;
+            size += data.len();
+            if size > MOST_MISSED {
+                return Ok(None);
+            }
             events.push((seq, serde_json::from_str(&data)?));
         }
         Ok(Some(events))
@@ -323,9 +330,14 @@ pub fn is_usable(copy: &Path) -> bool {
 
 fn write_copy(path: &Path, part: &Path) -> Result<()> {
     let mut copy = Connection::open(part)?;
-    let source = reading(path)?;
+    let mut source = reading(path)?;
+    // All steps read the same state. Without that, the copy begins anew after every commit of somebody else, and
+    // never ends while an agent writes.
+    let state = source.transaction()?;
+    state.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
     let pause = std::time::Duration::from_millis(1);
-    rusqlite::backup::Backup::new(&source, &mut copy)?.run_to_completion(1000, pause, None)?;
+    rusqlite::backup::Backup::new(&state, &mut copy)?.run_to_completion(1000, pause, None)?;
+    drop(state);
     // It is a single file then, which can be moved.
     copy.pragma_update(None, "journal_mode", "DELETE")?;
     check(&copy)

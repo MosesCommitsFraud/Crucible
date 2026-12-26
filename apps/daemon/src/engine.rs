@@ -825,9 +825,8 @@ impl Engine {
     pub async fn repository(&self, project: ProjectId) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         // Git may take its time, so the engine does not wait for it.
-        let found = crucible_git::repository(&root).await;
+        let (found, (home, address)) = tokio::join!(crucible_git::repository(&root), address(&root));
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
-        let (home, address) = address(&root).await;
         Ok(Reply::Repository {
             fresh: found.is_none() && crucible_git::in_repository(&root),
             repository: found.map(|it| Repository {
@@ -2414,13 +2413,13 @@ impl Engine {
             }
             crate::own::GUIDE => {
                 let number = number()?;
-                let pull = crate::forge::detail(&root, number).await?.pull.ok_or(Reason::Unknown)?;
+                let pull = crate::forge::brief(&root, number).await?.pull.ok_or(Reason::Unknown)?;
                 Ok(self.told_guide(&pull))
             }
             crate::own::GUIDES_WRITE => self.begin_guides(project, arguments).await,
             crate::own::PULL_LINK => {
                 let number = number()?;
-                let pull = crate::forge::detail(&root, number).await?.pull.ok_or(Reason::Unknown)?;
+                let pull = crate::forge::brief(&root, number).await?.pull.ok_or(Reason::Unknown)?;
                 let item = LinkedItem::Pull(pull);
                 self.run(CommandId::new(), Command::Link { thread, project, item }).await?;
                 Ok(format!("Pull request #{number} is linked to this thread."))
@@ -5420,21 +5419,12 @@ impl Place {
         if !self.folder.exists() {
             return Ok(None);
         }
-        let branch = match crucible_git::repository(&self.folder).await? {
-            Some(repository) => repository.branch,
-            // The first commit is still to come.
-            None if crucible_git::in_repository(&self.folder) => crucible_git::branch(&self.folder).await?,
-            None => return Ok(None),
+        let Some(found) = crucible_git::leaving(&self.folder, self.base.as_deref()).await? else {
+            return Ok(None);
         };
-        let found = crucible_git::outgoing(&self.folder).await?;
+        let crucible_git::Leaving { branch, outgoing: found, beyond, origin } = found;
         let commit =
             |it: crucible_git::Commit| Commit { id: it.id, title: it.title, credits_agent: it.credits_agent };
-        let beyond = match &found.remote {
-            Some(remote) if !found.fresh => {
-                crucible_git::beyond(&self.folder, remote, self.base.as_deref()).await?
-            }
-            _ => None,
-        };
         let (onto, beyond) = beyond.map_or((None, Vec::new()), |(onto, commits)| (Some(onto), commits));
         Ok(Some(Outgoing {
             branch,
@@ -5453,7 +5443,7 @@ impl Place {
                 .map(|(path, bytes)| LargeFile { path, bytes })
                 .collect(),
             guarded: None,
-            github: crucible_forge::on_github(&self.folder).await,
+            github: origin.is_some_and(|it| crucible_forge::is_github(&it)),
         }))
     }
 
@@ -5491,7 +5481,7 @@ impl Place {
             };
         }
         // What follows needs a commit.
-        if crucible_git::repository(folder).await?.is_none() {
+        if !crucible_git::has_commit(folder).await? {
             return Ok(None);
         }
         if let Span::Commit { id } = span {

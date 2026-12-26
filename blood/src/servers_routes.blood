@@ -43,6 +43,11 @@ pub fn issues(common: crucibled.common.Common, repo: crucibled.forge.Repo, query
     }
 }
 
+/// How a pull request stands, and its text. The other servers say the rest as well.
+pub fn brief(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.PullDetail needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if repo.kind == .GitHub { crucibled.github.brief(common, repo, number)? } else { detail(common, repo, number)? }
+}
+
 pub fn detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.PullDetail needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.detail(common, repo, number)?,

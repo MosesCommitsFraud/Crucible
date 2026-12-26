@@ -54,7 +54,7 @@ impl Engine {
 
     async fn look_and_link(&self, thread: ThreadId, project: ProjectId, number: u64) -> Result<(), Failure> {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        let pull = crate::forge::detail(&root, number).await?.pull.ok_or(Reason::Unknown)?;
+        let pull = crate::forge::brief(&root, number).await?.pull.ok_or(Reason::Unknown)?;
         let link = Command::Link { thread, project, item: LinkedItem::Pull(pull) };
         self.run(CommandId::new(), link).await.map(drop)
     }

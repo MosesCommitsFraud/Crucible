@@ -162,7 +162,7 @@ fn a_thread_is_pinned_within_its_project() {
     let mut window = harbor();
     let (harbor, api) = (named(&window, "harbor"), named(&window, "harbor-api"));
     let pinned = titled(&window.rt.state, "Export notes as CSV").id;
-    let first = |window: &Window, project| overview::folder(&window.rt.state, project).shown[0].id;
+    let first = |window: &Window, project| folder_of(&window.rt.state, project).shown[0].id;
     // Among all projects it is the first in its folder, and there is no place for pinned ones above them.
     assert_eq!(first(&window, harbor), pinned);
     assert!(has(&window, &format!("/{harbor}/rows/{pinned}/{pinned}/top/pinned")));

@@ -89,9 +89,9 @@ fn overview(app: &App, look: &Look) -> Vec<El> {
     if overview::grouping(app) == Grouping::State {
         return by_state(app, look);
     }
-    let folders = overview::shown_projects(app).into_iter().map(|it| folder::folder(app, it, look));
-    let mut list: Vec<El> = folders.collect();
-    let free = overview::without_project(app);
+    let (folders, free) = overview::folders(app);
+    let mut list: Vec<El> =
+        folders.into_iter().map(|(project, folder)| folder::folder(app, project, folder, look)).collect();
     if !free.is_empty() {
         let heading = heading(texts.without_project, free.len(), look);
         let here = pin_among(app, &free, look);

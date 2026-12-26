@@ -18,6 +18,8 @@ pub struct Logged {
     pub at: u64,
     /// The branches and tags that point at it, as Git names them.
     pub refs: Vec<String>,
+    /// Which of these are tags.
+    pub tags: Vec<String>,
     /// The commits it follows on, the first one first. A merge has more than one.
     pub parents: Vec<String>,
 }
@@ -50,14 +52,14 @@ fn logged(entry: &str) -> Option<Logged> {
     let mut fields = entry.trim_start().splitn(6, '\x1f');
     let (id, title, author) = (fields.next()?, fields.next()?, fields.next()?);
     let at = fields.next()?.trim().parse().ok()?;
-    let refs = fields
-        .next()
-        .unwrap_or_default()
-        .split(", ")
-        .map(|it| it.trim().trim_start_matches("HEAD -> ").trim_start_matches("tag: "))
+    let names = fields.next().unwrap_or_default().split(", ").map(str::trim);
+    let tags = names.clone().filter_map(|it| it.strip_prefix("tag: ")).map(str::to_owned).collect();
+    let refs = names
+        .map(|it| it.trim_start_matches("HEAD -> ").trim_start_matches("tag: "))
         .filter(|it| !it.is_empty() && *it != "HEAD")
         .map(str::to_owned)
         .collect();
     let parents = fields.next().unwrap_or_default().split_whitespace().map(str::to_owned).collect();
-    Some(Logged { id: id.to_owned(), title: title.to_owned(), author: author.to_owned(), at, refs, parents })
+    let (id, title, author) = (id.to_owned(), title.to_owned(), author.to_owned());
+    Some(Logged { id, title, author, at, refs, tags, parents })
 }

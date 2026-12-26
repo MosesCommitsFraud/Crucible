@@ -15,16 +15,16 @@ use crate::ids::{CommandId, HandoverId, ItemId, ProjectId, RequestId, TerminalId
 use crate::issues::IssueQuery;
 use crate::machine::{Desktop, Machine, MachineAct, MachineNow, MachineSeen};
 use crate::model::{
-    Account, AccountSetup, AgentSession, AgentSessions, Attachment, Blamed, Broken, Changes, ClassModel,
-    Cloning, Command, Compared, Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found,
-    FoundSetup, HostKey, Install, Issue, IssueAct, IssueDetail, IssueTemplate, Kept, KnownProject,
-    LimitReset, LineRemark, Listening, Load, Local, Logged, McpFound, McpSetup, McpState, McpTrouble,
-    Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing, Overview, Parcel,
-    Plugin, Prices, Program, ProjectFolder, Pull, PullAct, PullArtifacts, PullDetail, PullEdit, PullOptions,
-    QuotaSource, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct, RunDetail, Said, Section,
-    Server, SignedIn, Skill, Span, Spent, Step, Strictly, Suggest, Suggested, TaskLink, Team, TeamTemplate,
-    Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder, Tracking, Underway, Upkeep, Verdict, VmAct,
-    Vms, WorktreeSetup,
+    Account, AccountSetup, AgentSession, AgentSessions, Attachment, Blamed, Branched, Broken, Changes,
+    ClassModel, Cloning, Command, Compared, Content, Conversation, Discussing, Elsewhere, Event, Files,
+    Folder, Found, FoundSetup, HostKey, Install, Issue, IssueAct, IssueDetail, IssueTemplate, Kept,
+    KnownProject, LimitReset, LineRemark, Listening, Load, Local, Logged, McpFound, McpSetup, McpState,
+    McpTrouble, Measured, MergeAct, Merging, ModelAct, ModelClass, Named, Notice, NoticeAct, Outgoing,
+    Overview, Parcel, Plugin, Prices, Program, ProjectFolder, Pull, PullAct, PullArtifacts, PullDetail,
+    PullEdit, PullOptions, QuotaSource, Release, ReleaseDetail, ReleaseDraft, Repository, Run, RunAct,
+    RunDetail, Said, Section, Server, SignedIn, Skill, Span, Spent, Step, Strictly, Suggest, Suggested,
+    TaskLink, Team, TeamTemplate, Terminal, TerminalPlace, ToolLeave, Touched, TrackedFolder, Tracking,
+    Underway, Upkeep, Verdict, VmAct, Vms, WorktreeSetup,
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{FilePart, IgnoredFile};
@@ -428,6 +428,17 @@ pub enum Call {
         /// Only those that changed this file, under any of its names.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<String>,
+    },
+    /// The newest commits of all branches of the project's repository, and how each branch stands to the usual one.
+    /// Answered with [`Reply::Graph`].
+    Graph {
+        project: ProjectId,
+        /// How many commits. The daemon knows how many are usual, and how many there are at most.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        most: Option<u16>,
+        /// Also counts the lines that each branch changes, which takes longer.
+        #[serde(default)]
+        lines: bool,
     },
     /// Which commit last changed each line of a file in the project's folder. Answered with [`Reply::Blame`].
     Blame {
@@ -1456,6 +1467,15 @@ pub enum Reply {
         #[serde(default)]
         commits: Vec<Logged>,
     },
+    /// The commits with the newest first, but none before those that follow on it. `more` if there are older ones.
+    Graph {
+        #[serde(default)]
+        commits: Vec<Logged>,
+        #[serde(default)]
+        more: bool,
+        #[serde(default)]
+        branches: Vec<Branched>,
+    },
     Steps {
         #[serde(default)]
         steps: Vec<Step>,
@@ -2238,6 +2258,8 @@ mod tests {
                 act: MergeAct::Update,
             },
             Call::History { project: ProjectId::new(), file: None },
+            Call::Graph { project: ProjectId::new(), most: None, lines: false },
+            Call::Graph { project: ProjectId::new(), most: Some(50), lines: true },
             Call::Steps { project: ProjectId::new() },
             Call::Blame { project: ProjectId::new(), file: "src/main.rs".into() },
             Call::GoBack { project: ProjectId::new(), to: "1f".into() },

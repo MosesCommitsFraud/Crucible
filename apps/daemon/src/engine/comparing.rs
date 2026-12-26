@@ -1,6 +1,6 @@
 //! What the changes of a thread are compared to, and which of them can be looked at by themselves.
 
-use crucible_proto::{Compared, Logged, Reply, ThreadId};
+use crucible_proto::{Compared, Reply, ThreadId};
 
 use super::{Answered, Engine, PREFIX, refused};
 
@@ -24,18 +24,10 @@ impl Engine {
         .map_err(refused)?;
         // One that still runs has no end yet.
         let ended = kept.iter().filter_map(|it| it.name.strip_prefix(&of)?.strip_suffix("/end"));
-        let commits = beyond.commits.into_iter().map(|it| Logged {
-            id: it.id,
-            title: it.title,
-            author: it.author,
-            at: it.at * 1000,
-            refs: it.refs,
-            parents: it.parents,
-        });
         let compared = Compared {
             head,
             base: base.name,
-            commits: commits.collect(),
+            commits: beyond.commits.into_iter().map(super::logged).collect(),
             more: beyond.more,
             turns: ended.filter_map(|it| it.parse().ok()).collect(),
         };

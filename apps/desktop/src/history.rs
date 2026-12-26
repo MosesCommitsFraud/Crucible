@@ -1,13 +1,14 @@
 //! The commits of a project, on its page, and what one of them changed.
 
 use crucible_diff::Review;
-use crucible_kit::{Look, button, icon_button, working};
+use crucible_kit::{Look, button, icon_button, spinner, working};
 use crucible_proto::{Blamed, Changes, Failure, Logged, ProjectId, Step};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{Menu, MenuItem, TextInput};
+use rune_kit::{Menu, MenuItem, SegmentedControl, TextInput};
 
 use crate::app::App;
+use crate::graph::{self, Graph};
 use crate::overview;
 use crate::project::{Listed, hint};
 use crate::reason;
@@ -18,6 +19,8 @@ const SHORT: usize = 7;
 const LANE: f32 = 12.0;
 const ROW: f32 = 54.0;
 const DOT: f32 = 8.0;
+/// How large the signs in controls and in second lines are.
+pub const SIGN: f32 = 14.0;
 
 /// One row of the graph: the lane of its commit, and the lanes that go on above and below it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,10 +113,12 @@ pub struct History {
     /// The steps of the branch that can be undone, and the list of them.
     pub steps: Option<Result<Vec<Step>, Failure>>,
     pub undoing: rune_kit::MenuState,
+    /// All branches, where they are shown instead of this one.
+    pub graph: Graph,
 }
 
 /// Whether the commit is one of those sought. Every word must be found somewhere, whatever the case.
-fn sought(commit: &Logged, search: &str) -> bool {
+pub fn sought(commit: &Logged, search: &str) -> bool {
     let all =
         format!("{} {} {} {}", commit.title, commit.author, commit.id, commit.refs.join(" ")).to_lowercase();
     search.to_lowercase().split_whitespace().all(|word| all.contains(word))
@@ -154,8 +159,10 @@ impl App {
         }
         if self.history.of != project {
             let search = std::mem::take(&mut self.history.search);
-            self.history = History { of: project, search, ..History::default() };
+            let graph = Graph { shown: self.history.graph.shown, ..Graph::default() };
+            self.history = History { of: project, search, graph, ..History::default() };
         }
+        self.look_at_graph();
         if let (Some(project), Some(link)) = (project, &self.link)
             && !self.history.asking
         {
@@ -221,6 +228,7 @@ impl App {
         }
         if self.history.of == Some(project) {
             (self.history.asking, self.history.viewing) = (false, None);
+            self.history.graph.asking = false;
             self.look_at_history_again();
         }
         self.look_at_sync();
@@ -300,7 +308,7 @@ pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
     let again =
         icon_button(look, &icons::REFRESH, texts.look_again).key("again").on_press(|app: &mut App| {
-            app.history.asking = false;
+            (app.history.asking, app.history.graph.asking) = (false, false);
             app.look_at_history_again();
         });
     let field = TextInput::new(&app.history.search)
@@ -317,8 +325,20 @@ pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .min_w(0.0)
         .gap(8.0)
         .center_y()
-        .child(icon(&icons::SEARCH, 14.0).color(look.theme.muted).a11y_hidden())
+        .child(icon(&icons::SEARCH, SIGN).color(look.theme.muted).a11y_hidden())
         .child(row().key("text").grow(1.0).min_w(0.0).child(field));
+    // One file has no branches.
+    let all = app.history.graph.shown && app.history.file.is_none();
+    let which = app.history.file.is_none().then(|| {
+        SegmentedControl::new(&[texts.this_branch, texts.all_branches], Some(usize::from(all)))
+            .key("which")
+            .label(texts.history)
+            .fit()
+            .look(look.theme.segmented())
+            .on_pick(|app: &mut App, at, _| app.show_graph(at == 1))
+            .build(&look.theme.kit)
+    });
+    let asking = if all { app.history.graph.asking } else { app.history.asking };
     let controls = row()
         .key("controls")
         .w_full()
@@ -327,7 +347,8 @@ pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .gap(8.0)
         .center_y()
         .child(search)
-        .children(app.history.asking.then(|| working(look, look.theme.muted)))
+        .children(asking.then(|| spinner(look, SIGN, look.theme.muted)))
+        .children(which)
         .child(undo(app, look, layer))
         .child(again);
     // The file the list is limited to, with the way back to all commits.
@@ -345,7 +366,7 @@ pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             .py(4.0)
             .gap(8.0)
             .center_y()
-            .child(icon(&icons::HISTORY, 14.0).color(look.theme.muted).a11y_hidden())
+            .child(icon(&icons::HISTORY, SIGN).color(look.theme.muted).a11y_hidden())
             .child(text(path.clone()).key("path").font(font::CODE).color(look.theme.text).truncate().shrink())
             .child(spacer())
             .child(switch)
@@ -368,6 +389,7 @@ pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             .child(col().key("blame").w_full().children(rows));
     }
     let rows = match &app.history.known {
+        _ if all => graph::list(app, look),
         None => Vec::new(),
         Some(Err(failure)) => vec![hint(&reason::said(failure, texts), look)],
         Some(Ok(all)) if all.is_empty() => vec![hint(texts.no_history, look)],
@@ -402,7 +424,7 @@ fn chunk(app: &App, chunk: &Blamed, look: &Look) -> El {
         .py(4.0)
         .gap(2.0)
         .radius(size::CONTROL_RADIUS)
-        .hover(theme.raised)
+        .hover_fill(theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(chunk.title.clone())
@@ -448,11 +470,11 @@ fn undo(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .gap(4.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover_fill(theme.raised)
+        .hover_fill(theme.calm.rest)
         .cursor(Cursor::Pointer)
-        .child(icon(&icons::ARROW_BACK_UP, 14.0).color(theme.muted).a11y_hidden())
+        .child(icon(&icons::ARROW_BACK_UP, SIGN).color(theme.muted).a11y_hidden())
         .child(text(texts.undo_steps).font(font::UI).color(theme.text))
-        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
+        .child(icon(&icons::CHEVRON_DOWN, SIGN).color(theme.muted).a11y_hidden());
     let menu = Menu::new("undo")
         .label(texts.undo_steps)
         .trigger(trigger)
@@ -488,10 +510,10 @@ fn compared(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .gap(4.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover_fill(theme.raised)
+        .hover_fill(theme.calm.rest)
         .cursor(Cursor::Pointer)
         .child(text(name).key("since").font(font::UI).color(theme.text).truncate().shrink())
-        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
+        .child(icon(&icons::CHEVRON_DOWN, SIGN).color(theme.muted).a11y_hidden());
     let viewing = app.history.viewing.clone();
     let menu = Menu::new("compare")
         .label(texts.compared_to)
@@ -519,22 +541,26 @@ fn compared(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .child(menu.build(&theme.kit, layer).shrink())
 }
 
-fn short(id: &str) -> &str {
+pub fn short(id: &str) -> &str {
     id.get(..SHORT).unwrap_or(id)
 }
 
-/// The branches and tags at a commit, each as a small pill.
-fn refs(commit: &Logged, look: &Look) -> impl Iterator<Item = El> {
+/// The branches and tags at a commit, each as a small pill, with the colour of the line it is on, if there is one.
+pub fn refs(commit: &Logged, ink: Option<Color>, look: &Look) -> impl Iterator<Item = El> {
     let theme = &look.theme;
+    let ink = ink.unwrap_or(theme.muted);
     commit.refs.iter().enumerate().map(move |(at, name)| {
+        let sign = if commit.tags.contains(name) { &icons::TAG } else { &icons::GIT_BRANCH };
         row()
             .key(format!("ref-{at}"))
             .h(20.0)
             .px(6.0)
+            .gap(4.0)
             .center_y()
-            .radius(10.0)
-            .fill(theme.raised)
-            .child(text(name.clone()).font(font::SMALL).color(theme.muted).truncate())
+            .radius(size::SMALL_ROW_RADIUS)
+            .fill(theme.calm.rest)
+            .child(icon(sign, 12.0).color(ink).a11y_hidden())
+            .child(text(name.clone()).font(font::SMALL).color(ink).truncate())
             .max_w(160.0)
     })
 }
@@ -559,7 +585,7 @@ fn line(app: &App, commit: &Logged, graph: Option<(&Lanes, usize)>, look: &Look)
         .gap(10.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover(theme.raised)
+        .hover_fill(theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(commit.title.clone())
@@ -570,18 +596,27 @@ fn line(app: &App, commit: &Logged, graph: Option<(&Lanes, usize)>, look: &Look)
             None => icon(&icons::GIT_COMMIT, size::ICON).color(theme.muted).a11y_hidden(),
         })
         .child(words)
-        .children(refs(commit, look))
+        .children(refs(commit, None, look))
         .children(overview::span(commit.at, app.now).map(|it| small(it).key("when")))
 }
 
 /// The list goes back only so far, but the lines of a file name every commit.
 fn found(history: &History, id: &str) -> Option<Logged> {
-    let listed = history.known.iter().flatten().flatten().find(|it| it.id == id).cloned();
+    let graph = history.graph.known.iter().flatten().flat_map(|it| &it.commits);
+    let listed = history.known.iter().flatten().flatten().chain(graph).find(|it| it.id == id).cloned();
     listed.or_else(|| {
         let (chunks, _) = history.blame.as_ref()?.as_ref().ok()?;
         let it = chunks.iter().find(|it| it.commit == id)?;
         let (title, author) = (it.title.clone(), it.author.clone());
-        Some(Logged { id: id.to_owned(), title, author, at: it.at, refs: Vec::new(), parents: Vec::new() })
+        Some(Logged {
+            id: id.to_owned(),
+            title,
+            author,
+            at: it.at,
+            refs: Vec::new(),
+            tags: Vec::new(),
+            parents: Vec::new(),
+        })
     })
 }
 
@@ -601,20 +636,21 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .gap(6.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover_fill(theme.raised)
+        .hover_fill(theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{}: {}", texts.back, texts.history))
         .focusable(true)
-        .child(icon(&icons::ARROW_LEFT, 14.0).color(theme.muted).a11y_hidden())
+        .child(icon(&icons::ARROW_LEFT, SIGN).color(theme.muted).a11y_hidden())
         .child(text(texts.history).font(font::UI).color(theme.muted))
         .on_press(App::leave_commit);
     let title = row()
         .key("title")
         .w_full()
         .gap(10.0)
+        .center_y()
         .child(text(commit.title.clone()).key("name").font(font::QUESTION).color(theme.text).shrink())
-        .child(text(short(&commit.id).to_owned()).key("id").font(font::QUESTION).color(theme.muted));
+        .child(text(short(&commit.id).to_owned()).key("id").font(font::CODE).color(theme.muted));
     let (whole, id) = (commit.id.clone(), commit.id.clone());
     let copy = icon_button(look, &icons::COPY, texts.copy_id)
         .key("copy")
@@ -629,7 +665,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .center_y()
         .flex_wrap()
         .child(text(about.join(" · ")).key("about").font(font::SMALL).color(theme.muted))
-        .children(refs(commit, look))
+        .children(refs(commit, None, look))
         .children(
             app.history
                 .files

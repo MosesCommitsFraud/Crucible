@@ -229,6 +229,8 @@ pub enum News {
     /// What its branch is called here.
     PullTaken(ProjectId, u64, Result<String, Failure>),
     History(ProjectId, Option<String>, Result<Vec<Logged>, Failure>),
+    /// All branches of a project, with their lines or without.
+    Graph(ProjectId, bool, Result<crate::graph::Found, Failure>),
     Steps(ProjectId, Result<Vec<crucible_proto::Step>, Failure>),
     Blame(ProjectId, String, Result<(Vec<crucible_proto::Blamed>, bool), Failure>),
     WentBack(ProjectId, Result<(), Failure>),
@@ -475,6 +477,7 @@ enum Wish {
     PullAct(ProjectId, u64, PullAct),
     TakePull(ProjectId, u64, bool),
     History(ProjectId, Option<String>),
+    Graph(ProjectId, bool),
     Steps(ProjectId),
     Blame(ProjectId, String),
     GoBack(ProjectId, String),
@@ -649,6 +652,7 @@ impl Wish {
             | Self::PullAct(it, ..)
             | Self::TakePull(it, ..)
             | Self::History(it, _)
+            | Self::Graph(it, _)
             | Self::CommitDiff(it, _, _)
             | Self::Steps(it)
             | Self::Blame(it, _)
@@ -1336,6 +1340,11 @@ impl Link {
     /// Answered with [`News::History`].
     pub fn history(&self, project: ProjectId, file: Option<String>) {
         self.wish(Wish::History(project, file));
+    }
+
+    /// All branches with their commits. Counting the `lines` too takes longer. Answered with [`News::Graph`].
+    pub fn graph(&self, project: ProjectId, lines: bool) {
+        self.wish(Wish::Graph(project, lines));
     }
 
     /// Answered with [`News::Steps`].
@@ -2092,6 +2101,20 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::History(project, file, found));
+                    });
+                }
+                Some(Wish::Graph(project, lines)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::Graph { project, most: Some(crate::graph::MOST), lines };
+                        let found = match client.call(call).await {
+                            Ok(Reply::Graph { commits, more, branches }) => {
+                                Ok(crate::graph::Found { commits, more, branches })
+                            }
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Graph(project, lines, found));
                     });
                 }
                 Some(Wish::CommitDiff(project, id, since)) => {

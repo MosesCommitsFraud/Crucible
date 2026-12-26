@@ -235,7 +235,7 @@ pub fn Desk.drop(mut d: Desk, number: u64) -> bool {
 /// How a call is done, if it is one for the workers. None for all others.
 pub fn way_of(call: str) -> Option<Way> {
     match call {
-        "repository" | "tracking" | "outgoing" | "uncommitted" | "names" | "files_at" | "file_at" | "history" | "steps" | "blame" | "commit_diff" => .Some(.Look),
+        "repository" | "tracking" | "outgoing" | "uncommitted" | "names" | "files_at" | "file_at" | "history" | "graph" | "steps" | "blame" | "commit_diff" => .Some(.Look),
         "declared_actions" | "worktree_setup" | "save_worktree_setup" | "files" | "project_files" | "ignored_files" | "take_file" | "place_file" | "search" | "file" | "file_part" | "create_file" | "move_file" | "save_file" => .Some(.Look),
         "changes" | "compared" => .Some(.Look),
         "changes_since" => .Some(.Recall),

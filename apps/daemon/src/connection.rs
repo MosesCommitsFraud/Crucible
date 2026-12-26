@@ -701,6 +701,12 @@ async fn read(
                 looking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
+            Call::Graph { project, most, lines } => {
+                let engine = engine.clone();
+                let look = async move { engine.graph(project, most, lines).await };
+                looking.spawn(answer(message.id, &outgoing, look));
+                continue;
+            }
             Call::CommitDiff { project, commit, since } => {
                 let engine = engine.clone();
                 let look = async move { engine.commit_diff(project, &commit, since.as_deref()).await };

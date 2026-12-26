@@ -15,7 +15,11 @@ pub struct Kept {
 }
 
 pub fn open(folder: str) -> Vec<Kept> needs { crucibled.win.Sys, std.sys.Fs } {
-    let .Some(text) = crucibled.private.read("$folder\\$FILE") else { return [] }
+    let file = "$folder\\$FILE"
+    let .Some(text) = crucibled.private.text_of(file) else { return [] }
+    let whole = try { std.json.Value.parse(text)?.is_array() } catch { std.json.Bad { .. } => false }
+    if whole { crucibled.private.was_read(file) } else { crucibled.private.unread(file) }
+    let _ = crucibled.private.read(file)
     read(text)
 }
 

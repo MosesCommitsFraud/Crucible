@@ -18,7 +18,7 @@ pub struct Classes {
 impl Classes {
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);
-        let chosen = std::fs::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok());
+        let chosen = crate::private::load(&path);
         Self { path: Some(path), chosen }
     }
 
@@ -44,7 +44,7 @@ impl Classes {
         let Some(path) = &self.path else { return Ok(()) };
         let internal = |error: String| Failure::new(FailureKind::Internal, error);
         let written = serde_json::to_vec_pretty(&self.chosen).map_err(|error| internal(error.to_string()))?;
-        std::fs::write(path, written).map_err(|error| internal(error.to_string()))
+        crate::private::write(path, &written).map_err(|error| internal(error.to_string()))
     }
 
     /// The first model of `class` whose account can be used now and `fits`, with that account.

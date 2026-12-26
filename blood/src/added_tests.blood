@@ -60,3 +60,31 @@ test "the models of last time are offered until the program has said which there
         std.r#test.TempDir.close(move temp)?
     }
 }
+
+test "settings of accounts that cannot be read are not written over, and what could not be kept does not count" {
+    provide { crucibled.win.Sys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live } {
+        let dir = std.text.replace("${std.sys.Env.var("TEMP") ?? "."}\\crucible-accounts-${crucibled.win.unique()}", "/", "\\")
+        std.sys.Fs.make_dir_all(dir)?
+        defer { std.sys.Fs.remove_tree(dir) catch { std.sys.IoError { .. } => () } }
+        let places = Places { environment: [], path: [], home: dir.clone(), local: dir.clone() }
+        let cut = "{\"accounts\":{\"claude\":{\"variables\":[{\"name\":\"KEY\""
+        std.sys.Fs.write_atomic("$dir\\providers.json", cut)?
+        let a = Accounts.open(dir, "$dir\\log", places)
+        a.rename("claude", "Mine")?
+        let there = false
+        for it in std.sys.Fs.list(dir)? { if it.name != "log" && std.sys.Fs.read_text("$dir\\${it.name}")? == cut { there = true } }
+        assert there && a.name(a.all[a.at("claude")?]) == "Mine"
+        assert Accounts.open(dir, "$dir\\log", places).kept.names.get("claude")? == "Mine"
+        // The same for those that are read in their own way.
+        for it in ["services.json", "writing.json"] { std.sys.Fs.write_atomic("$dir\\$it", "[{")? }
+        assert crucibled.services.open(dir).len() == 0
+        crucibled.writing.open(dir).keep(dir)?
+        assert std.sys.Fs.read_text("$dir\\writing.json.unreadable")? == "[{" && std.sys.Fs.exists("$dir\\services.json.unread")?
+        // Without the folder nothing can be kept.
+        a.folder = "$dir\\gone"
+        let refused = 0u64
+        a.rename("claude", "Other") catch { crucibled.Refusal { .. } => refused += 1 }
+        a.set_upkeep(Upkeep { every: 7 }) catch { crucibled.Refusal { .. } => refused += 1 }
+        assert refused == 2 && a.name(a.all[a.at("claude")?]) == "Mine" && a.kept.upkeep is .None
+    }
+}

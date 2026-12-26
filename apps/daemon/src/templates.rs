@@ -26,8 +26,7 @@ pub struct Templates {
 impl Templates {
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);
-        let kept =
-            std::fs::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
+        let kept = crate::private::load(&path).unwrap_or_default();
         Self { path: Some(path), kept }
     }
 
@@ -87,7 +86,7 @@ impl Templates {
         let Some(path) = &self.path else { return Ok(()) };
         let internal = |error: String| Failure::new(FailureKind::Internal, error);
         let written = serde_json::to_vec_pretty(&self.kept).map_err(|error| internal(error.to_string()))?;
-        std::fs::write(path, written).map_err(|error| internal(error.to_string()))
+        crate::private::write(path, &written).map_err(|error| internal(error.to_string()))
     }
 }
 
@@ -126,5 +125,17 @@ mod tests {
         let mut again = again;
         again.remove("careful", Some(project)).unwrap();
         assert!(again.threads().is_empty());
+    }
+
+    #[test]
+    fn templates_that_cannot_be_read_are_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let cut = r#"{ "templates": [{ "name": "careful" "#;
+        std::fs::write(dir.path().join(FILE), cut).unwrap();
+        let mut templates = Templates::open(&Profile::new(dir.path()));
+        templates.set(template("quick", None)).unwrap();
+        let mut files = std::fs::read_dir(dir.path()).unwrap().map(|it| it.unwrap().path());
+        assert!(files.any(|it| std::fs::read_to_string(it).unwrap() == cut));
+        assert_eq!(Templates::open(&Profile::new(dir.path())).all(), [template("quick", None)]);
     }
 }

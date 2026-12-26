@@ -70,7 +70,7 @@ impl Secrets {
     }
 
     fn with(path: PathBuf, run: Run) -> Self {
-        let kept = std::fs::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok());
+        let kept = crate::private::load(&path);
         let stores = Mutex::new(kept.unwrap_or_default());
         Self(Arc::new(Inner {
             path,

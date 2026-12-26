@@ -286,7 +286,12 @@ mod tests {
     fn talk(kinds: Vec<ItemKind>) -> Conversation {
         let (thread, turn) = (ThreadId::new(), TurnId::new());
         let item = |kind| Item { id: ItemId::new(), thread, turn, started: None, ended: None, kind };
-        Conversation { seq: 0, turns: Vec::new(), items: kinds.into_iter().map(item).collect() }
+        Conversation {
+            seq: 0,
+            turns: Vec::new(),
+            items: kinds.into_iter().map(item).collect(),
+            ..Conversation::default()
+        }
     }
 
     fn text(text: &str) -> ItemKind {

@@ -14,7 +14,7 @@ fn menu_of(said: &str) -> Window {
         });
         *last.expect("something was answered") = said.into();
         let turns = app.chat.turns().to_vec();
-        app.chat.show(thread, Conversation { seq: 0, turns, items });
+        app.chat.show(thread, Conversation { seq: 0, turns, items, ..Conversation::default() });
     });
     window.settle();
     let name = |it: &ElementInfo| it.text.as_deref().is_some_and(|it| it.contains("the one"));

@@ -120,7 +120,8 @@ impl App {
     }
 
     async fn conversation(&self) -> Conversation {
-        match soon(self.client.call(Call::Conversation { thread: self.thread })).await.unwrap() {
+        match soon(self.client.call(Call::Conversation { thread: self.thread, short: false })).await.unwrap()
+        {
             Reply::Conversation(conversation) => conversation,
             other => panic!("{other:?}"),
         }
@@ -2002,7 +2003,7 @@ async fn a_look_at_a_repository_keeps_only_its_folder_waiting() {
         };
         soon(waits).await;
         // What a window asks when it opens a thread.
-        let conversation = app.client.call(Call::Conversation { thread });
+        let conversation = app.client.call(Call::Conversation { thread, short: false });
         let conversation = tokio::time::timeout(Duration::from_secs(3), conversation).await;
         std::fs::write(&go, "").unwrap();
         assert!(matches!(conversation, Ok(Ok(Reply::Conversation(_)))), "{conversation:?}");
@@ -2892,7 +2893,7 @@ async fn an_agent_gives_a_task_to_a_subagent_that_reports_back() {
     // The scripted subagent says its token as its answer.
     let child_token = loop {
         let Reply::Conversation(conversation) =
-            soon(app.client.call(Call::Conversation { thread: child })).await.unwrap()
+            soon(app.client.call(Call::Conversation { thread: child, short: false })).await.unwrap()
         else {
             panic!()
         };
@@ -3492,10 +3493,11 @@ async fn a_thread_moves_to_another_computer_with_its_work_and_is_only_read_where
     }))
     .await
     .unwrap();
-    let said = async || match soon(other.call(Call::Conversation { thread: moved })).await.unwrap() {
-        Reply::Conversation(conversation) => conversation.items,
-        reply => panic!("{reply:?}"),
-    };
+    let said =
+        async || match soon(other.call(Call::Conversation { thread: moved, short: false })).await.unwrap() {
+            Reply::Conversation(conversation) => conversation.items,
+            reply => panic!("{reply:?}"),
+        };
     let story = async || {
         said()
             .await

@@ -395,6 +395,19 @@ pub fn Store.conversation(mut s: Store, thread: str) -> Conversation needs { std
     }
 }
 
+/// One of the items of a thread as it is now.
+pub fn Store.item(mut s: Store, thread: str, item: str) -> Option<str> needs { std.sys.Fs } fails { Trouble } {
+    try {
+        let found = s.column("SELECT data FROM items WHERE id = ?1 AND thread = ?2", [text(item), text(thread)])?
+        if found.len() == 0 { return .None }
+        let more = std.text.join(s.column("SELECT text FROM pieces WHERE thread = ?1 AND item = ?2 ORDER BY position", [text(thread), text(item)])?, "")
+        .Some(if more == "" { found[0].clone() } else { longer(found[0], more)? })
+    } catch {
+        std.json.Bad { expected, .. } => fail unreadable(expected),
+        e => fail trouble(e),
+    }
+}
+
 /// What came of a command that was stored before.
 pub enum Receipt { None, Same { seq: u64 }, Different }
 

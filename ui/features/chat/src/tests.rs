@@ -17,10 +17,7 @@ struct Talk {
 
 impl Talk {
     fn new() -> Self {
-        Self {
-            thread: ThreadId::new(),
-            conversation: Conversation { seq: 0, turns: Vec::new(), items: Vec::new() },
-        }
+        Self { thread: ThreadId::new(), conversation: Conversation::default() }
     }
 
     fn turn(&mut self, state: TurnState) -> TurnId {
@@ -439,4 +436,48 @@ fn an_agent_that_waits_for_the_user_has_said_all() {
         chat.keep_pace(Pace::Whole, 0);
         assert!(shows(&chat), "{state:?}");
     }
+}
+
+#[test]
+fn the_rest_of_an_output_is_fetched_once_for_a_step_that_is_open() {
+    let mut talk = Talk::new();
+    talk.turn(TurnState::Finished);
+    let mut long = |call: &str, output: &str, diff: Option<&str>| {
+        let class = ToolClass::Command;
+        let diff = diff.map(str::to_owned);
+        talk.add(ItemKind::Tool(Tool { output: output.into(), diff, ..tool(call, class, ToolState::Done) }))
+    };
+    let (first, other) = (long("a", "the end", None), long("b", "the end", None));
+    let change = long("c", "the end", Some("--- a\n+++ a\n@@ -1 +1 @@\n-a\n+b"));
+    talk.conversation.left_out = [first, other, change].map(|it| (it, 19)).into();
+    let (thread, whole) = (talk.thread, "it begins\n, the end");
+    let mut chat = Chat::default();
+    chat.show(thread, talk.conversation.clone());
+    let tokens = |chat: &Chat| chat.filling().unwrap().buckets[0].tokens;
+    let before = tokens(&chat);
+    assert_eq!(chat.wants(), []);
+    [first, change].iter().for_each(|it| chat.toggle(&format!("step-{it}"), false));
+    assert_eq!(chat.wants(), [(thread, first)]);
+    assert_eq!(chat.wants(), []);
+    // It is asked for again once there is a reason to.
+    chat.fetched(thread, first, Err("no answer".into()));
+    assert_eq!((chat.wants(), chat.tool(first).unwrap().output.as_str()), (vec![], "the end"));
+    chat.ask_again();
+    assert_eq!(chat.wants(), [(thread, first)]);
+    chat.fetched(ThreadId::new(), first, Ok("of another thread"));
+    chat.fetched(thread, first, Ok(whole));
+    assert_eq!(chat.tool(first).unwrap().output, whole);
+    // How much of the memory it fills does not depend on what is here of it.
+    assert_eq!(tokens(&chat), before);
+    // Loaded anew after a lost connection, it is still whole, and the others are still short.
+    chat.show(thread, talk.conversation.clone());
+    assert_eq!((chat.wants(), chat.tool(first).unwrap().output.as_str()), (vec![], whole));
+    chat.toggle(&format!("step-{other}"), false);
+    assert_eq!(chat.wants(), [(thread, other)]);
+    // Meanwhile it came with an event, which counts.
+    let mut item = chat.item(other).unwrap().clone();
+    item.kind = ItemKind::Tool(tool("b", ToolClass::Command, ToolState::Done));
+    chat.apply(9, &Event::Item(item));
+    chat.fetched(thread, other, Ok("old"));
+    assert_eq!(chat.tool(other).unwrap().output, "");
 }

@@ -301,9 +301,12 @@ fn attachments_are_found_where_they_are_sent_or_waiting() {
         parent: None,
         images: vec![Attachment { name: "it".into(), path: "/given".into(), image: true }],
     };
-    let event = ProviderEvent::Item { id: ItemId::new(), kind: ItemKind::Tool(tool) };
+    let id = ItemId::new();
+    let event = ProviderEvent::Item { id, kind: ItemKind::Tool(tool) };
     world.step(Input::Provider { thread: world.thread, generation: 0, event });
     assert!(world.store.attachments().unwrap().contains("/given"));
+    assert!(world.store.item(world.thread, id).unwrap().is_some_and(|it| it.id == id));
+    assert_eq!(world.store.item(ThreadId::new(), id).unwrap(), None);
 }
 
 #[test]

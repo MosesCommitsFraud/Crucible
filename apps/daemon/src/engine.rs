@@ -259,6 +259,11 @@ enum Message {
         thread: ThreadId,
         reply: oneshot::Sender<Answered>,
     },
+    Output {
+        thread: ThreadId,
+        item: ItemId,
+        reply: oneshot::Sender<Answered>,
+    },
     AcpAdded {
         reply: oneshot::Sender<Result<Vec<String>, Failure>>,
     },
@@ -817,6 +822,21 @@ impl Engine {
 
     pub async fn conversation(&self, thread: ThreadId) -> Answered {
         self.ask(|reply| Message::Conversation { thread, reply }).await
+    }
+
+    /// The same without what makes it long.
+    pub async fn short_conversation(&self, thread: ThreadId) -> Answered {
+        self.conversation(thread).await.map(|mut reply| {
+            if let Reply::Conversation(conversation) = &mut reply {
+                crucible_core::shorten(conversation);
+            }
+            reply
+        })
+    }
+
+    /// All that a tool gave back.
+    pub async fn output(&self, thread: ThreadId, item: ItemId) -> Answered {
+        self.ask(|reply| Message::Output { thread, item, reply }).await
     }
 
     pub async fn accounts(&self) -> Answered {
@@ -3048,6 +3068,13 @@ impl Worker {
                     Err(Failure::from(Reason::NoThread))
                 };
                 let _ = reply.send(found);
+            }
+            Message::Output { thread, item, reply } => {
+                let found = self.store.item(thread, item).map_err(|error| internal(&error));
+                let _ = reply.send(found.and_then(|it| match it.map(|it| it.kind) {
+                    Some(ItemKind::Tool(tool)) => Ok(Reply::Output { output: tool.output }),
+                    _ => Err(Failure::new(FailureKind::NotFound, "this is not in the conversation")),
+                }));
             }
             Message::Accounts { reply } => {
                 let _ = reply.send(Ok(self.accounts()));

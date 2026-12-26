@@ -174,6 +174,7 @@ impl App {
 
     pub fn aside_loaded(&mut self, thread: ThreadId, conversation: Conversation) {
         let Some(loading) = self.aside.loading.take_if(|it| it.thread == thread) else { return };
+        self.aside.chat.ask_again();
         self.aside.chat.show(thread, self.without_copied(thread, conversation));
         for (seq, event) in loading.missed {
             self.aside.chat.apply(seq, &event);

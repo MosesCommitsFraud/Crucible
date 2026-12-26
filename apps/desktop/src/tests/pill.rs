@@ -409,7 +409,15 @@ fn the_room_of_a_question_goes_with_it() {
                         .map(|it| crucible_proto::Item { id: crucible_proto::ItemId::new(), ..it }),
                 );
             }
-            app.chat.show(thread, crucible_proto::Conversation { seq: 1, turns, items });
+            app.chat.show(
+                thread,
+                crucible_proto::Conversation {
+                    seq: 1,
+                    turns,
+                    items,
+                    ..crucible_proto::Conversation::default()
+                },
+            );
         });
         window.settle();
         let room = high(&window, "/pill-room");

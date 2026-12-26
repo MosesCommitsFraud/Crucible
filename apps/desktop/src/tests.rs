@@ -50,6 +50,7 @@ mod named;
 mod narrow;
 mod needs;
 mod notices;
+mod outputs;
 mod outside;
 mod panel;
 mod panes;
@@ -2000,7 +2001,10 @@ fn events_that_arrive_while_a_conversation_loads_are_kept() {
     app.hear(event(5, &old));
     app.hear(event(7, &new));
     assert!(!app.chat.working());
-    app.hear(News::Conversation(thread, Conversation { seq: 6, turns: vec![old], items: Vec::new() }));
+    app.hear(News::Conversation(
+        thread,
+        Conversation { seq: 6, turns: vec![old], items: Vec::new(), ..Conversation::default() },
+    ));
     assert!(app.chat.working());
 }
 

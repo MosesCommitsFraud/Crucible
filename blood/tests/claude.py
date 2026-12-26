@@ -119,6 +119,17 @@ def tools():
     result()
 
 
+def at_length():
+    """Tools that give back much, in all the ways it may be cut."""
+    said = {"Read": "\u00e4 line of it \U0001f600\n" * 300, "Bash": "\u20ac" * 1000, "Task": "It is long.\n" * 400, "Grep": "a" * 2048,
+            "WebFetch": "b" * 1500 + "\n" + "c" * 1023 + "\n.", "Glob": "d" * 1025 + "\n" + "e" * 1023}
+    message = begin()
+    end(message, [call(at, "long%d" % at, name, {"command": "x"}) for at, name in enumerate(said)])
+    for at, (name, text) in enumerate(said.items()):
+        answered("long%d" % at, text, failed=name == "Bash")
+    result()
+
+
 def ask(tool, input, **more):
     """Asks, and says what was answered."""
     request = new("request")
@@ -277,6 +288,8 @@ def message(line):
     say(type="system", subtype="init", session_id=SESSION, **more)
     if first == "tools":
         tools()
+    elif first == "at length":
+        at_length()
     elif first == "ask":
         speak("May I?")
         rules = [{"type": "setMode", "mode": "acceptEdits"},

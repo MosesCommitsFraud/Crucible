@@ -1312,6 +1312,7 @@ impl App {
         let problem = self.problem.is_some();
         self.seek_in_pull(tx);
         self.keep_prefetch(now);
+        self.fetch_outputs();
         let forgot = self.forget_notice(now, tx)
             | self.keep_shifts(now, tx)
             | self.keep_away(now, tx)
@@ -1447,6 +1448,7 @@ impl App {
             News::Conversation(thread, conversation) => self.loaded(thread, conversation),
             // Only a window can copy, see above.
             News::ToCopy(..) => {}
+            News::Output(thread, item, output) => self.output_came(thread, item, &output),
             News::Accounts(accounts) => self.accounts_known(accounts),
             News::Other(address, update) => self.hear_other(&address, *update),
             News::OtherAccounts(address, accounts) => self.accounts_known_of(&address, accounts),
@@ -1909,6 +1911,8 @@ impl App {
         }
         let Some(loading) = self.loading.take() else { return };
         let new = self.chat.thread() != Some(thread);
+        self.chat.ask_again();
+        self.helper.chat.ask_again();
         self.chat.show(thread, conversation);
         if new {
             self.return_to_bookmark(thread);
@@ -2713,7 +2717,7 @@ impl App {
             self.unsent_is_sent();
             self.open = Some(thread);
             // Nothing to load: everything in it is still to come.
-            self.chat.show(thread, Conversation { seq: 0, turns: Vec::new(), items: Vec::new() });
+            self.chat.show(thread, Conversation::default());
         }
     }
 

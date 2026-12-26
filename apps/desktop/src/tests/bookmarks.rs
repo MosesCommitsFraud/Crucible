@@ -28,7 +28,12 @@ fn open(window: &mut Window, thread: ThreadId, conversation: Conversation) {
 
 fn conversation(window: &Window) -> Conversation {
     let chat = &window.rt.state.chat;
-    Conversation { seq: 1, turns: chat.turns().to_vec(), items: chat.items().to_vec() }
+    Conversation {
+        seq: 1,
+        turns: chat.turns().to_vec(),
+        items: chat.items().to_vec(),
+        ..Conversation::default()
+    }
 }
 
 /// The rows of the conversation that are in sight, and how far from the top of it they are.
@@ -56,7 +61,7 @@ fn a_thread_opens_again_where_the_user_was() {
     let before = rows(&window);
     assert_ne!(before, end);
 
-    let empty = Conversation { seq: 1, turns: Vec::new(), items: Vec::new() };
+    let empty = Conversation { seq: 1, ..Conversation::default() };
     open(&mut window, other, empty.clone());
     open(&mut window, here, said.clone());
     let after = rows(&window);
@@ -84,7 +89,7 @@ fn a_thread_opens_at_the_last_message_of_the_user_where_that_is_wanted() {
     said.items.splice(0..0, items.collect::<Vec<_>>());
     let end = rows(&window);
     let mine = last_said(&window);
-    let empty = Conversation { seq: 1, turns: Vec::new(), items: Vec::new() };
+    let empty = Conversation { seq: 1, ..Conversation::default() };
     window.rt.state.settings.opens_at_mine = true;
     open(&mut window, other, empty);
     open(&mut window, here, said);

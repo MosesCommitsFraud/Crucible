@@ -260,7 +260,19 @@ impl Store {
     pub fn conversation(&self, thread: ThreadId) -> Result<Conversation> {
         let turns: Vec<Turn> =
             self.of_thread("SELECT data FROM turns WHERE thread = ?1 AND cut = 0 ORDER BY position", thread)?;
-        Ok(Conversation { seq: self.last_seq()?, turns, items: self.items(thread)? })
+        Ok(Conversation {
+            seq: self.last_seq()?,
+            turns,
+            items: self.items(thread)?,
+            ..Conversation::default()
+        })
+    }
+
+    /// One of the items of a thread.
+    pub fn item(&self, thread: ThreadId, item: ItemId) -> Result<Option<Item>> {
+        let mut query = self.db.prepare_cached("SELECT data FROM items WHERE id = ?1 AND thread = ?2")?;
+        let data = query.query_row([item.to_string(), thread.to_string()], |row| row.get::<_, String>(0));
+        Ok(data.optional()?.map(|it| serde_json::from_str(&it)).transpose()?)
     }
 
     /// Where everything is that a message has, sent or waiting.

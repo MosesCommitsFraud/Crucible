@@ -1501,6 +1501,8 @@ texts! {
     you_stopped_after: "Von dir nach {} gestoppt", "You stopped after {}";
     cancelled: "Abgebrochen", "Cancelled";
     no_output: "Keine Ausgabe", "No output";
+    output_loading: "Der Anfang wird geladen…", "Loading the beginning…";
+    output_not_loaded: "Der Anfang konnte nicht geladen werden: {}", "Could not load the beginning: {}";
     compacted: "Kontext komprimiert", "Context compacted";
     compacted_after: "Kontext nach {} Inaktivität komprimiert", "Context compacted after {} idle";
     compacted_first: "Kontext vor dem Senden komprimiert", "Context compacted before sending";

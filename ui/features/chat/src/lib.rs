@@ -20,6 +20,7 @@ mod prose;
 mod rows;
 mod run;
 mod select;
+mod short;
 mod steps;
 mod table;
 mod task;
@@ -64,6 +65,8 @@ pub struct Chat {
     diffs: HashMap<ItemId, DiffState>,
     /// How high the user made what a tool gave back.
     heights: HashMap<ItemId, f32>,
+    /// What was asked for of outputs that are not here as a whole.
+    rests: HashMap<ItemId, short::Rest>,
     nothing: DiffState,
     asking: asking::Asking,
     /// What the user looked for and where, and whether it was already scrolled to.
@@ -124,13 +127,14 @@ impl Chat {
         self.place.unwrap_or("transcript")
     }
 
-    pub fn show(&mut self, thread: ThreadId, conversation: Conversation) {
+    pub fn show(&mut self, thread: ThreadId, mut conversation: Conversation) {
         if self.thread() != Some(thread) {
             let sought = self.sought.take().filter(|it| it.0 == thread);
             let finding = self.finding.take().filter(|it| it.begins_in(thread));
             self.clear();
             (self.sought, self.finding) = (sought, finding);
         }
+        self.keep_fetched(&mut conversation);
         self.conversation = Some((thread, conversation));
         self.refresh(None);
         self.uncover();

@@ -10,7 +10,6 @@ use crucible_client::ssh::{Found as Brought, Host, Keys, Trouble, program_for};
 use crucible_client::{Client, ClientError, Profile, Route, Sink, Update, Watching};
 use crucible_diff::{Kinds, by_kind};
 use crucible_files::{Change, Save};
-use crucible_proto::Prices;
 use crucible_proto::message::Status;
 use crucible_proto::{
     Account, AcpListed, AgentSessions, Attachment, Blob, Call, Changes, Cloning, Command, Compared, Content,
@@ -24,6 +23,7 @@ use crucible_proto::{
     TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing,
     WritingNow,
 };
+use crucible_proto::{ItemId, Prices};
 use tokio::sync::{mpsc, oneshot};
 
 pub use self::repository::Spot;
@@ -114,6 +114,8 @@ pub enum News {
     Stands(ThreadId, String, Result<Folder, Failure>),
     /// The conversation of a thread that is to be copied.
     ToCopy(ThreadId, Conversation),
+    /// All that a tool gave back, or why it is not there.
+    Output(ThreadId, ItemId, Result<String, Failure>),
     /// How the project wants new worktrees made ready.
     Setup(ProjectId, Known),
     /// What the project's file offers. `None` if it cannot be used.
@@ -448,6 +450,7 @@ enum Wish {
     Stands(ThreadId, String),
     SwitchThread(ThreadId, String, bool),
     LoadToCopy(ThreadId),
+    Output(ThreadId, ItemId),
     DrawPage(ThreadId, crate::html::Asked),
     /// Makes the thread's worktree usable as it is, and then runs this.
     SkipSetup(ThreadId, Command),
@@ -600,6 +603,7 @@ impl Wish {
             | Self::Stands(it, _)
             | Self::SwitchThread(it, ..)
             | Self::LoadToCopy(it)
+            | Self::Output(it, _)
             | Self::DrawPage(it, _)
             | Self::Worth(it, _)
             | Self::RemoveWorktree(Tree::Of(it), _)
@@ -960,6 +964,11 @@ impl Link {
     /// Answered with [`News::PageDrawn`].
     pub fn draw_page(&self, thread: ThreadId, asked: crate::html::Asked) {
         self.wish(Wish::DrawPage(thread, asked));
+    }
+
+    /// Answered with [`News::Output`].
+    pub fn output(&self, thread: ThreadId, item: ItemId) {
+        self.wish(Wish::Output(thread, item));
     }
 
     /// Answered with [`News::Written`]. `task` is something in the background of that thread.
@@ -1885,7 +1894,7 @@ async fn serve(
                         report(News::Folder(address, path, found));
                     });
                 }
-                Some(Wish::Open(thread)) => ask(&client, Call::Conversation { thread }, &report, move |reply| match reply {
+                Some(Wish::Open(thread)) => ask(&client, Call::Conversation { thread, short: true }, &report, move |reply| match reply {
                     Reply::Conversation(conversation) => Some(News::Conversation(thread, conversation)),
                     _ => None,
                 }),
@@ -3319,7 +3328,18 @@ async fn serve(
                         report(News::Switched(thread, moved.map(drop).map_err(Failure::from)));
                     });
                 }
-                Some(Wish::LoadToCopy(thread)) => ask(&client, Call::Conversation { thread }, &report, move |it| match it {
+                Some(Wish::Output(thread, item)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let output = match client.call(Call::Output { thread, item }).await {
+                            Ok(Reply::Output { output }) => Ok(output),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Output(thread, item, output));
+                    });
+                }
+                Some(Wish::LoadToCopy(thread)) => ask(&client, Call::Conversation { thread, short: true }, &report, move |it| match it {
                     Reply::Conversation(conversation) => Some(News::ToCopy(thread, conversation)),
                     _ => None,
                 }),
@@ -3530,7 +3550,7 @@ mod tests {
             matches!(told.recv().await, Some(News::Problem(_)))
         };
         assert!(!lost(Call::Accounts).await);
-        assert!(!lost(Call::Conversation { thread: ThreadId::new() }).await);
+        assert!(!lost(Call::Conversation { thread: ThreadId::new(), short: false }).await);
         assert!(lost(Call::StopClone { project: ProjectId::new() }).await);
     }
 }

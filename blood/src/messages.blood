@@ -187,6 +187,8 @@ pub fn answer(asked: Asked, about: About, terminals: u64, mut engine: crucibled.
         let thread = crucibled.model.id(asked.message.field("thread")?.as_str()?)?
         if !engine.state.threads.contains(thread) { fail crucibled.Refusal.because(.NoThread) }
         let crucibled.store.Conversation { turns, items } = engine.conversation(thread)?
+        let short = asked.message.bool_or("short", false)?
+        let left_out: Vec<(str, u64)> = []
         let l = Letter.reply(mut out, id, "conversation")
         l.w.field_u64("seq", engine.seq())
         l.w.key("turns")
@@ -195,8 +197,24 @@ pub fn answer(asked: Asked, about: About, terminals: u64, mut engine: crucibled.
         l.w.end_array()
         l.w.key("items")
         l.w.begin_array()
-        for it in items { l.w.raw(it)? }
+        for it in items {
+            if short && crucibled.short.cut(it)? is .Some((it, id, whole)) {
+                l.w.raw(it)?
+                left_out.push((id, whole))
+            } else { l.w.raw(it)? }
+        }
         l.w.end_array()
+        if left_out.len() > 0 {
+            l.w.key("left_out")
+            l.w.begin_object()
+            for (id, whole) in left_out { l.w.field_u64(id, whole) }
+            l.w.end_object()
+        }
+        l.respond(mut out)
+    } else if asked.call == "output" {
+        let output = engine.output(asked.message.field("thread")?.as_str()?, asked.message.field("item")?.as_str()?)?
+        let l = Letter.reply(mut out, id, "output")
+        l.w.field_str("output", output)
         l.respond(mut out)
     } else if asked.call == "status" {
         let l = Letter.reply(mut out, id, "status")

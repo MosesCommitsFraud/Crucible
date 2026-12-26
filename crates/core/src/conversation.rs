@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crucible_proto::{Conversation, Event, ItemId, ThreadId, TurnId};
+use crucible_proto::{Conversation, Event, ItemId, ItemKind, ThreadId, Tool, ToolClass, ToolState, TurnId};
 
 use crate::state::append;
 
@@ -14,6 +14,10 @@ pub fn fold(conversation: &mut Conversation, events: &[(u64, Event)], thread: Th
             continue;
         }
         conversation.seq = *seq;
+        if let Event::Item(item) = event {
+            // It comes with all it has.
+            conversation.left_out.remove(&item.id);
+        }
         match event {
             Event::Turn(turn) if turn.thread == thread => {
                 match conversation.turns.iter_mut().find(|it| it.id == turn.id) {
@@ -44,6 +48,33 @@ pub fn fold(conversation: &mut Conversation, events: &[(u64, Event)], thread: Th
             _ => {}
         }
     }
+}
+
+/// What a tool gave back is left out of a short conversation from here on, in bytes,
+const LONG: usize = 2048;
+/// but for the end of it, which is what one sees first.
+const END: usize = 1024;
+
+/// Leaves out what makes a conversation long and is only seen once its step is opened. Nothing else changes.
+pub fn shorten(conversation: &mut Conversation) {
+    for item in &mut conversation.items {
+        let ItemKind::Tool(tool) = &mut item.kind else { continue };
+        let Some(end) = end(tool).map(str::to_owned) else { continue };
+        conversation.left_out.insert(item.id, tool.output.len() as u64);
+        tool.output = end;
+    }
+}
+
+/// The end of what a tool gave back, from a whole line on if there is one. `None` if all of it is wanted: what still runs
+/// goes on, a list says how far it is without being opened, and what a subagent answered is a message.
+fn end(tool: &Tool) -> Option<&str> {
+    let whole = tool.state == ToolState::Running || matches!(tool.class, ToolClass::Task | ToolClass::Todo);
+    if whole || tool.output.len() <= LONG {
+        return None;
+    }
+    let end = &tool.output[tool.output.ceil_char_boundary(tool.output.len() - END)..];
+    let lines = end.split_once('\n').map(|it| it.1).filter(|it| !it.trim().is_empty());
+    lines.or(Some(end)).filter(|it| !it.trim().is_empty())
 }
 
 fn places(conversation: &Conversation) -> BTreeMap<ItemId, usize> {

@@ -1,0 +1,62 @@
+/// A conversation without what makes it long and is only seen once its step is opened, as in Rust
+/// (`crates/core/src/conversation.rs`).
+namespace crucibled.short
+
+/// What a tool gave back is left out from here on, in bytes,
+priv const LONG: u64 = 2048
+/// but for the end of it, which is what one sees first.
+priv const END: u64 = 1024
+
+/// An item without all but the end of what a tool gave back, its id, and how long all of that is. `None` if it stays as
+/// it is.
+pub fn cut(item: str) -> Option<(str, str, u64)> fails { std.json.Bad } {
+    // Most are not long at all.
+    if item.len() <= LONG { return .None }
+    let all = std.json.Cursor.new(item)
+    if all.str_or("kind", "")? != "tool" || all.str_or("state", "")? == "running" { return .None }
+    let class = all.str_or("class", "")?
+    if class == "task" || class == "todo" { return .None }
+    let .Some(output) = all.opt_field("output")? else { return .None }
+    let raw = output.raw()?
+    if raw.len() <= LONG { return .None }
+    let said = output.as_str()?
+    let .Some(end) = end(said) else { return .None }
+    // Only this field is written anew.
+    let from = output.offset()
+    .Some(("${item[0..from]}${std.json.encode(end)}${item[from + raw.len()..item.len()]}", all.field("id")?.as_str()?, said.len()))
+}
+
+/// The end of a long text, from a whole line on if there is one.
+priv fn end(said: str) -> Option<str> {
+    if said.len() <= LONG { return .None }
+    let from = said.len() - END
+    while !std.text.is_char_boundary(said, from) { from += 1 }
+    let end = said[from..said.len()]
+    if std.text.trim(end) == "" { return .None }
+    let line = try { std.text.find(end, "\n")? + 1 } catch { _ => 0u64 }
+    let lines = end[line..end.len()]
+    .Some(if std.text.trim(lines) == "" { end.clone() } else { lines.clone() })
+}
+
+priv fn item(class: str, state: str, output: str) -> str {
+    "{\"id\":\"i\",\"kind\":\"tool\",\"class\":\"$class\",\"input\":{\"output\":\"x\"},\"output\":${std.json.encode(output)},\"state\":\"$state\"}"
+}
+
+test "only the end of what a tool gave back stays" {
+    let end = "${std.text.repeat("b", 500)}\n${std.text.repeat("ü\n", 100)}"
+    let long = "${std.text.repeat("ä", 2000)}\n$end"
+    let .Some((short, id, whole)) = cut(item("command", "failed", long))? else { assert false }
+    assert id == "i" && whole == long.len() && short == item("command", "failed", end)
+}
+
+test "one long line is cut where a letter begins" {
+    let .Some((short, _, _)) = cut(item("read", "done", "a${std.text.repeat("€", 1000)}"))? else { assert false }
+    assert short == item("read", "done", std.text.repeat("€", 341))
+}
+
+test "what is short, still runs or is shown without being opened stays whole" {
+    let long = std.text.repeat("line\n", 1000)
+    for it in [item("read", "done", std.text.repeat("a", 2048)), item("read", "running", long), item("todo", "done", long), item("task", "done", long)] {
+        assert cut(it)? is .None
+    }
+}

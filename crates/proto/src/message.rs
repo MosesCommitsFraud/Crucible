@@ -11,7 +11,7 @@ use crate::blob::Blob;
 use crate::generators::Generator;
 use crate::guides::GuideNow;
 use crate::hosts::HostSeen;
-use crate::ids::{CommandId, HandoverId, ProjectId, RequestId, TerminalId, ThreadId};
+use crate::ids::{CommandId, HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId};
 use crate::issues::IssueQuery;
 use crate::machine::{Machine, MachineAct, MachineNow, MachineSeen};
 use crate::model::{
@@ -58,6 +58,14 @@ pub enum Call {
     },
     Conversation {
         thread: ThreadId,
+        /// Leaves out what makes it long, see [`Conversation::left_out`]. An older daemon sends all of it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        short: bool,
+    },
+    /// All that a tool gave back. Answered with [`Reply::Output`].
+    Output {
+        thread: ThreadId,
+        item: ItemId,
     },
     Accounts,
     /// Looks again for versions, logins and models, then answers like [`Call::Accounts`].
@@ -1295,6 +1303,9 @@ pub enum Reply {
         seq: u64,
     },
     Conversation(Conversation),
+    Output {
+        output: String,
+    },
     Accounts {
         accounts: Vec<Account>,
     },
@@ -1894,7 +1905,7 @@ mod tests {
         assert_eq!(BrowserInput::decode(old), Some(press));
         assert_eq!(BrowserInput::decode(b"{\"input\":\"jump\"}"), None);
     }
-    use crate::ids::{ItemId, TurnId};
+    use crate::ids::TurnId;
     use crate::model::{Item, ItemKind, Mode};
 
     #[test]
@@ -1911,8 +1922,9 @@ mod tests {
     #[test]
     fn messages_keep_their_shape_on_the_wire() {
         let thread = ThreadId::new();
-        let message = ClientMessage { id: 4, call: Call::Conversation { thread } };
+        let message = ClientMessage { id: 4, call: Call::Conversation { thread, short: false } };
         let json = serde_json::to_value(&message).unwrap();
+        // As older windows ask, who get all of it.
         assert_eq!(json, serde_json::json!({ "id": 4, "call": "conversation", "thread": thread }));
         assert_eq!(serde_json::from_value::<ClientMessage>(json).unwrap(), message);
 
@@ -1920,6 +1932,8 @@ mod tests {
         for call in [
             Call::Run { command: CommandId::new(), body },
             Call::Subscribe { after: Some(3) },
+            Call::Conversation { thread, short: true },
+            Call::Output { thread, item: ItemId::new() },
             Call::Accounts,
             Call::CheckAccounts,
             Call::CheckLimits,

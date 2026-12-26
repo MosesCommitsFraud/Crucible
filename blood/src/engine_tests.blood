@@ -81,6 +81,22 @@ test "a client that comes back hears only what it missed" {
     }
 }
 
+test "a client that missed too much gets everything anew" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        assert run(mut engine, begin())? == ""
+        let known = engine.store.seq
+        let title = std.text.repeat("long ", 200_000)
+        for i in 0..3 { assert run(mut engine, ["{\"command\":\"rename\",\"thread\":\"$THREAD\",\"title\":\"$title$i\"}"])? == "" }
+        assert engine.begin(.Some(known))? is .Resumed { missed, .. } && missed.len() == 3
+        for i in 3..6 { assert run(mut engine, ["{\"command\":\"rename\",\"thread\":\"$THREAD\",\"title\":\"$title$i\"}"])? == "" }
+        assert engine.begin(.Some(known))? is .Snapshot
+        // What it missed since then is little.
+        assert engine.begin(.Some(known + 5))? is .Resumed { missed, .. } && missed.len() == 1
+    }
+}
+
 test "what is not allowed changes nothing" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
         let engine = opened()?

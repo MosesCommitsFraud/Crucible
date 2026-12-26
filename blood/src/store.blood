@@ -570,17 +570,28 @@ priv fn Store.remove(mut s: Store, table: str, id: str) needs { std.sys.Fs } fai
 /// An event that was stored, with its number.
 pub struct Numbered { pub seq: u64, pub event: str }
 
-/// The events after `after`, or `None` if some of them are gone and the client needs a snapshot.
+/// More than this is not sent again to a client that was away. The state of everything is a fraction of it.
+priv const MOST_MISSED: u64 = 4_000_000
+
+/// The events after `after`, or `None` if the client needs a snapshot: some of them are gone, or they are too many.
 pub fn Store.after(mut s: Store, after: u64) -> Option<Vec<Numbered>> needs { std.sys.Fs } fails { Trouble } {
     if after > s.seq || after < s.gone { return .None }
     if after == s.seq { return .Some([]) }
     try {
-        let rows = s.db.query_params("SELECT seq, data FROM events WHERE seq > ?1 ORDER BY seq", [int(after)])?
-        let all: Vec<Numbered> = Vec.with_capacity(rows.len())
-        for i in 0..rows.len() {
-            if rows.cell(i, 0) is .Some(seq) && rows.cell(i, 1) is .Some(data) && data.as_str() is .Some(event) {
-                all.push(Numbered { seq: (seq.as_i64() ?? 0).to_u64(), event })
+        let (last, size) = (after, 0u64)
+        let all: Vec<Numbered> = []
+        // A few at a time, since all of them would be read before the first is seen.
+        while true {
+            let rows = s.db.query_params("SELECT seq, data FROM events WHERE seq > ?1 ORDER BY seq LIMIT 500", [int(last)])?
+            for i in 0..rows.len() {
+                if rows.cell(i, 0) is .Some(seq) && rows.cell(i, 1) is .Some(data) && data.as_str() is .Some(event) {
+                    last = (seq.as_i64() ?? 0).to_u64()
+                    size += event.len()
+                    if size > MOST_MISSED { return .None }
+                    all.push(Numbered { seq: last, event })
+                }
             }
+            if rows.len() < 500 { break }
         }
         .Some(all)
     } catch { e => fail trouble(e) }

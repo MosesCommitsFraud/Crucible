@@ -51,20 +51,23 @@ fn is_short(it: &impl serde::Serialize) -> bool {
     serde_json::to_vec(it).is_ok_and(|it| it.len() <= LONGEST)
 }
 
+/// Details with what they are of.
+type Known<T> = Vec<(LinkKey, T)>;
+
 impl Ahead {
     pub fn pull(&self, of: LinkKey) -> Option<&PullDetail> {
         self.pulls.iter().find(|it| it.0 == of).map(|it| &it.2)
     }
 
     /// What the next window goes on with.
-    pub fn kept(&self) -> (Vec<(LinkKey, PullDetail)>, Vec<(LinkKey, IssueDetail)>) {
+    pub fn kept(&self) -> (Known<PullDetail>, Known<IssueDetail>) {
         let pulls = self.pulls.iter().filter(|it| is_short(&it.2)).map(|it| (it.0, it.2.clone()));
         let issues = self.issues.iter().filter(|it| is_short(&it.2)).map(|it| (it.0, it.2.clone()));
         (pulls.collect(), issues.collect())
     }
 
     /// It is old by now, so each is asked for again once it is opened.
-    pub fn recall(&mut self, pulls: Vec<(LinkKey, PullDetail)>, issues: Vec<(LinkKey, IssueDetail)>) {
+    pub fn recall(&mut self, pulls: Known<PullDetail>, issues: Known<IssueDetail>) {
         self.pulls = pulls.into_iter().take(KEPT).map(|(of, it)| (of, 0, it)).collect();
         self.issues = issues.into_iter().take(KEPT).map(|(of, it)| (of, 0, it)).collect();
     }

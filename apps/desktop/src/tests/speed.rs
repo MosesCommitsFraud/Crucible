@@ -186,3 +186,46 @@ fn measures_what_the_window_does_all_the_time() {
         );
     }
 }
+
+/// Every message and every turn of any thread asks which rows the list has, before and after it.
+#[test]
+#[ignore = "takes its time and checks nothing, start it by hand"]
+fn measures_the_list_by_projects() {
+    for (projects, threads) in [(5, 100), (20, 500), (50, 2000)] {
+        let mut window = Window::new(|app| {
+            *app = scene("windows");
+            app.list.grouping = Grouping::Project;
+            let one = app.thread().expect("a thread is open").clone();
+            let like = app.state.projects.values().next().expect("there is a project").clone();
+            let folders: Vec<_> = (0..projects).map(|_| ProjectId::new()).collect();
+            for (at, id) in folders.iter().enumerate() {
+                let (name, root) = (format!("project {at}"), format!("/projects/{at}"));
+                app.state.projects.insert(*id, Project { id: *id, name, root, ..like.clone() });
+            }
+            for number in 0..threads {
+                let id = ThreadId::new();
+                let (title, project) = (format!("thread {number}"), Some(folders[number % projects]));
+                app.state.threads.insert(id, Thread { id, title, project, pinned: false, ..one.clone() });
+            }
+        });
+        window.settle();
+        let mut changed = |_| {
+            let start = Instant::now();
+            window.rt.update(|app, _| app.now += 1);
+            window.frame();
+            start.elapsed()
+        };
+        let what = format!("{threads} threads in {projects} projects");
+        print(&format!("a frame after a change, {what}"), (0..100).map(&mut changed).collect());
+        let all: Vec<Thread> = window.rt.state.state.threads.values().cloned().collect();
+        let mut seq = 1_000_000;
+        let mut heard = |at: usize| {
+            seq += 1;
+            let event = Event::Thread(all[at % all.len()].clone());
+            let start = Instant::now();
+            window.rt.update(|app, _| app.happened(seq, event));
+            start.elapsed()
+        };
+        print(&format!("a thread that changed, {what}"), (0..200).map(&mut heard).collect());
+    }
+}

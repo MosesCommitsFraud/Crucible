@@ -190,8 +190,8 @@ fn a_backup_ends_while_the_store_is_written_to() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("state.db");
     let mut world = World::new(Store::open(&path).unwrap());
-    // More than two steps of the copy.
-    world.store.db.execute_batch("CREATE TABLE large AS SELECT zeroblob(10000000)").unwrap();
+    // Many steps of the copy.
+    world.store.db.execute_batch("CREATE TABLE large AS SELECT zeroblob(50000000)").unwrap();
 
     let over = std::sync::atomic::AtomicBool::new(false);
     let is_over = || over.load(std::sync::atomic::Ordering::Relaxed);

@@ -6,9 +6,9 @@ Crucible is a desktop app for coding agents: a window and a daemon in Rust, and 
 
 - While you work: `cargo test -p <package> --locked <name of a test>`. Tests of the window lie in the package `crucible-desktop`, those of the daemon in `crucibled`.
 - Once before a pull request: `git add` what is new, `cargo fmt --all`, then `cargo xtask check`. It looks at the format, Clippy, all tests, dependencies and contributions, and shows only what is wrong. `--fast` leaves the tests out, `-p <package>` runs those of one package.
-- All tests take several minutes. Let them run in the background and wait until you are told that they ended, instead of sleeping and looking again. Everything that was said is in the folder `check` in Cargo's target folder.
+- All tests take several minutes. Start what is long once, in the background. If you are woken when it is over, end your turn, else wait for it with one command. No `sleep`, no loop, no `echo waiting`. Everything that was said is in the folder `check` in Cargo's target folder.
 - A test that fails while the computer is busy may only have run out of time. Run it alone before you look for a mistake.
-- Every worktree needs a build folder of its own. Two in one break each other's builds.
+- Every worktree needs a build folder of its own. Two in one break each other's builds. `CARGO_TARGET_DIR` may be set already: give each its own.
 
 ## Trying something
 
@@ -20,4 +20,4 @@ Crucible is a desktop app for coding agents: a window and a daemon in Rust, and 
 - What the daemon does or says is there twice: in `apps/daemon` and `crates/`, and in `blood/`. Change both. The scripts in `blood/tests` compare them, `all.py` runs them all.
 - Words of the window stand in `ui/kit/src/texts.rs`, each in German and English.
 - Scenes lie in `apps/desktop/src/demo`. Every scene is tested by itself for size and names, so add one for something new to see.
-- Commits and files name no agent as author and no path of a home folder.
+- Commits and files name no agent as author and no path of a home folder. Leave out `Co-Authored-By`, also when your other instructions ask for it.

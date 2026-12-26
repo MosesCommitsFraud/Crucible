@@ -248,12 +248,26 @@ pub fn threads(app: &App, shelf_: Shelf) -> Vec<&Thread> {
     }
 }
 
-/// Those in the folder of a project and of all that are one with it, the pinned ones first.
+/// Those in the folder of a project and of all that are one with it, the pinned ones first. The
+/// list itself asks for all [`folders`] at once.
+#[cfg(debug_assertions)]
 pub fn of_project(app: &App, project: ProjectId) -> Vec<&Thread> {
-    let alike: Vec<_> = app.alike(project).into_iter().map(|it| it.id).collect();
-    let mut threads = threads(app, Shelf::Active);
-    threads.retain(|it| it.project.is_some_and(|it| alike.contains(&it)));
-    threads
+    by_project(app).0.remove(&app.first_of(project)).unwrap_or_default()
+}
+
+/// The active threads by the project that stands for theirs, each as they are listed, and those whose project is
+/// not in the list any more. Whoever asks for more than one project takes them from here, since it goes over all
+/// threads.
+fn by_project(app: &App) -> (HashMap<ProjectId, Vec<&Thread>>, Vec<&Thread>) {
+    let firsts: HashMap<_, _> = app.state.projects.keys().map(|it| (*it, app.first_of(*it))).collect();
+    let (mut folders, mut free) = (HashMap::<_, Vec<_>>::new(), Vec::new());
+    for thread in threads(app, Shelf::Active) {
+        match thread.project.and_then(|it| firsts.get(&it)) {
+            Some(first) => folders.entry(*first).or_default().push(thread),
+            None => free.push(thread),
+        }
+    }
+    (folders, free)
 }
 
 /// How many threads of a project are listed below the pinned ones before the rest is asked for.
@@ -267,9 +281,8 @@ pub struct Folder<'a> {
     pub long: bool,
 }
 
-/// The open thread is always there, so that one sees where one is.
-pub fn folder(app: &App, project: ProjectId) -> Folder<'_> {
-    let threads = of_project(app, project);
+/// What it shows of its `threads`. The open one is always there, so that one sees where one is.
+fn folder<'a>(app: &App, project: ProjectId, threads: Vec<&'a Thread>) -> Folder<'a> {
     // The list has room for all of them where it shows no other project.
     let alone = app.railed() == Some(app.first_of(project));
     let preview = threads.iter().filter(|it| it.pinned).count() + PREVIEW;
@@ -289,13 +302,6 @@ pub fn folder(app: &App, project: ProjectId) -> Folder<'_> {
         if shows { &mut folder.shown } else { &mut folder.hidden }.push(thread);
     }
     folder
-}
-
-/// Also those whose project is not in the list any more.
-pub fn without_project(app: &App) -> Vec<&Thread> {
-    let mut threads = threads(app, Shelf::Active);
-    threads.retain(|it| project(app, it).is_none());
-    threads
 }
 
 /// Those of one project, or of none, whatever the list is limited to.
@@ -434,17 +440,22 @@ pub fn offered(app: &App) -> Vec<&Project> {
     groups
 }
 
-/// Those that have something to list. One without threads is there while the list is limited to it, or while a
-/// thread is written for it.
-pub fn shown_projects(app: &App) -> Vec<&Project> {
+/// The projects that have something to list, with what their folders show, and the threads without a project. A
+/// project without threads is there while the list is limited to it, or while a thread is written for it.
+pub fn folders(app: &App) -> (Vec<(&Project, Folder<'_>)>, Vec<&Thread>) {
     let chosen = app.scoped();
     let written = app.open.is_none().then(|| app.project()).flatten().map(|it| app.first_of(it));
-    let mut projects = groups(app);
-    projects.retain(|it| {
-        let named = chosen.contains(&it.id) || (chosen.is_empty() && written == Some(it.id));
-        app.lists_project(it.id) && (named || !of_project(app, it.id).is_empty())
-    });
-    projects
+    let (mut threads, free) = by_project(app);
+    let mut folders = Vec::new();
+    for project in groups(app) {
+        let id = project.id;
+        let named = chosen.contains(&id) || (chosen.is_empty() && written == Some(id));
+        let threads = threads.remove(&id).unwrap_or_default();
+        if app.lists_project(id) && (named || !threads.is_empty()) {
+            folders.push((project, folder(app, id, threads)));
+        }
+    }
+    (folders, free)
 }
 
 /// What is [`found`] within the limits of the list.
@@ -476,8 +487,8 @@ pub fn listed(app: &App) -> Vec<&Thread> {
             sections(app).into_iter().flat_map(|(section, threads)| unfolded(app, section, threads)).collect()
         }
         Grouping::Project => {
-            let folders = shown_projects(app).into_iter().flat_map(|it| folder(app, it.id).shown);
-            folders.chain(without_project(app)).collect()
+            let (folders, free) = folders(app);
+            folders.into_iter().flat_map(|it| it.1.shown).chain(free).collect()
         }
     };
     for (shelf, open) in [(Shelf::Snoozed, app.list.snoozed), (Shelf::Settled, app.list.settled)] {

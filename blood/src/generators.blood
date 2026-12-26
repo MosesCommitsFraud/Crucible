@@ -84,8 +84,8 @@ pub struct Generators { priv file: str, pub all: Vec<Generator> }
 
 pub fn Generators.open(folder: str) -> Generators needs { crucibled.win.Sys, std.sys.Fs } {
     let file = "$folder\\$FILE"
-    let all: Vec<Generator> = if crucibled.private.read(file) is .Some(text) { std.json.decode<Vec<Generator>>(text) catch { std.json.Bad { .. } => [] } } else { [] }
-    Generators { file, all }
+    let all: Option<Vec<Generator>> = crucibled.private.load_own(file)
+    Generators { file, all: all ?? [] }
 }
 
 pub fn Generators.none(folder: str) -> Generators { Generators { file: "$folder\\$FILE", all: [] } }

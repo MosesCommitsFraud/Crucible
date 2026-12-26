@@ -22,9 +22,7 @@ impl Groups {
     /// What was kept. A file that cannot be read counts as all on.
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);
-        let read = |path: &std::path::Path| {
-            std::fs::read(path).ok().and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default()
-        };
+        let read = |path: &std::path::Path| crate::private::load(path).unwrap_or_default();
         let (off, on) = (read(&path), read(&profile.data().join(ON_FILE)));
         Self { path: Some(path), off, on }
     }
@@ -53,7 +51,7 @@ impl Groups {
         let (path, kept) =
             if opt_in { (path.with_file_name(ON_FILE), &self.on) } else { (path.clone(), &self.off) };
         let bytes = serde_json::to_vec_pretty(kept).map_err(|error| failed(error.to_string()))?;
-        std::fs::write(path, bytes).map_err(|error| failed(error.to_string()))
+        crate::private::write(&path, &bytes).map_err(|error| failed(error.to_string()))
     }
 }
 

@@ -50,8 +50,7 @@ pub struct Choices {
 impl Choices {
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);
-        let now =
-            std::fs::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok()).unwrap_or_default();
+        let now = crate::private::load(&path).unwrap_or_default();
         Self { path, now }
     }
 
@@ -62,7 +61,7 @@ impl Choices {
     pub fn set(&mut self, writing: Writing) -> Result<(), Failure> {
         let internal = |error: String| Failure::new(FailureKind::Internal, error);
         let written = serde_json::to_vec_pretty(&writing).map_err(|error| internal(error.to_string()))?;
-        std::fs::write(&self.path, written).map_err(|error| internal(error.to_string()))?;
+        crate::private::write(&self.path, &written).map_err(|error| internal(error.to_string()))?;
         self.now = writing;
         Ok(())
     }

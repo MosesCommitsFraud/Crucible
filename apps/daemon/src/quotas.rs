@@ -39,7 +39,7 @@ pub struct Quotas {
 impl Quotas {
     pub fn open(profile: &Profile, secrets: &Secrets) -> Self {
         let path = profile.data().join(FILE);
-        let read = crate::private::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok());
+        let read = crate::private::load(&path);
         Self { path, all: Mutex::new(read.unwrap_or_default()), secrets: secrets.clone() }
     }
 

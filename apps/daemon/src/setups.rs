@@ -20,10 +20,7 @@ pub struct Setups {
 impl Setups {
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);
-        let all: Vec<McpSetup> = crate::private::read(&path)
-            .ok()
-            .and_then(|it| serde_json::from_slice(&it).ok())
-            .unwrap_or_default();
+        let all: Vec<McpSetup> = crate::private::load(&path).unwrap_or_default();
         Self { path: Some(path), all: all.into_iter().map(with_headers).collect() }
     }
 
@@ -97,23 +94,29 @@ impl Setups {
             }
         }
         check(&server)?;
+        let mut all = self.all.clone();
         match at {
-            Some(at) => self.all[at] = server,
-            None => self.all.push(server),
+            Some(at) => all[at] = server,
+            None => all.push(server),
         }
-        self.write()
+        self.keep(all)
     }
 
     pub fn remove(&mut self, name: &str, project: Option<ProjectId>) -> Result<(), Failure> {
-        self.all.retain(|it| !(it.name == name && it.project == project));
-        self.write()
+        let mut all = self.all.clone();
+        all.retain(|it| !(it.name == name && it.project == project));
+        self.keep(all)
     }
 
-    fn write(&self) -> Result<(), Failure> {
-        let Some(path) = &self.path else { return Ok(()) };
-        let internal = |error: String| Failure::new(FailureKind::Internal, error);
-        let written = serde_json::to_vec_pretty(&self.all).map_err(|error| internal(error.to_string()))?;
-        crate::private::write(path, &written).map_err(|error| internal(error.to_string()))
+    /// Nothing counts that could not be written down.
+    fn keep(&mut self, all: Vec<McpSetup>) -> Result<(), Failure> {
+        if let Some(path) = &self.path {
+            let internal = |error: String| Failure::new(FailureKind::Internal, error);
+            let written = serde_json::to_vec_pretty(&all).map_err(|error| internal(error.to_string()))?;
+            crate::private::write(path, &written).map_err(|error| internal(error.to_string()))?;
+        }
+        self.all = all;
+        Ok(())
     }
 }
 

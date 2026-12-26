@@ -65,10 +65,7 @@ pub struct Tasks {
 }
 
 /// What is in a file of the daemon, if it can be read.
-fn stored<T: std.Json>(folder: str, name: str) -> Option<T> needs { std.sys.Fs } {
-    let .Some(text) = kept(folder, name) else { return .None }
-    try { .Some(std.json.decode<T>(text)?) } catch { std.json.Bad { .. } => .None }
-}
+fn stored<T: std.Json>(folder: str, name: str) -> Option<T> needs { std.sys.Fs } { crucibled.private.load("$folder\\$name") }
 
 /// An object with its names in order, as they are kept.
 fn ordered<V: std.Json + std.Clone>(all: std.Map<str, V>) -> str {

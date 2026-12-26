@@ -29,9 +29,8 @@ pub struct Grant {
 fn Grant.ends_in(g: Grant, now: u64, margin: u64) -> bool { g.until is .Some(until) && until <= now + margin }
 
 fn granted(folder: str) -> std.Map<str, Grant> needs { crucibled.win.Sys, std.sys.Fs } {
-    if !crucibled.trees.exists("$folder\\$SIGN_INS") { return std.Map.new() }
-    let .Some(text) = crucibled.private.read("$folder\\$SIGN_INS") else { return std.Map.new() }
-    std.json.decode<std.Map<str, Grant>>(text) catch { std.json.Bad { .. } => std.Map.new() }
+    let all: Option<std.Map<str, Grant>> = crucibled.private.load_own("$folder\\$SIGN_INS")
+    all ?? std.Map.new()
 }
 
 /// Two projects can call different servers the same.

@@ -17,7 +17,7 @@ impl Leaves {
     /// A file that cannot be read gives no leave.
     pub fn open(profile: &Profile) -> Self {
         let path = profile.data().join(FILE);
-        let given = std::fs::read(&path).ok().and_then(|it| serde_json::from_slice(&it).ok());
+        let given = crate::private::load(&path);
         Self { path, given: given.unwrap_or_default() }
     }
 
@@ -46,7 +46,7 @@ impl Leaves {
     fn keep(&mut self, given: Vec<ToolLeave>) -> Result<(), Failure> {
         let failed = |error: String| Failure::new(FailureKind::Internal, error);
         let bytes = serde_json::to_vec_pretty(&given).map_err(|error| failed(error.to_string()))?;
-        std::fs::write(&self.path, bytes).map_err(|error| failed(error.to_string()))?;
+        crate::private::write(&self.path, &bytes).map_err(|error| failed(error.to_string()))?;
         self.given = given;
         Ok(())
     }

@@ -160,15 +160,16 @@ impl Reading {
             Err(error) => return Err(error).context("elsewhere.json cannot be read"),
         };
         let mut reading = Self { file, allowed, known: HashMap::new(), kept: HashMap::new() };
-        let said = match std::fs::read_to_string(reading.kept_file()) {
-            Ok(said) => said,
+        let said = match std::fs::read(reading.kept_file()) {
+            Ok(said) => String::from_utf8_lossy(&said).into_owned(),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(error) => return Err(error).context("elsewhere-answers.jsonl cannot be read"),
         };
         let mut lines = 0;
-        // A line that was cut off when the computer stopped says nothing.
-        for line in said.lines().filter_map(|it| serde_json::from_str::<Line>(it).ok()) {
+        for line in said.lines() {
             lines += 1;
+            // One that was cut off when the computer stopped says nothing, and goes, so that no other is joined to it.
+            let Ok(line) = serde_json::from_str::<Line>(line) else { continue };
             let (account, answer) = line.answer();
             if answer.at + KEEP >= now && reading.allowed.get(&account) == Some(&true) {
                 reading.kept.insert((account, answer.key, answer.session.clone()), answer);
@@ -493,6 +494,14 @@ mod tests {
         // What was said is not kept.
         let kept = std::fs::read_to_string(profile.data().join(KEPT)).unwrap();
         assert!(kept.lines().count() >= 5 && !kept.contains("one.jsonl"), "{kept}");
+
+        // A line that was cut off in the middle of a letter harms neither those before it nor the next one.
+        std::fs::write(profile.data().join(KEPT), [kept.as_bytes(), b"{\"folder\":\"d\xc3"].concat())
+            .unwrap();
+        let mut reading = Reading::open(&profile, hour(60)).unwrap();
+        assert_eq!(said(&reading.spent(&sources, &own, &Prices::default(), hour(52))), later);
+        let mended = std::fs::read_to_string(profile.data().join(KEPT)).unwrap();
+        assert!(mended.ends_with("}\n") && !mended.contains("\"d"), "{mended}");
 
         // Long ago is forgotten.
         let mut reading = Reading::open(&profile, hour(53) + KEEP + 1).unwrap();

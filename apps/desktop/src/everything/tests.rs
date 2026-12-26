@@ -1,5 +1,5 @@
-use crucible_client::Update;
 use crucible_client::ssh::Trouble;
+use crucible_client::{Profile, Update};
 use crucible_proto::{Failure, Reason};
 use rune::{Env, Runtime};
 
@@ -8,7 +8,7 @@ use super::run::Step;
 use super::*;
 use crate::daemon::OWN;
 use crate::environments::renew::Renewal;
-use crate::link::News;
+use crate::link::{Link, News};
 use crate::updates::{Shown, Updates};
 
 const SERVER: &str = "anna@server";
@@ -222,6 +222,18 @@ fn a_computer_that_does_not_answer_is_not_waited_for() {
 
 #[test]
 fn nobody_is_asked_before_the_window_was_there_for_a_while() {
-    let app = go_on(App::new(), 60 * 60_000);
-    assert!(app.everything.looked.is_empty() && !app.looks_for_programs());
+    let mut app = App::new();
+    app.connection = Connection::Connected;
+    // Nobody is at the other end, so what is asked stays without an answer.
+    let folder = tempfile::tempdir().unwrap();
+    let link = Link::start(Profile::new(folder.path().to_owned()), |_| Ok(()), |_| {}).unwrap();
+    app.link = Some(link);
+    // Not at all until the window waits for it.
+    app = go_on(app, 60 * 60_000);
+    assert!(app.everything.looked.is_empty());
+    app.await_programs();
+    app = go_on(app, FIRST - 5_000);
+    assert!(app.everything.looked.is_empty());
+    app = go_on(app, FIRST + 1_000);
+    assert!(app.everything.looked.contains_key(&None));
 }

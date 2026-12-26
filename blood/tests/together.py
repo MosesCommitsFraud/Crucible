@@ -226,6 +226,16 @@ def tasks(d, one, two):
     d.begins(fourth, "hang", "running")
     d.run(command="stop", thread=first)
     d.until(lambda: d.rests(first) and d.rests(fourth), "both stopped")
+    # The user wrote to both, so the chain is at its beginning.
+    whose, to = first, fourth
+    for _ in range(8):
+        before = d.turns[to]["id"]
+        d.use(whose, "agent_send", thread=to, text="Go on")
+        d.until(lambda: d.turns[to]["id"] != before and d.rests(to), "it was read")
+        whose, to = to, whose
+    d.use(whose, "task_start", title="One too many", task="No")
+    d.use(whose, "task_status")
+    assert not any(it.get("title") == "One too many" for it in d.threads.values()), "nobody writes to that thread"
     d.about(first, second, third, fourth)
 
 

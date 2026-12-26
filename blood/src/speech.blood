@@ -393,6 +393,8 @@ pub struct Errand {
     pub effort: Option<str>,
     /// The version of the program, as far as it is known.
     pub version: Option<str>,
+    /// What the names of its own files end with, so that two about the same folder do not share them.
+    pub mark: str = "",
 }
 
 /// How a program is started for that, and what it is told. All it prints until it ends is the answer.

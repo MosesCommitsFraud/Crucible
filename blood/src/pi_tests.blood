@@ -307,7 +307,7 @@ test "a stop does not wait for a compaction" {
     provide { std.sys.MemFs } {
         let t = Talk.ready(.Full)
         t.sends("/compact")
-        assert t.asked("compact") != ""
+        let compact = t.asked("compact")
         t.pi.interrupt(mut t.ids, mut t.out)
         t.note()
         assert t.said.len() == 0
@@ -316,6 +316,10 @@ test "a stop does not wait for a compaction" {
         t.sends("next")
         // It would be refused.
         assert t.said.len() == 0
+        // It is not the next turn that failed.
+        t.said.push(compact)
+        t.refuses("compact", "too short")
+        assert crucibled.wire.deep(t.asked("prompt"), "message") == "next" && t.notices() == ["too short"]
     }
 }
 

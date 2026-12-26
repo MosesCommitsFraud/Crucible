@@ -58,6 +58,7 @@ pub fn Author.ask(a: Author, common: crucibled.common.Common, purpose: crucibled
     let e = crucibled.speech.Errand {
         purpose, prompt: prompt.clone(), shape: shape.clone(), folder, model: a.chosen.model.clone(), effort: a.chosen.effort.clone(),
         version: if a.by is .Agent(it) { it.version.clone() } else { .None },
+        mark: crucibled.win.unique(),
     }
     let said = match a.by {
         .Service(it) => it.errand(common, e)?,

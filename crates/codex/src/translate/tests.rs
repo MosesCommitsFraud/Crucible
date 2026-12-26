@@ -708,6 +708,20 @@ fn a_message_joins_the_turn_that_codex_begins_for_the_goal_of_a_former_session()
     let (method, params) = asked(&step.replies[0]);
     assert_eq!((method.as_str(), &params["input"][0]["text"]), ("turn/steer", &json!("also the docs")));
 
+    // One that is stopped before the thread is there is never said, and the goal rests.
+    let mut codex = Translator::new(former());
+    codex.send("also the docs".into());
+    assert!(codex.interrupt().is_empty(), "there is no thread to name");
+    let step = thread(&mut codex);
+    let (method, params) = asked(&step.replies[0]);
+    assert_eq!(
+        (method.as_str(), &params["threadId"], step.replies.len()),
+        ("thread/goal/set", &json!("t"), 1)
+    );
+    assert_eq!((&params["status"], how(&step)), (&json!("paused"), None));
+    let step = answered(&mut codex, &step.replies, json!({ "goal": goal("paused") }));
+    assert_eq!((how(&step), step.replies.len()), (Some(&Ended::Stopped), 0));
+
     // Without such a turn, the message begins one.
     let mut codex = Translator::new(former());
     codex.send("also the docs".into());

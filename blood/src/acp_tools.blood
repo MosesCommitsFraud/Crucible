@@ -96,7 +96,7 @@ fn fill(mut tool: crucibled.model.Tool, call: std.json.DocNode, workdir: str) {
     if tool.name == "" { tool.name = said(call, ["name"]) ?? named.clone() }
     let input = parsed(tool.input)
     let title = title(input.root(), workdir)
-    tool.title = if title == "" { named } else { title }
+    if title != "" { tool.title = title } else if named != "" { tool.title = named }
     match word(call, ["status"]) {
         "pending" | "in_progress" => { tool.state = .Running },
         "completed" => { tool.state = .Done },

@@ -82,6 +82,16 @@ test "a message joins the turn that Codex begins for the goal of a former sessio
     let step = talk.answered(step.sent, "{${a_goal("active")}}")
     assert field(step.sent[0], ["method"]) == "\"turn/steer\"" && field(step.sent[0], ["params", "input", "0", "text"]) == "\"also the docs\""
 
+    // One that is stopped before the thread is there is never said, and the goal rests.
+    let talk = a_talk(former)
+    let _ = talk.send("also the docs")
+    assert talk.interrupt().len() == 0
+    let step = talk.open()
+    assert step.sent.len() == 1 && field(step.sent[0], ["method"]) == "\"thread/goal/set\""
+    assert field(step.sent[0], ["params", "threadId"]) == "\"t\"" && field(step.sent[0], ["params", "status"]) == "\"paused\""
+    let step = talk.answered(step.sent, "{${a_goal("paused")}}")
+    assert step.sent.len() == 0 && std.text.ends_with(step.shown(), "stopped")
+
     // Without such a turn, the message begins one.
     let talk = a_talk(former)
     let _ = talk.send("also the docs")

@@ -105,7 +105,10 @@ fn State.fork(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, from: s
         turn(mut d, crucibled.model.Turn { id: new, thread: id.clone(), usage, ..one })
     }
     for one in around.items {
-        if known.get_cloned(one.turn) is .Some(of) { item(mut d, crucibled.model.Item { id: ids.next(), thread: id.clone(), turn: of, ..one.clone() }) }
+        let .Some(of) = known.get_cloned(one.turn) else { continue }
+        // What still goes on does so there, and nobody would tell of its end here.
+        let it = if one.kind is .Flow(_) && one.ended is .None { one.clone().closed(.Interrupted, now) } else { one.clone() }
+        item(mut d, crucibled.model.Item { id: ids.next(), thread: id.clone(), turn: of, ..it })
     }
     d
 }

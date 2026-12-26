@@ -28,9 +28,6 @@ def plain(noted):
     if told.get("method") == "initialize":
         params["capabilities"] = {}
         params["clientInfo"]["version"] = ""
-    # The daemon in Rust writes the folder in the way of Windows' own here.
-    if "workspaceRoots" in params:
-        params["workspaceRoots"] = [it.replace("\\\\?\\", "") for it in params["workspaceRoots"]]
     return noted
 
 

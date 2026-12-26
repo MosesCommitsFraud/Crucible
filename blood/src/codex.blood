@@ -134,7 +134,7 @@ pub fn Codex.interrupt(mut c: Codex, mut ids: crucibled.model.Ids, mut out: std.
     c.steers = []
     c.late = []
     // Before the turn ends, else Codex begins the next one.
-    if c.active() { c.ask(mut out, "thread/goal/set", c.change(.None, "paused"), .Rests) }
+    if c.active() && c.native is .Some(_) { c.ask(mut out, "thread/goal/set", c.change(.None, "paused"), .Rests) }
     // Without one, as soon as it is known.
     if c.turn is .Some(turn) { c.stop(mut out, turn.clone()) }
 }
@@ -303,7 +303,8 @@ priv fn Codex.opened(mut c: Codex, native: Option<str>, error: Option<str>, mut 
     step.heard.push(crucibled.state.Heard.Session { native: native.clone() })
     if c.interrupted && c.open {
         c.early = []
-        c.finish(.Stopped, mut step)
+        // Codex goes on with it by itself. The turn is over once it rests.
+        if c.active() { c.ask(mut out, "thread/goal/set", c.change(.None, "paused"), .Rests) } else { c.finish(.Stopped, mut step) }
     } else if c.spec.native is .Some(_) && c.active() {
         // Codex goes on with it by itself, and says so before it answers this.
         c.ask(mut out, "thread/goal/get", "{\"threadId\":${quoted(native)}}", .Before)

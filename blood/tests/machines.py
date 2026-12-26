@@ -452,12 +452,16 @@ def desktops(d):
         return {"id": id, "name": id, "domain": id, "guest": {"windows": True, "user": "bob", "address": "10.0.0.8"}, **more}
 
     copy = {"template": "bob", "made": 5, "memory": 4096, "cpus": 2}
-    vms = [vm("own"), vm("new", copy=copy), vm("ready", copy={**copy, "ready": True}), {"id": "linux", "name": "l", "domain": "l", "guest": {"user": "me", "address": "10.0.0.9"}}, {"id": "bare", "name": "b", "domain": "b"}]
+    unaddressed = {**vm("far"), "guest": {"windows": True, "user": "bob"}}
+    vms = [unaddressed, vm("own"), vm("new", copy=copy), vm("ready", copy={**copy, "ready": True}), {"id": "linux", "name": "l", "domain": "l", "guest": {"user": "me", "address": "10.0.0.9"}}, {"id": "bare", "name": "b", "domain": "b"}]
     d.quiet("save_machine", machine={**ATLAS, "id": "desk", "name": "Desk", "vms": vms})
     d.notes("a look at it", sort=True, looks=False)
     for id in ("own", "new", "bare", "nobody"):
         d.ask("open_desktop", machine="desk", vm=id)
     d.ask("open_desktop", "of nobody", machine="nobody", vm=None)
+    for id in ("far", "own", "new", "ready", "linux", "bare", "nobody", None):
+        d.ask("way_in", machine="desk", vm=id)
+    d.ask("way_in", "of nobody", machine="nobody", vm=None)
     for said in ("", "port|x\nuser|a\nword|b\n", "port|3390\nuser|anna\nword|a|b c\n"):
         d.plays(desktop=[said])
         d.ask("open_desktop", "a server here", machine="desk", vm=None)

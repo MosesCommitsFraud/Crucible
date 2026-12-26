@@ -139,6 +139,9 @@ impl App {
             return name;
         }
         let Some(address) = home else { return self.here.clone() };
+        if let Some(name) = self.name_within(address) {
+            return name;
+        }
         let host = host_in(address);
         let same = self.others.all.iter().filter(|it| host_in(&it.address) == host).count();
         if same > 1 { address.to_string() } else { host.to_owned() }

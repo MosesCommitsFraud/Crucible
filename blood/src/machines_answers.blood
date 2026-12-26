@@ -4,7 +4,7 @@ namespace crucibled.machines
 /// So many of these are done at the same time, besides everything else.
 pub const WORKERS: u64 = 12
 
-pub fn is_afar(call: str) -> bool { call == "vms" || call == "vm_act" || call == "try_machine" || call == "machine_act" || call == "open_desktop" }
+pub fn is_afar(call: str) -> bool { call == "vms" || call == "vm_act" || call == "try_machine" || call == "machine_act" || call == "open_desktop" || call == "way_in" }
 
 pub fn answer(common: crucibled.common.Common, e: crucibled.errands.Errand, asked: std.json.Cursor, mut out: std.bytes.Bytes) -> crucibled.desk.Then
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal, std.json.Bad } {
@@ -26,6 +26,10 @@ pub fn answer(common: crucibled.common.Common, e: crucibled.errands.Errand, aske
         "open_desktop" => {
             let spot = Spot { machine: asked.field("machine")?.as_str()?, vm: asked.opt_str("vm")? }
             crucibled.messages.whole(mut out, e.id, "desktop", std.json.encode(open_desktop(common, spot)?))
+        },
+        "way_in" => {
+            let spot = Spot { machine: asked.field("machine")?.as_str()?, vm: asked.opt_str("vm")? }
+            crucibled.messages.whole(mut out, e.id, "way_in", std.json.encode(way_for(common, spot)?))
         },
         "renew_template" => if e.known is .Renew { machine, template } { renew_in_turn(common, machine, template) },
         "look_at_machine" => if e.known is .Machine(it) { balance_due(common, it, look(common, it)) },

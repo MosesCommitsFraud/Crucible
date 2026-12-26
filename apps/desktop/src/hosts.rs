@@ -22,6 +22,7 @@ pub mod overview;
 mod page;
 mod templates;
 mod used;
+mod within;
 
 pub use aside::{changing, popover};
 pub use copies::Making;
@@ -165,6 +166,9 @@ impl App {
         match said {
             Ok(Reply::Machines { machines }) => {
                 self.hosts.known.insert(home.clone(), machines);
+                if home.is_none() {
+                    self.leave_gone();
+                }
                 if asked == Asked::Save && self.hosts.editing.as_ref().is_some_and(|it| it.home == home) {
                     self.hosts.editing = None;
                 }

@@ -235,6 +235,14 @@ impl fmt::Debug for Password {
     }
 }
 
+/// How `ssh` on the computer of the daemon gets into a machine or one of its virtual machines: what stands before `--`,
+/// and the name after it. No secret is in it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WayIn {
+    pub options: Vec<String>,
+    pub target: String,
+}
+
 /// How a window signs in to a desktop over RDP, and where that listens for the machine itself.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Desktop {

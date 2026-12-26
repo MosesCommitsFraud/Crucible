@@ -386,6 +386,8 @@ enum Wish {
     /// Also connects to this computer, and does there what comes in.
     Join(Arc<str>, Route, mpsc::UnboundedReceiver<Wish>),
     Look(Host),
+    /// Asks the daemon for the way to a machine that it looks after, which may be another one by now.
+    Way(Host),
     Keys(Host),
     /// From now on its keys are these. Then looks at it.
     Trust(Host, Keys),
@@ -833,6 +835,11 @@ impl Link {
 
     fn others(&self) -> std::sync::MutexGuard<'_, BTreeMap<Arc<str>, mpsc::UnboundedSender<Wish>>> {
         self.others.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whoever connects to that machine takes the new way with the next attempt.
+    pub fn ask_way(&self, host: Host) {
+        self.wish(Wish::Way(host));
     }
 
     /// Answered with [`News::Looked`].
@@ -1869,14 +1876,25 @@ async fn serve(
                 }
                 Some(Wish::Join(address, route, inbox)) => {
                     let report = from_other(address, report.clone());
-                    tokio::spawn(serve_other(route, known_hosts.clone(), inbox, report));
+                    let (client, known) = (client.clone(), known_hosts.clone());
+                    tokio::spawn(async move {
+                        if let Route::There(host, _) = &route {
+                            learn_way(&client, host).await;
+                        }
+                        serve_other(route, known, inbox, report).await;
+                    });
                 }
                 Some(Wish::Look(host)) => {
-                    let (report, known) = (report.clone(), known_hosts.clone());
+                    let (client, report, known) = (client.clone(), report.clone(), known_hosts.clone());
                     tokio::spawn(async move {
+                        learn_way(&client, &host).await;
                         let found = host.look(&known).await;
                         report(News::Looked(host, found));
                     });
+                }
+                Some(Wish::Way(host)) => {
+                    let client = client.clone();
+                    tokio::spawn(async move { learn_way(&client, &host).await });
                 }
                 Some(Wish::Keys(host)) => {
                     let (report, known) = (report.clone(), known_hosts.clone());
@@ -3466,6 +3484,15 @@ const WAKING: u64 = 180;
 const RETRY: u64 = 5;
 
 /// In a box, because the one for this computer contains it.
+/// Asks how to get to a machine that the daemon here looks after. Without an answer the last way stays.
+async fn learn_way(client: &Client, host: &Host) {
+    let Some((machine, vm)) = host.place() else { return };
+    let asked = Call::WayIn { machine: machine.to_owned(), vm: vm.map(str::to_owned) };
+    if let Ok(Reply::WayIn(way)) = client.call(asked).await {
+        host.goes(way);
+    }
+}
+
 fn serve_other(
     route: Route,
     known_hosts: PathBuf,

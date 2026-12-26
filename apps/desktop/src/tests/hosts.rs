@@ -392,3 +392,34 @@ fn a_template_says_how_up_to_date_it_is_and_is_updated_on_request() {
     };
     assert!(can("home-server") && !can("atlas"));
 }
+
+#[test]
+fn a_virtual_machine_becomes_an_environment_and_leaves_with_its_machine() {
+    use crate::environments::balance::Liking;
+    let mut window = page("hosts");
+    let address = "@atlas/win11";
+    window.rt.update(|app, tx| {
+        app.join_within("atlas", Some("win11"), tx);
+        assert_eq!(app.others.joining.as_ref().map(|it| it.address()).as_deref(), Some(address));
+        app.join_now();
+        let home = Some(address.into());
+        assert!(app.others.get(address).is_some());
+        assert_eq!(app.name_of(&home), "Windows 11");
+        assert_eq!(app.share_of(&home), Liking::Never, "no thread goes there by itself");
+        // The same again leads to it instead of adding it twice.
+        app.join_within("atlas", Some("win11"), tx);
+        assert!(app.others.joining.is_none());
+        let mut machines = app.hosts.known[&None].clone();
+        app.hosts_said(None, Asked::Look, Ok(Reply::Machines { machines: machines.clone() }));
+        assert!(app.others.get(address).is_some());
+        // What another computer looks after says nothing about those here.
+        app.hosts_said(Some("server".into()), Asked::Look, Ok(Reply::Machines { machines: Vec::new() }));
+        assert!(app.others.get(address).is_some());
+        for it in &mut machines {
+            it.machine.vms.retain(|it| it.id != "win11");
+        }
+        app.hosts_said(None, Asked::Look, Ok(Reply::Machines { machines }));
+        assert!(app.others.get(address).is_none());
+        assert_eq!(app.share_of(&home), Liking::default(), "another one with its name begins anew");
+    });
+}

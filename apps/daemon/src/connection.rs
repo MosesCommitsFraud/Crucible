@@ -1192,6 +1192,13 @@ async fn read(
                 });
                 continue;
             }
+            Call::WayIn { machine, vm } => {
+                let machines = machines.clone();
+                asking.spawn(answer(message.id, &outgoing, async move {
+                    machines.way_in(&machine, vm.as_deref()).await.map(Reply::WayIn)
+                }));
+                continue;
+            }
             Call::WatchDesktop { machine, vm, port, channel } => {
                 let (input, taken) = mpsc::unbounded_channel();
                 let desktop = machines.desktop(&machine, vm.as_deref(), port);

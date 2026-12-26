@@ -4,11 +4,11 @@
 
 use std::time::Duration;
 
-use crucible_proto::machine::{Desktop, Password, RDP_PORT};
+use crucible_proto::machine::{Desktop, Password, RDP_PORT, WayIn};
 use crucible_proto::{Failure, Reason};
 use tokio::process::Child;
 
-use super::{LOOK_SIZE, Machines, Screen, no_ssh, ssh, unreachable, ways};
+use super::{LOOK_SIZE, Machines, SCREEN, Screen, no_ssh, seen, ssh, tell, unreachable, ways};
 
 /// How long a copy may take to let somebody in for the first time.
 const SETTING_UP: Duration = Duration::from_secs(60);
@@ -64,6 +64,25 @@ impl Machines {
         self.write(&all)?;
         inner.all = all;
         Ok(())
+    }
+
+    /// How a window on this computer gets in by itself. A copy that is still being set up has the key of its template, so
+    /// nobody goes there yet.
+    pub async fn way_in(&self, id: &str, vm: Option<&str>) -> Result<WayIn, Failure> {
+        let Screen { machine, vm, .. } = self.spot(id, vm)?;
+        let way = match &vm {
+            None => ways::machine(&machine, 10),
+            Some(vm) => {
+                let guest = vm.guest.as_ref().filter(|_| vm.copy.as_ref().is_none_or(|it| it.ready));
+                // It may have another address since the last start.
+                let found = match guest.ok_or(Reason::NoAnswer)?.address {
+                    Some(_) => None,
+                    None => seen::address(&tell(&machine, &ways::address_of(&machine, vm), SCREEN).await?),
+                };
+                ways::guest(&machine, vm, found.as_deref(), 10).ok_or(Reason::NoAnswer)?
+            }
+        };
+        Ok(WayIn { options: way.options, target: way.target })
     }
 
     /// A connection to the RDP server there, with nothing said yet.

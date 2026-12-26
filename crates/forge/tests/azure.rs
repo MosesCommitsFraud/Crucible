@@ -174,6 +174,14 @@ async fn a_list_says_what_the_user_has_to_do_and_is_looked_through_here_for_word
     let search = PullQuery { words: "SEARCH".into(), ..PullQuery::open() };
     assert_eq!(of(search.clone(), 30).await, (vec![(7, false, true), (8, true, false)], false));
     assert_eq!(of(search, 1).await, (vec![(7, false, true)], true));
+    // What is in quotes is there as it stands.
+    for (words, found) in
+        [("\"the search\" fix", vec![7]), ("\"search the\"", vec![]), ("\"faster se", vec![8])]
+    {
+        let (pulls, _) =
+            server.azure.pulls(&PullQuery { words: words.into(), ..PullQuery::open() }, 30).await.unwrap();
+        assert_eq!(pulls.iter().map(|it| it.number).collect::<Vec<_>>(), found, "{words}");
+    }
     let own = PullQuery { role: Some(PullRole::Author), ..PullQuery::open() };
     assert_eq!(of(own, 30).await, (vec![(8, true, false)], false));
 }

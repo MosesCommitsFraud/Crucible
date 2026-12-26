@@ -82,13 +82,17 @@ priv fn criteria(status: str, query: crucibled.forge.PullQuery, me: str) -> Vec<
     all
 }
 
-/// Whether all these words are in it. The server cannot look for them itself.
+/// Whether all these words are in it, and what is in quotes as it stands. The server cannot look for them itself.
 priv fn fits(pull: std.json.Value, words: str) -> bool {
     if std.text.trim(words) == "" { return true }
     let all = "#${crucibled.read.number(pull, "pullRequestId") ?? 0} ${crucibled.read.text(pull, "createdBy.displayName")}"
     for it in ["title", "description", "sourceRefName"] { all.push(" ${crucibled.read.text(pull, it)}") }
     all = std.text.lower(all)
-    for it in std.text.split(std.text.lower(words), " ") { if !std.text.contains(all, std.text.trim(it)) { return false } }
+    let parts = std.text.split(std.text.lower(words), "\"")
+    for at in 0..parts.len() {
+        let wanted: Vec<str> = if at % 2 == 1 { [parts[at].clone()] } else { std.text.split_whitespace(parts[at]) }
+        for it in wanted { if !std.text.contains(all, std.text.trim(it)) { return false } }
+    }
     true
 }
 
@@ -320,4 +324,9 @@ priv fn known_me(common: crucibled.common.Common, a: Azure) -> str needs { cruci
 /// By the number the server has for them.
 fn me(common: crucibled.common.Common, a: Azure) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     crucibled.read.some(a.ask(common, "_apis/connectionData?api-version=7.1-preview.1")?, "authenticatedUser.id") ?? fail crucibled.Refusal.because(.NoAzureLogin)
+}
+
+test "what is in quotes is there as it stands" {
+    let pull = std.json.Value.parse(r#"{"pullRequestId":7,"title":"Fix the search"}"#)?
+    for (words, there) in [("SEARCH fix", true), ("\"the search\" fix", true), ("\"search the\"", false), ("\"fix the", true), ("\"\" #7", true)] { assert fits(pull, words) == there }
 }

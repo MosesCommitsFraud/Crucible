@@ -5,9 +5,9 @@ use std::path::Path;
 use anyhow::{Result, bail};
 
 use crate::history::{FORMAT, listed};
-use crate::outgoing::remote;
-use crate::sync::usual;
-use crate::{Logged, Refusal, branch, done, fork_point, run, text, tip};
+use crate::outgoing::Known;
+use crate::settings::Settings;
+use crate::{Logged, Refusal, branch, done, run, text, tip};
 
 /// Where the changes in a folder start.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,18 +40,28 @@ pub async fn base(
         return Ok(Base { name: Some(name.to_owned()), commit });
     }
     if let Some(repository) = repository {
-        let commit = fork_point(repository, folder, start).await?;
         let known = match start {
-            Some(start) => tip(repository, start).await?.is_some(),
-            None => false,
+            Some(start) => tip(repository, start).await?,
+            None => None,
         };
-        let name = if known { start.map(str::to_owned) } else { branch(repository).await? };
+        let (name, began) = match known {
+            Some(commit) => (start.map(str::to_owned), commit),
+            None => {
+                let head = run(repository, ["rev-parse", "HEAD"]);
+                let (name, head) = tokio::try_join!(branch(repository), head)?;
+                (name, text(&head.stdout))
+            }
+        };
+        let both = run(folder, ["merge-base", "HEAD", &began]).await?;
+        let commit = text(&both.stdout);
+        done(both)?;
         return Ok(Base { name, commit });
     }
     let since_commit = Base { name: None, commit: "HEAD".into() };
-    let Some(on) = branch(folder).await? else { return Ok(since_commit) };
-    let Some(server) = remote(folder, &on).await? else { return Ok(since_commit) };
-    let Some(name) = usual(folder, &server).await? else { return Ok(since_commit) };
+    let refs = run(folder, ["for-each-ref", "--format=%(refname)%09%(symref)", "refs/remotes"]);
+    let (on, settings, refs) = tokio::try_join!(branch(folder), Settings::of(folder), refs)?;
+    let Some(server) = on.and_then(|it| settings.remote(&it)) else { return Ok(since_commit) };
+    let Some(name) = Known::read(&text(&refs.stdout)).usual(&server) else { return Ok(since_commit) };
     let name = format!("{server}/{name}");
     Ok(match common(folder, &format!("refs/remotes/{name}")).await? {
         Some(commit) => Base { name: Some(name), commit },

@@ -22,7 +22,7 @@ const PATCH: [&str; 5] = ["diff", "--no-color", "--no-ext-diff", "--no-textconv"
 /// What [`commit_all`](crate::commit_all) would take, or [`commit_some`](crate::commit_some) with these paths.
 /// Changes nothing, not even Git's index.
 pub async fn uncommitted_summary(folder: &Path, paths: Option<&[String]>) -> Result<Summary> {
-    let scratch = Scratch::new(folder).await?.without_a_trace().await?;
+    let scratch = Scratch::new(folder).await?.without_a_trace()?;
     match paths {
         Some(paths) => scratch.add_some(paths).await?,
         None => scratch.add().await?,

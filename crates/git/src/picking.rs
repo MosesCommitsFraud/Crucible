@@ -19,7 +19,7 @@ pub struct Touched {
 
 /// The files that [`commit_all`](crate::commit_all) would take, by their paths. Changes nothing, not even Git's index.
 pub async fn touched(folder: &Path) -> Result<Vec<Touched>> {
-    let scratch = Scratch::new(folder).await?.without_a_trace().await?;
+    let scratch = Scratch::new(folder).await?.without_a_trace()?;
     scratch.add().await?;
     let plain = ["-c", "diff.relative=false", "diff", "--cached", "--no-ext-diff", "--no-textconv"];
     let found = scratch.run(&[&plain[..], &["--no-renames", "--numstat", "-z"]].concat()).await?;

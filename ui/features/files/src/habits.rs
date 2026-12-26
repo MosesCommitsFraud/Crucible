@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::Browser;
+use crate::{Browser, is_outside};
 
 /// Kept from one start to the next.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -48,7 +48,9 @@ impl Browser {
     }
 
     pub(crate) fn reads(&self) -> Option<Reads> {
-        Reads::of(self.open.as_deref()?)
+        let path = self.open.as_deref()?;
+        // To draw a page, its scripts would run and what lies beside it would be read. Nobody asked for that.
+        Reads::of(path).filter(|it| *it != Reads::Page || !is_outside(path))
     }
 }
 

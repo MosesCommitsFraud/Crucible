@@ -1709,6 +1709,16 @@ impl Link {
         self.wish(Wish::File(thread, path, asked));
     }
 
+    /// The user follows a link to a file of this computer that is in no project. No daemon reads it. Answered
+    /// with [`News::File`].
+    pub fn file_outside(&self, thread: ThreadId, path: String, asked: u64) {
+        let report = self.report.clone();
+        std::thread::spawn(move || {
+            let content = crate::outside::read(&path);
+            report(News::File(thread, path, asked, content));
+        });
+    }
+
     /// Answered with [`News::Fetched`].
     pub fn fetch(&self, fetch: fetch::Fetch) {
         self.wish(Wish::Fetch(fetch.thread, fetch));

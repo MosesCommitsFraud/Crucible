@@ -50,6 +50,7 @@ mod named;
 mod narrow;
 mod needs;
 mod notices;
+mod outside;
 mod panel;
 mod panes;
 mod pasted;

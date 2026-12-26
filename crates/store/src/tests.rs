@@ -135,6 +135,23 @@ fn events_fill_a_gap_until_they_leave_the_window() {
 }
 
 #[test]
+fn who_missed_too_much_gets_everything_anew() {
+    let mut world = World::new(Store::in_memory().unwrap());
+    let start = world.store.last_seq().unwrap();
+    let mut rename = |times: usize| {
+        for number in 0..times {
+            let title = format!("{number}{}", "long ".repeat(200_000));
+            world.step(Input::Command(Command::Rename { thread: world.thread, title }));
+        }
+        world.store.events_after(start).unwrap().map(|it| it.len())
+    };
+    assert_eq!(rename(3), Some(3));
+    assert_eq!(rename(3), None);
+    // What was missed since then is little.
+    assert_eq!(world.store.events_after(start + 5).unwrap().unwrap().len(), 1);
+}
+
+#[test]
 fn unconfirmed_effects_are_handed_out_once_and_confirmed_ones_never() {
     let mut store = Store::in_memory().unwrap();
     let thread = ThreadId::new();

@@ -159,7 +159,7 @@ def pulls(d):
     for act in ({"Answer": "@done"}, "Settle", "Reopen"):
         ask("discuss", project=P, discussion="T1", act=act)
     ask("discuss", project=P, discussion="bad", act="Settle")
-    for job in ("actions/runs/5/job/61", "actions/runs/5/job/62?pr=3", "pull/3"):
+    for job in ("actions/runs/5/job/61", "actions/runs/5/job/62?pr=3", "actions/runs/5/job/63", "pull/3"):
         ask("check_log", project=P, url="https://github.com/o/r/" + job)
     ask("pull_artifacts", project=P, number=7, head="c0ffee", page=1)
     ask("pull_artifacts", project=P, number=7, head="", page=0)

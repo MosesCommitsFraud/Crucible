@@ -206,6 +206,12 @@ def answer():
     if what == ["run", "view"] and "--json" in args:
         return {"jobs": [{"name": "Tests", "status": "completed", "conclusion": "failure", "url": "https://github.com/o/r/actions/runs/1/job/2", "steps": [{"name": "Checkout", "status": "completed", "conclusion": "success"}, {"name": "Upload", "status": "completed", "conclusion": "skipped"}]},
                          {"name": "Rules", "status": "in_progress", "conclusion": "", "url": "javascript:alert(1)"}]}
+    if what[0] == "api" and args[-1].endswith("/jobs/63/logs"):
+        if "--allow-escape-sequences" in args:
+            return say("", "unknown flag: --allow-escape-sequences\n", 1)
+        return "\ufeff" + "".join("2026-12-20T19:19:26.9796161Z %s\n" % it for it in ("Runner", "##[group]Run cargo test", "running 2 tests", "test a ... ok", "test b ... FAILED", "test result: FAILED", "##[error]exit code 1", "Post job cleanup.", "bye"))
+    if what == ["run", "view"] and after("--job") == "63":
+        return say("", "run 5 is still in progress; logs will be available when it is complete\n", 1)
     if what == ["run", "view"]:
         failed = "--log-failed" in args
         return "" if failed and after("--job") == "62" else "Rules\tRun cargo\t2026-12-20T19:19:26.9796161Z \x1b[31merror\x1b[0m: 2 ü\nRules\tRun cargo\t2026-12-20T19:19:27Z more\nplain line\n" + ("" if failed else "all\n")

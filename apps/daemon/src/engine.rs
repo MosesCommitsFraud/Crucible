@@ -38,6 +38,7 @@ use crate::backups;
 use crate::carry::Carry;
 use crate::elsewhere;
 use crate::expiry::{PREFIX, Tidying};
+use crate::forge::Reader;
 use crate::leftovers::Leftovers;
 use crate::logins::{Logins, New};
 use crate::said;
@@ -1627,7 +1628,7 @@ impl Engine {
 
     pub async fn check_log(&self, project: ProjectId, url: String) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        Ok(Reply::CheckLog { log: crate::forge::log(&root, &url).await? })
+        Ok(Reply::CheckLog { log: crate::forge::log(&root, &url, Reader::User).await? })
     }
 
     pub async fn pull_artifacts(&self, project: ProjectId, number: u64, head: &str, page: u32) -> Answered {
@@ -2409,7 +2410,7 @@ impl Engine {
             }
             crate::own::CHECK_LOG => {
                 let url = text("url").ok_or_else(|| Failure::new(FailureKind::Invalid, "give the url"))?;
-                crate::forge::log(&root, url).await
+                crate::forge::log(&root, url, Reader::Agent).await
             }
             crate::own::GUIDE => {
                 let number = number()?;

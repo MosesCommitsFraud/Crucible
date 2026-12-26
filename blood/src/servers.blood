@@ -111,7 +111,7 @@ pub fn answer(common: crucibled.common.Common, call: str, wanted: Wanted, asked:
         "pull_diff" => crucibled.messages.said(mut out, id, "changes", [("changes", std.json.encode(diff(common, repo, asked.field("number")?.as_u64()?, asked.opt_str("commit")?)?))])?,
         "take_pull" => crucibled.messages.said(mut out, id, "pull_branch", [("branch", std.json.encode(take(common, repo, asked.field("number")?.as_u64()?, asked.opt_bool("switch")? ?? false)?))])?,
         "pull_options" => crucibled.messages.whole(mut out, id, "pull_options", std.json.encode(options(common, repo)?)),
-        "check_log" => crucibled.messages.said(mut out, id, "check_log", [("log", std.json.encode(log(common, repo, asked.field("url")?.as_str()?)?))])?,
+        "check_log" => crucibled.messages.said(mut out, id, "check_log", [("log", std.json.encode(log(common, repo, asked.field("url")?.as_str()?, false)?))])?,
         "pull_artifacts" => {
             let found = artifacts(common, repo, asked.field("number")?.as_u64()?, asked.field("head")?.as_str()?, asked.field("page")?.as_u64()?)?
             crucibled.messages.whole(mut out, id, "pull_artifacts", std.json.encode(found))

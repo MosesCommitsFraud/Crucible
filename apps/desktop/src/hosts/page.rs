@@ -132,7 +132,16 @@ fn ask(now: &MachineNow, act: &MachineAct, left: &[String], look: &Look, layer: 
         all => texts.host_ends_vms.replacen("{}", &all.join(", "), 1),
     };
     let own = &now.machine.name;
+    // Nothing is lost when others give up what they do not need.
+    let harmless = matches!(
+        act,
+        MachineAct::Copy { share: true, .. } | MachineAct::Vm { act: VmPower::StartSharing, .. }
+    );
     let (title, why, act) = match act {
+        _ if harmless => {
+            let act = if matches!(act, MachineAct::Copy { .. }) { texts.copy_make } else { texts.vm_start };
+            (texts.memory_ask.to_owned(), texts.memory_ask_why.to_owned(), act)
+        }
         MachineAct::Vm { vm, act: VmPower::PowerOff } => {
             let name = now.machine.vms.iter().find(|it| it.id == *vm).map_or(vm, |it| &it.name);
             (
@@ -153,6 +162,11 @@ fn ask(now: &MachineNow, act: &MachineAct, left: &[String], look: &Look, layer: 
         MachineAct::Restart => (texts.host_restart_ask.replacen("{}", own, 1), with_vms(), texts.vm_reboot),
         _ => (texts.host_shut_down_ask.replacen("{}", own, 1), with_vms(), texts.vm_shut_down),
     };
+    let lines: Vec<String> = if harmless {
+        left.iter().filter_map(|it| copies::other(&now.machine, it, texts.memory_gives, texts)).collect()
+    } else {
+        left.to_vec()
+    };
     let ink = look.theme.t.muted_foreground;
     let folder = |(at, it): (usize, &String)| {
         text(it.clone()).key(format!("left-{at}")).font(font::SMALL).color(ink).wrap().wrap_anywhere()
@@ -161,13 +175,13 @@ fn ask(now: &MachineNow, act: &MachineAct, left: &[String], look: &Look, layer: 
         key: "ask-host",
         title: &title,
         why: &why,
-        lines: left.iter().enumerate().map(folder).collect(),
+        lines: lines.iter().enumerate().map(folder).collect(),
         cancel: (texts.cancel, |app| {
             app.hosts.asking = None;
             app.hosts.left.clear();
         }),
         act: Some((act, App::act_as_asked)),
-        harmless: false,
+        harmless,
     }
     .show(look, layer);
 }

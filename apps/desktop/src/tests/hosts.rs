@@ -174,6 +174,32 @@ fn a_copy_with_work_in_it_is_asked_about_again() {
 }
 
 #[test]
+fn others_only_give_up_memory_once_the_user_says_so() {
+    let texts = texts();
+    let mut window = page("hosts-share");
+    let size = |mb: u64| crate::storage::memory(mb << 20, texts);
+    let share = MachineAct::Vm { vm: "bobby".into(), act: VmPower::StartSharing };
+    assert_eq!(window.rt.state.hosts.asking, Some((None, "atlas".into(), share)));
+    let gives = texts.memory_gives.replacen("{}", "Rob", 1).replacen("{}", &size(16384), 1).replacen(
+        "{}",
+        &size(8448),
+        1,
+    );
+    assert!(window.shows(texts.memory_ask) && window.shows(&gives));
+    window.press_on("start", |it| it.path.contains("ask-host") && it.path.ends_with("/act"));
+    window.settle();
+    assert!(window.rt.state.hosts.asking.is_none());
+    // If that is not enough either, it says who has the memory.
+    let failure = Failure::from(Reason::MachineFull);
+    let message = format!("{}\nrob|16384|9216", failure.message);
+    let said = Err(Failure { message, ..failure });
+    window.rt.update(|app, _| app.hear(News::Hosts(None, Asked::Act("atlas/bobby".into()), said)));
+    let problem = window.rt.state.problem.as_ref().map(|it| crate::reason::said(it, texts)).unwrap();
+    assert!(problem.starts_with(texts.because_machine_full) && problem.contains("Rob"), "{problem}");
+    assert!(problem.contains(&size(16384)) && problem.contains(&size(9216)), "{problem}");
+}
+
+#[test]
 fn an_older_daemon_simply_has_no_machines() {
     let mut window = page("hosts-none");
     window.rt.update(|app, _| {

@@ -21,6 +21,8 @@ pub const KEEPS: u32 = 2048;
 /// How many copies agents may have on a machine if nothing else is said, and how much memory each, in MB.
 pub const AGENT_COPIES: u32 = 3;
 pub const AGENT_MEMORY: u32 = 16 * 1024;
+/// What a copy keeps when others need memory, if nothing else is said, in MB.
+pub const LEAST: u32 = 4096;
 /// What a virtual machine can have: its memory in MB, and its processors.
 pub const MEMORY: std::ops::RangeInclusive<u32> = 1024..=1024 * 1024;
 pub const CPUS: std::ops::RangeInclusive<u32> = 1..=256;
@@ -69,6 +71,9 @@ pub struct Template {
     pub memory: u32,
     #[serde(default = "copy_cpus")]
     pub cpus: u32,
+    /// The memory in MB that a copy keeps when others need some, or [`LEAST`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub least: Option<u32>,
     /// Whether it is updated by itself while its machine is on and has nothing else to do.
     #[serde(default = "yes")]
     pub renews: bool,
@@ -113,14 +118,41 @@ pub struct CopyOf {
     pub template: String,
     /// Names are used again, so this tells two copies apart.
     pub made: Time,
+    /// The most it can have while it runs, in MB.
     pub memory: u32,
     pub cpus: u32,
+    /// What it keeps when others need memory, or [`LEAST`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub least: Option<u32>,
+    /// What it is to have for now, if that is less than it could.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<u32>,
+    /// It never gives up memory for others.
+    #[serde(default)]
+    pub reserved: bool,
     /// An agent made it, so agents may also change and delete it.
     #[serde(default)]
     pub by_agent: bool,
     /// It has a name and keys of its own by now.
     #[serde(default)]
     pub ready: bool,
+}
+
+impl CopyOf {
+    /// What it keeps in any case, in MB.
+    pub fn keeps(&self) -> u32 {
+        self.least.unwrap_or(LEAST).min(self.memory)
+    }
+
+    /// What it has while nobody else needs some of it, in MB.
+    pub fn wants(&self) -> u32 {
+        self.now.unwrap_or(self.memory).min(self.memory)
+    }
+
+    pub fn is_fine(&self) -> bool {
+        let part = |it: Option<u32>| it.is_none_or(|it| MEMORY.contains(&it) && it <= self.memory);
+        MEMORY.contains(&self.memory) && CPUS.contains(&self.cpus) && part(self.least) && part(self.now)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -253,6 +285,8 @@ pub struct AgentAccess {
     /// How much memory each may have in MB, or [`AGENT_MEMORY`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub most_memory: Option<u32>,
+    /// For what they start, virtual machines of the user may give up memory that they do not need.
+    pub shares: bool,
 }
 
 impl AgentAccess {
@@ -398,6 +432,7 @@ impl Template {
         };
         let names = self.names.iter().all(|it| copy_name(it));
         let size = MEMORY.contains(&self.memory) && CPUS.contains(&self.cpus);
+        let size = size && self.least.is_none_or(|it| MEMORY.contains(&it) && it <= self.memory);
         let own = || [(names, Wrong::CopyName), (size, Wrong::Size)].into_iter().find(|it| !it.0);
         vm.wrong().or_else(|| own().map(|it| it.1))
     }
@@ -700,12 +735,22 @@ pub enum MachineAct {
         memory: Option<u32>,
         #[serde(default)]
         cpus: Option<u32>,
+        /// Others may give up memory for it that they do not need. Otherwise it is only said which could.
+        #[serde(default)]
+        share: bool,
     },
-    /// Gives a copy that is off another size.
+    /// Gives a copy another size. What it can have at most and its processors only change while it is off, all else at
+    /// once. See [`CopyOf`].
     Resize {
         vm: String,
         memory: u32,
         cpus: u32,
+        #[serde(default)]
+        least: Option<u32>,
+        #[serde(default)]
+        now: Option<u32>,
+        #[serde(default)]
+        reserved: bool,
     },
     /// Deletes a copy with its disk. It stays if there is work in it that was not pushed, or if nobody can look, unless
     /// `unsaved` says that this may go too.
@@ -725,6 +770,8 @@ pub enum MachineAct {
 #[serde(rename_all = "snake_case")]
 pub enum VmPower {
     Start,
+    /// The same, and others may give up memory for it that they do not need.
+    StartSharing,
     /// Asks the guest.
     ShutDown,
     Reboot,

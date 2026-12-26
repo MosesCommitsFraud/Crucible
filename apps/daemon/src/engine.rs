@@ -120,7 +120,6 @@ what the user asked and what you answered before the message above:",
 /// Most that is named of what ended with a session.
 const NAMED: usize = 10;
 
-/// What an agent hears of work in the background that ended without the user or itself wanting that.
 fn logged(it: crucible_git::Logged) -> Logged {
     Logged {
         id: it.id,
@@ -133,6 +132,7 @@ fn logged(it: crucible_git::Logged) -> Logged {
     }
 }
 
+/// What an agent hears of work in the background that ended without the user or itself wanting that.
 fn dropped(work: &[Background]) -> String {
     let mut lines = vec![
         "(Note from the app: your session ended by itself in between, not by the user. This work in the background \

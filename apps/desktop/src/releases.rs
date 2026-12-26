@@ -301,7 +301,7 @@ fn entry(app: &App, release: &Release, look: &Look) -> El {
     let theme = &look.theme;
     let tag = release.tag.clone();
     let name = if release.name.is_empty() { &release.tag } else { &release.name };
-    let when = release.at.and_then(|at| overview::span(at, app.now));
+    let when = release.at.map(|at| overview::ago(at, app.now, look.texts));
     row()
         .key(release.tag.clone())
         .w_full()
@@ -405,7 +405,7 @@ fn shown_release(app: &App, look: &Look) -> Option<El> {
     about.extend(
         detail.and_then(|it| it.as_ref().ok()).map(|it| it.author.clone()).filter(|it| !it.is_empty()),
     );
-    about.extend(release.at.and_then(|at| overview::span(at, app.now)));
+    about.extend(release.at.map(|at| overview::ago(at, app.now, look.texts)));
     let url = detail.and_then(|it| it.as_ref().ok()).map(|it| it.url.clone()).filter(|it| !it.is_empty());
     let browse = url.map(|url| {
         button(look, texts.in_browser, false, true, move |_: &mut App, tx: &mut Tx| drop(tx.open_url(&url)))

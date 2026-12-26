@@ -323,10 +323,7 @@ fn artifacts(app: &App, look: &Look) -> El {
 fn now(app: &App, look: &Look) -> Vec<El> {
     let (t, texts, storage) = (&look.theme.t, look.texts, &app.storage);
     let on = app.clears_anything();
-    let when = |at| match overview::span(at, app.now) {
-        Some(span) => texts.ago.replace("{}", &span),
-        None => texts.just_now.to_owned(),
-    };
+    let when = |at| overview::ago(at, app.now, texts);
     let detail = match storage.cleared {
         _ if !on => texts.clears_nothing.to_owned(),
         None => texts.never_cleared.to_owned(),

@@ -45,7 +45,7 @@ fn an_agent_that_is_missing_is_found_where_one_is_added() {
     let mut window = Window::sized(WIDE, |app| *app = scene("providers-states"));
     window.settle();
     assert!(there(&window, "/all/kiro") && !there(&window, "/all/opencode"));
-    window.click("/head/named/add");
+    window.click("/all/add");
     window.settle();
     window.click("/agent-opencode");
     window.settle();
@@ -387,7 +387,7 @@ fn an_agent_of_ones_own_is_added_step_by_step() {
         window.rt.update(|app, _| app.show_page(Page::Agents));
         window.until(|app| app.agents.care.upkeep.is_some());
         window.settle();
-        window.click("/head/named/add");
+        window.click("/all/add");
         window.settle();
         // The registry is not asked for real here. What was set up for another agent does not go along.
         window.rt.update(|app, _| {

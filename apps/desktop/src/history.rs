@@ -416,7 +416,7 @@ pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 fn chunk(app: &App, chunk: &Blamed, look: &Look) -> El {
     let theme = &look.theme;
     let id = chunk.commit.clone();
-    let when = overview::span(chunk.at, app.now).unwrap_or_default();
+    let when = overview::ago(chunk.at, app.now, look.texts);
     let about = col()
         .key("commit")
         .w(220.0)
@@ -486,7 +486,7 @@ fn undo(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     }
     let each = steps.iter().enumerate().map(|(at, it)| {
         let before = it.before.clone();
-        let when = overview::span(it.at, app.now).unwrap_or_default();
+        let when = overview::ago(it.at, app.now, look.texts);
         MenuItem::new(it.what.clone())
             .key(format!("step-{at}"))
             .description(when)
@@ -597,7 +597,7 @@ fn line(app: &App, commit: &Logged, graph: Option<(&Lanes, usize)>, look: &Look)
         })
         .child(words)
         .children(refs(commit, None, look))
-        .children(overview::span(commit.at, app.now).map(|it| small(it).key("when")))
+        .child(small(overview::ago(commit.at, app.now, look.texts)).key("when"))
 }
 
 /// The list goes back only so far, but the lines of a file name every commit.
@@ -657,7 +657,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .on_press(move |_: &mut App, tx: &mut Tx| tx.copy(whole.clone()));
     let (added, removed) = app.history.files.totals().unwrap_or_default();
     let mut about = vec![commit.author.clone()];
-    about.extend(overview::span(commit.at, app.now));
+    about.push(overview::ago(commit.at, app.now, texts));
     let meta = row()
         .key("meta")
         .w_full()

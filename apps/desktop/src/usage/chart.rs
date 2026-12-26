@@ -48,48 +48,10 @@ fn scale(peak: f64, measure: Measure) -> (f64, f64) {
     ((peak / step).ceil() * step, step)
 }
 
-/// How steep a curve is at each point, so that it never goes beyond what it connects.
-fn slopes(points: &[[f32; 2]]) -> Vec<f32> {
-    let between: Vec<f32> =
-        points.windows(2).map(|it| (it[1][1] - it[0][1]) / (it[1][0] - it[0][0])).collect();
-    let mut at: Vec<f32> = (0..points.len())
-        .map(|it| match (it.checked_sub(1).and_then(|it| between.get(it)), between.get(it)) {
-            (Some(before), Some(after)) if before * after <= 0.0 => 0.0,
-            (Some(before), Some(after)) => (before + after) / 2.0,
-            (Some(one), None) | (None, Some(one)) => *one,
-            (None, None) => 0.0,
-        })
-        .collect();
-    for (it, slope) in between.iter().enumerate() {
-        if *slope == 0.0 {
-            (at[it], at[it + 1]) = (0.0, 0.0);
-            continue;
-        }
-        let (a, b) = (at[it] / slope, at[it + 1] / slope);
-        let size = a * a + b * b;
-        if size > 9.0 {
-            let scale = 3.0 / size.sqrt();
-            (at[it], at[it + 1]) = (scale * a * slope, scale * b * slope);
-        }
-    }
-    at
-}
-
-/// A smooth way through all points.
-fn curve(points: &[[f32; 2]]) -> Path {
-    let slopes = slopes(points);
-    let Some(first) = points.first() else { return Path::new() };
-    points.windows(2).enumerate().fold(Path::new().move_to(*first), |path, (at, it)| {
-        if it[0][1] == it[1][1] {
-            // Where nothing changes one line is enough, and it has no joints.
-            let goes_on = points.get(at + 2).is_some_and(|next| next[1] == it[1][1]);
-            return if goes_on { path } else { path.line_to(it[1]) };
-        }
-        let third = (it[1][0] - it[0][0]) / 3.0;
-        let one = [it[0][0] + third, it[0][1] + slopes[at] * third];
-        let other = [it[1][0] - third, it[1][1] - slopes[at + 1] * third];
-        path.cubic_to(one, other, it[1])
-    })
+/// The straight way from each point to the next: between two of them nothing was counted.
+fn way(points: &[[f32; 2]]) -> Path {
+    let Some((first, others)) = points.split_first() else { return Path::new() };
+    others.iter().fold(Path::new().move_to(*first), |path, it| path.line_to(*it))
 }
 
 fn fades(it: El) -> El {
@@ -154,19 +116,23 @@ pub fn chart(
                 let apart = wide / (heights.len().max(2) - 1) as f32;
                 let points: Vec<_> =
                     heights.iter().enumerate().map(|(at, it)| [at as f32 * apart, it * high]).collect();
-                (*color, curve(&points))
+                (*color, way(&points), points)
             })
             .collect();
-        let areas = paths.iter().fold(lines, |shape, (color, path)| {
+        let areas = paths.iter().fold(lines, |shape, (color, path, _)| {
             let area = path.clone().line_to([wide, high]).line_to([0.0, high]).close();
             shape.fill_path(&area, color.alpha(color.a * 0.12))
         });
-        paths.iter().fold(areas, |shape, (color, path)| shape.stroke_path(path, 2.0, LineCap::Butt, *color))
+        paths.iter().fold(areas, |shape, (color, path, points)| match points[..] {
+            // One alone has no line that would show it.
+            [at] => shape.fill_path(&Path::arc(at, 3.0, 0.0, std::f32::consts::TAU).close(), *color),
+            _ => shape.stroke_path(path, 2.0, LineCap::Butt, *color),
+        })
     });
     let last = slots.count - 1;
     let pointed = app.spending.pointed.as_ref().filter(|it| it.chart == key && it.slot <= last);
     let mark = pointed.map(|it| {
-        let x = it.wide * it.slot as f32 / last as f32 - 0.5;
+        let x = it.wide * it.slot as f32 / last.max(1) as f32 - 0.5;
         el().key(format!("{key}-mark"))
             .absolute(x, ABOVE * HIGH)
             .w(1.0)
@@ -253,10 +219,9 @@ mod tests {
     }
 
     #[test]
-    fn a_curve_never_goes_beyond_what_it_connects() {
+    fn the_way_goes_through_all_points_and_nowhere_else() {
         let points = [[0.0, 0.0], [10.0, 8.0], [20.0, 8.0], [30.0, 1.0]];
-        let slopes = slopes(&points);
-        assert_eq!(&slopes[1..3], [0.0, 0.0], "it is flat at a peak");
-        assert!(curve(&points).subpaths[0].points.iter().all(|it| (0.0..=8.0).contains(&it[1])));
+        assert_eq!(way(&points).subpaths[0].points, points);
+        assert!(way(&[]).subpaths.is_empty());
     }
 }

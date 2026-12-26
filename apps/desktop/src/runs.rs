@@ -238,7 +238,7 @@ fn line(app: &App, run: &Run, open: bool, look: &Look) -> El {
         .focusable(true)
         .child(icon(glyph, size::ICON).color(color).a11y_hidden())
         .child(words)
-        .children(run.at.and_then(|at| overview::span(at, app.now)).map(|it| small(it).key("at")))
+        .children(run.at.map(|at| small(overview::ago(at, app.now, look.texts)).key("at")))
 }
 
 fn detail(app: &App, run: &Run, look: &Look) -> El {

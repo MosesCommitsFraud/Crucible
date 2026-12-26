@@ -430,7 +430,7 @@ fn entry(app: &App, notice: &Notice, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let id = notice.id.clone();
     let mut about = vec![notice.repository.clone(), why(notice.why, texts).to_owned()];
-    about.extend(notice.updated.and_then(|at| crate::overview::span(at, app.now)));
+    about.extend(notice.updated.map(|at| crate::overview::ago(at, app.now, texts)));
     let dot = el().key("dot").size(8.0, 8.0).radius(4.0).fill(if notice.unread {
         theme.accent
     } else {

@@ -202,7 +202,7 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
     let mut all: Vec<&Rule> = app.shortcuts.all().collect();
     all.sort_by_key(|it| it.of.id());
     let search = app.binding.search.text.trim().to_lowercase();
-    let mut parts = vec![group(look, "all", Some(texts.shortcuts), vec![head(app, look, room)])];
+    let mut parts = vec![group(look, "all", None, vec![head(app, look, room)])];
     let adds = app.binding.draft.as_ref().filter(|it| it.from.is_none());
     parts.extend(adds.map(|it| group(look, "new", None, vec![new_line(app, it, look, layer)])));
     let mut any = false;

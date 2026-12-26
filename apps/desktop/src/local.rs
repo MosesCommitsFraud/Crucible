@@ -34,16 +34,11 @@ fn groups(app: &App, look: &Look) -> Vec<El> {
     let known = match &app.machine.local {
         None => return Vec::new(),
         Some(Err(failure)) => {
-            return vec![group(
-                look,
-                "local",
-                Some(texts.local_models),
-                vec![line(look, &reason::said(failure, texts), None)],
-            )];
+            return vec![group(look, "local", None, vec![line(look, &reason::said(failure, texts), None)])];
         }
         Some(Ok(known)) => known,
     };
-    let gb = |mib: u64| format!("{:.1}", mib as f64 / 1024.0);
+    let gb = |mib: u64| format!("{:.1}", mib as f64 / 1024.0).replace('.', texts.decimal_point);
     let mut cards: Vec<El> = known
         .gpus
         .iter()

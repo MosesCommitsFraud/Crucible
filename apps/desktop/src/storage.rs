@@ -252,7 +252,7 @@ pub fn page(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Vec<El> 
     };
     let shown = storage.shown();
     let total: u64 = shown.iter().map(|it| it.bytes).sum();
-    let when = storage.measured.and_then(|it| overview::span(it, app.now));
+    let when = storage.measured.and_then(|it| overview::span(it, app.now, texts));
     let when = when.map_or(texts.just_measured.to_owned(), |it| format!("{} {it}", texts.measured_before));
     let again = button(look, texts.measure, false, !storage.measuring, App::measure_storage).key("measure");
     let picked: u64 = storage.picked().map(|it| it.bytes).sum();
@@ -403,7 +403,7 @@ fn worktrees(app: &App, look: &Look) -> Vec<El> {
                     .on_press(move |app: &mut App| app.remove_tree(tree.clone(), false))
             })
         };
-        let used = it.used.map(|it| overview::span(it, app.now).unwrap_or_else(|| texts.now.into()));
+        let used = it.used.map(|it| overview::span(it, app.now, texts).unwrap_or_else(|| texts.now.into()));
         let used = used.map(|it| text(it).font(font::SMALL).color(theme.muted));
         settings::line(look, &name, Some(&it.path))
             .key(it.path.clone())
@@ -419,7 +419,7 @@ pub fn states_said(app: &App, texts: &Texts) -> String {
     let states = app.storage.states;
     match states.oldest.filter(|_| states.count > 0) {
         Some(oldest) => {
-            let age = overview::span(oldest, app.now).unwrap_or_else(|| texts.now.into());
+            let age = overview::span(oldest, app.now, texts).unwrap_or_else(|| texts.now.into());
             let kept = if states.kept > 0 {
                 format!(" {}.", (texts.kept_states)(states.kept))
             } else {
@@ -464,7 +464,7 @@ fn line(app: &App, folder: &BuildFolder, largest: u64, wide: bool, look: &Look) 
         .child(part(share).key("used").radius(2.0).fill(theme.muted))
         .child(part(1.0 - share).key("free"))
         .a11y_hidden();
-    let used = folder.used.map(|it| overview::span(it, app.now).unwrap_or_else(|| texts.now.into()));
+    let used = folder.used.map(|it| overview::span(it, app.now, texts).unwrap_or_else(|| texts.now.into()));
     let kept = folder
         .kept
         .as_ref()

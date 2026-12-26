@@ -64,7 +64,8 @@ pub fn composer(app: &App, look: &Look, (width, high): (f32, f32), layer: &mut V
     let line = row().key("line").w_full();
     let field = col().key("write").w_full().children(reply::bar(app, look)).children(blind(app, look));
     // One line has everything beside it. More of them, or something to go along, has the full width.
-    let field = if !any && fits(app, look, room_beside) {
+    let waves = app.waves();
+    let inside = if !any && !waves && fits(app, look, room_beside) {
         let line = line.min_h(LOW).px(EDGE).gap(GAP).center_y();
         field.child(line.child(attach).child(written).child(trail))
     } else {
@@ -72,8 +73,8 @@ pub fn composer(app: &App, look: &Look, (width, high): (f32, f32), layer: &mut V
         let foot = foot.child(attach).children(pasted::secure(app, look)).child(chips).child(trail);
         field.child(line.px(13.0).pt(9.0).pb(4.0).child(written)).child(foot)
     };
-    let field =
-        takes_threads(face(look, app.dropping || app.mentioning || app.list.naming)).key(FIELD).child(field);
+    let field = takes_threads(face(look, app.dropping || app.mentioning || app.list.naming)).key(FIELD);
+    let field = field.children(waves.then(|| voice::wave(app, look))).child(inside);
     let room = pill::pill(app, look, FIELD, (wide, high), layer);
     let menu = menus::card(app, look, FIELD, wide).or_else(|| stash::card(app, look, FIELD, wide));
     // A menu stands on it, and both look like one.

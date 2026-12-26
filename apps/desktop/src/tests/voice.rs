@@ -120,9 +120,14 @@ fn says(window: &Window, words: &str) -> bool {
     window.rt.elements().iter().any(|it| !it.exiting && it.label.as_deref() == Some(words))
 }
 
-/// Whether the line of the loudness is there.
+/// Whether the line of the loudness is there, away from the message that is dictated.
 fn speaks(window: &Window) -> bool {
     window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/voice/levels"))
+}
+
+/// Whether the wave is in the message.
+fn waves(window: &Window) -> bool {
+    window.rt.elements().iter().any(|it| !it.exiting && it.path.ends_with("/composer-field/voice-wave"))
 }
 
 fn written(window: &Window) -> String {
@@ -137,7 +142,7 @@ fn what_is_said_stands_where_the_caret_is() {
         app.draft_mut().set_caret(7);
     });
     let number = speak_up(&mut window, &fake);
-    assert!(speaks(&window));
+    assert!(waves(&window) && !speaks(&window));
     window.click("/trail/voice");
     assert!(says(&window, texts().voice_transcribing));
     let number = hand_over(&mut window, &fake, number);
@@ -192,6 +197,63 @@ fn words_stand_there_while_they_are_said() {
     step(&mut window, number, Step::Heard("Said this, and that.".into()));
     assert_eq!(written(&window), "Well: Before. Said this, and that. After");
     assert_eq!(window.rt.state.voice.stage, Stage::Idle);
+}
+
+#[test]
+fn new_words_come_out_of_the_wave() {
+    let (mut window, fake) = begin("harbor");
+    let high = |window: &Window| window.rect("the field", |it| it.path.ends_with("/composer-field"))[3];
+    let low = high(&window);
+    let hidden = |window: &Window| {
+        let app = &window.rt.state;
+        app.voice.wave.hides(app.draft(), rune::Color::WHITE).len()
+    };
+    let number = speak_up(&mut window, &fake);
+    assert!(high(&window) > low, "it has room");
+    let say = |window: &mut Window, to: usize, text: &str| {
+        let voice = window.rt.state.voice_number();
+        NOW.set(NOW.get() + 10_000);
+        window.rt.state.clock = || NOW.get();
+        *fake.reach.lock().unwrap() = Some(Reach { to, last: false });
+        step(window, voice, Step::Level(0.3));
+        let asked = fake.asked().pop().expect("it is read");
+        let number = asked.split(' ').nth(1).unwrap().parse().unwrap();
+        let text = text.to_owned();
+        window.rt.update(move |app, tx| app.voice_heard(number, Step::Heard(text), tx));
+        window.frame();
+    };
+    say(&mut window, 20, "Open the");
+    assert_eq!((written(&window).as_str(), hidden(&window)), ("Open the", 2));
+    window.settle();
+    window.settle();
+    assert_eq!(hidden(&window), 0);
+    // What stands there stays, whatever else is found out about it.
+    say(&mut window, 40, "Open, the file");
+    assert_eq!(hidden(&window), 1);
+    window.settle();
+    window.settle();
+    assert_eq!(hidden(&window), 0);
+    // It goes down after the last word, and the field is as before.
+    window.click("/trail/voice");
+    let number = hand_over(&mut window, &fake, number);
+    step(&mut window, number, Step::Heard("Open the file now.".into()));
+    window.settle();
+    window.settle();
+    assert!(!waves(&window) && !window.rt.state.waves());
+    assert_eq!((written(&window).as_str(), high(&window)), ("Open the file now.", low));
+}
+
+#[test]
+fn the_wave_moves_without_the_rest_of_the_window() {
+    let mut window = Window::new(|app| *app = scene("voice-recording"));
+    window.settle();
+    let before = window.rt.stats.rebuilds;
+    let start = Instant::now();
+    window.settle();
+    let built = window.rt.stats.rebuilds - before;
+    println!("{built} times built, {:?} for each frame", start.elapsed() / 60);
+    // The clock of the window may come round meanwhile.
+    assert!(built <= 3, "{built}");
 }
 
 #[test]
@@ -510,7 +572,9 @@ fn what_is_dictated_has_a_place_of_its_own() {
     let here = window.rt.state.open;
     window.click("/voice-pill/whose");
     window.settle();
-    assert!(window.rt.state.open != here && window.rt.state.dictates_here() && speaks(&window));
+    assert!(
+        window.rt.state.open != here && window.rt.state.dictates_here() && waves(&window) && !speaks(&window)
+    );
 }
 
 #[test]
@@ -532,7 +596,7 @@ fn a_page_without_a_field_still_says_that_somebody_listens() {
     window.click("/voice-pill/line/whose");
     window.settle();
     assert_eq!((window.rt.state.page, window.rt.state.open), (None, thread));
-    assert!(!there(&window, "/whose") && speaks(&window));
+    assert!(!there(&window, "/whose") && waves(&window));
     // Its end stops it, and there is nothing more to stop then.
     window.rt.update(|app, _| app.show_page(Page::Appearance));
     window.settle();

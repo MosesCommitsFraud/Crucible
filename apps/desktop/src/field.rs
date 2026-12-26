@@ -43,13 +43,19 @@ pub fn field(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
 pub fn plain(app: &App, edit: &TextEdit, name: &str, look: &Look) -> El {
     let t = &look.theme.t;
     let logos = chips::logos(app, edit);
+    // Words on their way from the wave are not seen yet.
+    let spoken = (name == "main" && app.waves()).then(|| app.voice.wave.hides(edit, t.foreground));
+    let spoken = spoken.unwrap_or_default();
+    // Neither is the caret, which stands behind them.
+    let behind = spoken.iter().any(|it| it.range().end == edit.focus);
+    let caret = if behind { t.foreground.alpha(0.0) } else { t.foreground };
     text_input(edit, look.theme.fonts.prompt)
         .key("input")
         .w_full()
         .wrap_anywhere()
         .px(EDGE)
         .color(t.foreground)
-        .caret(t.foreground, look.theme.kit.selection())
+        .caret(caret, look.theme.kit.selection())
         .pill_style({
             let pill = chips::look(look);
             move |_| pill
@@ -60,5 +66,5 @@ pub fn plain(app: &App, edit: &TextEdit, name: &str, look: &Look) -> El {
         })
         .pill_copy_text(|id| Some(id.to_owned()))
         .conceal([])
-        .text_highlights(crate::cite::comment::places(name, edit))
+        .text_highlights(crate::cite::comment::places(name, edit).chain(spoken))
 }

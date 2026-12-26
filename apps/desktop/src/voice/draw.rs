@@ -80,6 +80,8 @@ pub fn pill(app: &App, look: &Look) -> Option<El> {
         return None;
     }
     let inside = match app.voice.stage {
+        // The message itself shows it.
+        Stage::Starting | Stage::Recording { .. } | Stage::Transcribing if app.waves() => return None,
         Stage::Starting | Stage::Recording { .. } | Stage::Transcribing => heard(app, look),
         _ => note(app, look)?.face(look),
     };
@@ -158,16 +160,28 @@ pub fn far_pill(app: &App, look: &Look, wide: f32, (all, high): (f32, f32)) -> O
 /// How loud it is says all there is to say. Once somebody has spoken, the line stays as it was until the words take
 /// its place. After refurnish.
 fn heard(app: &App, look: &Look) -> El {
+    let (says, speaks) = goes_on(app, look);
+    let line = levels(app, look).opacity(if speaks { 1.0 } else { 0.5 });
+    let place = row().key("voice").role("status").label(says).h(crate::pill::HIGH).min_w(0.0);
+    place.px(5.0).center_y().child(line)
+}
+
+/// What that is in words, and whether somebody speaks.
+fn goes_on(app: &App, look: &Look) -> (&'static str, bool) {
     let texts = look.texts;
-    let (says, speaks) = match app.voice.stage {
+    match app.voice.stage {
         Stage::Starting => (texts.voice_starting, false),
         Stage::Transcribing if app.voice.sends() => (texts.voice_sends, false),
         Stage::Transcribing => (texts.voice_transcribing, false),
         _ => (texts.voice_recording, true),
-    };
-    let line = levels(app, look).opacity(if speaks { 1.0 } else { 0.5 });
-    let place = row().key("voice").role("status").label(says).h(crate::pill::HIGH).min_w(0.0);
-    place.px(5.0).center_y().child(line)
+    }
+}
+
+/// The same in the message that is dictated.
+pub fn wave(app: &App, look: &Look) -> El {
+    let wave = app.voice.wave.draw(look);
+    // It still goes down when there is nothing more to say about it.
+    if app.voice.busy() { wave.role("status").label(goes_on(app, look).0) } else { wave.a11y_hidden() }
 }
 
 /// What else there is to say about it.

@@ -42,12 +42,15 @@ As of 24 December 2026. Reason: From [refurnish](https://github.com/maria-rcks/r
 
 ## Dictation
 
-**Decided:** The recording has a place of its own and never stands in the card of a question or below what else is in the pill. Everything else moves up for it. It looks as in refurnish.
+**Decided:** In the message that is dictated, a wave of dots stands at the lower edge of the field, and what is understood comes out of it: dots fly from it to the caret and become the words (asked for by the user, 26 December 2026). Everywhere else the recording has a place of its own and never stands in the card of a question or below what else is in the pill. There everything else moves up for it, and it looks as in refurnish.
 
 **Derived:**
 
 - No dot blinks anywhere, not even on the button for recordings in the browser, which is then only red.
-- It is a pill of its own right above the field. While someone is speaking, it only shows how loud it is, as a line that fades out at both edges. There is no text, no dot, no clock and no cross. The button in the field ends the recording, Esc discards it, and its tooltip says so.
+- The wave follows how loud it is, from its middle outwards. The field is as high as with two rows meanwhile, so that no word stands on it. Once nothing is said any more it goes down, and the field shrinks again.
+- Only new words fly. What a later reading corrects, or only spells in another way, is there at once. A word is in the message from the start and only seen later, so sending and saving never wait for it.
+- Its dots grow and shrink slowly, and none goes out. With less motion, words are there at once and the wave only follows the voice.
+- In another thread and while a question is answered, it is a pill of its own right above the field. While someone is speaking, it only shows how loud it is, as a line that fades out at both edges. There is no text, no dot, no clock and no cross. The button in the field ends the recording, Esc discards it, and its tooltip says so.
 - The words stand in the message while they are said (asked for by the user, 25 December 2026). The model only takes whole recordings, so the last half minute at most is read again and again, and each reading replaces the one before it. The last one comes after the end and counts.
 - What the user changes in these words, or writes right behind them, is never replaced. Only what is said after that is added, at the caret. All of it is one step to undo, and Esc takes it out.
 - While the rest of the recording is turned into text, the line stays paler, as it last was. There are only words where they are needed: when the model loads for the first time, if nothing could be heard, and on errors.

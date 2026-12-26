@@ -323,9 +323,14 @@ pub fn is_usable(copy: &Path) -> bool {
 
 fn write_copy(path: &Path, part: &Path) -> Result<()> {
     let mut copy = Connection::open(part)?;
-    let source = reading(path)?;
+    let mut source = reading(path)?;
+    // All steps read the same state. Without that, the copy begins anew after every commit of somebody else, and
+    // never ends while an agent writes.
+    let state = source.transaction()?;
+    state.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
     let pause = std::time::Duration::from_millis(1);
-    rusqlite::backup::Backup::new(&source, &mut copy)?.run_to_completion(1000, pause, None)?;
+    rusqlite::backup::Backup::new(&state, &mut copy)?.run_to_completion(1000, pause, None)?;
+    drop(state);
     // It is a single file then, which can be moved.
     copy.pragma_update(None, "journal_mode", "DELETE")?;
     check(&copy)

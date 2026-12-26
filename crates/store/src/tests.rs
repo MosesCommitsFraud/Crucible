@@ -184,6 +184,38 @@ fn a_backup_opens_in_an_empty_profile_and_damage_is_noticed() {
     assert!(!next.exists() && !next.with_extension("part").exists());
 }
 
+/// An agent that writes commits many times a second, for as long as it likes.
+#[test]
+fn a_backup_ends_while_the_store_is_written_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let mut world = World::new(Store::open(&path).unwrap());
+    // Many steps of the copy.
+    world.store.db.execute_batch("CREATE TABLE large AS SELECT zeroblob(50000000)").unwrap();
+
+    let over = std::sync::atomic::AtomicBool::new(false);
+    let is_over = || over.load(std::sync::atomic::Ordering::Relaxed);
+    let copy = dir.path().join("copy.db");
+    let began = std::time::Instant::now();
+    let (written, was_over) = std::thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            let mut written = 0;
+            while !is_over() && began.elapsed().as_secs() < 30 {
+                let title = format!("title {written}");
+                world.step(Input::Command(Command::Rename { thread: world.thread, title }));
+                written += 1;
+            }
+            (written, is_over())
+        });
+        back_up(&path, &copy).unwrap();
+        over.store(true, std::sync::atomic::Ordering::Relaxed);
+        writer.join().unwrap()
+    });
+    assert!(was_over && written > 0, "it only ended after the last of {written} commits");
+    assert!(Store::open(&copy).unwrap().load().unwrap().threads.contains_key(&world.thread));
+    assert_eq!(world.store.load().unwrap(), world.state);
+}
+
 #[test]
 fn an_older_database_is_brought_up_to_date() {
     let dir = tempfile::tempdir().unwrap();

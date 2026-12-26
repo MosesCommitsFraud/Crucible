@@ -50,7 +50,19 @@ fn way_to(it: Machine, patience: u64) -> Way {
 
 /// The SSH server of a guest, reached through its machine, so that the guest opens no port to anyone else. `found` is the
 /// address libvirt reports, for a guest without one of its own.
-fn way_inside(it: Machine, guest: Guest, found: Option<str>, patience: u64) -> Option<Way> {
+fn way_inside(it: Machine, vm: MachineVm, found: Option<str>, patience: u64) -> Option<Way> {
+    // An address and a name are given to the next copy once one is deleted, so each is known by when it was made.
+    let known: Vec<str> = if vm.copy is .Some(copy) { ["-o", "HostKeyAlias=crucible-${it.id}-${vm.domain}-${copy.made}", "-o", "StrictHostKeyChecking=accept-new", "-o", "UpdateHostKeys=no"] } else { [] }
+    way_in(it, vm, found, patience, known)
+}
+
+/// The same for a copy that still has the key of its template, which nobody has to remember.
+fn way_inside_new(it: Machine, vm: MachineVm, found: Option<str>, patience: u64) -> Option<Way> {
+    way_in(it, vm, found, patience, ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null"])
+}
+
+priv fn way_in(it: Machine, vm: MachineVm, found: Option<str>, patience: u64, known: Vec<str>) -> Option<Way> {
+    let .Some(guest) = vm.guest.clone() else { return .None }
     let .Some(address) = (if guest.address is .Some(_) { guest.address.clone() } else { found.clone() }) else { return .None }
     let proxy: Vec<str> = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=$patience"]
     named(mut proxy, it.ssh)
@@ -58,6 +70,7 @@ fn way_inside(it: Machine, guest: Guest, found: Option<str>, patience: u64) -> O
     // Windows splits this line. Double quotes keep a path whole for that and for a shell.
     let proxy = proxy.map { it => if crucibled.has_only(it, "_@%+=:,./\\-") { it.clone() } else { "\"$it\"" } }
     let options = common_options(patience)
+    options.append_cloned(known)
     options.append_cloned(["-o", "ProxyCommand=${std.text.join(proxy, " ")}"])
     add(mut options, "-p", port(guest.port))
     add(mut options, "-i", guest.key)
@@ -68,6 +81,8 @@ fn way_inside(it: Machine, guest: Guest, found: Option<str>, patience: u64) -> O
 fn quoted(it: str) -> str { "'${std.text.replace(it, "'", "'\\''")}'" }
 
 priv fn virsh(it: Machine) -> str { "virsh -c ${quoted(it.libvirt ?? LIBVIRT)}" }
+
+fn virsh_of(it: Machine) -> str { virsh(it) }
 
 /// Puts `values` where the template has the sign for it.
 priv fn filled(template: str, values: Vec<str>) -> str {

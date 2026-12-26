@@ -172,7 +172,8 @@ pub fn short(app: &App, look: &Look) -> Vec<El> {
     let all = (count > shown).then(|| {
         let says = (look.texts.show_agents_all)(count);
         let words = text(says.clone()).font(font::SMALL).color(look.theme.t.muted_foreground);
-        let line = row().key("all-agents").w_full().h(29.0).px(4.0).center_y().radius(8.0).child(words);
+        let line =
+            row().key("all-agents").w_full().h(29.0).pl(27.0).pr(4.0).center_y().radius(8.0).child(words);
         pressed(line, look, &says).on_press(open)
     });
     lines.chain(all).collect()

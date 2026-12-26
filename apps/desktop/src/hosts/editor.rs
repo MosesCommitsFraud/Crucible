@@ -4,12 +4,16 @@ use std::f32::consts::FRAC_PI_2;
 
 use crucible_kit::{Button, Kind, Look, Size, Sunk, Texts, working};
 use crucible_proto::Call;
-use crucible_proto::machine::{AgentAccess, BROADCAST, LIBVIRT, MachineSeen, VNC_PORT, WAKE_PORT, Wrong};
+use crucible_proto::machine::{
+    AGENT_COPIES, AGENT_MEMORY, AgentAccess, BROADCAST, KEEPS, LIBVIRT, MachineSeen, VNC_PORT, WAKE_PORT,
+    Wrong,
+};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, LiveRegion, TextEdit, Tx, col, icon, row, spacer, text};
 use rune_kit::{ControlSize, Switch, TextInput};
 
-use super::draft::{At, Field, Inside, ScreenAt, VmDraft, VmField};
+use super::copies::gigabytes;
+use super::draft::{At, Field, Inside, ScreenAt, TemplateDraft, TemplateField, VmDraft, VmField};
 use super::overview::state;
 use super::{Asked, Draft, State, Tested};
 use crate::app::App;
@@ -85,6 +89,8 @@ fn wrong(it: Wrong, texts: &Texts) -> &'static str {
         Wrong::GuestAddress => texts.wrong_guest_address,
         Wrong::GuestUser => texts.wrong_guest_user,
         Wrong::Password => texts.bad_secret_reference,
+        Wrong::CopyName => texts.because_bad_vm_name,
+        Wrong::Size => texts.wrong_size,
         Wrong::Port => texts.wrong_port,
     }
 }
@@ -99,6 +105,7 @@ fn kept(draft: &mut Draft, at: At) -> Option<&mut bool> {
     match at {
         At::Own(_) => Some(&mut draft.kept),
         At::Vm(vm, _) => Some(&mut draft.vms.get_mut(vm)?.kept),
+        At::Template(..) => None,
     }
 }
 
@@ -158,6 +165,7 @@ impl Form<'_> {
             let key = match at {
                 At::Own(_) => "screen-source".to_owned(),
                 At::Vm(vm, _) => format!("screen-source-{vm}"),
+                At::Template(at, _) => format!("screen-source-template-{at}"),
             };
             source::pick(app, self.look, key, texts.vnc_password, store, choose, layer)
         });
@@ -330,21 +338,97 @@ impl Form<'_> {
             .children(rows)
     }
 
+    fn template(&self, at: usize) -> El {
+        let (t, texts) = (&self.look.theme.t, self.look.texts);
+        let of = |it| At::Template(at, it);
+        let remove = Button::sign(&icons::X, texts.template_remove)
+            .kind(Kind::GhostMuted)
+            .build(self.look, move |app: &mut App| {
+                if let Some(draft) = app.hosts.editing.as_mut().filter(|it| at < it.templates.len()) {
+                    draft.templates.remove(at);
+                }
+            })
+            .key("remove");
+        let names = vec![
+            self.field("name", of(TemplateField::Name), texts.name, "Bob"),
+            self.field("domain", of(TemplateField::Domain), texts.libvirt_domain, "bob"),
+            col().key("end").pt(23.0).child(remove),
+        ];
+        let ways = vec![
+            self.field("user", of(TemplateField::User), texts.guest_user, texts.as_ssh),
+            self.field("key", of(TemplateField::Key), texts.identity_file, texts.identity_usual),
+        ];
+        let called = self.field("names", of(TemplateField::Names), texts.template_names, "rob, robin, bobby");
+        let size = vec![
+            self.field("memory", of(TemplateField::Memory), texts.copy_memory, "8"),
+            self.field("cpus", of(TemplateField::Cpus), texts.copy_cpus, "4"),
+        ];
+        let rows = [
+            self.line("first", names),
+            self.line("ways", ways),
+            self.line("called", vec![called]),
+            self.line("size", size),
+        ];
+        col()
+            .key(format!("template-{at}"))
+            .w_full()
+            .padding(13.0)
+            .gap(12.0)
+            .radius(size::CONTROL_RADIUS)
+            .border(1.0, t.border.alpha(t.border.a * 0.6))
+            .children(rows)
+    }
+
+    fn templates(&self) -> El {
+        let texts = self.look.texts;
+        let mut rows = vec![self.note(texts.templates_why)];
+        rows.extend((0..self.draft.templates.len()).map(|at| self.template(at)));
+        let add = Button::new(texts.template_add)
+            .kind(Kind::Outline)
+            .size(Size::Sm)
+            .glyph(&icons::PLUS)
+            .build(self.look, |app: &mut App| {
+                if let Some(draft) = &mut app.hosts.editing {
+                    draft.templates.push(TemplateDraft::new());
+                }
+            })
+            .key("add-template");
+        rows.push(row().key("add").w_full().child(add).child(spacer()));
+        if !self.draft.templates.is_empty() {
+            let usual = gigabytes(KEEPS);
+            let keeps = self.field("keeps", At::Own(Field::Keeps), texts.host_keeps, &usual);
+            rows.push(self.line("keeps", vec![keeps]));
+        }
+        self.part("templates", texts.templates, rows)
+    }
+
     fn agents(&self) -> El {
         let (texts, may) = (self.look.texts, self.draft.agents);
-        let but = |see, run, power, control| AgentAccess { see, run, power, control };
-        let AgentAccess { see, run, power, control } = may;
+        let AgentAccess { see, run, power, control, copies, .. } = may;
         // The last one is what they may do once this one is pressed.
         let rows = [
-            ("see", texts.host_may_see, texts.host_may_see_why, see, but(!see, run, power, control)),
-            ("run", texts.host_may_run, texts.host_may_run_why, run, but(see, !run, power, control)),
-            ("power", texts.host_may_power, texts.host_may_power_why, power, but(see, run, !power, control)),
+            ("see", texts.host_may_see, texts.host_may_see_why, see, AgentAccess { see: !see, ..may }),
+            ("run", texts.host_may_run, texts.host_may_run_why, run, AgentAccess { run: !run, ..may }),
+            (
+                "power",
+                texts.host_may_power,
+                texts.host_may_power_why,
+                power,
+                AgentAccess { power: !power, ..may },
+            ),
             (
                 "control",
                 texts.host_may_control,
                 texts.host_may_control_why,
                 control,
-                but(see, run, power, !control),
+                AgentAccess { control: !control, ..may },
+            ),
+            (
+                "copies",
+                texts.host_may_copy,
+                texts.host_may_copy_why,
+                copies,
+                AgentAccess { copies: !copies, ..may },
             ),
         ];
         let rows = rows.map(|(key, name, why, on, then)| {
@@ -365,7 +449,16 @@ impl Form<'_> {
             let words = col().key("words").w(0.0).grow(1.0).child(self.words(name)).child(self.note(why));
             row().key(key).w_full().items_start().gap(16.0).py(4.0).child(words).child(switch)
         });
-        self.part("agents", texts.host_agents, vec![self.note(texts.host_agents_why)]).gap(8.0).children(rows)
+        let most = copies.then(|| {
+            let (count, memory) = (AGENT_COPIES.to_string(), gigabytes(AGENT_MEMORY));
+            let fields = vec![
+                self.field("count", At::Own(Field::MostCopies), texts.agent_copies_most, &count),
+                self.field("memory", At::Own(Field::MostMemory), texts.agent_memory_most, &memory),
+            ];
+            self.line("most", fields)
+        });
+        let part = self.part("agents", texts.host_agents, vec![self.note(texts.host_agents_why)]);
+        part.gap(8.0).children(rows).children(most)
     }
 
     /// What trying it brought, or what is still wrong.
@@ -462,7 +555,8 @@ pub fn dialog(app: &App, draft: &Draft, look: &Look, layer: &mut Vec<El>) {
     let mut vms = vec![form.line("libvirt", vec![libvirt])];
     // Its lists open above the dialog.
     let mut above = Vec::new();
-    vms.extend(draft.vms.iter().enumerate().map(|(at, it)| form.vm(app, at, it, &mut above)));
+    let entered = draft.vms.iter().enumerate().filter(|it| it.1.copy.is_none());
+    vms.extend(entered.map(|(at, it)| form.vm(app, at, it, &mut above)));
     let add = Button::new(texts.vm_add)
         .kind(Kind::Outline)
         .size(Size::Sm)
@@ -490,6 +584,7 @@ pub fn dialog(app: &App, draft: &Draft, look: &Look, layer: &mut Vec<El>) {
             vec![form.line("place", screen), password, form.note(texts.host_desktop_why)],
         ))
         .child(form.part("vms", texts.virtual_machines, vms))
+        .child(form.templates())
         .child(form.agents())
         .child(form.check(ready))
         .children(form.more_vms());

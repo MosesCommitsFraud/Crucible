@@ -255,7 +255,7 @@ fn folding(name: &str, count: usize, open: bool, look: &Look) -> El {
     if open { heading } else { heading.group_opacity(0.6, 1.0) }
 }
 
-/// What was put away, with a heading that shows and hides it.
+/// What was put away, while it is shown. The foot of the sidebar opens it, and its heading hides it again.
 fn shelf(app: &App, shelf: Shelf, look: &Look) -> Option<El> {
     let (list, texts) = (&app.list, look.texts);
     let (key, name, open) = match shelf {
@@ -265,16 +265,11 @@ fn shelf(app: &App, shelf: Shelf, look: &Look) -> Option<El> {
         Shelf::Settled => ("settled", texts.settled, list.settled),
     };
     let threads = overview::threads(app, shelf);
-    if threads.is_empty() {
+    if threads.is_empty() || !open {
         return None;
     }
-    let heading = folding(name, threads.len(), open, look).on_press(move |app: &mut App| match shelf {
-        Shelf::Snoozed => app.list.snoozed = !app.list.snoozed,
-        _ => app.list.settled = !app.list.settled,
-    });
-    if !open {
-        return Some(group(key, Some(heading), None));
-    }
+    let heading = folding(name, threads.len(), open, look);
+    let heading = heading.on_press(move |app: &mut App| _ = app.turn_shelf(shelf));
     // A long one shows its newest, the rest on demand.
     let shown = SHELF + app.list.deeper.filter(|it| it.0 == shelf).map_or(0, |it| it.1);
     let hidden = threads.len().saturating_sub(shown);

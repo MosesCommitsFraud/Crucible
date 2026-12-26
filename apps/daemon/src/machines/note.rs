@@ -122,7 +122,7 @@ mod tests {
         let said = note(("atlas", None), run);
         assert!(said.contains("the machine Atlas") && said.contains("ask the user to start it"), "{said}");
         assert!(said.contains("nohup") && !said.contains(USE), "{said}");
-        let all = AgentAccess { see: true, run: true, power: true, control: true };
+        let all = AgentAccess { see: true, run: true, power: true, control: true, ..AgentAccess::default() };
         let said = note(("atlas", Some("win")), all);
         assert!(said.contains("WIN, a virtual machine with Windows on Atlas"), "{said}");
         assert!(said.contains("vm \"win\"") && said.contains(VM_POWER) && said.contains(USE), "{said}");

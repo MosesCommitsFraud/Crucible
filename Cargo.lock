@@ -370,6 +370,7 @@ dependencies = [
  "anyhow",
  "crucible-agent",
  "crucible-proto",
+ "log",
  "serde",
  "serde_json",
  "tempfile",

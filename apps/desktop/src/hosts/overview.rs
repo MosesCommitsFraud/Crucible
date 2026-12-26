@@ -8,7 +8,8 @@ use crucible_theme::{font, icons};
 use rune::{Color, El, col, el, row, text};
 use rune_kit::{Menu, MenuItem, Placement};
 
-use super::{State, place, used};
+use super::copies::gigabytes;
+use super::{Making, State, place, used};
 use crate::app::App;
 use crate::handing::Home;
 use crate::screen::Shown;
@@ -33,6 +34,8 @@ fn named(state: State, texts: &Texts) -> &'static str {
     match state {
         State::Doing(Doing::Starting) => texts.host_starting,
         State::Doing(Doing::Stopping) => texts.host_stopping,
+        State::Doing(Doing::Creating) => texts.copy_making,
+        State::Doing(Doing::Deleting) => texts.copy_deleting,
         State::Doing(Doing::Restarting) => texts.host_restarting,
         State::Online => texts.host_online,
         State::Asleep => texts.host_asleep,
@@ -193,6 +196,7 @@ pub fn overview(
             || small(texts.wake_machine).enabled(free).build(look, this.act(MachineAct::Wake)).key("wake");
         machine.wake.is_some().then(wake)
     };
+    let makes = more.is_some() && online && !machine.templates.is_empty();
     let (about, buttons, items) = match more {
         Some(More { about, buttons, items }) => (Some(about), buttons, items),
         None => (None, Vec::new(), Vec::new()),
@@ -238,6 +242,20 @@ pub fn overview(
         let said = format!("{} · {}", it.system, texts.host_up.replacen("{}", &up, 1));
         text(said).key("system").font(font::SMALL).color(t.muted_foreground).truncate()
     });
+    let templates = makes.then(|| {
+        let all = machine.templates.iter().map(|it| {
+            let (of, id, template) = (home.clone(), machine.id.clone(), it.id.clone());
+            small(&texts.copy_new.replacen("{}", &it.name, 1))
+                .glyph(&icons::PLUS)
+                .enabled(free)
+                .build(look, move |app: &mut App| {
+                    let machine = app.host(&of, &id).map(|it| it.machine.clone());
+                    app.hosts.making = machine.and_then(|it| Making::new(of.clone(), &it, &template));
+                })
+                .key(format!("copy-{}", it.id))
+        });
+        row().key("templates").w_full().gap(8.0).flex_wrap().children(all.collect::<Vec<_>>())
+    });
     let vms = (!machine.vms.is_empty()).then(|| {
         let list = machine.vms.iter().map(|vm| {
             let seen = seen.and_then(|it| it.vms.iter().find(|it| it.id.as_ref() == Some(&vm.id)));
@@ -259,6 +277,7 @@ pub fn overview(
         .children(host.and_then(|it| used::used(&it.used, look)))
         .children(no_vms.map(|it| trouble("no-vms", it)))
         .children(vms)
+        .children(templates)
 }
 
 /// One of its virtual machines.
@@ -291,6 +310,22 @@ fn line(
     if online {
         let (word, power) =
             if on { (texts.vm_shut_down, VmPower::ShutDown) } else { (texts.vm_start, VmPower::Start) };
+        let mut groups = Vec::new();
+        if let Some(copy) = &vm.copy {
+            let (home, machine) = (this.home.clone(), this.now.machine.clone());
+            let (id, copy) = (vm.id.clone(), copy.clone());
+            let resize = move |app: &mut App| {
+                app.hosts.making = Some(Making::resize(home.clone(), &machine, &id, &copy));
+            };
+            // Nobody can look into one that is off, so that is said right away.
+            let looks = running && seen.is_some_and(|it| it.let_in == Some(true));
+            let unfinished = vm.copy.as_ref().is_some_and(|it| !it.ready);
+            let delete = MachineAct::Delete { vm: vm.id.clone(), unsaved: !looks && !unfinished };
+            groups.push(vec![
+                MenuItem::new(texts.copy_resize).key("resize").disabled(on).on_select(resize),
+                MenuItem::new(texts.copy_delete).key("delete").danger(true).on_select(this.ask(delete)),
+            ]);
+        }
         let items = vec![
             MenuItem::new(texts.vm_reboot)
                 .key("restart")
@@ -299,20 +334,34 @@ fn line(
             MenuItem::new(texts.host_force_off)
                 .key("force-off")
                 .danger(true)
+                .disabled(!on)
                 .on_select(this.ask(act(VmPower::PowerOff))),
         ];
+        groups.insert(0, items);
+        let still = matches!(doing, Some(Doing::Creating | Doing::Deleting));
+        let free = !busy && !still;
         head = head
             .child(vm_state(runs, doing, look))
             .children((running && has_screen).then(|| this.screen(Some(vm), look)))
-            .child(small(word).enabled(!busy).build(look, this.act(act(power))).key("power"))
-            .child(this.menu(Some(vm), vec![items], on && !busy, look, layer));
+            .child(small(word).enabled(free).build(look, this.act(act(power))).key("power"))
+            .child(this.menu(Some(vm), groups, (on || vm.copy.is_some()) && free, look, layer));
     }
     let seen = seen.filter(|_| running);
-    let about = seen.map(|it| {
-        let cards = it.used.cards.iter().map(|it| it.name.clone());
-        it.address.clone().into_iter().chain(cards).collect::<Vec<_>>().join(" · ")
+    let copy = vm.copy.iter().flat_map(|it| {
+        let template = this.now.machine.templates.iter().find(|of| of.id == it.template);
+        let of = texts.cousin_of.replacen("{}", template.map_or(&it.template, |it| &it.name), 1);
+        let size = texts.copy_size.replacen("{}", &gigabytes(it.memory), 1);
+        let agent = it.by_agent.then(|| texts.copy_by_agent.to_owned());
+        let unfinished = (!it.ready && doing.is_none()).then(|| texts.copy_unfinished.to_owned());
+        [Some(of), Some(size.replacen("{}", &it.cpus.to_string(), 1)), agent, unfinished]
+            .into_iter()
+            .flatten()
     });
-    let about = about.filter(|it| !it.is_empty());
+    let found = seen.into_iter().flat_map(|it| {
+        let cards = it.used.cards.iter().map(|it| it.name.clone());
+        it.address.clone().into_iter().chain(cards)
+    });
+    let about = Some(copy.chain(found).collect::<Vec<_>>().join(" · ")).filter(|it| !it.is_empty());
     col()
         .key(format!("vm-{}", vm.id))
         .w_full()

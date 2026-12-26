@@ -16,7 +16,7 @@ pub const ARGUMENT: &str = "--voice-worker";
 const MARK: &str = "crucible-voice:";
 
 /// The longest piece that is given to the model at once, whatever it says it takes: with more it loses the thread.
-const PIECE: usize = 30 * RATE;
+pub(crate) const PIECE: usize = 30 * RATE;
 /// Shorter ones are not cut again when the model did not get to the end.
 const SMALLEST: usize = 4 * RATE;
 

@@ -65,7 +65,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
 fn task(app: &App, task: &Background, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let call = task.call.as_deref().and_then(|it| app.chat.call(it));
-    let helper = call.filter(|_| task.class == ToolClass::Task).map(|it| it.0);
+    let helper = app.helper_of(task);
     let tool = call.map(|it| it.1);
     let command = tool.and_then(|it| it.input["command"].as_str());
     let command = command.or((task.class == ToolClass::Command).then_some(task.title.as_str()));

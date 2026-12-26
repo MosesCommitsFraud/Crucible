@@ -13,12 +13,14 @@ mod activity;
 mod asked;
 mod end;
 mod moves;
+mod room;
 
 use activity::Done;
 pub use activity::{leading, pressed};
 use asked::Asked;
 pub use asked::stepper;
 pub use moves::Moves;
+pub use room::Room;
 
 /// How high it is while closed, and how far above the field.
 pub const HIGH: f32 = 32.0;
@@ -72,9 +74,18 @@ fn shown<'a>(app: &'a App, look: &Look) -> Shown<'a> {
     notes.splice(place..place, works.into_iter().chain(at_rest));
     let mut notes = notes.into_iter();
     let face = notes.next();
-    let mut rest: Vec<El> = notes.map(|it| it.line(look)).collect();
-    rest.splice(..0, activity::rows(app, look));
-    rest.extend(background::rows(app, look));
+    let mut rest = activity::rows(app, look);
+    // What goes on beside it stands below the line that counts it, or at the edge where the pill itself does.
+    if face.as_ref().is_some_and(|it| it.key == "background") {
+        rest.extend(background::rows(app, look, false));
+    }
+    for note in notes {
+        let counts = note.key == "background";
+        rest.push(note.line(look));
+        if counts {
+            rest.extend(background::rows(app, look, true));
+        }
+    }
     Shown { request, face, rest }
 }
 
@@ -139,7 +150,10 @@ pub fn pill(app: &App, look: &Look, field: &str, (wide, high): (f32, f32), layer
         let list = open.then(|| {
             body("lines-of".into(), col().key("lines").w_full().px(10.0).py(6.0).children(shown.rest))
         });
-        let said = row().key("face").grow(1.0).min_w(0.0).center_y().justify_center().child(face.face(look));
+        let said = row().key("face").grow(1.0).min_w(0.0).center_y();
+        // Below a list it begins where the lines of that do.
+        let said =
+            if open { said.child(face.foot(look)) } else { said.justify_center().child(face.face(look)) };
         let said = said.children(any.then(|| fold(look, open)));
         let foot = foot(app, look, said, stash.filter(|_| voice.is_none()));
         let pill = surface(look).children(list).children(open.then(|| rule(look)));
@@ -199,7 +213,7 @@ pub fn pill(app: &App, look: &Look, field: &str, (wide, high): (f32, f32), layer
 
 /// As wide as what is listed needs it.
 fn width(app: &App, face: &Note) -> f32 {
-    if !matches!(face.key, "working" | "done" | "background") {
+    if !matches!(face.key, "working" | "done" | "background") || background::is_long(app) {
         WIDE
     } else if app.chat.running_command().is_some() || app.thread().is_some_and(|it| !it.background.is_empty())
     {

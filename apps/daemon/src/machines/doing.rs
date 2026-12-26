@@ -7,6 +7,7 @@ use crucible_proto::machine::{Answers, Doing, MachineSeen, MachineVm, VmRuns};
 /// It is not shown for longer, however it went.
 const MACHINE: Duration = Duration::from_secs(5 * 60);
 const VM: Duration = Duration::from_secs(2 * 60);
+const COPY: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Begun {
@@ -23,7 +24,8 @@ impl Begun {
     }
 
     pub fn vm(what: Doing, at: Instant) -> Self {
-        Self { what, at, until: at + VM, down: false }
+        let takes = if matches!(what, Doing::Creating | Doing::Deleting) { COPY } else { VM };
+        Self { what, at, until: at + takes, down: false }
     }
 
     pub fn is_over(&self, now: Instant) -> bool {
@@ -44,6 +46,7 @@ impl Begun {
                 Doing::Restarting => {
                     seen.answers != Answers::Yes || up.is_none_or(|it| it >= looked - self.at)
                 }
+                Doing::Creating | Doing::Deleting => false,
             }
     }
 
@@ -60,6 +63,8 @@ impl Begun {
         let up =
             runs == VmRuns::Running && (vm.guest.is_none() || now.and_then(|it| it.let_in) == Some(true));
         match self.what {
+            // Who does it says when it is done.
+            Doing::Creating | Doing::Deleting => true,
             Doing::Starting => !up,
             Doing::Stopping => !matches!(runs, VmRuns::Off | VmRuns::Crashed),
             Doing::Restarting => {
@@ -117,6 +122,9 @@ mod tests {
         assert!(begun.vm_goes_on(&vm, &look(VmRuns::Running, true), later));
         assert!(begun.vm_goes_on(&vm, &look(VmRuns::Running, false), later));
         assert!(!begun.vm_goes_on(&vm, &look(VmRuns::Running, true), later));
+        let mut begun = Begun::vm(Doing::Creating, start);
+        assert!(begun.vm_goes_on(&vm, &look(VmRuns::Running, true), later));
+        assert!(!begun.vm_goes_on(&vm, &look(VmRuns::Running, true), start + COPY));
         let mut begun = Begun::vm(Doing::Stopping, start);
         assert!(!begun.vm_goes_on(&vm, &look(VmRuns::Off, false), later));
         assert!(!begun.vm_goes_on(&vm, &seen(Answers::No, 0), later));

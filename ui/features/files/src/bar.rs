@@ -9,7 +9,7 @@ use rune_kit::{Menu, MenuItem, Placement};
 
 use crate::habits::Reads;
 use crate::view::{Access, Programs};
-use crate::{Browser, Marking, crumbs};
+use crate::{Browser, Marking, crumbs, is_outside};
 
 /// So long a sign says that something was copied.
 const COPIED: f64 = 1.5;
@@ -106,7 +106,7 @@ pub(crate) fn bar<S: 'static>(
             .key("keep")
             .on_press(move |state: &mut S, tx: &mut Tx| keep(state, &path, tx))
     });
-    let tree = open.filter(|it| !crumbs::is_foreign(it)).map(|_| {
+    let tree = open.filter(|it| !is_outside(it)).map(|_| {
         let shown = !browser.habits.alone;
         let said = if shown { texts.hide_explorer } else { texts.show_explorer };
         sign_toggle(look, &icons::FOLDER_TREE, said, shown, move |state: &mut S| {

@@ -1,4 +1,5 @@
-//! The windows of an agent that stay in sight below the one that runs out first, and the menu they are chosen in.
+//! The windows of an agent that stay in sight below the one that runs out first, and the menu in which those that are
+//! for some models alone are chosen.
 
 use rune_kit::{MenuItem, context_menu};
 
@@ -9,15 +10,25 @@ fn key(provider: &str, limit: &Limit) -> String {
     format!("{provider}:{}", limit.window)
 }
 
+/// Those that stop every model, such as the session and the week, are always in sight.
 pub(super) fn is_shown(app: &App, provider: &str, pool: &Pool) -> bool {
     let shown = &app.spending.shown.windows;
-    !shown.is_empty() && pool.members.iter().any(|it| shown.contains(&key(provider, it.1)))
+    !pool.is_for_some()
+        || !shown.is_empty() && pool.members.iter().any(|it| shown.contains(&key(provider, it.1)))
 }
 
-/// Opens the menu with the other button, where there are `several` windows.
-pub(super) fn offered(meter: El, provider: &str, several: bool) -> El {
+/// The windows that are in sight only if the user wants them to be, and at which place each is.
+pub(super) fn choosable<'a>(
+    pools: &'a [Pool<'a>],
+    first: usize,
+) -> impl Iterator<Item = (usize, &'a Pool<'a>)> {
+    pools.iter().enumerate().filter(move |(at, it)| *at != first && it.is_for_some())
+}
+
+/// Opens the menu with the other button, where there are windows to choose.
+pub(super) fn offered(meter: El, provider: &str, choosable: bool) -> El {
     let provider = provider.to_owned();
-    if !several {
+    if !choosable {
         return meter;
     }
     meter.on_secondary_press(move |app: &mut App, at: PointerPress, _: &mut Tx| {
@@ -39,8 +50,7 @@ pub(super) fn menu(
         .label(texts.also_show)
         .on_close(|app: &mut App| app.spending.also = None)
         .group_label(texts.also_show);
-    let others = pools.iter().enumerate().filter(|it| it.0 != first);
-    let menu = others.fold(menu, |menu, (at, pool)| {
+    let menu = choosable(pools, first).fold(menu, |menu, (at, pool)| {
         let on = is_shown(app, provider, pool);
         let keys: Vec<_> = pool.members.iter().map(|it| key(provider, it.1)).collect();
         let choice =

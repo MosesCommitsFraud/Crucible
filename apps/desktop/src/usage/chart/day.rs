@@ -102,6 +102,8 @@ pub fn card(app: &App, used: &[Used], when: String, (mark, side): (String, Side)
             color: Color::BLACK.alpha(0.1),
             ..Shadow::default()
         })
+        // Otherwise its size springs, and words that are new or on their way out stand outside it for a moment.
+        .instant_changes()
         .inert()
         .children(parts)
 }

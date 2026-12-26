@@ -15,9 +15,12 @@ use rune::{Key, KeyEvent, TextEdit, Tx};
 use serde::{Deserialize, Serialize};
 
 mod draw;
+mod live;
+mod meter;
 mod works;
 
 pub use draw::{BARS, button, far_pill, pill, why, wide};
+pub use live::Reach;
 pub use works::Real;
 
 use crate::app::App;
@@ -137,6 +140,8 @@ pub trait Works: Send + Sync {
     /// Drops the recording.
     fn discard(&self);
     fn hear(&self, number: u64, language: Option<&str>, samples: Arc<Vec<f32>>);
+    /// The same for what is recorded from that sample on, while it goes on. `None` when that is too little.
+    fn read(&self, number: u64, language: Option<&str>, from: usize) -> Option<Reach>;
     /// Nobody waits for that text any more.
     fn leave(&self, number: u64);
     fn remove(&self);
@@ -157,11 +162,15 @@ pub struct Voice {
     pub wanted: Wanted,
     pub stage: Stage,
     pub seen: Seen,
-    /// How loud it was, the latest last.
+    /// How high the line was, from 0 to 1, the latest last.
     pub levels: VecDeque<f32>,
+    meter: meter::Meter,
     works: Option<Arc<dyn Works>>,
     /// What came from an earlier one does not count any more.
     number: u64,
+    /// The last number that was given, also to a reading.
+    last: u64,
+    live: live::Live,
     spot: Option<Spot>,
     /// Sends the message this way once the text is there.
     then: Option<Delivery>,
@@ -206,8 +215,10 @@ impl Voice {
     }
 
     fn begin(&mut self, stage: Stage) -> u64 {
-        self.number += 1;
+        self.last += 1;
+        self.number = self.last;
         (self.stage, self.then) = (stage, None);
+        self.live.forget();
         self.number
     }
 
@@ -224,13 +235,35 @@ impl Voice {
         let number = self.begin(Stage::Transcribing);
         (self.then, self.recorded) = (then, Some(samples.clone()));
         if let Some(works) = &self.works {
-            works.hear(number, self.wanted.language.as_deref(), samples);
+            // What was read for good is not read again.
+            let rest = match self.live.from {
+                0 => samples,
+                from => Arc::new(samples.get(from..).unwrap_or_default().to_vec()),
+            };
+            works.hear(number, self.wanted.language.as_deref(), rest);
+        }
+    }
+
+    /// Reads what was said so far, if it is time for that.
+    fn read(&mut self, now: Time) {
+        if !matches!(self.stage, Stage::Recording { .. }) || !self.live.wants(now) {
+            return;
+        }
+        let Some(works) = &self.works else { return };
+        let number = self.last + 1;
+        if let Some(reach) = works.read(number, self.wanted.language.as_deref(), self.live.from) {
+            self.last = number;
+            self.live.ask(number, reach, now);
         }
     }
 
     /// Lets go of whatever goes on.
     fn drop_all(&mut self) {
+        let reading = self.live.forget();
         if let Some(works) = &self.works {
+            if let Some(number) = reading {
+                works.leave(number);
+            }
             match self.stage {
                 Stage::Loading { .. } | Stage::Checking => works.cancel(),
                 Stage::Starting | Stage::Recording { .. } => works.discard(),
@@ -240,6 +273,7 @@ impl Voice {
         }
         self.begin(Stage::Idle);
         (self.recorded, self.spot) = (None, None);
+        self.live = live::Live::default();
         self.levels.clear();
     }
 }
@@ -248,6 +282,11 @@ impl App {
     /// From now on there is a microphone and an engine.
     pub fn await_voice(&mut self, works: Arc<dyn Works>) {
         self.voice.works = Some(works);
+    }
+
+    #[cfg(test)]
+    pub fn voice_number(&self) -> u64 {
+        self.voice.number
     }
 
     fn voice_spot(&self) -> Spot {
@@ -312,7 +351,9 @@ impl App {
         }
         let number = self.voice.begin(Stage::Starting);
         (self.voice.spot, self.voice.recorded) = (Some(self.voice_spot()), None);
+        self.voice.live = live::Live::default();
         self.voice.levels.clear();
+        self.voice.meter = meter::Meter::default();
         works.record(number, self.voice.wanted.microphone.clone());
         // While something is said.
         works.warm();
@@ -344,6 +385,12 @@ impl App {
     /// Discards a recording, cancels a download or puts away what went wrong.
     pub fn leave_voice(&mut self) {
         let spot = self.voice.spot;
+        // When it only went wrong at the end, the words that are there are better than none.
+        if self.voice.busy() {
+            let mut live = std::mem::take(&mut self.voice.live);
+            self.in_spot(spot, |draft| live.take_out(draft));
+            self.voice.live = live;
+        }
         self.voice.drop_all();
         self.tidy(spot);
     }
@@ -376,6 +423,9 @@ impl App {
             self.voice.seen = seen;
             return;
         }
+        if self.voice.live.awaits(number) {
+            return self.voice_read(step);
+        }
         if number != self.voice.number {
             return;
         }
@@ -404,10 +454,13 @@ impl App {
             }
             Step::Began => {}
             Step::Level(level) => {
-                voice.levels.push_back(level);
+                voice.levels.push_back(voice.meter.height(level));
                 while voice.levels.len() > BARS {
                     voice.levels.pop_front();
                 }
+                voice.live.level(level);
+                let now = (self.clock)();
+                voice.read(now);
             }
             // Also when it became too long to go on.
             Step::Recorded(samples) => voice.hear(samples),
@@ -431,38 +484,77 @@ impl App {
         self.tidy(spot);
     }
 
+    /// Calls `with` with the draft that is dictated into. `None` when it is gone.
+    fn in_spot<T>(&mut self, spot: Option<Spot>, with: impl FnOnce(&mut TextEdit) -> T) -> Option<T> {
+        let key = match spot? {
+            Spot::Thread(id) if self.state.threads.contains_key(&id) => Some(id),
+            Spot::Unsent(id) if self.is_writing(id) => None,
+            Spot::Unsent(id) => {
+                let words = self.unsent_words(id)?;
+                let mut draft = TextEdit::new(words.as_str());
+                draft.set_caret(words.len());
+                let done = with(&mut draft);
+                words.clone_from(&draft.text);
+                return Some(done);
+            }
+            Spot::Thread(_) => return None,
+        };
+        Some(with(self.drafts.entry(key).or_insert_with(|| TextEdit::new(""))))
+    }
+
+    /// What was said so far, while it goes on.
+    fn voice_read(&mut self, step: Step) {
+        let Step::Heard(text) = step else {
+            return self.voice.live.fail();
+        };
+        let now = (self.clock)();
+        let mut live = std::mem::take(&mut self.voice.live);
+        self.in_spot(self.voice.spot, |draft| {
+            // Nothing moves under somebody who puts a letter together. The next reading brings it.
+            if !live.follow(draft) || draft.is_composing() {
+                live.later(now);
+            } else if let Some((said, to)) = live.read(text.trim(), now) {
+                live.put(draft, &said, to);
+            }
+        });
+        // Also when the draft is gone.
+        live.forget();
+        self.voice.live = live;
+    }
+
     fn take_spoken(&mut self, text: &str, tx: &mut Tx) {
+        let mut live = std::mem::take(&mut self.voice.live);
+        let spot = self.voice.spot;
+        if self.in_spot(spot, |draft| live.follow(draft)) == Some(false) {
+            // The user has changed what this would replace, so only what came after that is read.
+            self.voice.live = live;
+            return self.transcribe_again();
+        }
         let (then, here) = (self.voice.then.take(), self.dictates_here());
-        let spot = self.voice.spot.take();
         self.voice.stage = Stage::Idle;
         self.voice.drop_all();
-        if text.is_empty() {
+        if text.is_empty() && !live.any() {
             let until = (self.clock)() + SHORTLY;
             self.voice.stage = Stage::Nothing(until);
             tx.wake_after(Duration::from_millis(SHORTLY));
             self.tidy(spot);
             return;
         }
-        match spot {
-            Some(Spot::Thread(id)) if self.state.threads.contains_key(&id) => self.speak_into(Some(id), text),
-            Some(Spot::Unsent(id)) if self.is_writing(id) => self.speak_into(None, text),
-            Some(Spot::Unsent(id)) if self.add_to_unsent(id, text) => {}
-            // What it was for is gone. The words are not.
-            _ => self.speak_into(self.open, text),
+        if !text.is_empty() {
+            let said = live.with_head(text);
+            let there = self.in_spot(spot, |draft| live.put(draft, &said, 0)).is_some();
+            if !there {
+                // What it was for is gone. The words are not.
+                let all = live.all(text);
+                let draft = self.drafts.entry(self.open).or_insert_with(|| TextEdit::new(""));
+                live::Live::default().put(draft, &all, 0);
+            }
         }
         self.save();
         // In a thread that was left, the user looks at it first.
         if let Some(delivery) = then.filter(|_| here) {
             self.send_as(delivery);
         }
-    }
-
-    fn speak_into(&mut self, thread: Option<ThreadId>, text: &str) {
-        let draft = self.drafts.entry(thread).or_insert_with(|| TextEdit::new(""));
-        let (_, caret) = draft.range();
-        draft.set_caret(caret);
-        let spoken = spaced(&draft.text[..caret], text, &draft.text[caret..]);
-        draft.insert(&spoken);
     }
 
     pub fn look_at_voice(&self) {

@@ -115,6 +115,8 @@ class Daemon:
         write("bin.dat", bytes(range(255, -1, -1)) * 4)
         write("large.txt", "0123456789abcde\n" * 400_000)
         write("some.txt", "text\n", os.path.join(self.root, "plain"))
+        # Leads out of the project.
+        subprocess.run(["cmd", "/c", "mklink", "/J", os.path.join(self.work, "target", "out"), os.path.join(self.root, "plain")], check=True, capture_output=True)
 
     def ask(self, call, **more):
         """What it answers, without its number."""
@@ -205,7 +207,7 @@ def look(d):
         d.tell("take_file", project=P, path=file)
         d.tell("file", thread=T, path=file)
         d.tell("file_part", thread=T, path=file, **{"from": 3})
-    for file in ("large.txt", "", ".", "src", ".git/HEAD", "C:\\Windows\\win.ini", "/etc", "a.txt:x", "src/../a.txt", "target/built.bin"):
+    for file in ("large.txt", "", ".", "src", ".git/HEAD", "C:\\Windows\\win.ini", "/etc", "a.txt:x", "src/../a.txt", "target/built.bin", "target/out", "target/out/some.txt", "target/out/none.txt", "../plain/some.txt", "../none.txt", "src/a:x"):
         d.tell("file", thread=T, path=file)
         d.tell("file_part", thread=T, path=file, **{"from": 0})
     for words, how in [("One", {}), ("One", {"case": True}), ("on", {"whole": True}), ("t[a-z]+e", {"pattern": True}), ("(", {"pattern": True}), ("(", {}), ("", {}),
@@ -227,6 +229,8 @@ def save(d):
     d.tell("create_file", thread=T, path="made/by/hand.txt")
     d.tell("create_file", thread=T, path="src/hand.txt")
     d.tell("create_file", thread=T, path="../out.txt")
+    d.tell("create_file", thread=T, path="target/out/new.txt")
+    d.tell("create_file", thread=T, path="")
     d.tell("move_file", thread=T, **{"from": "src/hand.txt", "to": "src/moved.txt"})
     d.tell("move_file", thread=T, **{"from": "src/hand.txt", "to": "src/moved.txt"})
     d.tell("move_file", thread=T, **{"from": "src/moved.txt", "to": "a.txt"})

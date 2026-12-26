@@ -2,12 +2,12 @@
 //! runs and tells everything there is to know.
 
 use crucible_proto::machine::*;
-use crucible_proto::{SecretReference, Terms, TurnState, WorkOn};
+use crucible_proto::{Failure, Reason, SecretReference, Terms, TurnState, WorkOn};
 use rune::TextEdit;
 
 use super::{NOW, Scene};
 use crate::app::App;
-use crate::hosts::{Asked, At, Draft, Field, Inside, ScreenAt, Tested, VmDraft, VmField};
+use crate::hosts::{Asked, At, Draft, Field, Inside, Making, ScreenAt, Tested, VmDraft, VmField};
 use crate::others::Reach;
 use crate::secrets::Source;
 use crate::settings::Page;
@@ -25,6 +25,24 @@ pub const SCENES: &[Scene] = &[
     ("hosts-ends", |app| {
         show(app, vec![asleep(), awake()]);
         app.hosts.asking = Some((None, "atlas".into(), MachineAct::ShutDown));
+    }),
+    ("hosts-copies", |app| show(app, vec![with_copies()])),
+    ("hosts-copy-new", |app| {
+        let atlas = with_copies();
+        app.hosts.making = Making::new(None, &atlas.machine, "bob");
+        show(app, vec![atlas]);
+    }),
+    ("hosts-copy-left", |app| {
+        show(app, vec![with_copies()]);
+        let message =
+            "there is work in it that was not pushed:\nC:\\Users\\bob\\crucible\nC:\\Users\\bob\\notes";
+        let failure = Failure { message: message.into(), ..Reason::WorkLeft.into() };
+        app.hosts_said(None, Asked::Act("atlas/rob".into()), Err(failure));
+    }),
+    ("hosts-templates", |app| {
+        let atlas = with_copies();
+        app.hosts.editing = Some(Draft::of(None, &atlas.machine));
+        show(app, vec![atlas]);
     }),
     ("hosts-aside", |app| {
         show(app, vec![asleep(), awake()]);
@@ -124,6 +142,39 @@ fn filled() -> Draft {
 
 fn vm(id: &str, name: &str) -> MachineVm {
     MachineVm { id: id.into(), name: name.into(), domain: id.into(), ..MachineVm::default() }
+}
+
+/// A template with three copies: one that runs, one that an agent makes right now, and one that is off.
+fn with_copies() -> MachineNow {
+    let mut now = awake();
+    let guest = Guest { windows: true, user: Some("bob".into()), ..Guest::default() };
+    now.machine.templates = vec![Template {
+        id: "bob".into(),
+        name: "Bob".into(),
+        domain: "bob".into(),
+        guest: guest.clone(),
+        names: ["rob", "robin", "bobby", "robert"].map(str::to_owned).to_vec(),
+        memory: 8192,
+        cpus: 4,
+    }];
+    (now.machine.agents.see, now.machine.agents.copies) = (true, true);
+    let copy = |id: &str, name: &str, by_agent, ready| MachineVm {
+        guest: Some(guest.clone()),
+        copy: Some(CopyOf { template: "bob".into(), made: NOW, memory: 8192, cpus: 4, by_agent, ready }),
+        ..vm(id, name)
+    };
+    now.machine.vms = vec![
+        copy("rob", "Rob", false, true),
+        copy("robin", "Robin", true, false),
+        copy("bobby", "Bobby", true, true),
+    ];
+    now.vms_doing.insert("robin".into(), Doing::Creating);
+    if let Some(seen) = &mut now.seen {
+        for (vm, id) in seen.vms.iter_mut().zip(["rob", "bobby"]) {
+            (vm.id, vm.domain, vm.let_in) = (Some(id.into()), id.into(), Some(true));
+        }
+    }
+    now
 }
 
 fn asleep() -> MachineNow {

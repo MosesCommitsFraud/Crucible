@@ -1,7 +1,7 @@
 //! What is in the open file.
 
-use crucible_kit::{Look, button, diagram, no_preview, placeholder, split_path};
-use crucible_proto::Failure;
+use crucible_kit::{Button, Kind, Look, Size, button, diagram, no_preview, placeholder, split_path};
+use crucible_proto::{Failure, Reason};
 use crucible_theme::{Theme, font, icons, size};
 use rune::{
     Align, Color, Cursor, El, Key, KeyEvent, ScrollSpec, TextHighlight, TextStyle, Tx, col, icon, row, text,
@@ -11,11 +11,18 @@ use rune_kit::syntax::lang_for_path;
 use rune_kit::{GutterLineFill, Kit};
 
 use crate::habits::Reads;
-use crate::view::Access;
-use crate::{Browser, CODE, Marking, Other, Text, crumbs, find, image, notebook, prose, table};
+use crate::view::{Access, Programs};
+use crate::{Browser, CODE, Marking, Other, Text, find, image, is_outside, notebook, prose, table};
 
 /// `room` is how wide it is.
-pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, access: Access<S>) -> El {
+pub(crate) fn page<S: 'static>(
+    state: &S,
+    path: &str,
+    room: f32,
+    look: &Look,
+    access: Access<S>,
+    programs: Option<&Programs<'_>>,
+) -> El {
     let browser = (access.read)(state);
     let texts = look.texts;
     let page = browser.texts.get(path);
@@ -51,9 +58,10 @@ pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, ac
                     }
                 })
         }
-        (None, Some(Other::Failed(failure))) => failed(state, path, failure, look, access),
+        (None, Some(Other::Failed(failure))) => failed(state, path, failure, look, access, programs),
         (None, None) => placeholder(look, texts.file_loading),
     };
+    let failed = page.is_none() && matches!(browser.other, Some(Other::Failed(_)));
     col()
         .key("file")
         .w_full()
@@ -62,11 +70,49 @@ pub(crate) fn page<S: 'static>(state: &S, path: &str, room: f32, look: &Look, ac
         .min_h(0.0)
         .children(find::bar(browser, look, access))
         .children(page.filter(|it| it.newer.is_some()).map(|_| newer(look, access)))
+        .children((is_outside(path) && !failed).then(|| outside(path, look, access, programs)))
         .child(shown)
 }
 
+/// Opens a file in the program that was taken last, or shows it in its folder.
+fn ways<S: 'static>(path: &str, look: &Look, access: Access<S>, programs: &Programs<'_>) -> [El; 2] {
+    let (usual, opened, shown) = (programs.usual, path.to_owned(), path.to_owned());
+    let small = |said: &'static str| Button::new(said).kind(Kind::Outline).size(Size::Xs);
+    let open = small(look.texts.open_in_editor).build(look, move |state: &mut S, tx: &mut Tx| {
+        (access.open_with)(state, &opened, usual, tx);
+    });
+    let show = small(look.texts.show_in_folder)
+        .build(look, move |state: &mut S, tx: &mut Tx| (access.reveal)(state, &shown, tx));
+    [open.key("in-editor"), show.key("in-folder")]
+}
+
+/// Says of a file that it is none of the project, which is why it cannot be changed here.
+fn outside<S: 'static>(path: &str, look: &Look, access: Access<S>, programs: Option<&Programs<'_>>) -> El {
+    let theme = &look.theme;
+    let ways = programs.map(|it| ways(path, look, access, it));
+    row()
+        .key("outside")
+        .w_full()
+        .px(16.0)
+        .py(6.0)
+        .gap(8.0)
+        .center_y()
+        .child(icon(&icons::LOCK, size::ICON).color(theme.muted).a11y_hidden())
+        .child(
+            text(look.texts.outside_read_only).font(font::SMALL).color(theme.muted).wrap().grow(1.0).shrink(),
+        )
+        .children(ways.into_iter().flatten())
+}
+
 /// Says why a file cannot be read, and where it was looked for.
-fn failed<S: 'static>(state: &S, path: &str, failure: &Failure, look: &Look, access: Access<S>) -> El {
+fn failed<S: 'static>(
+    state: &S,
+    path: &str,
+    failure: &Failure,
+    look: &Look,
+    access: Access<S>,
+    programs: Option<&Programs<'_>>,
+) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let style = TextStyle::new(12.0, 400.0).lh(20.0);
     let line = |key: &'static str, said: String, ink: Color| {
@@ -97,7 +143,13 @@ fn failed<S: 'static>(state: &S, path: &str, failure: &Failure, look: &Look, acc
         .w_full()
         .child(line("said", texts.path_tried.to_owned(), t.muted_foreground))
         .child(tried);
-    let folder = (!crumbs::is_foreign(path)).then(|| (access.root)(state)).flatten().map(|folder| {
+    // Another program may still do something with whatever is there.
+    let there = failure.reason != Some(Reason::NoFile)
+        && (is_outside(path) || matches!(failure.reason, Some(Reason::OutsideProject | Reason::IsFolder)));
+    let ways = programs.filter(|_| there).map(|it| {
+        row().key("ways").w_full().justify_center().gap(8.0).children(ways(path, look, access, it))
+    });
+    let folder = (!there && !is_outside(path)).then(|| (access.root)(state)).flatten().map(|folder| {
         line("folder", texts.folder_tried.replacen("{}", &native(folder), 1), t.muted_foreground)
             .wrap_anywhere()
             .selectable(true)
@@ -115,6 +167,7 @@ fn failed<S: 'static>(state: &S, path: &str, failure: &Failure, look: &Look, acc
         .child(line("why", (access.said)(failure, texts), t.destructive))
         .child(tried)
         .children(folder)
+        .children(ways)
 }
 
 /// Says of a file that is no text which programs could show it.
@@ -205,7 +258,7 @@ fn code<S: 'static>(path: &str, page: &Text, browser: &Browser, look: &Look, acc
         .padding(digit, 8.0)
         .gutter_line_fill(GutterLineFill::line(here).number_color(theme.page.picked.number))
         .reveal_caret_on_focus(true)
-        .read_only(!access.writable)
+        .read_only(!access.writable || !browser.may_write())
         .text_highlights(marks)
         .on_change(move |state: &mut S, tx: &mut Tx| {
             write(state).look();

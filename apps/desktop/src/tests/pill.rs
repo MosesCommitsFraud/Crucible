@@ -386,3 +386,56 @@ fn a_closed_pill_of_several_lines_covers_nothing() {
     assert!(pill <= crate::pill::HIGH + 2.5, "{pill}");
     assert!((high(&window, "/pill-room") - pill - 8.0).abs() < 1.0);
 }
+
+#[test]
+fn the_room_of_a_question_goes_with_it() {
+    for name in ["harbor-question", "harbor-approval"] {
+        let mut window = Window::sized((1100.0, 700.0), |app| *app = scene(name));
+        window.settle();
+        let high =
+            |window: &Window, end: &str| window.rect(end, |it| !it.exiting && it.path.ends_with(end))[3];
+        assert!(high(&window, "/pill-room") > 100.0);
+        // It is answered and the conversation goes on, so that the window is drawn twice before its next frame.
+        window.rt.update(|app, _| {
+            let thread = app.open.unwrap();
+            app.state.requests.clear();
+            app.state.threads.get_mut(&thread).unwrap().background.clear();
+            let (mut turns, mut items) = (app.chat.turns().to_vec(), app.chat.items().to_vec());
+            turns.iter_mut().for_each(|it| it.state = TurnState::Finished);
+            for _ in 0..6 {
+                let more = app.chat.items().to_vec();
+                items.extend(
+                    more.into_iter()
+                        .map(|it| crucible_proto::Item { id: crucible_proto::ItemId::new(), ..it }),
+                );
+            }
+            app.chat.show(thread, crucible_proto::Conversation { seq: 1, turns, items });
+        });
+        window.settle();
+        let room = high(&window, "/pill-room");
+        assert!(room <= crate::pill::HIGH + 8.0, "{name} keeps {room}");
+    }
+}
+
+#[test]
+fn all_lines_of_an_open_pill_begin_at_one_edge() {
+    for (wide, scale) in [(1440.0, 1.0), (720.0, 1.0), (900.0, 1.5)] {
+        let mut window = Window::sized((wide, 700.0), |app| *app = scene("harbor-pill-commands"));
+        window.rt.set_system_text_scale(scale);
+        window.settle();
+        let rect = |end: &str| window.rect(end, |it| !it.exiting && it.path.ends_with(end));
+        let pill = rect("/pill-line/pill");
+        let foot = rect("/background/what/sign");
+        let acts = rect("/background/acts");
+        for line in ["b1", "b3"] {
+            let name = rect(&format!("/task-{line}/name"));
+            let took = rect(&format!("/task-{line}/took"));
+            let said = rect("/background/what/said");
+            assert!((name[0] - said[0]).abs() < 1.0, "{name:?} {said:?} at {wide}");
+            assert!(name[0] + name[2] <= took[0], "they lie on each other");
+            assert!(took[0] + took[2] <= pill[0] + pill[2] - 10.0, "it sticks out");
+        }
+        assert!((foot[0] - pill[0] - 14.0).abs() < 1.5, "{foot:?} {pill:?}");
+        assert!(acts[0] + acts[2] <= pill[0] + pill[2]);
+    }
+}

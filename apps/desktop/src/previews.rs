@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
+use crucible_files::is_outside;
 use crucible_kit::{Link, Look, Place, no_preview as unseen, split_path};
 use rune::{El, PointerPress, Tx, Waker};
 
@@ -279,7 +280,7 @@ fn offering(it: El, path: &str) -> El {
 /// A file as it looks or sounds, if it is of a kind that can be shown. While one is brought here from another
 /// computer, this says how far it is.
 pub fn preview(app: &App, look: &Look, path: &str, version: &str, room: f32) -> Option<El> {
-    if page::is_page(path) {
+    if page::is_page(path) && !is_outside(path) {
         return Some(page::view(app, look, path, version, room));
     }
     let kind = Kind::of(path);

@@ -5,8 +5,8 @@ namespace crucibled.state
 priv const DAY: u64 = 86_400_000
 /// A limit that started over longer ago than this is no reason to go on any more.
 priv const OVERDUE: u64 = 86_400_000
-/// What an agent hears whose turn was stopped or cut off by a limit.
-pub const GO_ON: str = "Continue where you left off."
+/// What an agent hears that a limit stopped, or its subagents.
+pub const GO_ON: str = "Continue where you left off. The usage limit that stopped you is over. If it stopped subagents too, send each of them a message so that it goes on from where it stopped, instead of starting a new one."
 /// How many tokens are worth it to sum them up.
 priv const LEAST: u64 = 200_000
 /// It takes a while until the agent begins, and the state is only looked at now and then.

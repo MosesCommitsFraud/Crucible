@@ -94,6 +94,7 @@ mod moving;
 mod next;
 mod notices;
 mod others;
+mod outside;
 mod overview;
 mod palette;
 mod pasted;

@@ -7,7 +7,7 @@ use rune::{El, row, text};
 use rune_kit::MenuItem;
 
 use super::overview::{More, overview};
-use super::{Draft, editor};
+use super::{Draft, copies, editor};
 use crate::app::App;
 use crate::confirm::Confirm;
 use crate::handing::Home;
@@ -76,6 +76,7 @@ fn allowed(may: AgentAccess, texts: &Texts) -> String {
         (may.run, texts.host_runs),
         (may.power, texts.host_powers),
         (may.control, texts.host_controls),
+        (may.copies, texts.host_copies),
     ];
     let all: Vec<&str> = all.iter().filter(|it| it.0).map(|it| it.1).collect();
     if all.is_empty() {
@@ -88,10 +89,13 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     if let Some(draft) = &app.hosts.editing {
         editor::dialog(app, draft, look, layer);
     }
+    if let Some(making) = &app.hosts.making {
+        copies::dialog(app, making, look, layer);
+    }
     if let Some((home, id, act)) = &app.hosts.asking {
         // It may have been removed while the question was there.
         if let Some(now) = app.host(home, id) {
-            ask(now, act, look, layer);
+            ask(now, act, &app.hosts.left, look, layer);
         }
     }
     if let Some((home, id)) = &app.hosts.removing
@@ -120,7 +124,7 @@ fn running(now: &MachineNow) -> Vec<&str> {
     seen.map(|it| name(&now.machine, &it.id).map_or(&*it.domain, |at| &now.machine.vms[at].name)).collect()
 }
 
-fn ask(now: &MachineNow, act: &MachineAct, look: &Look, layer: &mut Vec<El>) {
+fn ask(now: &MachineNow, act: &MachineAct, left: &[String], look: &Look, layer: &mut Vec<El>) {
     let texts = look.texts;
     let running = running(now);
     let with_vms = || match running.as_slice() {
@@ -137,15 +141,31 @@ fn ask(now: &MachineNow, act: &MachineAct, look: &Look, layer: &mut Vec<El>) {
                 texts.host_force_off,
             )
         }
+        MachineAct::Delete { vm, unsaved } => {
+            let name = now.machine.vms.iter().find(|it| it.id == *vm).map_or(vm, |it| &it.name);
+            let why = match (unsaved, left.is_empty()) {
+                (false, _) => texts.copy_delete_why,
+                (true, true) => texts.copy_delete_unseen,
+                (true, false) => texts.copy_delete_left,
+            };
+            (texts.copy_delete_ask.replacen("{}", name, 1), why.to_owned(), texts.copy_delete)
+        }
         MachineAct::Restart => (texts.host_restart_ask.replacen("{}", own, 1), with_vms(), texts.vm_reboot),
         _ => (texts.host_shut_down_ask.replacen("{}", own, 1), with_vms(), texts.vm_shut_down),
+    };
+    let ink = look.theme.t.muted_foreground;
+    let folder = |(at, it): (usize, &String)| {
+        text(it.clone()).key(format!("left-{at}")).font(font::SMALL).color(ink).wrap().wrap_anywhere()
     };
     Confirm {
         key: "ask-host",
         title: &title,
         why: &why,
-        lines: Vec::new(),
-        cancel: (texts.cancel, |app| app.hosts.asking = None),
+        lines: left.iter().enumerate().map(folder).collect(),
+        cancel: (texts.cancel, |app| {
+            app.hosts.asking = None;
+            app.hosts.left.clear();
+        }),
         act: Some((act, App::act_as_asked)),
         harmless: false,
     }

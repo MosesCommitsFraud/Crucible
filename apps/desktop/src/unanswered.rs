@@ -195,6 +195,7 @@ fn deed(call: &Call, texts: &Texts) -> Option<&'static str> {
         | Call::FileAt { .. }
         | Call::PullDiff { .. }
         | Call::History { .. }
+        | Call::Graph { .. }
         | Call::Blame { .. }
         | Call::Steps { .. }
         | Call::CommitDiff { .. }

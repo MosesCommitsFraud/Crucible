@@ -3100,9 +3100,45 @@ pub struct Logged {
     /// The branches and tags that point at it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refs: Vec<String>,
+    /// Which of these are tags. A daemon that is older does not say so.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
     /// The commits it follows on, the first one first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parents: Vec<String>,
+}
+
+/// A branch, and how it stands to the usual one. What lies too far back to be counted is left out.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Branched {
+    /// As it is known here, such as `main`, or `origin/main` for one of a server.
+    pub name: String,
+    /// Its last commit, and when that was made.
+    pub tip: String,
+    #[serde(default)]
+    pub at: Time,
+    /// It is one of a server, and none here is at the same commit.
+    #[serde(default)]
+    pub server: bool,
+    /// It is checked out in the project's folder.
+    #[serde(default)]
+    pub here: bool,
+    /// It is the one that the others are compared to. It comes first.
+    #[serde(default)]
+    pub usual: bool,
+    /// The newest commit that the usual one has too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    /// How many commits it has that the usual one lacks, and the other way round.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ahead: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behind: Option<usize>,
+    /// The lines that its changes since `base` add and remove, if they were asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed: Option<usize>,
 }
 
 /// Lines in a row of a file that one commit last changed.

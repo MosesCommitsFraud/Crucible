@@ -1591,6 +1591,7 @@ impl App {
             News::Pulls(project, asked, found) => {
                 self.saw_pulls(found.as_ref().map_or(&[], |it| &it.pulls));
                 self.namable_pulls(project, &asked, &found);
+                self.graph_pulls_known(project, &found);
                 self.pulls_known(project, asked, found);
             }
             News::PullDetail(project, number, result) => {
@@ -1613,6 +1614,7 @@ impl App {
             }
             News::PullActed(project, number, act, done) => self.pull_acted(project, number, &act, done),
             News::PullTaken(project, number, taken) => self.pull_taken(project, number, taken),
+            News::Graph(project, lines, found) => self.graph_known(project, lines, found),
             News::History(project, file, found) => self.history_known(project, file.as_deref(), found),
             News::Steps(project, found) => self.steps_known(project, found),
             News::Blame(project, file, found) => self.blame_known(project, &file, found),

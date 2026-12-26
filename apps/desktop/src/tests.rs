@@ -31,6 +31,7 @@ mod floating;
 mod forges;
 mod frame;
 mod generators;
+mod graph;
 mod guides;
 mod handing;
 mod held;
@@ -1286,6 +1287,7 @@ fn the_graph_of_the_history_follows_each_line() {
         author: String::new(),
         at: 0,
         refs: Vec::new(),
+        tags: Vec::new(),
         parents: parents.iter().map(|it| (*it).to_owned()).collect(),
     };
     let lanes =

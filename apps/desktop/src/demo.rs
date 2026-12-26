@@ -48,6 +48,7 @@ use crate::worktree::{Tree, Unsaved};
 mod branches;
 mod busy;
 mod everything;
+mod graph;
 mod harbor;
 mod hosts;
 mod issues;
@@ -174,10 +175,11 @@ pub fn theme() -> Option<Named> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const PARTS: [&[Scene]; 15] = [
+    const PARTS: [&[Scene]; 16] = [
         OWN,
         busy::SCENES,
         everything::SCENES,
+        graph::SCENES,
         harbor::SCENES,
         hosts::SCENES,
         joined::SCENES,
@@ -2634,6 +2636,7 @@ fn history(app: &mut App) {
             author: (*author).into(),
             at: NOW - minutes * MINUTE,
             refs: refs.iter().map(|it| (*it).to_owned()).collect(),
+            tags: refs.iter().filter(|it| it.starts_with('v')).map(|it| (*it).to_owned()).collect(),
             parents: parents.iter().map(|it| HISTORY[*it].0.to_owned()).collect(),
         })
         .collect();
@@ -2909,6 +2912,7 @@ fn compared(app: &mut App) {
         at: NOW - ago * MINUTE,
         author: "Ada".into(),
         refs: Vec::new(),
+        tags: Vec::new(),
         parents: Vec::new(),
     };
     let turns = app.chat.ended_turns();

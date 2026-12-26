@@ -16,8 +16,8 @@ use crucible_core::{Context, CutShort, Effect, Goals, Input, State};
 use crucible_git::Keeping;
 use crucible_proto::message::Status;
 use crucible_proto::{
-    Account, AccountSetup, AcpSource, Answer, Attachment, Background, Blob, COMPACT, Changes, Chores,
-    Cleared, Command, CommandId, Commit, Content, Cookies, Discussing, Elsewhere, Event, Failure,
+    Account, AccountSetup, AcpSource, Answer, Attachment, Background, Blob, Branched, COMPACT, Changes,
+    Chores, Cleared, Command, CommandId, Commit, Content, Cookies, Discussing, Elsewhere, Event, Failure,
     FailureKind, Files, FolderState, HandoverId, HtmlPage, IssueAct, IssueQuery, IssueTemplate, Item, ItemId,
     ItemKind, Keep, Kept, LargeFile, LineRemark, LinkKey, LinkedItem, Listening, Logged, McpSetup, McpState,
     Measured, Merging, NameKind, Named, NoticeAct, Outgoing, Prices, Project, ProjectAction, ProjectId,
@@ -121,6 +121,18 @@ what the user asked and what you answered before the message above:",
 const NAMED: usize = 10;
 
 /// What an agent hears of work in the background that ended without the user or itself wanting that.
+fn logged(it: crucible_git::Logged) -> Logged {
+    Logged {
+        id: it.id,
+        title: it.title,
+        author: it.author,
+        at: it.at * 1000,
+        refs: it.refs,
+        tags: it.tags,
+        parents: it.parents,
+    }
+}
+
 fn dropped(work: &[Background]) -> String {
     let mut lines = vec![
         "(Note from the app: your session ended by itself in between, not by the user. This work in the background \
@@ -1508,18 +1520,34 @@ impl Engine {
         const MOST: usize = 200;
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         let found = crucible_git::history(&root, MOST, file).await.map_err(refused)?;
-        let commits = found
-            .into_iter()
-            .map(|it| Logged {
-                id: it.id,
-                title: it.title,
-                author: it.author,
-                at: it.at * 1000,
-                refs: it.refs,
-                parents: it.parents,
-            })
-            .collect();
+        let commits = found.into_iter().map(logged).collect();
         Ok(Reply::History { commits })
+    }
+
+    pub async fn graph(&self, project: ProjectId, most: Option<u16>, lines: bool) -> Answered {
+        const USUAL: u16 = 300;
+        const MOST: u16 = 1000;
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let most = usize::from(most.unwrap_or(USUAL).clamp(1, MOST));
+        let found = crucible_git::graph(&root, most, lines).await.map_err(refused)?;
+        let branch = |it: crucible_git::Branched| Branched {
+            name: it.name,
+            tip: it.tip,
+            at: it.at * 1000,
+            server: it.server,
+            here: it.here,
+            usual: it.usual,
+            base: it.base,
+            ahead: it.ahead,
+            behind: it.behind,
+            added: it.lines.map(|it| it.0),
+            removed: it.lines.map(|it| it.1),
+        };
+        Ok(Reply::Graph {
+            commits: found.commits.into_iter().map(logged).collect(),
+            more: found.more,
+            branches: found.branches.into_iter().map(branch).collect(),
+        })
     }
 
     pub async fn steps(&self, project: ProjectId) -> Answered {

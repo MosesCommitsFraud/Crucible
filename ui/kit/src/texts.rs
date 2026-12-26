@@ -1201,6 +1201,9 @@ texts! {
     server_sign_in_detail: "Das Programm des Agenten meldet dich bei dem Server an. Crucible sieht dabei nichts davon.", "The agent's program signs you in at the server. Crucible sees none of it.";
     server_use: "Server benutzen", "Use server";
     server_switched_off: "In Crucible aus, gilt ab der nächsten Sitzung", "Off in Crucible, from the next session on";
+    this_branch: "Dieser Branch", "This branch";
+    all_branches: "Alle Branches", "All branches";
+    ahead_and_behind: "{} Commits voraus, {} zurück", "{} commits ahead, {} behind";
     no_history: "Noch keine Commits.", "No commits yet.";
     search_history: "Commits suchen", "Search commits";
     file_history: "Verlauf der Datei", "History of the file";
@@ -4739,6 +4742,7 @@ texts! {
     only_attached: ("(1 Anhang)", "({n} Anhänge)"), ("(1 attachment)", "({n} attachments)");
     models_count: ("1 Modell", "{n} Modelle"), ("1 model", "{n} models");
     starred_count: ("1 Favorit", "{n} Favoriten"), ("1 favorite", "{n} favorites");
+    branches_left_out: ("1 Branch ist hier nicht zu sehen, weil er älter oder abgeschlossen ist.", "{n} Branches sind hier nicht zu sehen, weil sie älter oder abgeschlossen sind."), ("1 branch is not shown here because it is older or finished.", "{n} branches are not shown here because they are older or finished.");
     hidden_count: ("1 ausgeblendet", "{n} ausgeblendet"), ("1 hidden", "{n} hidden");
     import_and_start: ("1 Projekt importieren und starten", "{n} Projekte importieren und starten"), ("Import 1 project and start", "Import {n} projects and start");
     import_some_projects: ("1 Projekt mit seinen Threads importieren", "{n} Projekte mit ihren Threads importieren"), ("Import 1 project and its threads", "Import {n} projects and their threads");

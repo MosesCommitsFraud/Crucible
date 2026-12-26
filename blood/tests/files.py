@@ -180,6 +180,7 @@ def look(d):
         d.tell("tracking", project=project)
         d.tell("names", project=project)
         d.tell("history", project=project)
+        d.tell("graph", project=project, lines=True)
         d.tell("steps", project=project)
         d.tell("project_files", project=project)
         d.tell("ignored_files", project=project)
@@ -308,6 +309,8 @@ def change(d):
     d.tell("go_back", project=P, to="nothing")
     d.tell("steps", project=P)
     d.tell("history", project=P)
+    d.tell("graph", project=P)
+    d.tell("graph", project=P, most=2, lines=True)
     d.tell("names", project=P)
     d.tell("init_repository", project=P)
     d.tell("init_repository", project=EMPTY)
@@ -365,6 +368,8 @@ def parts(d):
     d.tell("commit_part", thread=OUTER, message="Inside", paths=["lib/in ner/new.txt"])
     d.tell("commit", thread=OUTER, message="All of it")
     d.tell("history", project=P)
+    d.tell("graph", project=P)
+    d.tell("graph", project=P, most=2, lines=True)
     d.told.append(("what git says", d.even([d.git("status", "--porcelain=v2", "--branch", folder=it) for it in (outer, inner)])))
 
 

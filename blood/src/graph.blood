@@ -1,0 +1,295 @@
+/// All branches of a repository with their commits, and how each stands to the usual one.
+///
+/// Git is asked a fixed number of times, however many branches there are: for the branches, for the commits of all of
+/// them, and once for the lines of all. What lies between a branch and the usual one is counted here.
+namespace crucibled.graph
+
+/// Those with the latest commits are looked at, besides the usual one and the one that is checked out.
+priv const BRANCHES: u64 = 100
+/// So many commits of all branches together are read to count with.
+priv const READ: u64 = 2000
+/// How many commits are told of, unless somebody asks for more or fewer, and how many at most.
+priv const USUAL: u64 = 300
+priv const MOST: u64 = 1000
+
+pub struct Graph {
+    /// The newest first, but none before those that follow on it.
+    pub commits: Vec<crucibled.past.Logged>,
+    /// There are older ones.
+    pub more: bool,
+    /// The usual one first, then those with the latest commits.
+    pub branches: Vec<Branched>,
+}
+
+/// A branch, and how it stands to the usual one. What lies too far back to be counted is left out.
+@derive(std.Json, std.Eq, std.Show)
+pub struct Branched {
+    /// As it is known here, such as `main`, or `origin/main` for one of a server.
+    pub name: str,
+    pub tip: str,
+    /// When its last commit was made.
+    pub at: u64,
+    /// It is one of a server, and none here is at the same commit.
+    pub server: bool = false,
+    /// It is checked out in the folder.
+    pub here: bool = false,
+    /// It is the one that the others are compared to.
+    pub usual: bool = false,
+    /// The newest commit that the usual one has too.
+    @std.Json(omit_empty: true) pub base: Option<str> = Option.None,
+    /// How many commits it has that the usual one lacks, and the other way round.
+    @std.Json(omit_empty: true) pub ahead: Option<u64> = Option.None,
+    @std.Json(omit_empty: true) pub behind: Option<u64> = Option.None,
+    /// The lines that its changes since `base` add and remove, if they were asked for.
+    @std.Json(omit_empty: true) pub added: Option<u64> = Option.None,
+    @std.Json(omit_empty: true) pub removed: Option<u64> = Option.None,
+}
+
+/// At most `most` commits of all branches, and the branches, with their `lines` if that is asked for, which takes
+/// longer than all the rest. A repository without commits has none.
+pub fn look(folder: str, most: Option<u64>, lines: bool) -> Graph needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let most = std.num.min(std.num.max(most ?? USUAL, 1), MOST)
+    let ran = crucibled.git.all(folder, [
+        ["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(symref)%09%(objectname)%09%(committerdate:unix)%09%(HEAD)", "refs/heads", "refs/remotes"],
+        ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+    ])?
+    let branches = chosen(ran[0].whole_text()?)
+    let tips = branches.map { it => it.tip.clone() }
+    if ran[1].went() { tips.push(ran[1].text()?) }
+    if tips.len() == 0 { return Graph { commits: [], more: false, branches: [] } }
+    tips.push("--")
+    // Far more are counted than shown, and Git is quicker if it need not say much about them.
+    let shown = crucibled.past.log("--max-count=${most + 1}")
+    shown.append_cloned(tips)
+    let counted: Vec<str> = ["rev-list", "--parents", "--max-count=$READ"]
+    counted.append_cloned(tips)
+    let ran = crucibled.git.all(folder, [shown, counted])?
+    let commits = crucibled.past.logged(ran[0].whole_text()?)
+    let more = commits.len() > most
+    commits.truncate(most)
+    count_all(Walk.read(ran[1].text()?), mut branches)
+    // One of a server that adds nothing is over, or was never begun.
+    let branches = branches.filter { it => !it.server || it.usual || it.ahead != Option.Some(0u64) }
+    if lines { count_lines(folder, mut branches)? }
+    Graph { commits: sorted(commits), more, branches }
+}
+
+/// The branches to look at, out of what Git said of each, the latest first.
+fn chosen(said: str) -> Vec<Branched> {
+    let all: Vec<Branched> = []
+    let names = ""
+    for line in crucibled.git.lines(said) {
+        let it = std.text.split(line, "\t")
+        if it.len() != 5 { continue }
+        names.push("${it[0]}\t${it[1]}\n")
+        if it[1] != "" { continue }
+        let own = crucibled.repository.below(it[0], "refs/heads/")
+        let .Some(name) = if own is .Some(_) { own.clone() } else { crucibled.repository.below(it[0], "refs/remotes/") } else { continue }
+        all.push(Branched { name, tip: it[2].clone(), at: crucibled.git.number(it[3]) * 1000, server: own is .None, here: it[4] == "*" })
+    }
+    let usual = usual(all, crucibled.repository.Known.read(std.text.trim(names)))
+    let own: std.Set<str> = std.Set.new()
+    for it in all { if !it.server { own.insert(it.tip.clone()) } }
+    let seen: std.Set<str> = std.Set.new()
+    let found: Vec<Branched> = []
+    if usual is .Some(at) {
+        let first = all[at].clone()
+        first.usual = true
+        found.push(first)
+    }
+    for i in 0..all.len() {
+        let it = all[i]
+        // Those of a server count only once, and not if one here is at the same commit.
+        let again = it.server && (own.contains(it.tip) || !seen.insert(it.tip.clone()))
+        if usual == Option.Some(i) { continue }
+        if it.here || !again && found.len() < BRANCHES { found.push(it.clone()) }
+    }
+    found
+}
+
+/// Which of them the others are compared to.
+priv fn usual(all: Vec<Branched>, known: crucibled.repository.Known) -> Option<u64> {
+    if known.usual_of("origin") is .Some(name) && place(all, "origin/$name", true) is .Some(at) { return .Some(at) }
+    for name in ["main", "master"] { if place(all, name, false) is .Some(at) { return .Some(at) } }
+    if (all.find_index { it => it.here }) is .Some(at) { return .Some(at) }
+    if all.len() > 0 { .Some(0) } else { .None }
+}
+
+priv fn place(all: Vec<Branched>, name: str, server: bool) -> Option<u64> { all.find_index { it => it.server == server && it.name == name } }
+
+/// The same with each before those it follows on. Git goes by the time alone, so that it need not read all, and the
+/// clocks of two computers differ.
+priv fn sorted(commits: Vec<crucibled.past.Logged>) -> Vec<crucibled.past.Logged> {
+    let walk = Walk.of(commits.map { it => it.id.clone() }, commits.map { it => it.parents.clone() })
+    walk.order().map { at => commits[at].clone() }
+}
+
+/// Commits and what they follow on.
+priv struct Walk {
+    ids: Vec<str>,
+    at: std.Map<str, u64>,
+    /// Where the parents of each stand, as far as they were read.
+    parents: Vec<Vec<u64>>,
+    /// Whether all of them were.
+    whole: Vec<bool>,
+}
+
+priv fn Walk.of(ids: Vec<str>, all: Vec<Vec<str>>) -> Walk {
+    let at: std.Map<str, u64> = std.Map.new()
+    for i in 0..ids.len() { at.insert(ids[i].clone(), i) }
+    let walk = Walk { ids: ids.clone(), at, parents: [], whole: [] }
+    for each in all {
+        let places: Vec<u64> = []
+        for id in each { if walk.at.get_cloned(id) is .Some(at) { places.push(at) } }
+        walk.whole.push(places.len() == each.len())
+        walk.parents.push(places)
+    }
+    walk
+}
+
+/// Lines with a commit and its parents each.
+priv fn Walk.read(said: str) -> Walk {
+    let (ids, parents): (Vec<str>, Vec<Vec<str>>) = ([], [])
+    for line in crucibled.git.lines(said) {
+        let all = std.text.split(line, " ")
+        ids.push(all[0].clone())
+        parents.push(all[1..all.len()].to_vec())
+    }
+    Walk.of(ids, parents)
+}
+
+/// Each before its parents, and otherwise as they were.
+priv fn Walk.order(w: Walk) -> Vec<u64> {
+    let children: Vec<u64> = std.Vec.filled(w.ids.len(), 0u64)
+    for all in w.parents { for it in all { children[it] += 1 } }
+    let free: std.BTreeSet<u64> = std.BTreeSet.new()
+    for i in 0..children.len() { if children[i] == 0 { let _ = free.insert(i) } }
+    let order: Vec<u64> = []
+    while free.pop_first() is .Some(next) {
+        order.push(next)
+        for it in w.parents[next] {
+            children[it] -= 1
+            if children[it] == 0 { let _ = free.insert(it) }
+        }
+    }
+    order
+}
+
+/// All that a branch has. Each comes before its parents, so that one pass is enough.
+priv fn Walk.reach(w: Walk, order: Vec<u64>, tip: str) -> Option<Vec<bool>> {
+    let .Some(start) = w.at.get_cloned(tip) else { return .None }
+    let has: Vec<bool> = std.Vec.filled(w.ids.len(), false)
+    has[start] = true
+    for it in order { if has[it] { for parent in w.parents[it] { has[parent] = true } } }
+    .Some(has)
+}
+
+/// How many only the first has, unless some of them may not have been read.
+priv fn Walk.only(w: Walk, one: Vec<bool>, other: Vec<bool>) -> Option<u64> {
+    let count = 0u64
+    for i in 0..one.len() {
+        if !one[i] || other[i] { continue }
+        if !w.whole[i] { return .None }
+        count += 1
+    }
+    .Some(count)
+}
+
+priv fn count_all(walk: Walk, mut branches: Vec<Branched>) {
+    let order = walk.order()
+    let .Some(first) = branches.find_index { it => it.usual } else { return }
+    let .Some(usual) = walk.reach(order, branches[first].tip) else { return }
+    for i in 0..branches.len() {
+        let .Some(own) = walk.reach(order, branches[i].tip) else { continue }
+        branches[i].ahead = walk.only(own, usual)
+        branches[i].behind = walk.only(usual, own)
+        if branches[i].ahead is .None { continue }
+        for it in order {
+            if own[it] && usual[it] {
+                branches[i].base = .Some(walk.ids[it].clone())
+                break
+            }
+        }
+    }
+}
+
+priv fn count_lines(folder: str, mut branches: Vec<Branched>) needs { crucibled.git.Git } fails { crucibled.Refusal } {
+    let asked = std.bytes.Bytes.new()
+    for i in 0..branches.len() {
+        let .Some(base) = branches[i].base else { continue }
+        if base == branches[i].tip {
+            branches[i].added = .Some(0)
+            branches[i].removed = .Some(0)
+        } else {
+            // The second is taken for the parent of the first.
+            asked.push_str("${branches[i].tip} $base\n")
+        }
+    }
+    if asked.len() == 0 { return }
+    // Files that only the server has are not worth the wait.
+    let ran = crucibled.git.one(crucibled.git.Ask {
+        folder: folder.clone(), arguments: ["diff-tree", "--stdin", "-r", "--always", "--shortstat", "--find-renames", "--no-ext-diff", "--no-textconv"],
+        environment: ["GIT_NO_LAZY_FETCH=1"], input: asked,
+    })?
+    // Without them the rest still says something.
+    if !ran.went() { return }
+    let lines = shortstats(ran.whole_text()?)
+    for i in 0..branches.len() {
+        if branches[i].base is .None || branches[i].added is .Some(_) { continue }
+        if lines.get_cloned(branches[i].tip) is .Some((added, removed)) {
+            branches[i].added = .Some(added)
+            branches[i].removed = .Some(removed)
+        }
+    }
+}
+
+/// The lines added and removed by each commit.
+priv fn shortstats(said: str) -> std.Map<str, (u64, u64)> {
+    let found: std.Map<str, (u64, u64)> = std.Map.new()
+    let last = ""
+    for line in crucibled.git.lines(said) {
+        if std.text.trim(line) == "" { continue }
+        if !std.text.starts_with(line, " ") {
+            last = std.text.split(line, " ")[0].clone()
+            found.insert(last.clone(), (0u64, 0u64))
+            continue
+        }
+        found.insert(last.clone(), (count(line, "insertion"), count(line, "deletion")))
+    }
+    found
+}
+
+/// The number before a word in a line such as ` 1 file changed, 3 insertions(+), 1 deletion(-)`.
+priv fn count(line: str, what: str) -> u64 {
+    for part in std.text.split(line, ",") {
+        if std.text.contains(part, what) { return crucibled.git.number(std.text.split_whitespace(part)[0]) }
+    }
+    0
+}
+
+priv fn branch(name: str, usual: bool) -> Branched { Branched { name: name.clone(), tip: name.clone(), at: 0, usual } }
+
+test "what was not read is not counted" {
+    // The parent of `old` was not read, so nobody knows where it left.
+    let all = [branch("m", true), branch("x", false), branch("old", false), branch("gone", false)].to_vec()
+    count_all(Walk.read("m n\nx n\nn o\nold p"), mut all)
+    assert all[1].ahead == Option.Some(1u64) && all[1].behind == Option.Some(1u64) && all[1].base == Option.Some("n")
+    assert all[2].ahead is .None && all[2].behind is .None && all[2].base is .None && all[3].ahead is .None
+}
+
+test "a wrong clock puts no commit after what it follows on" {
+    let walk = Walk.read("a\nc b\nx a\nb a")
+    assert std.text.join(walk.order().map { it => walk.ids[it].clone() }, " ") == "c x b a"
+}
+
+test "the usual branch comes first, and one of a server only if it is another commit" {
+    let said = "refs/heads/one\t\t1\t30\t*\nrefs/remotes/origin/one\t\t1\t30\t \nrefs/remotes/origin/two\t\t2\t20\t \nrefs/remotes/up/two\t\t2\t20\t \nrefs/remotes/origin/HEAD\trefs/remotes/origin/main\t3\t10\t \nrefs/remotes/origin/main\t\t3\t10\t "
+    let found = chosen(said)
+    assert std.text.join(found.map { it => it.name.clone() }, " ") == "origin/main one origin/two"
+    assert found[0].usual && found[0].server && found[1].here && found[1].at == 30_000 && !found[2].usual
+}
+
+test "lines are read as Git counts them" {
+    let found = shortstats("c0\n\n 2 files changed, 3 insertions(+), 1 deletion(-)\nc1\nc2\n 1 file changed, 5 deletions(-)\n")
+    assert found.get_cloned("c0") == Option.Some((3u64, 1u64)) && found.get_cloned("c1") == Option.Some((0u64, 0u64)) && found.get_cloned("c2") == Option.Some((0u64, 5u64))
+}

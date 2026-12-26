@@ -88,6 +88,13 @@ pub fn answer(common: crucibled.common.Common, call: str, payload: [u8], id: u64
         file_at(folder, asked.field("commit")?.as_str()?, asked.field("path")?.as_str()?, id, mut out)?
     } else if call == "history" {
         one(mut out, id, "history", "commits", crucibled.past.history(folder, asked.opt_str("file")?)?)
+    } else if call == "graph" {
+        let graph = crucibled.graph.look(folder, asked.opt_u64("most")?, asked.opt_bool("lines")? ?? false)?
+        let l = crucibled.messages.Letter.reply(mut out, id, "graph")
+        l.w.field("commits", graph.commits)
+        l.w.field_bool("more", graph.more)
+        l.w.field("branches", graph.branches)
+        l.respond(mut out)
     } else if call == "steps" {
         one(mut out, id, "steps", "steps", crucibled.past.steps(folder)?)
     } else if call == "blame" {

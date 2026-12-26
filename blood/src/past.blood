@@ -10,6 +10,8 @@ pub struct Logged {
     pub at: u64,
     /// The branches and tags that point at it, as Git names them.
     @std.Json(omit_empty: true, default: true) pub refs: Vec<str>,
+    /// Which of these are tags.
+    @std.Json(omit_empty: true, default: true) pub tags: Vec<str>,
     /// The commits it follows on, the first one first. A merge has more than one.
     @std.Json(omit_empty: true, default: true) pub parents: Vec<str>,
 }
@@ -27,18 +29,22 @@ priv fn entries(log: str, count: u64) -> Vec<Vec<str>> {
     found
 }
 
-priv fn logged(log: str) -> Vec<Logged> {
+/// The log that [[logged]] reads.
+pub fn log(most: str) -> Vec<str> { ["log", "--no-show-signature", FORMAT.clone(), most.clone()] }
+
+pub fn logged(log: str) -> Vec<Logged> {
     let found: Vec<Logged> = []
     for it in entries(log, 6) {
-        let refs: Vec<str> = []
+        let (refs, tags): (Vec<str>, Vec<str>) = ([], [])
         for name in std.text.split(it[4], ", ") {
             let name = std.text.trim(name)
             let name = crucibled.repository.below(name, "HEAD -> ") ?? name
+            if crucibled.repository.below(name, "tag: ") is .Some(tag) { tags.push(tag) }
             let name = crucibled.repository.below(name, "tag: ") ?? name
             if name != "" && name != "HEAD" { refs.push(name.clone()) }
         }
         found.push(Logged {
-            id: it[0].clone(), title: it[1].clone(), author: it[2].clone(), at: crucibled.git.number(it[3]) * 1000, refs,
+            id: it[0].clone(), title: it[1].clone(), author: it[2].clone(), at: crucibled.git.number(it[3]) * 1000, refs, tags,
             parents: std.text.split_whitespace(it[5]),
         })
     }
@@ -56,7 +62,7 @@ priv const COMMITS: u64 = 200
 /// repository without commits has none.
 pub fn history(folder: str, file: Option<str>) -> Vec<Logged> needs { crucibled.git.Git } fails { crucibled.Refusal } {
     if !has_commit(folder)? { return [] }
-    let arguments: Vec<str> = ["log", "--no-show-signature", FORMAT, "--max-count=$COMMITS"]
+    let arguments = log("--max-count=$COMMITS")
     if file is .Some(_) { arguments.push("--follow") }
     arguments.append_move(["HEAD", "--"])
     if file is .Some(it) { arguments.push(it.clone()) }

@@ -62,6 +62,7 @@ mod forwards;
 mod gallery;
 mod generators;
 mod goal;
+mod graph;
 mod guides;
 mod handing;
 mod header;

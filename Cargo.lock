@@ -624,6 +624,7 @@ dependencies = [
  "syn 3.0.10",
  "uuid",
  "windows",
+ "windows-core",
  "windows-sys 0.61.2",
 ]
 

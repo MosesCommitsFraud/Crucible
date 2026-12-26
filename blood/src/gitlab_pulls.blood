@@ -28,8 +28,9 @@ pub fn pull(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> cruc
 }
 
 priv fn of_branch(common: crucibled.common.Common, g: GitLab, branch: str) -> Option<crucibled.forge.Pull> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
-    let asked = "query($$path: ID!, $$branch: String!) { project(fullPath: $$path) { mergeRequests(sourceBranches: [$$branch], sort: UPDATED_DESC, first: 20) { nodes { $FIELDS } } } }"
-    let all = crucibled.read.all(g.query(common, asked, [("branch", word(branch))])?, "mergeRequests.nodes") { it => read(it) }
+    let asked = "query($$path: ID!, $$branch: String!) { project(fullPath: $$path) { mergeRequests(sourceBranches: [$$branch], sort: UPDATED_DESC, first: 20) { nodes { $FIELDS sourceProjectId targetProjectId } } } }"
+    // One from elsewhere may have a branch of the same name.
+    let all = crucibled.read.all(g.query(common, asked, [("branch", word(branch))])?, "mergeRequests.nodes") { it => if crucibled.read.number(it, "sourceProjectId") == crucibled.read.number(it, "targetProjectId") { read(it) } else { .None } }
     all.sort_by_key { it => if it.is_open() { 0u64 } else { 1u64 } }
     if all.len() == 0 { return .None }
     let pull = all[0].clone()

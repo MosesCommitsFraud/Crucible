@@ -76,7 +76,7 @@ STATES = {7: "opened", 8: "closed", 9: "merged", 10: "opened"}
 def node(at):
     state = STATES.get(at, "merged")
     return {
-        "iid": str(at), "title": "Lay out “%d”" % at, "state": state, "draft": at == 10, "sourceBranch": "topic", "webUrl": "%s/team/app/-/merge_requests/%d" % (HOST, at), "targetBranch": "main",
+        "iid": str(at), "sourceProjectId": 2 if at == 10 else 1, "targetProjectId": 1, "title": "Lay out “%d”" % at, "state": state, "draft": at == 10, "sourceBranch": "topic", "webUrl": "%s/team/app/-/merge_requests/%d" % (HOST, at), "targetBranch": "main",
         "diffHeadSha": "c0ffee", "conflicts": at == 8, "author": {"username": "anna" if at == 7 else "ben"}, "updatedAt": "2026-12-20T09:%02d:%02dZ" % (at // 60 % 60, at % 60), "createdAt": "2026-12-01T09:00:00Z",
         "mergedAt": "2026-12-21T09:00:00Z" if state == "merged" else None, "approved": at != 8, "approvedBy": {"nodes": [] if at == 10 else [{"username": "ben"}]},
         "reviewers": {"nodes": [{"username": "anna", "mergeRequestInteraction": {"reviewState": {9: "REVIEWED", 10: "REQUESTED_CHANGES"}.get(at, "UNREVIEWED")}}]},
@@ -140,7 +140,7 @@ def graph():
         return {"data": {"mergeRequestSetReviewers": {"errors": []}}}
     found = {}
     if "sourceBranches" in query:
-        found = {"nodes": [node(9), node(7)] if more["branch"] == "topic" else []}
+        found = {"nodes": [node(9), node(10), node(7)] if more["branch"] == "topic" else []}
     elif "headPipeline { passed" in query:
         return {"data": {"project": {"mergeRequest": {"headPipeline": {"passed": {"count": 3}, "failed": {"count": 1}, "all": {"count": 6}}}}}}
     elif "defaultMergeCommitMessage" in query:

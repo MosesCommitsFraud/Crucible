@@ -142,6 +142,7 @@ def pulls(d):
         ask("act_on_pull", project=P, number=7, act=act)
     d.says(["pr list --base", 0, "[{\"number\":1}]", ""])
     ask("act_on_pull", "others go into it", project=P, number=7, act="DeleteBranch")
+    ask("act_on_pull", "the branch of a fork", project=P, number=8, act="DeleteBranch")
     ask("merge_on_page", "a branch that stays", project=P, number=7, head="c0ffee", act={"Merge": {"how": "Squash", "delete": True}})
     d.says()
     for act in ({"Merge": {"how": "Squash", "delete": True}}, {"Merge": {"how": "Rebase", "delete": False}}, {"Auto": "Merge"}, "StopAuto", "Update", "UpdateByRebase"):

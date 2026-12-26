@@ -194,8 +194,14 @@ def tasks(d, one, two):
     second = d.child()
     d.begins(second, "hang", "running")
     d.use(one, "task_status")
+    # What was not sent to the server is there too.
+    git, server = [GIT, "-C", d.work], os.path.join(os.path.dirname(d.data), "server.git")
+    for run in ([GIT, "init", "-qb", "main", "--bare", server], [*git, "remote", "add", "origin", server], [*git, "push", "-qu", "origin", "main"], [*git, "commit", "-qm", "Not sent", "--allow-empty"]):
+        subprocess.run(run, env=d.space["ENVIRONMENT"], check=True, capture_output=True)
     d.use(one, "task_start", title="In a tree", task="Say it", worktree=True, model="best")
     third = d.child()
+    d.note("its last commit", subprocess.run([GIT, "-C", d.threads[third]["workdir"], "log", "-1", "--format=%s"], env=d.space["ENVIRONMENT"], check=True, capture_output=True, text=True).stdout)
+    d.asked("move_thread_to", thread=first, project=None)
     d.asked("tasks")
     for most in (1, 5):
         d.asked("tasks_at_once", most=most)

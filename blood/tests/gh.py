@@ -59,7 +59,7 @@ PULL = {
     "number": 7, "title": "Lay out “it”", "url": "https://github.com/o/r/pull/7", "state": "OPEN", "isDraft": False, "mergedAt": None, "closedAt": None, "baseRefName": "main",
     "headRefOid": "c0ffee", "mergeable": "CONFLICTING", "headRefName": "topic", "author": by("ana"), "updatedAt": "2026-12-20T09:03:12Z", "additions": 5, "deletions": 2,
     "reviewDecision": "CHANGES_REQUESTED", "createdAt": "2026-12-01T09:00:00Z", "labels": LABELS, "reviewRequests": [by("ana"), {"__typename": "Team", "name": "core"}],
-    "assignees": [by("bob")], "milestone": {"title": "v1"}, "id": "PR_7", "body": "Why ü" + "x" * 70000, "headRepositoryOwner": {"login": "Ana"}, "isCrossRepository": False,
+    "assignees": [by("bob")], "milestone": {"title": "v1"}, "id": "PR_7", "body": "Why ü" + "x" * 70000, "headRepositoryOwner": {"login": "Ana"}, "isCrossRepository": False, "headRepository": {"name": "r"},
     "statusCheckRollup": [
         {"name": "Rules", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/o/r/actions/runs/5/job/61"},
         {"context": "deploy", "state": "PENDING", "targetUrl": "file:///x"}, {"name": "Tests", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": ""},
@@ -69,7 +69,7 @@ PULL = {
     "reviews": [{"id": "PRR_1", "author": by("bob"), "body": "", "state": "APPROVED", "submittedAt": "2026-12-20T09:30:00Z"},
                 {"id": "PRR_2", "author": by("bob"), "body": "", "state": "COMMENTED", "submittedAt": "2026-12-20T09:31:00Z"},
                 {"id": "PRR_3", "author": by("helper[bot]"), "body": "Old", "state": "DISMISSED", "submittedAt": "2026-12-20T09:32:00Z"}]}
-PULLS = {7: PULL, 8: {**PULL, "number": 8, "url": "https://github.com/o/r/pull/8", "state": "CLOSED", "closedAt": "2026-12-20T11:00:00Z", "isCrossRepository": True, "reviewRequests": []},
+PULLS = {7: PULL, 8: {**PULL, "number": 8, "url": "https://github.com/o/r/pull/8", "state": "CLOSED", "closedAt": "2026-12-20T11:00:00Z", "isCrossRepository": True, "headRepositoryOwner": {"login": "eve"}, "reviewRequests": []},
          9: {**PULL, "number": 9, "url": "https://github.com/o/r/pull/9", "state": "MERGED", "mergedAt": "2026-12-20T12:00:00Z", "author": by("bob"), "reviewRequests": [by("eve")]},
          10: {**PULL, "number": 10, "url": "https://github.com/o/r/pull/10", "isDraft": True, "author": None, "labels": [], "mergeable": "UNKNOWN", "reviewDecision": ""}}
 ISSUE = {"number": 3, "title": "Crash", "state": "OPEN", "stateReason": "", "author": by("ana"), "labels": LABELS + [{"name": ""}], "assignees": [by("bob")], "createdAt": "2026-12-01T09:00:00Z",
@@ -148,7 +148,7 @@ def api():
         "branches/main": {"protected": True, "protection": {"enabled": True}}, "rules/branches/main": [{"type": "pull_request"}], "branches/topic": {"protected": False}, "rules/branches/topic": [],
         "actions/runs?head_sha=c0ffee&event=pull_request&status=action_required&per_page=100": {"workflow_runs": [
             {"id": 50, "head_sha": "c0ffee", "head_branch": "topic", "head_repository": {"owner": {"login": "ANA"}}}, {"id": 51, "head_sha": "c0ffee", "head_branch": "topic", "head_repository": {"owner": {"login": "eve"}}}]},
-        "commits/beef": "diff --git a/b b/b\n+b\n",
+        "pulls?state=open&base=topic": [], "commits/beef": "diff --git a/b b/b\n+b\n",
     }
     if "/artifacts?" in path:
         one = {"name": "Report", "commit_oid": "c0ffee", "updated_by_actor": {"login": "mia"}}

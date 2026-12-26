@@ -81,18 +81,33 @@ pub fn issue(branch: &str) -> Option<u64> {
 }
 
 /// Whether nobody chose this name: a client made it up from the first message. One that says which issue it is for
-/// stays as it is, because the pull request closes that one.
-pub fn made_up(branch: &str, thread: ThreadId) -> bool {
+/// stays as it is, because the pull request closes that one. `Issue 2 of the list` makes the same name, but means none.
+pub fn made_up(branch: &str, thread: ThreadId, said: &str) -> bool {
     let id = thread.to_string();
-    branch.strip_prefix(OWN).is_some_and(|it| it.ends_with(&id[id.len() - 6..])) && issue(branch).is_none()
+    branch.strip_prefix(OWN).is_some_and(|it| it.ends_with(&id[id.len() - 6..]))
+        && issue(branch).is_none_or(|it| !is_about(said, it))
+}
+
+/// Whether a message begins the way the clients begin the one for an issue.
+fn is_about(said: &str, issue: u64) -> bool {
+    let rest = said.trim_start().strip_prefix(&format!("Issue #{issue}"));
+    rest.is_some_and(|it| !it.starts_with(|it: char| it.is_ascii_digit()))
+}
+
+/// A name that nobody can take for one of an issue.
+fn without_issue(name: String) -> String {
+    match name.strip_prefix(OWN).and_then(|it| it.strip_prefix("issue-")) {
+        Some(rest) if issue(&name).is_some() => format!("{OWN}{rest}"),
+        _ => name,
+    }
 }
 
 /// The made up name with the prefix that the user chose, which stays if no model can say it better.
 pub fn plain(branch: &str, writing: &Writing) -> String {
-    match branch.strip_prefix(OWN) {
+    without_issue(match branch.strip_prefix(OWN) {
         Some(rest) if writing.naming == Naming::Prefix => prefixed(&writing.prefix, rest),
         _ => branch.to_owned(),
-    }
+    })
 }
 
 /// The name a model wrote, the way the user wants names to be.
@@ -100,10 +115,10 @@ pub fn written(answer: &str, writing: &Writing) -> Option<String> {
     let name = match writing.naming {
         // Git says whether it is one.
         Naming::Own => answer.trim().to_owned(),
-        Naming::Kind => fragment(answer),
+        Naming::Kind => without_issue(fragment(answer)),
         Naming::Prefix => match fragment(answer) {
             name if name.is_empty() => name,
-            name => prefixed(&writing.prefix, &name),
+            name => without_issue(prefixed(&writing.prefix, &name)),
         },
     };
     (!name.is_empty()).then_some(name)
@@ -153,16 +168,32 @@ mod tests {
         let id = thread.to_string();
         let end = &id[id.len() - 6..];
         let own = format!("crucible/fix-it-{end}");
-        assert!(made_up(&own, thread) && !made_up(&own, ThreadId::new()));
+        assert!(made_up(&own, thread, "") && !made_up(&own, ThreadId::new(), ""));
         for other in [format!("crucible/issue-7-crash-{end}"), format!("task/fix-{end}"), "main".into()] {
-            assert!(!made_up(&other, thread), "{other}");
+            assert!(!made_up(&other, thread, "Issue #7: Crash"), "{other}");
         }
-        assert!(made_up(&format!("crucible/issue-tracker-{end}"), thread));
+        assert!(made_up(&format!("crucible/issue-tracker-{end}"), thread, "Issue tracker"));
         assert_eq!(
             (issue("crucible/issue-7-crash"), issue("feature/issue-7-x"), issue("crucible/issue-7")),
             (Some(7), None, None)
         );
         assert_eq!(plain(&own, &ways(Naming::Prefix, "me")), format!("me/fix-it-{end}"));
         assert_eq!(plain(&own, &ways(Naming::Kind, "me")), own);
+    }
+
+    #[test]
+    fn words_of_a_message_are_no_issue() {
+        let thread = ThreadId::new();
+        let id = thread.to_string();
+        let own = format!("crucible/issue-2-of-the-list-{}", &id[id.len() - 6..]);
+        for said in ["Issue 2 of the list: the menu flickers", "Issue #21: Crash", "Issue #2nd"] {
+            assert_eq!(made_up(&own, thread, said), said != "Issue #2nd", "{said}");
+        }
+        // The prefix is the same unless the user chose another.
+        for naming in [Naming::Prefix, Naming::Kind] {
+            assert_eq!(issue(&plain(&own, &ways(naming, "crucible"))), None);
+        }
+        assert_eq!(written("Issue 2 menu", &ways(Naming::Prefix, "crucible")).unwrap(), "crucible/2-menu");
+        assert_eq!(written("Issue 2 menu", &ways(Naming::Prefix, "me")).unwrap(), "me/issue-2-menu");
     }
 }

@@ -128,7 +128,10 @@ def branches(d):
     d.begins_with("Failed", 2, fail="Quota")
     for name in ("crucible/issue-7-crash-END", "task/fix-END", "crucible/other"):
         d.new(name)
-        d.begins_with("Named", 1, title="Stays", branch="Never")
+        d.begins_with("Issue #7: Named", 1, title="Stays", branch="Never")
+    # Only words of the message, so the pull request must not close an issue.
+    d.new("crucible/issue-2-of-the-list-END")
+    d.begins_with("Issue 2 of the list", 2, fail="Quota")
     # Somebody else has it already.
     d.git("branch", "crucible/there-%s" % number(2, d.last_thread + 1)[-6:])
     d.new("crucible/there-END")

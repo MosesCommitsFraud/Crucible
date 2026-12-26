@@ -32,7 +32,7 @@ pub fn merge_on_page(common: crucibled.common.Common, repo: crucibled.forge.Repo
     act(common, repo, arguments, "")?
     if !deletes || pull.branch == "" { return "" }
     // It is merged. A branch that stays is no reason to say otherwise.
-    delete_branch(common, repo, pull.branch) catch { crucibled.Refusal { message, .. } => return "the branch of #$number stays: $message" }
+    delete_branch(common, repo, number, pull.branch) catch { crucibled.Refusal { message, .. } => return "the branch of #$number stays: $message" }
     ""
 }
 

@@ -297,7 +297,8 @@ fn Acp.finish(mut c: Acp, move how: crucibled.state.Ended, mut ids: crucibled.mo
     c.calls = []
     c.children = []
     c.plan = ""
-    c.asks = []
+    // What goes on in the background may still wait for an answer.
+    if c.beyond.len() == 0 || !(how is .Finished) { c.asks = [] }
     let cost = c.cost - c.before
     c.before = c.cost
     let used = std.mem.replace(mut c.used, crucibled.model.Usage.new())

@@ -262,6 +262,17 @@ priv fn State.close_requests(s: State, mut d: Decision, thread: str) {
     }
 }
 
+/// Whether the session of this generation waits for the answer.
+priv fn State.is_asked_by(s: State, request: str, generation: u64) -> bool { s.requests.get_view(request) is .Some(kept) && kept.it.generation == generation }
+
+/// The session of an idle thread is gone. Nobody can answer it any more, but the next one can be told the answers.
+priv fn State.lose_background(s: State, mut d: Decision, thread: crucibled.model.Thread) {
+    for it in s.requests_of(thread.id) {
+        let told = thread.side is .None && s.requests.get_view(it) is .Some(kept) && kept.it.kind is .Question { .. }
+        if s.is_asked_by(it, thread.generation) && !told { d.events.push(crucibled.model.Event.RequestClosed { thread: thread.id.clone(), request: it.clone() }) }
+    }
+}
+
 /// Text that is all there from the start.
 priv fn said(mut ids: crucibled.model.Ids, thread: str, turn: str, move kind: crucibled.model.ItemKind) -> crucibled.model.Item {
     crucibled.model.Item { id: ids.next(), thread: thread.clone(), turn: turn.clone(), started: .None, ended: .None, kind }
@@ -357,9 +368,9 @@ fn State.send(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, text: s
     let d = Decision.new()
     let .Some(works) = s.active_turn(id) else {
         let thread = cut(mut d, thread)
-        // A question may have outlived the session that asked it.
-        s.close_requests(mut d, id)
         let fresh = delivery == .Fresh
+        // A question may have outlived the session that asked it. What works in the background still waits.
+        for it in s.requests_of(id) { if fresh || !s.is_asked_by(it, thread.generation) { d.events.push(crucibled.model.Event.RequestClosed { thread: id.clone(), request: it.clone() }) } }
         let turn = ids.next()
         start_turn(mut d, now, mut ids, thread, turn, text, attachments, fresh)
         return d
@@ -456,7 +467,7 @@ fn State.answer(s: State, now: u64, mut ids: crucibled.model.Ids, thread: str, r
     if request.thread != thread { fail crucibled.Refusal.because(.Closed) }
     let d = Decision.new()
     let closed = crucibled.model.Event.RequestClosed { thread: thread.clone(), request: request.id.clone() }
-    if !s.works(thread) {
+    if !s.works(thread) && s.thread(thread)?.generation != request.generation {
         match answer {
             .Deny { .. } => {
                 d.events.push(closed)
@@ -538,12 +549,15 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, goals: Goals
             if works is .Some(_) && text != "" { d.events.push(crucibled.model.Event.Append { thread: id.clone(), item: it, text }) }
         },
         .RequestOpened { id: request, native, kind } => {
-            if works is .Some(of) && of.state != .Stopping {
+            // One without a turn is of what still works in the background, and belongs to the last one.
+            let last: Option<crucibled.model.Turn> = if s.turns.get_view(id) is .Some(kept) { .Some(kept.it.clone()) } else { .None }
+            if last is .Some(of) && of.state != .Stopping && of.state != .Stopped {
                 let request = crucibled.model.Request { id: request, thread: id.clone(), turn: of.id.clone(), generation: thread.generation, native, kind }
                 d.events.push(crucibled.model.Event.RequestOpened(request))
-                if of.state != .Waiting { turn(mut d, crucibled.model.Turn { state: .Waiting, ..of }) }
+                if of.state.is_active() && of.state != .Waiting { turn(mut d, crucibled.model.Turn { state: .Waiting, ..of }) }
             } else {
-                d.effects.push(Effect.Answer { thread: id.clone(), native, answer: .Deny { reason: "The user stopped this turn." } })
+                let why = if last is .Some(_) { "The user stopped this turn." } else { "Nobody could be asked." }
+                d.effects.push(Effect.Answer { thread: id.clone(), native, answer: .Deny { reason: why } })
             }
         },
         .RequestClosed { id: request } => {
@@ -601,6 +615,9 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, goals: Goals
             s.end_turn(mut d, now, mut ids, goals, thread, state, error, usage)
         },
         .Background { tasks } => {
+            if tasks.len() == 0 && works is .None {
+                for it in s.requests_of(id) { if s.is_asked_by(it, thread.generation) { d.events.push(crucibled.model.Event.RequestClosed { thread: id.clone(), request: it.clone() }) } }
+            }
             for task in mut tasks {
                 task.since = now
                 for before in thread.background { if before.id == task.id { task.since = before.since } }
@@ -629,6 +646,7 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, goals: Goals
 /// The session of the thread is gone.
 priv fn State.gone(s: State, mut d: Decision, now: u64, mut ids: crucibled.model.Ids, goals: Goals, move thread: crucibled.model.Thread, move error: Option<str>) {
     let works = s.active_turn(thread.id)
+    let before = thread.clone()
     let next = cut_off(thread)
     match works {
         .Some(of) => {
@@ -638,7 +656,10 @@ priv fn State.gone(s: State, mut d: Decision, now: u64, mut ids: crucibled.model
                 s.end_turn(mut d, now, mut ids, goals, next, .Interrupted, error, .None)
             }
         },
-        .None => record(mut d, next),
+        .None => {
+            s.lose_background(mut d, before)
+            record(mut d, next)
+        },
     }
 }
 
@@ -665,7 +686,8 @@ priv fn State.end_turn(
     move usage: Option<crucibled.model.Usage>,
 ) {
     let .Some(of) = s.active_turn(thread.id) else { return }
-    s.close_requests(mut d, thread.id)
+    // One that ended well waits for no answer: what is still asked is of what goes on in the background.
+    if state != .Finished || thread.background.len() == 0 { s.close_requests(mut d, thread.id) }
     let unread: Vec<crucibled.model.Queued> = []
     let unsaid: Vec<str> = []
     s.open_items.for_each { _, it =>
@@ -752,7 +774,10 @@ pub fn State.recover(s: State, now: u64, mut ids: crucibled.model.Ids) -> Decisi
     for id in s.threads.keys_cloned() {
         let .Some(kept) = s.threads.get_view(id) else { continue }
         if !s.works(id) {
-            if kept.it.background.len() > 0 { record(mut d, cut_off(kept.it.clone())) }
+            if kept.it.background.len() > 0 || s.requests_of(id).any({ it => s.is_asked_by(it, kept.it.generation) }) {
+                s.lose_background(mut d, kept.it)
+                record(mut d, cut_off(kept.it.clone()))
+            }
             continue
         }
         let ended = Decision.new()

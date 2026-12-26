@@ -484,7 +484,9 @@ fn generated_sequences_keep_the_rules() {
             assert_eq!(*state, replayed, "seed {seed}: events carry the whole change");
             let turn = state.turns.get(&thread).map(|turn| turn.state);
             let active = turn.is_some_and(TurnState::is_active);
-            assert_eq!(turn == Some(TurnState::Waiting), !state.requests.is_empty(), "seed {seed}: {turn:?}");
+            let asks = !state.requests.is_empty();
+            assert!(asks || turn != Some(TurnState::Waiting), "seed {seed}: waits for nothing");
+            assert!(!asks || turn != Some(TurnState::Stopping), "seed {seed}: asks while it stops");
             assert!(active || state.open_items.is_empty(), "seed {seed}: open items without a turn");
             assert!(
                 !active || world.record().state == ThreadState::Active,
@@ -1289,6 +1291,72 @@ fn a_question_outlives_the_daemon_and_its_answer_becomes_a_message() {
     assert!(decision.effects.is_empty() && world.state.requests.is_empty());
     let (mut world, _) = asked();
     world.send("something else");
+    assert!(world.state.requests.is_empty());
+}
+
+#[test]
+fn work_in_the_background_can_ask_without_a_turn() {
+    let agent = Background {
+        id: "a".into(),
+        call: None,
+        file: None,
+        title: "Look around".into(),
+        class: ToolClass::Task,
+        since: 0,
+    };
+    let begun = || {
+        let mut world = World::new();
+        world.send("work");
+        world.report(ProviderEvent::Background(vec![agent.clone()]));
+        world
+    };
+    let allow = |world: &mut World, request| {
+        let answer = Answer::Allow;
+        world.run(Command::Answer { thread: world.thread, request, answer }).effects
+    };
+    let native = "n1".to_owned();
+
+    // Once the turn is over.
+    let mut world = begun();
+    world.report(finished());
+    let request = world.ask();
+    assert_eq!((world.turn(), world.state.requests.len()), (TurnState::Finished, 1));
+    // A message goes its way meanwhile, and its turn does not take the question along when it ends.
+    world.send("more");
+    world.report(finished());
+    let thread = world.thread;
+    assert_eq!(
+        allow(&mut world, request),
+        [Effect::Answer { thread, native: native.clone(), answer: Answer::Allow }]
+    );
+    assert!(world.state.requests.is_empty() && world.turn() == TurnState::Finished);
+
+    // Asked shortly before.
+    let mut world = begun();
+    let request = world.ask();
+    world.report(finished());
+    assert_eq!(allow(&mut world, request).len(), 1);
+
+    // It ends with the work, with the session, and with the daemon.
+    for end in 0..3 {
+        let mut world = begun();
+        world.report(finished());
+        let request = world.ask();
+        match end {
+            0 => drop(world.report(ProviderEvent::Background(Vec::new()))),
+            1 => drop(world.report(ProviderEvent::Exited { error: None })),
+            _ => drop(world.input(Input::Recover).unwrap()),
+        }
+        assert!(world.state.requests.is_empty());
+        let answer = Command::Answer { thread: world.thread, request, answer: Answer::Allow };
+        world.refused(answer);
+    }
+
+    // Whoever stopped the thread is not asked.
+    let mut world = begun();
+    world.run(Command::Stop { thread: world.thread });
+    world.report(ProviderEvent::TurnEnded { how: Ended::Stopped, usage: None });
+    world.ask();
     assert!(world.state.requests.is_empty());
 }
 

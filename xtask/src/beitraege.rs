@@ -7,8 +7,12 @@ use anyhow::Result;
 
 use crate::{output, report, root};
 
-const AGENTS: [&str; 8] =
-    ["claude", "anthropic", "codex", "openai", "opencode", "copilot", "cursoragent", "gemini"];
+/// The same rules as those of the daemon. The file alone, as the rest of its package takes long to build.
+#[path = "../../crates/git/src/credits.rs"]
+#[allow(dead_code, reason = "nothing is taken out of messages here")]
+mod credits;
+use credits::{credits_agent, names_agent};
+
 /// Placeholder names that may follow a home folder in examples and tests.
 const PLACEHOLDERS: [&str; 8] = ["me", "you", "user", "name", "runner", "a", "ada", "bob"];
 
@@ -37,18 +41,6 @@ pub fn run(range: Option<&str>) -> Result<()> {
         }
     }
     report("contributions", &problems)
-}
-
-fn names_agent(person: &str) -> bool {
-    let person = person.to_lowercase();
-    AGENTS.iter().any(|agent| person.contains(agent))
-}
-
-fn credits_agent(message: &str) -> bool {
-    message.lines().map(|line| line.trim().to_lowercase()).any(|line| {
-        line.strip_prefix("co-authored-by:").is_some_and(names_agent)
-            || (line.contains("generated with") && names_agent(&line))
-    })
 }
 
 fn personal_path(line: &str) -> bool {

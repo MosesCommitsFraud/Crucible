@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use crucible_agent::question::{Purpose, Question};
-use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec};
+use crucible_agent::{Ended, Provider, ProviderEvent, Session, SessionSpec, Setup};
 use crucible_opencode::OpenCode;
 use crucible_proto::{Account, Answer, ItemKind, Mode, Model};
 use tokio::sync::mpsc::{Receiver, channel};
@@ -128,6 +128,17 @@ async fn several_turns_share_one_server() {
     assert_eq!(run.turn().await.1, Ended::Stopped);
     run.session.kill();
     assert_eq!(run.exit().await, None);
+}
+
+#[tokio::test]
+async fn the_variables_of_an_account_are_not_for_commands() {
+    let opencode = second();
+    let variables = vec![("FAKE_KEY".to_owned(), "secret".to_owned())];
+    opencode.set_up(Setup { variables, ..Setup::default() });
+    let mut run = open(&opencode, &spec());
+    run.session.send("FAKE_KEY".into()).unwrap();
+    assert_eq!(run.turn().await, ("secret null \"t\" null".into(), Ended::Finished));
+    run.session.kill();
 }
 
 #[tokio::test]

@@ -128,6 +128,15 @@ priv fn same_folder(one: str, other: str) -> bool {
     one[1..one.len()] == other[1..other.len()] && (one[0..1] == other[0..1] || one.len() > 1 && one.byte(1) == ':' && one.byte(0) | 32 == other.byte(0) | 32)
 }
 
+/// Gives the commands of a session the environment of this daemon. Otherwise they get that of the server: with its login one could allow itself anything, and the
+/// variables of the account, often keys, are for OpenCode alone.
+fn OpenCode.surround(mut c: OpenCode, session: str, mut out: std.bytes.Bytes) -> u64 {
+    let variables = c.spec.around.variables.clone()
+    variables.push(("CRUCIBLE_THREAD", c.spec.thread.clone()))
+    c.surrounded.push(session.clone())
+    c.ask(.Extra, "PUT", "/api/session/$session/environment", "{\"variables\":${crucibled.speech.object(variables)}}", mut out)
+}
+
 /// The session exists. One that did before may have been made for other settings.
 priv fn OpenCode.opened(mut c: OpenCode, session: std.json.DocNode, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
     let native = text(session, "id")
@@ -143,10 +152,7 @@ priv fn OpenCode.opened(mut c: OpenCode, session: std.json.DocNode, mut out: std
         c.settings.push(c.ask(.Setting, "PATCH", c.here(""), "{\"permissions\":${rules(c.spec)}}", mut out))
         if c.model_wanted() is .Some(model) { c.settings.push(c.ask(.Setting, "POST", c.here("/model"), "{\"model\":$model}", mut out)) }
     }
-    // Otherwise commands get the environment of this server, and with its login one could allow itself anything.
-    let variables = c.spec.around.variables.clone()
-    variables.push(("CRUCIBLE_THREAD", c.spec.thread.clone()))
-    c.settings.push(c.ask(.Extra, "PUT", c.here("/environment"), "{\"variables\":${crucibled.speech.object(variables)}}", mut out))
+    c.settings.push(c.surround(native, mut out))
     if c.spec.note != "" {
         let path = "/api/experimental/session/$native/instructions/entries/${crucibled.speech.CRUCIBLE}"
         c.settings.push(c.ask(.Extra, "PUT", path, "{\"value\":${std.json.encode(c.spec.note)}}", mut out))

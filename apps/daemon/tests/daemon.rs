@@ -4045,8 +4045,10 @@ async fn a_switch_of_the_branch_goes_on_when_the_window_is_closed() {
         }
     }
     soon(async {
+        // Git moves the branch only after it has let go of the index.
         while std::fs::read_to_string(root.join("slow")).unwrap_or_default() != "all of it"
             || root.join(".git/index.lock").exists()
+            || !std::fs::read_to_string(root.join(".git/HEAD")).unwrap_or_default().contains("other")
         {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }

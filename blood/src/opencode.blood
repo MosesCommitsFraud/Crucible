@@ -100,6 +100,8 @@ pub struct OpenCode {
     priv children: Vec<Child>,
     /// What came from sessions nobody knows yet: the session and the event.
     priv strangers: Vec<(str, str)>,
+    /// The sessions whose commands got their own environment.
+    surrounded: Vec<str>,
     priv plan: Option<str>,
     priv trouble: Option<str>,
     priv requests: Vec<Asked>,
@@ -121,7 +123,7 @@ pub struct OpenCode {
 pub fn OpenCode.new(spec: crucibled.speech.Spec) -> OpenCode {
     OpenCode {
         spec: spec.clone(), now: 0, last: 0, asked: [], begun: false, native: .None, settings: [], ready: false, early: [], turn: .None, own: .None, running: false,
-        interrupted: false, writing: [], calls: [], children: [], strangers: [], plan: .None, trouble: .None, requests: [], declined: [], background: [],
+        interrupted: false, writing: [], calls: [], children: [], strangers: [], surrounded: [], plan: .None, trouble: .None, requests: [], declined: [], background: [],
         used: crucibled.model.Usage.new(), context: .None, windows: [], model: "", said: .None, commands: [], skills: [],
     }
 }
@@ -283,6 +285,10 @@ priv fn OpenCode.event(mut c: OpenCode, event: std.json.DocNode, mut ids: crucib
     let kind = text(event, "type")
     let nothing = crucibled.wire.parsed("null")
     let data = event.get("data") ?? nothing.root()
+    // A subagent works in a session of its own, which has nothing of what was set for this one. It is heard of as soon as it exists, before its model can ask for a
+    // command.
+    let session = text(data, "sessionID")
+    if session != "" && c.native is .Some(own) && own != session && !c.surrounded.contains(session) { let _ = c.surround(session, mut out) }
     match kind {
         "mcp.status.changed" => { let _ = c.ask(.Servers, "GET", "/api/mcp", "", mut out) },
         "command.updated" => { let _ = c.ask(.Commands, "GET", "/api/command", "", mut out) },

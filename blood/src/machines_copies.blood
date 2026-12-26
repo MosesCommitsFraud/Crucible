@@ -234,8 +234,14 @@ beat() { touch "$beat"; }
 renewal() {
   alone
   [ -z "$(find "$beat" -mmin -45 2>/dev/null)" ] || fail 67 "$template is being updated already"
-  beat && (remove) || exit 1
+  beat && (remove) && (leftover) || { rm -f "$beat"; exit 1; }
   exec 9>&-; (make) || { code=$?; rm -f "$beat"; exit $code; }
+}
+# An update that ended while its disk was read leaves that disk without a virtual machine, and it is in the way of the next.
+leftover() {
+  base=$(disks "$template") && pool=$(v vol-pool "$base" 2>/dev/null | sed '/^$/d') && [ -n "$pool" ] || exit 0
+  v vol-info --pool "$pool" "$name.qcow2" >/dev/null 2>&1 || exit 0
+  v vol-delete --pool "$pool" "$name.qcow2" >/dev/null
 }
 abandon() { alone; (remove) || exit 1; rm -f "$beat"; }
 until_off() {

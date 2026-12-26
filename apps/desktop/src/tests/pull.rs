@@ -150,7 +150,7 @@ fn a_review_of_a_pull_request_is_written_beside_its_changes() {
     // Without a link to the daemon nothing goes out.
     window.click("/review/acts/ends/send");
     window.settle();
-    assert!(!window.rt.state.pulls.sending);
+    assert!(window.rt.state.pulls.sent.is_none());
     let (project, number) = viewed(&window);
     window.rt.update(|app, _| app.reviewed(project, 41, Ok(())));
     assert!(window.rt.state.pulls.composing);
@@ -158,7 +158,10 @@ fn a_review_of_a_pull_request_is_written_beside_its_changes() {
     window.settle();
     assert_eq!(window.rt.state.pulls.files.comments().len(), 1);
     assert!(window.rt.state.problem.is_some());
-    window.rt.update(|app, _| app.reviewed(project, number, Ok(())));
+    window.rt.update(|app, _| {
+        app.pulls.sent = Some((app.pulls.files.comments(), String::new()));
+        app.reviewed(project, number, Ok(()));
+    });
     window.settle();
     assert!(!window.rt.state.pulls.composing && window.rt.state.pulls.files.comments().is_empty());
 }
@@ -212,11 +215,12 @@ fn discussions_on_lines_are_answered_and_settled_on_the_page_of_a_pull_request()
     window.settle();
     assert_eq!(window.rt.state.pulls.answering.as_ref().unwrap().1.text, "Moved.");
     let (project, number) = viewed(&window);
-    window.rt.update(|app, _| app.discussed(project, number, "d1", Err(no_login())));
+    let act = Discussing::Answer("Moved.".into());
+    window.rt.update(|app, _| app.discussed(project, number, "d1", &act, Err(no_login())));
     window.settle();
     // The answer stays to be sent again.
     assert!(window.rt.state.problem.is_some() && window.rt.state.pulls.answering.is_some());
-    window.rt.update(|app, _| app.discussed(project, number, "d1", Ok(())));
+    window.rt.update(|app, _| app.discussed(project, number, "d1", &act, Ok(())));
     window.settle();
     assert!(window.rt.state.pulls.answering.is_none() && window.rt.state.pulls.discussing.is_none());
 }

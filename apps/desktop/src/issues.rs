@@ -82,6 +82,7 @@ impl App {
         let (creating, new_desk) = (before.creating, before.new_desk);
         let viewing = Some((project, number));
         self.issues = Issues { viewing, desk, creating, new_desk, ..Issues::default() };
+        self.take_issue_up();
         let of = LinkKey { project, issue: true, number };
         let ahead = self.issue_ahead(of);
         let asks = !self.is_ahead(of, ahead.as_ref().map(|it| it.0));
@@ -93,6 +94,7 @@ impl App {
 
     /// What is known of the one in sight is kept for when it is opened again. The forge is asked then all the same.
     fn keep_viewed_issue(&mut self) {
+        self.put_begun_by();
         if let (Some((project, number)), Some(Ok(detail))) = (self.issues.viewing, self.issues.detail.take())
         {
             self.keep_issue_ahead(LinkKey { project, issue: true, number }, detail, 0);
@@ -173,37 +175,52 @@ impl App {
         self.issues.acting = Some(act);
     }
 
-    pub fn issue_changed(&mut self, project: ProjectId, number: u64, done: Result<(), Failure>) {
+    pub fn issue_changed(
+        &mut self,
+        project: ProjectId,
+        number: u64,
+        act: IssueAct,
+        done: Result<(), Failure>,
+    ) {
         if self.issues.viewing != Some((project, number)) {
+            if let (IssueAct::Comment { body }, Ok(())) = (&act, &done) {
+                self.sent_unseen(LinkKey { project, issue: true, number }, |it| it.commented(body));
+            }
+            self.problem = done.err().or(self.problem.take());
             return;
         }
-        let act = self.issues.acting.take();
+        self.issues.acting = None;
         if let Err(failure) = done {
             self.problem = Some(failure);
             // It may have been done in part, or somebody else was faster.
             return self.refresh_issue();
         }
         match act {
-            Some(IssueAct::Comment { .. }) => self.issues.comment = TextEdit::default(),
-            Some(IssueAct::Rename { title }) => {
+            IssueAct::Comment { body } => {
+                // What was written since then stays.
+                if self.issues.comment.text.trim() == body {
+                    self.issues.comment = TextEdit::default();
+                }
+            }
+            IssueAct::Rename { title } => {
                 self.issues.desk.writing = None;
                 self.change_issue(project, number, |it| it.title.clone_from(&title));
             }
-            Some(IssueAct::Describe { body }) => {
+            IssueAct::Describe { body } => {
                 self.issues.desk.writing = None;
                 if let Some(Ok(detail)) = &mut self.issues.detail {
                     detail.body = body;
                 }
             }
-            Some(IssueAct::Close { not_planned, duplicate }) => {
+            IssueAct::Close { not_planned, duplicate } => {
                 self.change_issue(project, number, |it| {
                     (it.closed, it.not_planned, it.duplicate) = (true, not_planned, duplicate);
                 });
             }
-            Some(IssueAct::Reopen) => {
+            IssueAct::Reopen => {
                 self.change_issue(project, number, |it| (it.closed, it.ended) = (false, None));
             }
-            Some(IssueAct::Give { change }) => {
+            IssueAct::Give { change } => {
                 self.change_issue(project, number, |it| {
                     let labels = change.facet == PullFacet::Labels;
                     let names = if labels { &mut it.labels } else { &mut it.assignees };
@@ -211,7 +228,7 @@ impl App {
                     names.extend(change.on.then(|| change.name.clone()));
                 });
             }
-            Some(IssueAct::React { .. }) | None => {}
+            IssueAct::React { .. } => {}
         }
         self.refresh_issue();
     }
@@ -383,11 +400,31 @@ fn newest(remarks: &[Remark]) -> (Vec<String>, usize) {
     let (mut said, mut room) = (Vec::new(), TOLD);
     for it in &all {
         let one = format!("{}: {}", it.author, it.body.trim());
-        let Some(rest) = room.checked_sub(one.len()) else { break };
+        let Some(rest) = room.checked_sub(one.len()) else {
+            // The beginning of the newest says more than nothing.
+            if said.is_empty() {
+                said.push(format!("{}…", &one[..one.floor_char_boundary(room)]));
+            }
+            break;
+        };
         room = rest;
         said.push(one);
     }
     let left = all.len() - said.len();
     said.reverse();
     (said, left)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_comment_that_is_too_long_is_told_in_part() {
+        let remark = |at, body: String| Remark { author: "anna".into(), at, body, ..Remark::default() };
+        let all = [remark(1, "Me too".into()), remark(2, "ü".repeat(TOLD))];
+        let (said, left) = newest(&all);
+        assert!(said.len() == 1 && said[0].starts_with("anna: üü") && said[0].len() <= TOLD + 3);
+        assert_eq!(left, 1);
+    }
 }

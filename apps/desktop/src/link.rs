@@ -240,7 +240,7 @@ pub enum News {
     /// Where the issues of the project could be, besides at the server of its repository.
     IssueCreated(ProjectId, Result<u64, Failure>),
     IssueTemplates(ProjectId, Vec<IssueTemplate>),
-    IssueChanged(ProjectId, u64, Result<(), Failure>),
+    IssueChanged(ProjectId, u64, IssueAct, Result<(), Failure>),
     /// With `true` after a sync that was asked for.
     Tracking(ProjectId, Result<Option<crucible_proto::Tracking>, Failure>, bool),
     ReleaseDetail(ProjectId, String, Result<ReleaseDetail, Failure>),
@@ -256,7 +256,7 @@ pub enum News {
     PullFile(String, String, Result<Option<String>, Failure>),
     Reviewed(ProjectId, u64, Result<(), Failure>),
     /// The pull request and the discussion on it.
-    Discussed(ProjectId, u64, String, Result<(), Failure>),
+    Discussed(ProjectId, u64, String, Discussing, Result<(), Failure>),
     PullOptions(ProjectId, Result<PullOptions, Failure>),
     /// What was found for these words.
     Suggested(ProjectId, Suggest, String, Result<Suggested, Failure>),
@@ -2017,13 +2017,13 @@ async fn serve(
                 Some(Wish::Discuss(project, number, discussion, act)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let call = Call::Discuss { project, discussion: discussion.clone(), act };
+                        let call = Call::Discuss { project, discussion: discussion.clone(), act: act.clone() };
                         let done = match client.call(call).await {
                             Ok(Reply::Done) => Ok(()),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         };
-                        report(News::Discussed(project, number, discussion, done));
+                        report(News::Discussed(project, number, discussion, act, done));
                     });
                 }
                 Some(Wish::Blame(project, file)) => {
@@ -2247,11 +2247,12 @@ async fn serve(
                 Some(Wish::ActOnIssue(project, number, act)) => {
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
-                        let done = match client.call(Call::ActOnIssue { project, number, act }).await {
+                        let call = Call::ActOnIssue { project, number, act: act.clone() };
+                        let done = match client.call(call).await {
                             Ok(_) => Ok(()),
                             Err(error) => Err(error.into()),
                         };
-                        report(News::IssueChanged(project, number, done));
+                        report(News::IssueChanged(project, number, act, done));
                     });
                 }
                 Some(Wish::Runs(project)) => {

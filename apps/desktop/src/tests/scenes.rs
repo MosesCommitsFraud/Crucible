@@ -3,6 +3,7 @@
 //! them in a job of their own, by the name of this module.
 
 use rune::A11yAuditRule::{FocusRoleMismatch, LabelInNameMismatch, SmallTarget};
+use rune::A11yIssue;
 
 use super::*;
 
@@ -57,11 +58,12 @@ fn look_through(part: usize) {
             window.frame();
         }
         named_for_the_keyboard(name, &window, &mut found);
-        named_to_read_out(name, &window, &mut found);
+        let audit = window.rt.a11y_audit_with(&rune::A11yAuditOptions::new());
+        named_to_read_out(name, &audit, &mut found);
         large_enough_to_hit(name, &window, &mut found);
         // The gallery also shows the smallest size there is, which only stands where nothing else is near.
         if *name != "gallery" {
-            room_around(name, &window, &mut found);
+            room_around(name, &audit, &mut found);
         }
         // The same window for all sizes: what it shows then is what a new one of that size shows.
         let mut window = Window::sized(crate::settings::SMALLEST, prepare);
@@ -152,12 +154,9 @@ fn named_for_the_keyboard(name: &str, window: &Window, found: &mut Vec<String>) 
 }
 
 /// What is left of the audit: a control or a picture without a name, and two beside each other with the same one.
-fn named_to_read_out(name: &str, window: &Window, found: &mut Vec<String>) {
-    let rules = rune::A11yAuditOptions::new()
-        .disable(FocusRoleMismatch)
-        .disable(LabelInNameMismatch)
-        .disable(SmallTarget);
-    for it in window.rt.a11y_audit_with(&rules) {
+fn named_to_read_out(name: &str, audit: &[A11yIssue], found: &mut Vec<String>) {
+    let others = [FocusRoleMismatch, LabelInNameMismatch, SmallTarget];
+    for it in audit.iter().filter(|it| !others.contains(&it.rule)) {
         found.push(format!("{name}: {} {} {}", it.role, it.key.as_deref().unwrap_or("-"), it.detail));
     }
 }
@@ -195,7 +194,7 @@ fn large_enough_to_hit(name: &str, window: &Window, found: &mut Vec<String>) {
 }
 
 /// The same by the rule for screen readers, which counts the room around it as well.
-fn room_around(name: &str, window: &Window, found: &mut Vec<String>) {
+fn room_around(name: &str, audit: &[A11yIssue], found: &mut Vec<String>) {
     // In a line of code a button is as high as the line: its neighbours are lines, not other buttons (WCAG 2.5.8).
     // What opens the lines left out between two changes is half as high as their row, and the row does it, too.
     // The one that puts a setting back has as much room around it, and so has the one that says where it comes from. A text field is hit over the whole field, the audit measures only its line. The strip of the hue comes
@@ -208,8 +207,7 @@ fn room_around(name: &str, window: &Window, found: &mut Vec<String>) {
     let spared =
         [&["comment", "way-0", "way-1", "hue", "reset", "turns", "used-1"][..], &time, &models, &captions]
             .concat();
-    let small = window.rt.a11y_audit_with(&rune::A11yAuditOptions::new()).into_iter();
-    for it in small.filter(|it| {
+    for it in audit.iter().filter(|it| {
         let field = ["input", "combo-box", "spin-button"].iter().any(|role| it.role.contains(role));
         it.rule == SmallTarget && !field
     }) {

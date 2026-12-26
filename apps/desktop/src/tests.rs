@@ -182,9 +182,9 @@ impl Window {
         window
     }
 
-    /// One frame of a screen that shows sixty of them in a second.
+    /// One frame of a screen that shows sixty of them in a second. Nobody sees it, so nothing is painted.
     fn frame(&mut self) {
-        self.rt.frame(1.0 / 60.0);
+        self.rt.step_headless(1.0 / 60.0);
     }
 
     /// Draws frames until the daemon's news make `done` true. Fails instead of hanging.

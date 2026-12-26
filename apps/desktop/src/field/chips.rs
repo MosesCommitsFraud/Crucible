@@ -114,8 +114,16 @@ fn named(text: &str, skills: &[Skill]) -> Vec<Range<usize>> {
     let keys = kept_keys_in(text).into_iter().map(|it| it.0);
     let machines = machines_in(text).into_iter().map(|it| it.0);
     let models = models_in(text).into_iter().map(|it| it.0);
-    let links: Vec<_> =
+    let mut links: Vec<_> =
         quotes.chain(threads).chain(files).chain(keys).chain(machines).chain(models).collect();
+    // A quote may name a key itself, which stays a part of it.
+    links.sort_by_key(|it| it.start);
+    let mut end = 0;
+    links.retain(|it| {
+        let apart = it.start >= end;
+        end = end.max(it.end);
+        apart
+    });
     let mut found = links.clone();
     for line in lines(text).iter().filter(|it| !matches!(it.kind, Kind::Code | Kind::Fence { .. })) {
         let mut at = line.start;
@@ -141,7 +149,7 @@ fn named(text: &str, skills: &[Skill]) -> Vec<Range<usize>> {
                 }
                 _ => skills.iter().any(|it| it.name == word),
             };
-            if is_over && known && !links.iter().any(|it| it.contains(&start)) {
+            if is_over && known && !links.iter().any(|it| it.start < at + length && start < it.end) {
                 found.push(start..at + length);
                 at += length;
             }
@@ -232,7 +240,7 @@ fn sign(written: &str, logos: &[Logo]) -> &'static Icon {
 
 #[cfg(test)]
 mod tests {
-    use crucible_proto::SkillSource;
+    use crucible_proto::{ItemId, SkillSource, ThreadId};
 
     use super::*;
 
@@ -277,6 +285,27 @@ mod tests {
             assert_eq!(edit(said, &skills()).pills().count(), 0, "{said}");
         }
         assert_eq!(edit("@src/a.rs\nnow", &skills()).pills().count(), 1);
+    }
+
+    #[test]
+    fn a_name_that_runs_into_a_link_leaves_the_link_whole() {
+        let link = NamedThread { title: "Fix the login".into(), thread: ThreadId::new() }.written();
+        let said = format!("@src/{link} now");
+        let edit = edit(said.clone(), &[]);
+        assert_eq!((edit.text.as_str(), source(&edit)), ("@src/Fix the login now", said));
+    }
+
+    #[test]
+    fn a_key_that_a_quote_names_stays_in_the_quote() {
+        let key = KeptKey {
+            name: "MY_KEY".into(),
+            file: "/srv/crucible/secrets/files/".to_owned() + &"0f".repeat(16),
+        };
+        let quote =
+            Quote { item: ItemId::new(), text: format!("Use {}", key.written()), comment: String::new() };
+        let said = format!("{} and {}", quote.written(), key.written());
+        let edit = edit(said.clone(), &[]);
+        assert_eq!((edit.pills().count(), source(&edit)), (2, said));
     }
 
     #[test]

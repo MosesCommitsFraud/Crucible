@@ -360,9 +360,9 @@ priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: cruc
         },
         .Clear => {
             let said = try {
-                std.sys.Fs.remove_tree(place.folder)?
+                crucibled.browser.empty(place.folder)?
                 ""
-            } catch { std.sys.IoError { kind, .. } => "a folder that nobody needs stays: $kind" }
+            } catch { crucibled.Refusal { message, .. } => "a folder that nobody needs stays: $message" }
             Done { number, said }
         },
         .Shut { console } => {

@@ -55,6 +55,7 @@ class Daemon(SPACE["Daemon"]):
 
     def begins(self, thread, text, state):
         """What it says first is told by then."""
+        self.words = ""
         self.run(command="send", thread=thread, text=text)
         said = {"hang": "Working.", "steer": "Waiting.", "late": "Waiting."}.get(text, "")
         self.until(lambda: self.state(thread) == state and self.words.endswith(said) and time.perf_counter() > self.last + 0.05, "%r is %s" % (text, state))

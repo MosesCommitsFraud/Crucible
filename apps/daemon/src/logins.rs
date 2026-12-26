@@ -195,12 +195,19 @@ impl Logins {
         }
         providers.remove(id);
         let folder = self.folders.join(id);
-        // There may be long conversations in it.
+        // There may be long conversations in it. A program that just ended may hold a file for a moment longer, and its
+        // login must not stay for that.
         std::thread::spawn(move || {
-            if let Err(error) = std::fs::remove_dir_all(&folder)
+            let mut left = 30;
+            while let Err(error) = std::fs::remove_dir_all(&folder)
                 && error.kind() != std::io::ErrorKind::NotFound
             {
-                log::warn!("the folder of a removed account stays: {error}");
+                if left == 0 {
+                    log::warn!("the folder of a removed account stays: {error}");
+                    return;
+                }
+                left -= 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
             }
         });
         Ok(())

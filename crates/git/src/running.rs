@@ -159,15 +159,34 @@ mod tests {
     use crate::git;
     use crate::tests::{repository_in, say};
 
-    /// Git with a filter that never ends, as the shell runs it.
+    /// Git with a filter that goes on for longer than any test waits, as the shell runs it. It shows that it lives.
     async fn hanging(root: &Path) -> Command {
         repository_in(root).await;
-        say(root, &["config", "filter.slow.clean", "echo began > began; sleep 60; echo ended > ended"]).await;
+        say(root, &["config", "filter.slow.clean", FILTER]).await;
         std::fs::write(root.join(".gitattributes"), "big filter=slow\n").unwrap();
         std::fs::write(root.join("big"), "big").unwrap();
         let mut command = git(root);
         command.args(["add", "big"]);
         command
+    }
+
+    const FILTER: &str = "for it in $(seq 600); do echo on >> alive; sleep 0.1; done";
+
+    fn alive(root: &Path) -> u64 {
+        std::fs::metadata(root.join("alive")).map_or(0, |it| it.len())
+    }
+
+    /// Those that were ended may take a moment to be gone.
+    async fn is_quiet(root: &Path) {
+        let ended = Instant::now();
+        loop {
+            let last = alive(root);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if alive(root) == last {
+                return;
+            }
+            assert!(ended.elapsed() < Duration::from_secs(10), "it still runs");
+        }
     }
 
     /// Leaves without waiting for whoever still reads. On Windows, the `sleep` of the filter outlives the shell that
@@ -189,13 +208,12 @@ mod tests {
         run(async {
             let dir = tempfile::tempdir().unwrap();
             let _ = hanging(dir.path()).await;
-            let filter = "sh -c 'while sleep 0.1; do echo on >> alive; done &'; sleep 60";
-            say(dir.path(), &["config", "filter.slow.clean", filter]).await;
+            let filter = format!("sh -c '({FILTER}) &'; sleep 60");
+            say(dir.path(), &["config", "filter.slow.clean", &filter]).await;
             let mut command = git(dir.path());
             command.args(["add", "big"]);
-            let alive = || std::fs::metadata(dir.path().join("alive")).map_or(0, |it| it.len());
             let runs = async {
-                while alive() == 0 {
+                while alive(dir.path()) == 0 {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
             };
@@ -203,21 +221,16 @@ mod tests {
                 _ = within(command, Duration::from_secs(50), MOST) => panic!("it cannot end by itself"),
                 () = runs => {}
             }
-            // What was being written may still come.
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            let last = alive();
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            assert_eq!(alive(), last, "it still runs");
+            is_quiet(dir.path()).await;
         });
     }
 
     async fn ended_with_all_it_started() {
         let dir = tempfile::tempdir().unwrap();
         let command = hanging(dir.path()).await;
-        let began = Instant::now();
         // Until the filter runs, there is nothing to end.
         let limit = async {
-            while !dir.path().join("began").exists() {
+            while alive(dir.path()) == 0 {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         };
@@ -225,9 +238,9 @@ mod tests {
             _ = within(command, Duration::from_secs(50), MOST) => panic!("it cannot end by itself"),
             () = limit => {}
         }
-        // Windows removes no folder that a program works in.
-        dir.close().unwrap();
-        assert!(began.elapsed() < Duration::from_secs(50));
+        is_quiet(dir.path()).await;
+        // Nothing holds on to the folder any more either.
+        crate::clone::remove(dir.path()).await.unwrap();
     }
 
     #[test]

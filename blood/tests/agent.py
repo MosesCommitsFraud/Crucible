@@ -148,6 +148,8 @@ class Daemon:
         self.turn(thread, command="send", text=text, **more)
 
     def begins(self, thread, text, state):
+        # Another one before may have ended with the same words, and would count as this one.
+        self.words = ""
         self.run(command="send", thread=thread, text=text)
         said = {"hang": "Working.", "steer": "Waiting."}.get(text, "")
         self.until(lambda: self.state(thread) == state and self.told[-1][1]["event"] == "turn" and (not said or self.words.endswith(said)),

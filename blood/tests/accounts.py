@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if __name__ == "__main__":
@@ -135,8 +136,17 @@ def story(d):
     d.run(command="create_thread", id=thread, project=space["P"], account=second, workdir=d.work)
     ask("remove_account", account=second)
     d.run(command="set_state", thread=thread, state="archived")
+    # A program that was just ended may hold a file for a moment longer.
+    held = open(os.path.join(d.data, "accounts", third, "settings.json"), encoding="utf-8")
     for id in (second, third, "claude", "nobody"):
         ask("remove_account", account=id)
+    time.sleep(0.5)
+    held.close()
+    # Nobody waits for the folders, as there may be much in them.
+    for _ in range(100):
+        if not any(os.path.exists(os.path.join(d.data, "accounts", id)) for id in (second, third)):
+            break
+        time.sleep(0.1)
     d.end()
     for name in ("accounts.json", "providers.json"):
         with open(os.path.join(d.data, name), encoding="utf-8") as file:

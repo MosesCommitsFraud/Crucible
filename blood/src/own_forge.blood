@@ -259,7 +259,7 @@ fn link_opened(common: crucibled.common.Common, thread: str, project: str, opene
     let repo = crucibled.forge.Repo.open(common, about)
     let .Some(home) = repo.place else { return }
     for it in crucibled.linked.Linked.all(opened, home) {
-        if crucibled.servers.detail(common, repo, it.number)?.pull is .Some(pull) { link(common, thread, project, "pull", std.json.encode(pull))? }
+        if crucibled.servers.brief(common, repo, it.number)?.pull is .Some(pull) { link(common, thread, project, "pull", std.json.encode(pull))? }
     }
 }
 
@@ -287,7 +287,7 @@ fn refresh_links(common: crucibled.common.Common, thread: str, open: str) needs 
         let .Some((project, number)) = crucibled.git.cut(line, " ") else { continue }
         let number = std.text.parse_u64(number) catch { std.Malformed { .. } | std.Overflow { .. } => continue }
         let .About(about) = common.ask(.About { project: project.clone() })? else { fail crucibled.Refusal.because(.Stopping) }
-        let .Some(pull) = crucibled.servers.detail(common, crucibled.forge.Repo.open(common, about), number)?.pull else { continue }
+        let .Some(pull) = crucibled.servers.brief(common, crucibled.forge.Repo.open(common, about), number)?.pull else { continue }
         link(common, thread, project, "pull", std.json.encode(pull))?
     }
 }
@@ -403,7 +403,7 @@ fn forged(common: crucibled.common.Common, thread: str, project: str, name: str,
             "Issue #$number is linked to this thread."
         },
         "read_pull_request_guide" | "link_pull_request" => {
-            let .Some(pull) = crucibled.servers.detail(common, repo, number)?.pull else { fail crucibled.read.strange() }
+            let .Some(pull) = crucibled.servers.brief(common, repo, number)?.pull else { fail crucibled.read.strange() }
             if name == "read_pull_request_guide" { return crucibled.guides.told(common, pull) }
             link(common, thread, project, "pull", std.json.encode(pull))?
             "Pull request #$number is linked to this thread."

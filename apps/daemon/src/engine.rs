@@ -2413,13 +2413,13 @@ impl Engine {
             }
             crate::own::GUIDE => {
                 let number = number()?;
-                let pull = crate::forge::detail(&root, number).await?.pull.ok_or(Reason::Unknown)?;
+                let pull = crate::forge::brief(&root, number).await?.pull.ok_or(Reason::Unknown)?;
                 Ok(self.told_guide(&pull))
             }
             crate::own::GUIDES_WRITE => self.begin_guides(project, arguments).await,
             crate::own::PULL_LINK => {
                 let number = number()?;
-                let pull = crate::forge::detail(&root, number).await?.pull.ok_or(Reason::Unknown)?;
+                let pull = crate::forge::brief(&root, number).await?.pull.ok_or(Reason::Unknown)?;
                 let item = LinkedItem::Pull(pull);
                 self.run(CommandId::new(), Command::Link { thread, project, item }).await?;
                 Ok(format!("Pull request #{number} is linked to this thread."))

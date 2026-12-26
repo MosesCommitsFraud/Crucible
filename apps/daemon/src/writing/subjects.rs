@@ -49,7 +49,7 @@ pub fn pulls(addresses: &[String], home: &Remote) -> Vec<u64> {
 
 async fn subject(of: &Linked, root: &Path) -> Option<(String, String)> {
     if of.pull {
-        let detail = crate::forge::detail(root, of.number).await.ok()?;
+        let detail = crate::forge::brief(root, of.number).await.ok()?;
         return Some((detail.pull?.title, detail.body));
     }
     let detail = crate::issues::detail(root, of.number).await.ok()?;

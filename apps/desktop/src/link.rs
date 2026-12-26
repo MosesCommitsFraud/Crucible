@@ -364,6 +364,8 @@ pub enum News {
     Fetched(u64, Result<u64, fetch::Unfetched>),
     /// The terminal that is shown has something new.
     Drawn,
+    /// Somebody copied this on the screen of another computer.
+    Copied(crucible_rdp::Copied),
     /// Something the user asked for did not work.
     Problem(Failure),
 }

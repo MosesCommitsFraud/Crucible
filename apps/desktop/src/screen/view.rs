@@ -9,6 +9,7 @@ use rune::{
 };
 use rune_kit::Dialog;
 
+use super::remote::offer;
 use super::{Live, PICTURE, Screen, Shows, lock};
 use crate::app::App;
 
@@ -167,6 +168,11 @@ fn desktop<S: Shows>(part: &Part<'_>, space: [f32; 2]) -> El {
         .cursor(Cursor::Hidden)
         .focusable(true)
         .autofocus()
+        .on_focus_change(|it: &mut S, inside, tx: &mut Tx| {
+            if inside {
+                offer(it, tx);
+            }
+        })
         .on_pointer_move_local(|it: &mut S, at: PointerEvent, tx: &mut Tx| {
             on(it, |it| it.point_there(at.x, at.y, [at.w, at.h]));
             tx.live_only();

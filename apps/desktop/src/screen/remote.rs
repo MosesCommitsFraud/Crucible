@@ -5,10 +5,10 @@ use std::sync::{Arc, Mutex, Weak};
 
 use crucible_client::ScreenBytes;
 use crucible_proto::machine::Desktop as SignIn;
-use crucible_rdp::{Button, Desktop, Login, Room, Seen};
-use rune::{PhysicalInput, PhysicalKeyCode};
+use crucible_rdp::{Button, Copied, Desktop, Login, Room, Seen};
+use rune::{ClipboardContent, ClipboardImage, PhysicalInput, PhysicalKeyCode, Tx};
 
-use super::{Line, Live, Screen, lock, send};
+use super::{Line, Live, Screen, Shows, lock, send};
 
 /// What a desktop is given before its window is laid out.
 const FIRST: Room = Room { width: 1600, height: 900, scale: 100 };
@@ -31,6 +31,8 @@ pub struct Remote {
 /// What becomes of it, for whoever draws.
 pub enum Then {
     Show(u32, u32, Vec<u8>),
+    /// Somebody copied this there.
+    Copied(Copied),
     /// It is over, and [`Live::ended`] says why.
     Over,
     /// There never was a picture. The plain screen may still have one.
@@ -81,6 +83,7 @@ pub fn take(
                         it.remote.drew = true;
                         Then::Show(width, height, rgba)
                     }
+                    Seen::Copied(copied) => Then::Copied(copied),
                     Seen::Ended(why) => {
                         it.remote.desktop = None;
                         end(&mut it, why)
@@ -104,6 +107,29 @@ fn end(live: &mut Live, why: Option<String>) -> Then {
     }
     live.ended = Some(why.unwrap_or_default());
     Then::Over
+}
+
+/// Puts on the clipboard here what was copied there.
+pub fn put(copied: Copied, tx: &mut Tx) {
+    match copied.png.and_then(ClipboardImage::from_png) {
+        Some(image) => tx.copy_rich(ClipboardContent::new(copied.text).with_image(image)),
+        None => tx.copy(copied.text),
+    }
+}
+
+/// Offers there what is on the clipboard here. The user looks at the desktop from now on, so whatever was copied before
+/// may be pasted there.
+pub fn offer<S: Shows>(state: &mut S, tx: &mut Tx) {
+    if !state.screen().is_some_and(|it| lock(&it.live).remote.desktop.is_some()) {
+        return;
+    }
+    tx.read_clipboard(|state: &mut S, content, _| {
+        let png = content.image().map(|it| it.png().into());
+        let copied = Copied { text: content.text().to_owned(), png };
+        if let Some(screen) = state.screen() {
+            screen.with_desktop(|it, _| it.offer(copied));
+        }
+    });
 }
 
 impl Screen {

@@ -162,6 +162,28 @@ fn what_was_begun_is_there_after_a_restart() {
     assert_eq!(later.kept().unsent, window.rt.state.kept().unsent);
 }
 
+#[test]
+fn an_image_that_comes_after_its_draft_was_discarded_is_there_once_it_is_back() {
+    let mut window = begin();
+    let project = overview::projects(&window.rt.state)[0].name.clone();
+    write(&mut window, &project, "Look at this");
+    let (name, id) = (window.rt.state.attach_as(), window.rt.state.writing_id());
+    window.rt.state.attached.entry(None).or_default().pending = 2;
+    let file = plain(std::path::Path::new("shot.png"));
+    window.rt.update(|app, _| {
+        app.discard_unsent(id);
+        app.taken(name, Ok(file.clone()));
+        app.undo();
+    });
+    let app = &window.rt.state;
+    assert!(app.is_writing(id) && app.attaching());
+    assert_eq!(app.attached(), std::slice::from_ref(&file));
+    let other = plain(std::path::Path::new("other.png"));
+    window.rt.update(|app, _| app.taken(name, Ok(other)));
+    let app = &window.rt.state;
+    assert!(!app.attaching() && app.attached().len() == 2);
+}
+
 /// The daemon may take an image long after its draft was left.
 #[test]
 fn an_image_finds_the_draft_it_was_for() {

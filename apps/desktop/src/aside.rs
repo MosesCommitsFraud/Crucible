@@ -32,7 +32,7 @@ pub struct Aside {
     shown: Option<ThreadId>,
     pub(crate) loading: Option<Loading>,
     /// A side chat the daemon still makes, and what is said in it first.
-    coming: Option<Coming>,
+    coming: Vec<Coming>,
     /// Whether the user wants to write in it as soon as it is there.
     pub focus: bool,
 }
@@ -51,7 +51,7 @@ impl Default for Aside {
             chat: Chat::named("beside-transcript"),
             shown: None,
             loading: None,
-            coming: None,
+            coming: Vec::new(),
             focus: false,
         }
     }
@@ -95,7 +95,7 @@ impl App {
         let before = self.state.active_turn(thread).map(|it| it.id);
         let files = self.attached.remove(&self.open).map(|it| it.files).unwrap_or_default();
         let coming = Coming { id, of: thread, said: (said.trim().to_owned(), files), draft: None };
-        self.aside.coming = Some(coming);
+        self.aside.coming.push(coming);
         self.run(Command::Fork { id, thread, before, branch: None, side: true });
     }
 
@@ -105,14 +105,15 @@ impl App {
         let id = ThreadId::new();
         let before = self.state.active_turn(thread).map(|it| it.id);
         let draft = Some(quote.written() + " ");
-        self.aside.coming = Some(Coming { id, of: thread, said: Default::default(), draft });
+        self.aside.coming.push(Coming { id, of: thread, said: Default::default(), draft });
         self.run(Command::Fork { id, thread, before, branch: None, side: true });
     }
 
     /// Once the daemon has made it, the side chat is asked and shown.
     pub fn aside_arrived(&mut self) {
-        let threads = &self.state.threads;
-        let Some(it) = self.aside.coming.take_if(|it| threads.contains_key(&it.id)) else { return };
+        let is_there = |it: &Coming| self.state.threads.contains_key(&it.id);
+        let Some(at) = self.aside.coming.iter().position(is_there) else { return };
+        let it = self.aside.coming.remove(at);
         let (thread, (text, attachments)) = (it.id, it.said);
         if let Some(draft) = it.draft {
             self.drafts.insert(Some(thread), self.editing(draft));

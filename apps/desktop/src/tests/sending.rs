@@ -1,7 +1,7 @@
 //! Keys that send a message and lead on to somewhere else.
 
 use crucible_proto::{Queued, TurnId};
-use rune::{Key, KeyEvent, Mods};
+use rune::{Key, KeyEvent, Mods, TextEdit};
 
 use super::{Window, scene, texts};
 use crate::sending::Sends;
@@ -105,4 +105,24 @@ fn a_shortcut_sends_the_other_way_while_the_agent_works() {
     assert_eq!(sent(Sends::WithControl, "one", control(), true), None);
     assert_eq!(sent(Sends::WithControl, "one", both, true), Some(Shortcut::SendOther));
     assert_eq!(sent(Sends::WithControl, "", both, true), Some(Shortcut::SendQueued));
+}
+
+#[test]
+fn enter_beside_the_chat_goes_by_what_is_written_there() {
+    let mut window = Window::new(|app| {
+        *app = scene("harbor-side-asked");
+        app.settings.sends = Sends::EnterInOneLine;
+    });
+    window.settle();
+    let enter = KeyEvent { key: Key::Enter, mods: Mods::default() };
+    window.rt.update(|app, _| {
+        let side = Some(app.aside().unwrap().id);
+        app.rewrite("one".to_owned());
+        app.drafts.insert(side, TextEdit::new("one\ntwo"));
+        assert!(app.enter_aside(&enter), "it begins another line");
+        assert_eq!(app.drafts[&side].text.lines().count(), 2);
+        app.rewrite("one\ntwo".to_owned());
+        app.drafts.insert(side, TextEdit::new("one"));
+        assert!(!app.enter_aside(&enter), "the field sends it");
+    });
 }

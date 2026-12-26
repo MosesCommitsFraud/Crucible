@@ -44,6 +44,9 @@ pub struct Unsent {
     /// How many images the daemon has not taken yet.
     #[serde(skip)]
     pending: usize,
+    /// How many keys wait at it.
+    #[serde(skip)]
+    keys: usize,
     pub begun: Time,
     #[serde(default)]
     start: Start,
@@ -57,12 +60,12 @@ impl Unsent {
             Some(first) => first.to_owned(),
             // It is only there because something is dictated for it.
             None if self.is_empty() => texts.voice_recording.to_owned(),
-            None => (texts.attached_count)(self.files.len() + self.pending),
+            None => (texts.attached_count)(self.files.len() + self.pending + self.keys),
         }
     }
 
     fn is_empty(&self) -> bool {
-        self.text.trim().is_empty() && self.files.is_empty() && self.pending == 0
+        self.text.trim().is_empty() && self.files.is_empty() && self.pending == 0 && self.keys == 0
     }
 
     pub fn branch(&self) -> Option<&String> {
@@ -121,6 +124,13 @@ impl App {
         self.unsent.kept.iter_mut().find(|it| it.id == id).map(|it| &mut it.text)
     }
 
+    /// A key of one that is not in the field is safe, and its words name it.
+    pub fn unsent_key_kept(&mut self, id: ThreadId) -> Option<&mut String> {
+        let it = self.unsent.kept.iter_mut().find(|it| it.id == id)?;
+        it.keys = it.keys.saturating_sub(1);
+        Some(&mut it.text)
+    }
+
     /// Takes the row of one away that was only there for something that was to be said.
     pub fn drop_if_empty(&mut self, id: ThreadId) {
         if self.unsent.get(id).is_some_and(Unsent::is_empty) {
@@ -144,6 +154,7 @@ impl App {
             text: self.draft_of(None).unwrap_or_default(),
             files: attached.map(|it| it.files.clone()).unwrap_or_default(),
             pending: attached.map_or(0, |it| it.pending),
+            keys: self.pasted.of(None).len(),
             begun: self.unsent.begun,
             start: Start {
                 account: self.account.clone(),
@@ -165,7 +176,8 @@ impl App {
     /// Which one is being written, if there is anything in it.
     pub fn written_draft(&self) -> Option<ThreadId> {
         let any = self.draft_of(None).is_some()
-            || self.attached.get(&None).is_some_and(|it| it.pending > 0 || !it.files.is_empty());
+            || self.attached.get(&None).is_some_and(|it| it.pending > 0 || !it.files.is_empty())
+            || !self.pasted.of(None).is_empty();
         (self.open.is_none() && any).then_some(self.unsent.writing)
     }
 
@@ -193,6 +205,7 @@ impl App {
             self.drafts.insert(None, empty);
         }
         self.attached.remove(&None);
+        self.pasted.shift(None, Some(self.unsent.writing));
         (self.unsent.writing, self.unsent.begun) = (ThreadId::new(), (self.clock)());
     }
 
@@ -225,6 +238,7 @@ impl App {
         edit.focused = focused;
         self.drafts.insert(None, edit);
         self.attached.insert(None, Attached { files: it.files, pending: it.pending });
+        self.pasted.shift(Some(it.id), None);
         let start = it.start;
         (self.account, self.setup) = (start.account, start.setup);
         (self.wished, self.stands_in) = (start.wished, start.stands_in);
@@ -296,6 +310,10 @@ impl App {
         if here {
             self.fresh_unsent();
         }
+        if it.pending > 0 {
+            // They still arrive, in case it is taken back.
+            self.attached.insert(Some(id), Attached { files: Vec::new(), pending: it.pending });
+        }
         self.put_away(Notice::Dropped(Dropped::New(Box::new(it), here)));
         self.save();
     }
@@ -311,8 +329,12 @@ impl App {
 
     pub fn take_back(&mut self, dropped: Dropped) {
         match dropped {
-            Dropped::New(it, here) => {
+            Dropped::New(mut it, here) => {
                 let id = it.id;
+                if let Some(late) = self.attached.remove(&Some(id)) {
+                    it.files.extend(late.files);
+                    it.pending = late.pending;
+                }
                 self.unsent.put(*it);
                 if here {
                     self.open_unsent(id);
@@ -352,6 +374,8 @@ impl App {
                 all.put(it);
             }
         }
+        // No key is ever written down.
+        all.kept.iter_mut().for_each(|it| it.keys = 0);
         all.kept.retain(|it| !it.is_empty());
         all.kept
     }

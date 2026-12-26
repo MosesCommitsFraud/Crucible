@@ -176,10 +176,11 @@ def letters(d, one, two, far):
         d.use(one, "agent_wait", **more)
     d.begins(two, "ask", "waiting")
     d.use(one, "agent_wait", threads=[two])
-    waits = d.later(one, "agent_wait", threads=[two])
+    # It asks already, so this waits for nothing. It is there before the answer, or it would hear of what came of that.
+    d.later(one, "agent_wait", threads=[two])()
     d.run(command="answer", thread=two, request=d.request(two), answer={"answer": "deny"})
-    waits()
     d.until(lambda: d.rests(two), "it goes on")
+    d.use(one, "agent_wait", threads=[two])
 
 
 def tasks(d, one, two):

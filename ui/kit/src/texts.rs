@@ -2051,10 +2051,13 @@ texts! {
     releases_loading: "Releases werden gelesen", "Reading the releases";
     releases_none: "Noch kein Release", "No release yet";
     release_new: "Neues Release", "New release";
-    release_tag: "Tag, etwa v1.2.0", "Tag, such as v1.2.0";
-    release_target: "Aus Branch oder Commit (sonst der übliche)", "From branch or commit (else the usual one)";
+    release_edit: "Release bearbeiten", "Edit release";
+    release_create: "Release anlegen", "Create release";
+    release_tag: "Tag", "Tag";
+    release_target: "Branch oder Commit", "Branch or commit";
+    release_target_usual: "Standard-Branch", "Default branch";
     release_name: "Titel", "Title";
-    release_notes: "Notizen in Markdown", "Notes in Markdown";
+    release_notes: "Notizen", "Notes";
     release_no_notes: "Dieses Release hat keine Notizen.", "This release has no notes.";
     release_generate: "Notizen erzeugen", "Generate notes";
     release_is_draft: "Entwurf", "Draft";

@@ -76,7 +76,7 @@ fn by_month(app: &App, hits: &[Hit], look: &Look) -> Vec<El> {
 }
 
 fn filters(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let (t, texts, page) = (&look.theme.t, look.texts, &app.settled);
+    let (texts, page) = (look.texts, &app.settled);
     let field = TextInput::new(&page.search)
         .plain()
         .label(texts.search_settled)
@@ -87,7 +87,7 @@ fn filters(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .on_change(|app: &mut App, _| app.search_settled())
         .build(&look.theme.kit)
         .key("settled-search");
-    let glass = icon(&icons::SEARCH, size::ICON).color(t.foreground.alpha(0.8)).a11y_hidden();
+    let glass = crucible_kit::glass(look);
     let search = well(look)
         .key("search")
         .h(28.0)

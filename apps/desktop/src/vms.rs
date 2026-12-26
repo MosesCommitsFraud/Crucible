@@ -9,6 +9,7 @@ use crucible_theme::{font, icons};
 use rune::{El, Tx, el, icon, text};
 
 use crate::app::App;
+use crate::hosts::overview::{dot, status};
 use crate::others::Reach;
 use crate::reason;
 use crate::screen::Shown;
@@ -161,13 +162,14 @@ fn machine(app: &App, home: &Home, vm: &Vm, at: usize, look: &Look) -> Vec<El> {
     if vm.memory > 0 {
         about.push(gib(vm.memory));
     }
+    let quiet = theme.muted.alpha(theme.muted.a * 0.5);
     let (said, color) = match vm.state {
-        VmState::Running => (texts.vm_running, theme.accent),
-        VmState::Paused => (texts.vm_paused, theme.attention),
-        VmState::Off => (texts.vm_off, theme.muted),
-        VmState::Other => (texts.vm_changing, theme.muted),
+        VmState::Running => (texts.vm_running, theme.t.success),
+        VmState::Paused => (texts.vm_paused, quiet),
+        VmState::Off => (texts.vm_off, quiet),
+        VmState::Other => (texts.vm_changing, quiet),
     };
-    let state = text(said).key("state").font(font::SMALL).color(color);
+    let state = status(dot(color), said, false, look);
     let busy = app.vms.acting.as_ref().is_some_and(|(it, name)| it == home && *name == vm.name);
     let free = app.vms.acting.is_none();
     let order = |act: VmAct| {

@@ -22,8 +22,10 @@ mod zoom;
 
 use std::rc::Rc;
 
-use crucible_theme::{Theme, font};
-use rune::{Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyle, col, el, row, text};
+use crucible_theme::{Theme, font, icons, size};
+use rune::{
+    Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyle, col, el, icon, row, text,
+};
 
 pub use attached::{file, framed, full, picture};
 pub use cells::{cells, parted, track};
@@ -195,7 +197,7 @@ impl KeepsFocus for El {
     }
 }
 
-/// Filters as a row of chips, such as „Offen“ and „Geschlossen“: the chosen one is stronger.
+/// Filters in a row, such as „Offen“ and „Geschlossen“: the chosen one is stronger.
 /// Behind each stands its count in grey, where it is known. A press on one calls `pick` with where it stands.
 pub fn chips<H: IntoPressHandler<M>, M>(
     look: &Look,
@@ -214,10 +216,10 @@ pub fn chips<H: IntoPressHandler<M>, M>(
         let face = row()
             .key(format!("chip-{at}"))
             .h(28.0)
-            .px(12.0)
+            .px(10.0)
             .gap(6.0)
             .center_y()
-            .radius(14.0)
+            .radius(size::CONTROL_RADIUS)
             .cursor(Cursor::Pointer)
             .role("radio")
             .label(said)
@@ -236,8 +238,7 @@ pub fn chips<H: IntoPressHandler<M>, M>(
                     .color(theme.muted)
                     .a11y_hidden()
             }));
-        let face =
-            face.border(1.0, calm.edge).fill(if on { calm.held } else { calm.rest }).hover_fill(calm.held);
+        let face = if on { face.fill(calm.held) } else { face.hover_fill(calm.rest) };
         face.on_press(pick(at))
     };
     row()
@@ -247,6 +248,11 @@ pub fn chips<H: IntoPressHandler<M>, M>(
         .center_y()
         .flex_wrap()
         .children(options.iter().enumerate().map(chip))
+}
+
+/// The magnifier in front of every field that searches.
+pub fn glass(look: &Look) -> El {
+    icon(&icons::SEARCH, size::ICON).color(look.theme.t.muted_foreground).a11y_hidden()
 }
 
 /// A quiet word that does something. Like [`button`], a click leaves the keyboard where it was.

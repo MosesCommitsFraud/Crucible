@@ -3,7 +3,7 @@
 use crucible_kit::{Button, Kind, Look, Size, well, working};
 use crucible_proto::{ACP, AcpForm, AcpListed};
 use crucible_theme::{font, icons, size};
-use rune::{El, ScrollSpec, Tx, col, icon, row, text};
+use rune::{El, ScrollSpec, Tx, col, row, text};
 use rune_kit::TextInput;
 
 use super::super::super::lines::line;
@@ -118,7 +118,7 @@ fn search(app: &App, draft: &Draft, look: &Look) -> El {
         .on_change(|app: &mut App, _: &mut Tx| app.search_registry())
         .build(&look.theme.kit)
         .key("words");
-    let sign = icon(&icons::SEARCH, 16.0).color(t.muted_foreground).a11y_hidden();
+    let sign = crucible_kit::glass(look);
     let edit = well(look)
         .key("search")
         .w(0.0)

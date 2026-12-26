@@ -313,20 +313,21 @@ pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         });
     let field = TextInput::new(&app.history.search)
         .plain()
+        .text_style(font::UI)
         .label(texts.search_history)
         .placeholder(texts.search_history)
         .width(None)
         .on_edit(|app: &mut App| &mut app.history.search)
         .build(&look.theme.kit)
         .key("search-field");
-    let search = row()
+    let search = crucible_kit::well(look)
         .key("search")
+        .h(28.0)
+        .pl(9.0)
         .grow(1.0)
         .min_w(0.0)
-        .gap(8.0)
-        .center_y()
-        .child(icon(&icons::SEARCH, SIGN).color(look.theme.muted).a11y_hidden())
-        .child(row().key("text").grow(1.0).min_w(0.0).child(field));
+        .child(crucible_kit::glass(look))
+        .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(field));
     // One file has no branches.
     let all = app.history.graph.shown && app.history.file.is_none();
     let which = app.history.file.is_none().then(|| {

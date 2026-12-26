@@ -299,7 +299,7 @@ impl Origin {
                     el().size(14.0, 14.0)
                 };
                 let value = value.clone().unwrap_or_else(|| texts.inherits.to_owned());
-                let style = if on { font::UI_MEDIUM } else { font::UI };
+                let style = font::UI;
                 let ground = Color { a: 0.06, ..t.foreground };
                 row()
                     .key(format!("layer-{at}"))

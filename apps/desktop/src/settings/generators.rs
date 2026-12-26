@@ -68,7 +68,7 @@ fn one(app: &App, it: &Generator, look: &Look, layer: &mut Vec<El>) -> El {
     // Below the name, not below the sign.
     let place = row().w_full().min_w(0.0).pl(SIGN + 10.0).child(place.shrink());
     let options = texts.generator_more.replace("{}", name);
-    let trigger = Button::sign(&icons::ELLIPSIS_VERTICAL, &options)
+    let trigger = Button::sign(&icons::ELLIPSIS, &options)
         .kind(Kind::GhostMuted)
         .size(Size::Sm)
         .build(look, |_: &mut App| {});
@@ -272,7 +272,7 @@ fn service(at: usize, name: &str, brand: Option<&str>, chosen: bool, look: &Look
         None => icon(&icons::SERVER, SIGN).color(if chosen { t.foreground } else { t.muted_foreground }),
     };
     let ink = if chosen { t.foreground } else { t.muted_foreground };
-    let style = if chosen { font::UI_MEDIUM } else { font::UI };
+    let style = font::UI;
     let face = col()
         .key(format!("service-{at}"))
         .w(0.0)

@@ -247,7 +247,7 @@ pub fn choice(app: &App, of: Of, trigger: El, look: &Look, layer: &mut Vec<El>) 
         Of::Language(_) => ("languages", texts.search_languages, 224.0, Placement::TopStart),
         Of::Beside => ("card-branches", texts.search_refs, 262.0, Placement::BottomEnd),
     };
-    let label = label.trim_end_matches('.');
+    let label = label.trim_end_matches(['.', '…', ' ']);
     let trigger = trigger
         .expanded(shown.is_some())
         .on_press(move |app: &mut App, tx: &mut Tx| app.toggle_choice(of, tx));
@@ -283,7 +283,7 @@ fn body(app: &App, shown: &Choosing, look: &Look) -> El {
         Of::Branches | Of::Beside => (texts.search_refs, texts.no_such_ref),
         Of::Language(_) => (texts.search_languages, texts.no_such_language),
     };
-    let label = words.trim_end_matches('.');
+    let label = words.trim_end_matches(['.', '…', ' ']);
     let field = TextInput::new(&shown.search)
         .label(label)
         .placeholder(words)
@@ -367,7 +367,7 @@ fn from_server(app: &App, look: &Look) -> Option<El> {
 /// The field at the top of a list, on a line that has the color of the keyboard's place while it is `on`.
 pub fn search(field: TextInput, key: &str, on: bool, look: &Look) -> El {
     let t = &look.theme.t;
-    let sign = icon(&icons::SEARCH, 16.0).color(t.muted_foreground.alpha(t.muted_foreground.a * 0.55));
+    let sign = crucible_kit::glass(look);
     let line = if on { t.ring } else { t.border.alpha(t.border.a * 0.7) };
     let field = field.plain().width(None).text_style(font::UI);
     row().key("search").w_full().child(

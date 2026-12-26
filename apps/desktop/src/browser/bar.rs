@@ -191,7 +191,7 @@ fn said_button(said: &[BrowserSaid], look: &Look) -> Option<El> {
 fn menu(app: &App, page: &BrowserPage, shown: bool, look: &Look, layer: &mut Vec<El>) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let view = app.browser.view;
-    let trigger = icon_button(look, &icons::ELLIPSIS_VERTICAL, texts.browser_more);
+    let trigger = icon_button(look, &icons::ELLIPSIS, texts.browser_more);
     let trigger = trigger.size(size::TARGET, size::TARGET);
     let entry = |key: &str, name: &str, enabled: bool| {
         MenuItem::new(name.to_owned()).key(key.to_owned()).aria_disabled(!enabled)

@@ -244,7 +244,7 @@ fn fits(rule: &Rule, search: &str, texts: &Texts) -> bool {
 
 /// The search and what makes a new rule.
 fn head(app: &App, look: &Look, room: f32) -> El {
-    let (theme, t, texts) = (&look.theme, &look.theme.t, look.texts);
+    let (theme, texts) = (&look.theme, look.texts);
     let field = TextInput::new(&app.binding.search)
         .plain()
         .text_style(font::UI)
@@ -265,7 +265,7 @@ fn head(app: &App, look: &Look, room: f32) -> El {
         .key("search")
         .h(28.0)
         .pl(10.0)
-        .child(icon(&icons::SEARCH, 14.0).color(t.foreground.alpha(t.foreground.a * 0.8)).a11y_hidden())
+        .child(crucible_kit::glass(look))
         .child(row().key("text").grow(1.0).min_w(0.0).ml(-7.0).child(field));
     // Without room for all three, the search has a line of its own.
     let narrow = room < 480.0;

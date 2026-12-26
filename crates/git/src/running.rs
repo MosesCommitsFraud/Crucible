@@ -189,7 +189,7 @@ mod tests {
         run(async {
             let dir = tempfile::tempdir().unwrap();
             let _ = hanging(dir.path()).await;
-            let filter = "(while sleep 0.1; do echo on >> alive; done &); sleep 60";
+            let filter = "sh -c 'while sleep 0.1; do echo on >> alive; done &'; sleep 60";
             say(dir.path(), &["config", "filter.slow.clean", filter]).await;
             let mut command = git(dir.path());
             command.args(["add", "big"]);

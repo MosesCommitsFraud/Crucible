@@ -27,7 +27,7 @@ fn Begun.goes_on(b: Begun, seen: MachineSeen, looked: u64) -> bool {
         .Starting => seen.answers != .Yes,
         .Stopping => seen.answers != .No,
         // It answers, but has run for longer than that: it has not gone down yet.
-        .Restarting => seen.answers != .Yes || !(seen.host is .Some(host) && host.up * 1000 < looked - b.at),
+        .Restarting => seen.answers != .Yes || !(seen.host is .Some(host) && host.up.saturating_mul(1000) < looked - b.at),
         .Creating | .Deleting => false,
     }
 }

@@ -22,6 +22,8 @@ const WHOLE: usize = 10 * 1024 * 1024;
 const MEMORY: u64 = 512 * 1024 * 1024;
 /// How much of a name is kept, in letters.
 const LONGEST: usize = 80;
+/// And in bytes. The id stands before it, and Linux takes 255 for both.
+const BYTES_OF_NAME: usize = 200;
 /// How long one is kept that no message has. It may still belong to a draft.
 const GRACE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
@@ -87,7 +89,12 @@ impl Attachments {
 /// A name that every system takes. The agent sees it, and its end says what the file is.
 fn plain(name: &str) -> String {
     let fine = |it: char| if it.is_alphanumeric() || "-_.".contains(it) { it } else { '-' };
-    let name: String = name.chars().rev().take(LONGEST).map(fine).collect();
+    let mut bytes = 0;
+    let fits = |it: &char| {
+        bytes += it.len_utf8();
+        bytes <= BYTES_OF_NAME
+    };
+    let name: String = name.chars().rev().take(LONGEST).take_while(fits).map(fine).collect();
     name.chars().rev().collect::<String>().trim_end_matches('.').to_owned()
 }
 
@@ -158,6 +165,8 @@ mod tests {
         assert_eq!(plain("notes: day 1.txt"), "notes--day-1.txt");
         assert_eq!(plain("../../a\\b."), "..-..-a-b");
         assert_eq!(plain(&("x".repeat(200) + ".txt")).len(), LONGEST);
+        let long = plain(&("語".repeat(100) + ".txt"));
+        assert!(long.len() == 199 && long.ends_with("語.txt"), "{}", long.len());
     }
 
     #[test]

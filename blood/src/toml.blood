@@ -35,7 +35,12 @@ priv fn Reader.written(r: Reader, node: u64) -> str {
 
 /// The byte that comes next, or 0 at the end.
 priv fn Reader.next(r: Reader) -> u8 { if r.at < r.text.len() { r.text.byte(r.at) } else { 0 } }
-priv fn Reader.begins(r: Reader, with: str) -> bool { r.at + with.len() <= r.text.len() && r.text[r.at..r.at + with.len()] == with }
+priv fn Reader.begins(r: Reader, with: str) -> bool {
+    // The end may lie inside of a letter.
+    if r.at + with.len() > r.text.len() { return false }
+    for i in 0..with.len() { if r.text.byte(r.at + i) != with.byte(i) { return false } }
+    true
+}
 
 priv fn Reader.takes(mut r: Reader, it: u8) -> bool {
     if r.next() != it { return false }
@@ -129,7 +134,8 @@ priv fn Reader.value(mut r: Reader) -> u64 fails { Broken } {
         }
     }
     let from = r.at
-    while r.at < r.text.len() && !std.text.contains(",]}#\n", r.text[r.at..r.at + 1]) { r.at += 1 }
+    let ends: Vec<u8> = [',', ']', '}', '#', '\n']
+    while r.at < r.text.len() && !ends.contains(r.next()) { r.at += 1 }
     let word = std.text.trim(r.text[from..r.at])
     if word == "" { fail Broken {} }
     if word == "true" || word == "false" { return r.new(.Json, word) }
@@ -260,6 +266,11 @@ test "tables, lists and texts are read" {
     assert json("[[a]]\nb = {c = 1_000, d = {}}\n[[a]]\n[a.e]\nf = 1979-05-27\n") == Option.Some("{\"a\":[{\"b\":{\"c\":1000,\"d\":{}}},{\"e\":{\"f\":\"1979-05-27\"}}]}")
     assert json("a = \"\"\"\none \\\n   two\"\"\"\nb = '''C:\\x'''\n") == Option.Some("{\"a\":\"one two\",\"b\":\"C:\\\\x\"}")
     assert json("") == Option.Some("{}")
+}
+
+test "letters may have more than one byte" {
+    assert json("a = \"xé\"\nb = \"\"\"\nGrüße\n\"\"\"\n[\"ä.b\"]\nc = 'Ü'\nd = [\"ö\", 'é'] # ß\n") == Option.Some("{\"a\":\"xé\",\"b\":\"Grüße\\n\",\"ä.b\":{\"c\":\"Ü\",\"d\":[\"ö\",\"é\"]}}")
+    assert json("a = é") is .None
 }
 
 test "what is no TOML gives nothing" {

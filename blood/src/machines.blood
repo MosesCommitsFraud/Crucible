@@ -105,7 +105,8 @@ priv fn Machines.is_due(m: Machines, machine: Machine, watched: bool, now: u64) 
     let changing = known.begun is .Some(it) && !it.is_over(now) || known.vms.any({ it => !it.1.is_over(now) })
     let online = known.seen is .Some(it) && it.answers == .Yes
     let wait = if changing { CHANGING } else if !online { OFFLINE } else if watched { WATCHED } else { ONLINE }
-    now - looked >= wait
+    // Another one may have looked while this one waited for the lock.
+    now.saturating_sub(looked) >= wait
 }
 
 fn Machines.change(mut m: Machines, id: str, how: |mut Known| -> ()) {
@@ -152,9 +153,9 @@ priv fn Machines.shown(m: Machines, machine: Machine, now: u64) -> str {
 
 /// The screens of a machine that an agent uses right now, its own first.
 priv fn Machines.uses(m: Machines, id: str, now: u64) -> Vec<Option<str>> {
-    let own = m.used.any({ it => it.0.machine == id && it.0.vm is .None && now - it.1 < USES })
+    let own = m.used.any({ it => it.0.machine == id && it.0.vm is .None && now.saturating_sub(it.1) < USES })
     let vms: Vec<str> = []
-    for (spot, at) in m.used { if spot.machine == id && spot.vm is .Some(vm) && now - at < USES { vms.push(vm.clone()) } }
+    for (spot, at) in m.used { if spot.machine == id && spot.vm is .Some(vm) && now.saturating_sub(at) < USES { vms.push(vm.clone()) } }
     vms.sort()
     let all: Vec<Option<str>> = if own { [.None] } else { [] }
     for it in move vms { all.push(.Some(it)) }
@@ -396,7 +397,7 @@ fn agent_uses(common: crucibled.common.Common, spot: Spot) needs { std.sys.Clock
 
 priv fn Machines.agent_uses(mut m: Machines, spot: Spot, now: u64) -> bool {
     if m.held.any({ it => it.0 == spot }) { return false }
-    m.used.retain { it => it.0 != spot && now - it.1 < USES }
+    m.used.retain { it => it.0 != spot && now.saturating_sub(it.1) < USES }
     m.used.push((spot.clone(), now))
     true
 }

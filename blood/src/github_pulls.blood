@@ -13,13 +13,24 @@ pub enum Seen {
 }
 
 /// The pull request of the branch that is checked out in the folder.
-pub fn pull(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Seen needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+pub fn pull(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Seen needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } { pull_with_checks(common, repo).0 }
+
+/// The same with each of its checks.
+pub fn pull_with_checks(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> (Seen, Option<Vec<crucibled.forge.Check>>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let ran = gh(common, repo, [of(["pr", "view", "--json", FIELDS])])
-    let ran = heard(ran[0]) catch { crucibled.Refusal { .. } => return .Unknown }
+    let ran = heard(ran[0]) catch { crucibled.Refusal { .. } => return (.Unknown, .None) }
     // The program speaks English whatever the system speaks.
-    if !ran.fine { return if std.text.contains(ran.errors, "no pull requests found for branch") { .Missing } else { .Unknown } }
-    let said = std.json.Value.parse(ran.out) catch { std.json.Bad { .. } => return .Unknown }
-    if read(said) is .Some(it) { .Pull(it) } else { .Unknown }
+    if !ran.fine { return (if std.text.contains(ran.errors, "no pull requests found for branch") { .Missing } else { .Unknown }, .None) }
+    let said = std.json.Value.parse(ran.out) catch { std.json.Bad { .. } => return (.Unknown, .None) }
+    let .Some(it) = read(said) else { return (.Unknown, .None) }
+    let checks: Vec<crucibled.forge.Check> = crucibled.read.all(said, "statusCheckRollup") { it => check(it) }
+    (.Pull(it), .Some(checks))
+}
+
+/// How a pull request can be merged.
+pub fn merge_state(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> Option<crucibled.forge.MergeBox> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let ran = gh(common, repo, [graph(MERGE, number, [])])
+    if maybe(ran[0]) is .Some(said) { merge_box(said) } else { .None }
 }
 
 fn author(v: std.json.Value) -> str { crucibled.read.text(v, "author.login") }
@@ -97,6 +108,10 @@ pub fn brief(common: crucibled.common.Common, repo: crucibled.forge.Repo, number
 }
 
 pub fn detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.PullDetail
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } { detail_if_whole(common, repo, number)?.0 }
+
+/// Says also whether all came that an agent is told about. What is missing is left out without a word.
+pub fn detail_if_whole(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> (crucibled.forge.PullDetail, bool)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     // Remarks on lines come from elsewhere, as does what the user may do. Without them the rest still says something.
     // All at the same time, as somebody waits for it.
@@ -115,6 +130,7 @@ pub fn detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, numbe
     }
     detail.remarks.sort_by_key { it => it.at }
     let merge: Option<crucibled.forge.MergeBox> = if maybe(more[1]) is .Some(said) { merge_box(said) } else { .None }
+    let whole = merge is .Some(_) && maybe(more[0]) is .Some(_) && maybe(more[2]) is .Some(_)
     if maybe(more[2]) is .Some(said) { add_about(mut detail, said) }
     if merge is .Some(it) {
         let behind: Option<u64> = if maybe(more[3]) is .Some(said) { behind(said) } else { .None }
@@ -123,7 +139,7 @@ pub fn detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, numbe
         // Runs only wait for the changes of others.
         if foreign && detail.can.rerun && detail.pull is .Some(pull) && pull.is_open() { detail.can.allow_runs = waits(common, repo, number) }
     }
-    detail
+    (detail, whole)
 }
 
 priv fn behind(said: std.json.Value) -> Option<u64> {

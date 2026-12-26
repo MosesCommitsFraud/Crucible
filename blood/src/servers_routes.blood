@@ -9,6 +9,16 @@ fn pull(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucible
     }
 }
 
+/// The same with each of its checks, where they come with it. On GitHub they do.
+fn pull_with_checks(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> (crucibled.github.Seen, Option<Vec<crucibled.forge.Check>>) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if repo.kind == .GitHub { crucibled.github.pull_with_checks(common, repo) } else { (pull(common, repo), .None) }
+}
+
+/// Says also whether all came that an agent is told about, where that is known.
+fn detail_if_whole(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> (crucibled.forge.PullDetail, bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if repo.kind == .GitHub { crucibled.github.detail_if_whole(common, repo, number)? } else { (detail(common, repo, number)?, false) }
+}
+
 fn ready(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.ready(common, repo, number)?,

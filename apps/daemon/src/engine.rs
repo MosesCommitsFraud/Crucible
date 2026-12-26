@@ -687,10 +687,10 @@ enum Message {
         thread: ThreadId,
         open: bool,
     },
-    /// A watched pull request has news for the thread's agent.
+    /// A watched pull request was looked at, and may have news for the thread's agent.
     Watched {
         thread: ThreadId,
-        found: crate::watch::Found,
+        looked: Box<crate::watch::Looked>,
     },
     /// Nobody needs the thread's session at the moment. With `serves` a server of its agent still listens.
     Resting {
@@ -3629,7 +3629,12 @@ impl Worker {
                 }
             }
             Message::PullSeen { thread, open } => drop(self.open_pulls.insert(thread, open)),
-            Message::Watched { thread, found } => self.tell_watched(thread, found),
+            Message::Watched { thread, looked } => {
+                self.watched.saw(thread, looked.before);
+                if let Some(found) = looked.found {
+                    self.tell_watched(thread, found);
+                }
+            }
             Message::Resting { thread, serves } => self.end_resting(thread, serves),
             Message::Round => {
                 self.signing.renew(self.setups.all());
@@ -5043,8 +5048,8 @@ impl Worker {
         let mut asked: Vec<_> = watched
             .filter_map(|it| Some((it.id, PathBuf::from(&it.workdir), it.watching.clone()?)))
             .collect();
-        let due = self.watched.due(asked.iter().map(|it| it.0).collect(), Instant::now());
-        asked.retain(|it| due.contains(&it.0));
+        let mut due = self.watched.due(asked.iter().map(|it| it.0).collect(), Instant::now());
+        asked.retain(|it| due.contains_key(&it.0));
         if asked.is_empty() {
             return;
         }
@@ -5054,9 +5059,9 @@ impl Worker {
                 if !folder.exists() {
                     continue;
                 }
-                if let Some(found) = crate::watch::look(&folder, &watching).await {
-                    let _ = inbox.send(Message::Watched { thread, found }).await;
-                }
+                let before = due.remove(&thread).flatten();
+                let looked = Box::new(crate::watch::look(&folder, &watching, before).await);
+                let _ = inbox.send(Message::Watched { thread, looked }).await;
             }
         });
     }

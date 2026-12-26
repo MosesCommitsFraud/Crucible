@@ -77,7 +77,8 @@ async fn common(folder: &Path, other: &str) -> Result<Option<String>> {
 
 pub async fn beyond_base(folder: &Path, base: &Base, most: usize) -> Result<Beyond> {
     let range = format!("{}..HEAD", base.commit);
-    let log = run(folder, ["log", FORMAT, &format!("--max-count={}", most + 1), &range, "--"]).await?;
+    let count = format!("--max-count={}", most + 1);
+    let log = run(folder, ["log", "--no-show-signature", FORMAT, &count, &range, "--"]).await?;
     let mut commits = listed(&log.stdout);
     done(log)?;
     let more = commits.len() > most;

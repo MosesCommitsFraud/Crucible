@@ -56,7 +56,7 @@ priv const COMMITS: u64 = 200
 /// repository without commits has none.
 pub fn history(folder: str, file: Option<str>) -> Vec<Logged> needs { crucibled.git.Git } fails { crucibled.Refusal } {
     if !has_commit(folder)? { return [] }
-    let arguments: Vec<str> = ["log", FORMAT, "--max-count=$COMMITS"]
+    let arguments: Vec<str> = ["log", "--no-show-signature", FORMAT, "--max-count=$COMMITS"]
     if file is .Some(_) { arguments.push("--follow") }
     arguments.append_move(["HEAD", "--"])
     if file is .Some(it) { arguments.push(it.clone()) }
@@ -71,7 +71,7 @@ pub struct Step { pub before: str, pub what: str, pub at: u64 }
 pub fn steps(folder: str) -> Vec<Step> needs { crucibled.git.Git } fails { crucibled.Refusal } {
     let .Some(branch) = branch(folder)? else { return [] }
     // One more, for the state before the oldest.
-    let log = crucibled.git.run(folder, ["reflog", "show", "--format=%H%x1f%gs%x1f%ct%x1e", "--max-count=31", branch, "--"])?
+    let log = crucibled.git.run(folder, ["reflog", "show", "--no-show-signature", "--format=%H%x1f%gs%x1f%ct%x1e", "--max-count=31", branch, "--"])?
     // A branch without steps yet has no log.
     if !log.went() { return [] }
     let all = entries(log.whole_text()?, 3)
@@ -153,13 +153,13 @@ pub struct Named { pub name: str, pub kind: str }
 pub fn names(folder: str) -> Vec<Named> needs { crucibled.git.Git } fails { crucibled.Refusal } {
     let places = [("refs/heads", "branch"), ("refs/remotes", "remote"), ("refs/tags", "tag")]
     let calls: Vec<Vec<str>> = []
-    for (place, _) in places { calls.push(["for-each-ref", "--sort=-creatordate", "--format=%(refname:short)", place.clone()]) }
+    for (place, _) in places { calls.push(["for-each-ref", "--sort=-creatordate", "--format=%(refname:short) %(refname)", place.clone()]) }
     let listed = crucibled.git.all(folder, calls)?
     let names: Vec<Named> = []
     for i in 0..3u64 {
-        for name in crucibled.git.lines(listed[i].text()?) {
-            // What a server's HEAD points to is another of its branches.
-            if name != "" && !std.text.ends_with(name, "/HEAD") { names.push(Named { name: name.clone(), kind: places[i].1.clone() }) }
+        for line in crucibled.git.lines(listed[i].text()?) {
+            // What a server's HEAD points to is another of its branches. Its short name is only that of the server.
+            if crucibled.git.cut(line, " ") is .Some((name, whole)) && !std.text.ends_with(whole, "/HEAD") { names.push(Named { name: name.clone(), kind: places[i].1.clone() }) }
         }
     }
     names
@@ -247,7 +247,7 @@ priv const MENU: u64 = 100
 pub fn compared(folder: str, thread: str, base: Base) -> Compared needs { crucibled.git.Git } fails { crucibled.Refusal } {
     let of = "${crucibled.keep.PREFIX}$thread/"
     let ran = crucibled.git.all(folder, [
-        ["symbolic-ref", "--quiet", "--short", "HEAD"], ["log", FORMAT, "--max-count=${MENU + 1}", "${base.commit}..HEAD", "--"],
+        ["symbolic-ref", "--quiet", "--short", "HEAD"], ["log", "--no-show-signature", FORMAT, "--max-count=${MENU + 1}", "${base.commit}..HEAD", "--"],
         ["for-each-ref", "--sort=committerdate", "--format=%(refname)", of.clone()],
     ])?
     let commits = logged(ran[1].whole_text()?)

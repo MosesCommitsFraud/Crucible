@@ -155,8 +155,21 @@ pub(crate) async fn replace(folder: &Path, before: &str, name: &str) -> Result<(
     let added = scratch.run(&added).await?;
     let paths = String::from_utf8_lossy(&added.stdout).into_owned();
     done(added)?;
-    for path in paths.split('\0').filter(|it| !it.is_empty()) {
-        ensure!(folder.join(path).symlink_metadata().is_err(), "{path} is ignored now and would be replaced");
+    let paths: Vec<_> = paths.split('\0').filter(|it| !it.is_empty()).collect();
+    let there: Vec<_> = paths.into_iter().filter(|it| folder.join(it).symlink_metadata().is_ok()).collect();
+    if !there.is_empty() {
+        let gone = ["diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", before, name, "--"];
+        let gone = scratch.run(&gone).await?;
+        let list = String::from_utf8_lossy(&gone.stdout).into_owned();
+        done(gone)?;
+        for path in there {
+            // Most systems find a file that only its case tells apart, and that one is known.
+            let same = |it: &str| {
+                it.to_lowercase() == path.to_lowercase()
+                    && folder.join(it).canonicalize().ok() == folder.join(path).canonicalize().ok()
+            };
+            ensure!(list.split('\0').any(same), "{path} is ignored now and would be replaced");
+        }
     }
     done(scratch.run(&["read-tree", "-m", "-u", before, name]).await?)
 }
@@ -211,6 +224,29 @@ mod tests {
         std::fs::write(root.join("new"), "new").unwrap();
         checkpoint(root, "refs/crucible/a").await.unwrap();
         assert_eq!(say(root, &["ls-tree", "--name-only", "refs/crucible/a"]).await, "file\nmixed\nnew");
+    }
+
+    #[tokio::test]
+    async fn a_file_that_only_changed_its_case_goes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        repository_in(root).await;
+        std::fs::write(root.join("Readme.md"), "one").unwrap();
+        say(root, &["add", "--all"]).await;
+        checkpoint(root, "refs/crucible/a").await.unwrap();
+        say(root, &["mv", "Readme.md", "README.md"]).await;
+        std::fs::write(root.join("README.md"), "two").unwrap();
+        restore(root, "refs/crucible/a", "refs/crucible/b").await.unwrap();
+        let names: Vec<_> = std::fs::read_dir(root).unwrap().map(|it| it.unwrap().file_name()).collect();
+        assert!(names.contains(&"Readme.md".into()) && !names.contains(&"README.md".into()), "{names:?}");
+        assert_eq!(std::fs::read_to_string(root.join("Readme.md")).unwrap(), "one");
+        // What Git ignores is still not written over.
+        say(root, &["rm", "--quiet", "-r", "--cached", "."]).await;
+        std::fs::remove_file(root.join("Readme.md")).unwrap();
+        std::fs::write(root.join(".git/info/exclude"), "Readme.md\n").unwrap();
+        checkpoint(root, "refs/crucible/c").await.unwrap();
+        std::fs::write(root.join("Readme.md"), "mine").unwrap();
+        assert!(restore(root, "refs/crucible/a", "refs/crucible/d").await.is_err());
     }
 
     /// A filter that fails makes Git stop in the middle.

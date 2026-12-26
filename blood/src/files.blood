@@ -140,7 +140,7 @@ priv fn looked(folder: str, words: str, how: Strictly, kind: str) -> crucibled.w
     }
     let arguments: Vec<str> = ["-c", PAINT]
     for it in ["filename", "lineNumber", "separator", "context", "selected", "function", "column"] { arguments.append_move(["-c", "color.grep.$it="]) }
-    arguments.append_move(["grep", if crucibled.git.in_repository(folder) { "--untracked" } else { "--no-index" }, "--line-number", "--null", "-I", "--color=always"])
+    arguments.append_move(["grep", if crucibled.git.in_repository(folder) { "--untracked" } else { "--no-index" }, "--line-number", "--no-column", "--null", "-I", "--color=always"])
     // One more, to know that there are more.
     arguments.append_move(["--max-count=${EACH + 1}", if how.pattern { kind.clone() } else { "--fixed-strings" }])
     if !how.case { arguments.push("--ignore-case") }

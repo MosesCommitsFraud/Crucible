@@ -30,7 +30,7 @@ pub async fn history(folder: &Path, most: usize, file: Option<&str>) -> Result<V
         return Ok(Vec::new());
     }
     let most = format!("--max-count={most}");
-    let mut arguments = vec!["log", FORMAT, &most];
+    let mut arguments = vec!["log", "--no-show-signature", FORMAT, &most];
     if file.is_some() {
         arguments.push("--follow");
     }

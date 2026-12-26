@@ -41,6 +41,8 @@ class Daemon:
         home = os.path.join(self.root, "home")
         with open(os.path.join(home, ".gitconfig"), "w") as file:
             file.write("[user]\n\tname = Ada\n\temail = ada@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n")
+            # What somebody may have set for themselves. The program for signatures says only that it knows no such option.
+            file.write("[grep]\n\tcolumn = true\n[log]\n\tshowSignature = true\n[gpg]\n\tprogram = git\n")
         # Commits made at the same time by the same person have the same id.
         self.environment = dict(space["ENVIRONMENT"], HOME=home, USERPROFILE=home, TEMP=os.path.join(self.root, "temp"), TMP=os.path.join(self.root, "temp"),
                                 GIT_AUTHOR_DATE=DATE, GIT_COMMITTER_DATE=DATE, GIT_CONFIG_NOSYSTEM="1")
@@ -102,6 +104,10 @@ class Daemon:
         write("ours.txt", "ours\n")
         git("add", "-A")
         git("commit", "-qm", "Ours")
+        head, message = git("cat-file", "commit", "HEAD").split("\n\n", 1)
+        write(".git/signed", "%s\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n AAAA\n -----END PGP SIGNATURE-----\n\n%s\n" % (head, message))
+        git("reset", "-q", "--soft", git("hash-object", "-t", "commit", "-w", ".git/signed"))
+        git("remote", "set-head", "origin", "main")
         self.first = git("rev-parse", "v1")
         self.head = git("rev-parse", "HEAD")
         # What is not committed.
@@ -282,6 +288,10 @@ def change(d):
     d.tell("outgoing", thread=T)
     d.tell("commit", thread=T, message="The rest\n\nWith words.\n")
     d.tell("commit", thread=T, message="Nothing left")
+    # Only its case is another one.
+    d.git("mv", "a.txt", "A.txt")
+    d.tell("discard", thread=T, paths=["a.txt", "A.txt"], since={"kept": "committed"})
+    d.told.append(("the files after that", d.even(files(d.work))))
     d.tell("switch", project=P, branch="nothing")
     d.tell("switch", project=P, branch="main")
     d.tell("catch_up", thread=T)

@@ -27,13 +27,13 @@ pub async fn names(folder: &Path) -> Result<Vec<Named>> {
     for (place, kind) in
         [("refs/heads", Kind::Branch), ("refs/remotes", Kind::Remote), ("refs/tags", Kind::Tag)]
     {
-        let listed =
-            run(folder, ["for-each-ref", "--sort=-creatordate", "--format=%(refname:short)", place]).await?;
+        let format = "--format=%(refname:short) %(refname)";
+        let listed = run(folder, ["for-each-ref", "--sort=-creatordate", format, place]).await?;
         let names = String::from_utf8_lossy(&listed.stdout).into_owned();
         done(listed)?;
-        // What a server's HEAD points to is another of its branches.
-        let names = names.lines().filter(|it| !it.is_empty() && !it.ends_with("/HEAD"));
-        found.extend(names.map(|name| Named { name: name.to_owned(), kind }));
+        // What a server's HEAD points to is another of its branches. Its short name is only that of the server.
+        let names = names.lines().filter_map(|it| it.split_once(' ')).filter(|it| !it.1.ends_with("/HEAD"));
+        found.extend(names.map(|(name, _)| Named { name: name.to_owned(), kind }));
     }
     Ok(found)
 }

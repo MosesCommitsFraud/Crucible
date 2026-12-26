@@ -83,6 +83,8 @@ def pulls(d):
     ask("pulls", project=P, search={"which": "merged", "role": "author", "words": "nothing has this"})
     ask("pulls", project=P, search={"which": "closed", "role": "reviewer"})
     ask("pulls", project=P, search={"words": " ä  #7"})
+    for words in ('"lay out" #7', '"out lay"', '"why ü'):
+        ask("pulls", project=P, search={"words": words})
     ask("pulls", project=P, search={"which": "open", "traits": {"author": "@ben", "draft": True}})
     ask("pulls", project=P, search={})
     for at in (7, 8, 9, 10, 404):

@@ -472,13 +472,20 @@ impl Azure {
     }
 }
 
-/// Whether all these words are in it. The server cannot look for them itself.
+/// Whether all these words are in it, and what is in quotes as it stands. The server cannot look for them itself.
 fn says(pull: &Value, words: &str) -> bool {
     let number = pull["pullRequestId"].as_u64().unwrap_or_default();
     let texts = ["title", "description", "sourceRefName"].map(|it| pull[it].as_str().unwrap_or_default());
     let author = pull["createdBy"]["displayName"].as_str().unwrap_or_default();
     let all = format!("#{number} {author} {}", texts.join(" ")).to_lowercase();
-    words.to_lowercase().split_whitespace().all(|it| all.contains(it))
+    let words = words.to_lowercase();
+    words.split('"').enumerate().all(|(at, part)| {
+        if at % 2 == 1 {
+            all.contains(part.trim())
+        } else {
+            part.split_whitespace().all(|it| all.contains(it))
+        }
+    })
 }
 
 /// What the rules of the branch say about the merge.

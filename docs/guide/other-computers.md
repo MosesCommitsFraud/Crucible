@@ -15,6 +15,8 @@ You need SSH access with a key. Crucible uses your system's `ssh` with your sett
 
 If the other computer has a different system or processor, install Crucible there yourself. The page tells you when that is needed.
 
+This works for Linux, macOS and Windows. On Windows, turn on its **OpenSSH server** first.
+
 Providers, accounts and models are those of the other computer, so sign in to your agents there as well.
 
 ## What is different there

@@ -10,6 +10,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, Join, join};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::task::JoinHandle;
 
+use crate::ssh::{Host, OWN_TROUBLE, SHELL};
 use crate::{Profile, launch, transport};
 
 /// What [`relay`] says first. Whatever a shell says before it when it starts is not for us.
@@ -25,6 +26,8 @@ pub enum Route {
     Here(PathBuf),
     /// A program with its arguments. What it reads and writes goes to a daemon and comes from it.
     Through(Vec<OsString>),
+    /// Another computer over SSH, with the file of the keys that were confirmed.
+    There(Host, PathBuf),
 }
 
 impl From<&Profile> for Route {
@@ -42,15 +45,33 @@ impl Route {
 
 /// A program that leads to a daemon. It ends when this is dropped.
 pub(crate) struct Lead {
-    _child: Child,
+    child: Child,
     complaints: JoinHandle<String>,
 }
 
 pub(crate) type Stream = Join<ChildStdout, ChildStdin>;
 
+/// Why a program does not lead to a daemon.
+pub(crate) struct Refused {
+    pub error: io::Error,
+    /// It ran elsewhere, and no shell there read the line.
+    pub unread: bool,
+}
+
+impl From<io::Error> for Refused {
+    fn from(error: io::Error) -> Self {
+        Self { error, unread: false }
+    }
+}
+
 impl Lead {
     pub async fn start(program: &[OsString]) -> io::Result<(Self, Stream)> {
-        let (program, arguments) = program.split_first().ok_or(io::ErrorKind::InvalidInput)?;
+        Self::open(program).await.map_err(|it| it.error)
+    }
+
+    pub async fn open(program: &[OsString]) -> Result<(Self, Stream), Refused> {
+        let (program, arguments) =
+            program.split_first().ok_or(io::Error::from(io::ErrorKind::InvalidInput))?;
         let mut child = quiet(Command::new(program).args(arguments))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -59,13 +80,20 @@ impl Lead {
             .spawn()?;
         let pipes = (child.stdout.take(), child.stdin.take(), child.stderr.take());
         let (Some(output), Some(input), Some(errors)) = pipes else {
-            return Err(io::ErrorKind::BrokenPipe.into());
+            return Err(io::Error::from(io::ErrorKind::BrokenPipe).into());
         };
-        let mut lead = Self { _child: child, complaints: tokio::spawn(ending(errors)) };
+        let mut lead = Self { child, complaints: tokio::spawn(ending(errors)) };
         let mut stream = join(output, input);
-        match past_noise(&mut stream).await {
+        let mut noise = Vec::new();
+        match past_noise(&mut stream, &mut noise).await {
             Ok(()) => Ok((lead, stream)),
-            Err(error) => Err(lead.why().await.map_or(error, io::Error::other)),
+            Err(error) => {
+                let status = tokio::time::timeout(Duration::from_secs(1), lead.child.wait()).await;
+                let code = status.ok().and_then(Result::ok).and_then(|it| it.code());
+                let read = String::from_utf8_lossy(&noise).contains(SHELL);
+                let unread = !read && code.is_some_and(|it| it != 0 && it != OWN_TROUBLE);
+                Err(Refused { error: lead.why().await.map_or(error, io::Error::other), unread })
+            }
         }
     }
 
@@ -95,8 +123,7 @@ async fn ending(mut errors: impl AsyncRead + Unpin) -> String {
     String::from_utf8_lossy(&said).trim().to_owned()
 }
 
-async fn past_noise(stream: &mut (impl AsyncRead + Unpin)) -> io::Result<()> {
-    let mut seen = Vec::new();
+async fn past_noise(stream: &mut (impl AsyncRead + Unpin), seen: &mut Vec<u8>) -> io::Result<()> {
     while !seen.ends_with(MARK) {
         if seen.len() == NOISE {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "the other end is no daemon"));
@@ -110,7 +137,7 @@ async fn past_noise(stream: &mut (impl AsyncRead + Unpin)) -> io::Result<()> {
 /// profile, and starts one if none runs.
 pub async fn relay(profile: &Profile) -> anyhow::Result<()> {
     let endpoint = profile.endpoint();
-    let mut daemon = if let Ok(daemon) = transport::connect(&endpoint).await {
+    let daemon = if let Ok(daemon) = transport::connect(&endpoint).await {
         daemon
     } else {
         let found = login_path().await;
@@ -129,7 +156,14 @@ pub async fn relay(profile: &Profile) -> anyhow::Result<()> {
     let mut client = join(tokio::io::stdin(), tokio::io::stdout());
     client.write_all(MARK).await?;
     client.flush().await?;
-    tokio::io::copy_bidirectional(&mut client, &mut daemon).await?;
+    // Once one end is gone, nobody waits for the rest. The daemon would not hear of it on Windows: a pipe there cannot
+    // be closed in one direction, and this program would stay for good.
+    let (mut from_client, mut to_client) = tokio::io::split(client);
+    let (mut from_daemon, mut to_daemon) = tokio::io::split(daemon);
+    tokio::select! {
+        done = tokio::io::copy(&mut from_client, &mut to_daemon) => done?,
+        done = tokio::io::copy(&mut from_daemon, &mut to_client) => done?,
+    };
     Ok(())
 }
 
@@ -160,10 +194,10 @@ mod tests {
     #[tokio::test]
     async fn what_a_shell_says_first_is_skipped() {
         let mut said: &[u8] = b"Welcome!\ncrucible relay?\ncrucible relay 1\nrest";
-        past_noise(&mut said).await.unwrap();
+        past_noise(&mut said, &mut Vec::new()).await.unwrap();
         assert_eq!(said, b"rest");
-        assert!(past_noise(&mut &b"Welcome!"[..]).await.is_err());
-        assert!(past_noise(&mut &vec![b'x'; NOISE * 2][..]).await.is_err());
+        assert!(past_noise(&mut &b"Welcome!"[..], &mut Vec::new()).await.is_err());
+        assert!(past_noise(&mut &vec![b'x'; NOISE * 2][..], &mut Vec::new()).await.is_err());
     }
 
     #[tokio::test]

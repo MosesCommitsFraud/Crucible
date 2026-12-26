@@ -700,6 +700,7 @@ name = "crucible-client"
 version = "0.3.1"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "crucible-proto",
  "log",
  "serde",

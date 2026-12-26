@@ -174,7 +174,8 @@ memory back after a look. Both work under the lock that all changes to copies ta
 ### 5. "Continue on", with Windows as an environment
 
 - The menu of a thread lists computers, VMs and templates directly. What is off is started first.
-- Find, set up and update the daemon over SSH on Windows. Today this needs a Unix shell. Reach a VM through its computer.
+- **Built:** the daemon is found, set up and updated over SSH on Windows as well, also through the computer that a VM runs
+  on. It goes on when the connection ends.
 - Sign-ins on a copy: sign in there, or keep that VM for longer.
 
 **Done when:** a thread moves into a Windows VM and goes on there while the first computer is off.

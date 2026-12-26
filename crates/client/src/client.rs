@@ -15,7 +15,7 @@ use crucible_proto::{
 use tokio::sync::{mpsc, oneshot};
 
 use crate::connection::{ConnectionError, Reader, Writer, greet};
-use crate::route::{Lead, Route};
+use crate::route::{Lead, Route, Stream};
 use crate::transport;
 
 const FIRST_PAUSE: Duration = Duration::from_millis(50);
@@ -402,14 +402,16 @@ impl Task {
     async fn connected(&mut self) -> Result<(), ConnectionError> {
         match self.route.clone() {
             Route::Here(endpoint) => self.serve(transport::connect(&endpoint).await?).await,
-            Route::Through(program) => {
-                let (mut lead, stream) = Lead::start(&program).await?;
-                match self.serve(stream).await {
-                    Ok(()) => Ok(()),
-                    // That the stream ended says less than why.
-                    Err(error) => Err(lead.why().await.map_or(error, |it| std::io::Error::other(it).into())),
-                }
-            }
+            Route::Through(program) => self.led(Lead::start(&program).await?).await,
+            Route::There(host, known) => self.led(host.lead(&known).await?).await,
+        }
+    }
+
+    async fn led(&mut self, (mut lead, stream): (Lead, Stream)) -> Result<(), ConnectionError> {
+        match self.serve(stream).await {
+            Ok(()) => Ok(()),
+            // That the stream ended says less than why.
+            Err(error) => Err(lead.why().await.map_or(error, |it| std::io::Error::other(it).into())),
         }
     }
 

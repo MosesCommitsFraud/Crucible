@@ -27,8 +27,6 @@ fn main() -> ExitCode {
     }
     let relay = std::env::args().nth(1).as_deref() == Some("relay");
     match if relay { self::relay() } else { run() } {
-        // It may still wait for something to read.
-        Ok(()) if relay => std::process::exit(0),
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             log::error!("{error:#}");
@@ -41,7 +39,9 @@ fn main() -> ExitCode {
 /// Leads whoever reads and writes here to the daemon, such as a window on another computer.
 #[tokio::main(flavor = "current_thread")]
 async fn relay() -> Result<()> {
-    crucible_client::relay(&Profile::from_environment()?).await
+    crucible_client::relay(&Profile::from_environment()?).await?;
+    // It may still wait for something to read, and the runtime would wait with it.
+    std::process::exit(0)
 }
 
 fn run() -> Result<()> {

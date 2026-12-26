@@ -49,6 +49,7 @@ mod list_quiet;
 mod lists;
 mod long;
 mod lost;
+mod merge_queue;
 mod named;
 mod narrow;
 mod needs;

@@ -762,6 +762,7 @@ pub struct Engine {
     within: Option<String>,
     registry: Arc<crate::registry::Registry>,
     clones: crate::clones::Clones,
+    queues: Arc<crate::queue::Queues>,
 }
 
 /// The seldom tools each thread found with `find_tools`, until the daemon stops.
@@ -1666,6 +1667,23 @@ impl Engine {
         let strip = self.ask(|reply| Message::Repos { reply }).await?.of(Some(project)).1;
         crate::forge::merge_on_page(&root, number, &head, act, strip).await?;
         Ok(Reply::Done)
+    }
+
+    pub async fn merge_queue(&self, project: ProjectId) -> Answered {
+        self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::MergeQueue(self.queues.of(project)))
+    }
+
+    pub async fn act_on_queue(&self, project: ProjectId, act: crucible_proto::QueueAct) -> Answered {
+        self.ask(|reply| Message::Root { project, reply }).await?;
+        Ok(Reply::MergeQueue(self.queues.change(project, act, now())?))
+    }
+
+    /// Where the repository of a project is, and whether agents are left out of what is written there.
+    pub async fn merges_in(&self, project: ProjectId) -> Result<(PathBuf, bool), Failure> {
+        let root = self.ask(|reply| Message::Root { project, reply }).await?;
+        let strip = self.ask(|reply| Message::Repos { reply }).await?.of(Some(project)).1;
+        Ok((root, strip))
     }
 
     pub async fn discuss(&self, project: ProjectId, discussion: String, act: Discussing) -> Answered {
@@ -2834,6 +2852,7 @@ struct Worker {
     clones: crate::clones::Clones,
     ways: underway::Ways,
     guides: Arc<guides::Guides>,
+    queues: Arc<crate::queue::Queues>,
     quotas: crate::quotas::Shared,
     listed: Arc<crate::listed::Listed>,
     /// When old checkpoints were looked for.
@@ -2924,10 +2943,12 @@ pub fn start(
     let guides = Arc::new(guides::Guides::open(profile));
     let quotas = Arc::new(crate::quotas::Quotas::open(profile, &secrets));
     let listed = Arc::new(crate::listed::Listed::new(profile));
+    let queues = Arc::new(crate::queue::Queues::open(profile));
     let mut worker = Worker {
         found: found.clone(),
         clones: clones.clone(),
         guides: guides.clone(),
+        queues: queues.clone(),
         ways: ways.clone(),
         quotas: quotas.clone(),
         listed: listed.clone(),
@@ -3044,7 +3065,9 @@ pub fn start(
         registry,
         quotas,
         listed,
+        queues: queues.clone(),
     };
+    tokio::spawn(queues.go_on(engine.clone()));
     engine.look_after_secrets();
     tokio::spawn(recalled.keep(engine.clone()));
     tokio::spawn(key_files.look_after());
@@ -5223,6 +5246,7 @@ impl Worker {
             key_files: crate::secrets::files::KeyFiles::new(&self.profile),
             signing: self.signing.clone(),
             guides: self.guides.clone(),
+            queues: self.queues.clone(),
             within: None,
             registry: self.registry.clone(),
             clones: self.clones.clone(),

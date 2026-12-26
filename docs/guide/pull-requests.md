@@ -20,6 +20,16 @@ Settings › Source control & issues shows whether everything was found. For Git
 
 **Needs you** comes first, with the reason in each row: conflicts, failed checks, a requested review or "Ready to merge". Point at a row to see the matching button.
 
+## Merge queue
+
+![Three pull requests in the merge queue, of which one is merged](../images/merge-queue.webp)
+
+Put several pull requests into the queue, from the **…** menu of each or with <kbd>Shift</kbd> held on its row. Crucible merges them one after another, once the checks of each have passed. That goes on while the window is closed, as long as the daemon runs.
+
+If one has conflicts, failed checks or was changed after you queued it, the queue stops there and says why. **Resolve conflicts** hands it to an agent, **Continue** goes on with its latest state. With **Update branches first** each branch gets the newest commits of its base before its checks count.
+
+This is Crucible's own queue. It needs no merge queue on GitHub.
+
 ## A pull request
 
 ![Description, reviewers, checks and activity of a pull request](../images/pull-request.webp)

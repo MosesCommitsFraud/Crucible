@@ -256,7 +256,7 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, look: &Look) -> El {
         let place = row().key("author").size(FACE, FACE).children(face);
         if pull.mine { place } else { place.label(author.to_owned()).help(author.to_owned()) }
     });
-    let need = Need::of(pull);
+    let need = entry.need();
     let button = need.and_then(|it| need::button(app, it, of, look));
     // What stands at the end makes room for the button that lies over it.
     let covers = need.filter(|_| button.is_some()).map(|it| need::Cover::new(app, it, of, texts));
@@ -275,8 +275,13 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, look: &Look) -> El {
     let long = need.map_or(long, |_| long.max(Need::room(texts)));
     let tail = row().key("tail").min_w(long).gap(GAP).center_y().justify_end().children(tail);
 
-    let reason = need.map(|it| it.reason(pull, texts));
-    let waits = waits_on(pull, of, shows.under, reason.as_deref(), look);
+    let queued = entry.queued.then(|| texts.merge_is_queued.to_owned());
+    let reason = queued.or_else(|| need.map(|it| it.reason(pull, texts)));
+    let waits = if entry.queued {
+        Some(sign((&icons::LIST_END, t.muted_foreground, texts.merge_is_queued), 14.0, "sign"))
+    } else {
+        waits_on(pull, of, shows.under, reason.as_deref(), look)
+    };
     // Why it needs the user stands there in words as long as the title is whole.
     let words = reason.as_deref().filter(|it| {
         let wide = |it: &str, font| rune::text::measure(it, &[], font, None).0.ceil();

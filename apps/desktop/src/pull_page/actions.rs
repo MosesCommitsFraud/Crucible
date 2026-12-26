@@ -3,7 +3,7 @@
 use crucible_kit::{Button, Kind, Look, Size, Tone, badge, spinner};
 use crucible_proto::{
     LinkKey, MergeAct, MergeBox, MergeState, Merging, Pull, PullAct, PullDetail, PullFacet, PullState,
-    Reviewed,
+    QueueAct, Reviewed,
 };
 use crucible_theme::icons;
 use rune::{El, Icon, Tx, icon, row};
@@ -151,6 +151,9 @@ fn first(
     if merge.auto.is_some() || merge.queued {
         let said = if merge.queued { texts.merge_is_queued } else { texts.merge_waits };
         return Some(badge(look, Tone::Info, said, false).key("first"));
+    }
+    if key(app).is_some_and(|it| app.merges.waiting((it.project, it.number)).is_some()) {
+        return Some(badge(look, Tone::Info, texts.merge_is_queued, false).key("first"));
     }
     let way = way(app, merge)?;
     let passed = detail.checks.iter().all(|it| Stand::of(it).rank() == 3);
@@ -353,6 +356,22 @@ fn merge_items(app: &App, menu: Menu, pull: &Pull, detail: &PullDetail, look: &L
                 app.merge_on_page(MergeAct::Merge { how, delete: false });
             }));
         }
+        items.extend(key(app).filter(|_| pull.state == PullState::Open).map(|key| {
+            let of = (key.project, key.number);
+            if app.merges.waiting(of).is_some() {
+                let out = MenuItem::new(texts.queue_take_out).key("queue").lead(sign(look, &icons::X));
+                return out.on_select(move |app: &mut App| {
+                    app.act_on_queue(of.0, QueueAct::Remove { number: of.1 });
+                });
+            }
+            let add = MenuItem::new(texts.queue_add).key("queue").lead(sign(look, &icons::LIST_END));
+            let add = add.description(texts.queue_add_why);
+            add.on_select(move |app: &mut App| {
+                let known = app.pulls.known().cloned();
+                let done = known.map(|it| app.enqueue(of, &it, Some(how)));
+                app.problem = done.and_then(Result::err).or(app.problem.take());
+            })
+        }));
         let clock = |name: &'static str| MenuItem::new(name).key("auto").lead(sign(look, &icons::CLOCK));
         if merge.auto.is_some() {
             let stop = clock(texts.merge_auto_off);

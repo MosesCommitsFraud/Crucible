@@ -101,6 +101,7 @@ def story(d):
     for id, project, folder in ((T, P, d.work), (U, LONE, os.path.join(d.top, "lone")), (V, BARE, os.path.join(d.top, "bare"))):
         d.run(command="create_thread", id=id, project=project, account="claude", workdir=folder)
     pulls(d)
+    queue(d)
     issues(d)
     others(d)
     threads(d)
@@ -172,6 +173,61 @@ def pulls(d):
     ask("take_pull", project=BARE, number=7)
     ask("repository", project=TAKEN)
     d.heard.append(("branches", d.git("-C", os.path.join(d.top, "taken"), "for-each-ref", "--format=%(refname) %(upstream) %(tree)")))
+
+
+def queue(d):
+    """Pull requests that are merged one after another. The daemon asks for them by itself, so only what comes of it counts."""
+    def tell(call, **more):
+        d.at += 1
+        d.client.send({"id": 100000 + d.at, "call": call, "project": P, **more})
+        while (answer := d.client.next()).get("id") != 100000 + d.at:
+            pass
+        answer.pop("id")
+        return answer
+
+    def found(it, number):
+        """The pull request in an answer."""
+        if isinstance(it, dict):
+            if it.get("number") == number and "head" in it:
+                return it
+            it = list(it.values())
+        return next(filter(None, (found(one, number) for one in it)), None) if isinstance(it, list) else None
+
+    def timeless(it):
+        if isinstance(it, dict):
+            return {key: timeless(one) for key, one in it.items() if key != "since"}
+        return [timeless(one) for one in it] if isinstance(it, list) else it
+
+    def rests():
+        end = time.time() + 60
+        while True:
+            answer = tell("merge_queue")
+            text = json.dumps(answer)
+            pulls = [it for it in answer["ok"]["pulls"] if it["step"] != "merged"]
+            if not pulls or pulls[0]["step"] == "stopped":
+                return answer
+            assert time.time() < end, text
+            time.sleep(0.2)
+
+    def act(act):
+        answer = tell("act_on_queue", act=act)
+        text = json.dumps(act, ensure_ascii=False)
+        if "ok" not in answer:
+            d.heard.append((d.even(text), d.even(answer)))
+        d.heard.append((d.even(text), d.even(timeless(rests()))))
+
+    known = {number: found(tell("pull_detail", number=number), number) for number in (7, 8, 10, 11)}
+    add = lambda number, how="Squash": act({"add": {"pull": known[number], "how": how, "commits": 1}})
+    for number in (8, 10, 7, 7):
+        add(number)
+    add(11, "Merge")
+    for it in ({"move": {"number": 11, "to": 0}}, {"retry": {"number": 7, "head": "c0ffee"}}, {"retry": {"number": 7, "head": "01d"}}, {"fresh": {"on": True}}, {"move": {"number": 7, "to": 0}},
+               {"remove": {"number": 404}}, {"retry": {"number": 404, "head": "c"}}, "clear"):
+        act(it)
+    with open(os.path.join(d.data, "merging.json"), encoding="utf-8") as file:
+        d.heard.append(("merging.json", d.even(timeless(json.load(file)))))
+    act({"remove": {"number": 7}})
+    d.questions()
 
 
 def issues(d):

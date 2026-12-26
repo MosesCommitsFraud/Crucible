@@ -15,13 +15,13 @@ use crucible_proto::{
     Account, AcpListed, AgentSessions, Attachment, Blob, Call, Changes, Cloning, Command, Compared, Content,
     Conversation, Cookies, Discussing, Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found,
     GithubYear, GuideNow, Issue, IssueAct, IssueDetail, IssueQuery, IssueTemplate, Kept, KnownProject,
-    LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program,
-    ProjectAction, ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullArtifacts, PullDetail,
-    PullEdit, PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply,
-    Repository, RequestId, Run, RunAct, RunDetail, Said, SecretReference, SecretStore, SecretStoreChange,
-    Section, Server, Skill, Span, Spent, Strictly, Suggest, Suggested, TerminalData, TerminalId,
-    TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict, WorktreeSetup, Writing,
-    WritingNow,
+    LineRemark, Listening, Logged, Measured, MergeAct, MergeQueue, Merging, Named, Notice, NoticeAct,
+    Outgoing, Program, ProjectAction, ProjectFolder, ProjectId, Publish, Published, Pull, PullAct,
+    PullArtifacts, PullDetail, PullEdit, PullOptions, PullQuery, PullWhich, QueueAct, Reason, Release,
+    ReleaseDetail, ReleaseDraft, Reply, Repository, RequestId, Run, RunAct, RunDetail, Said, SecretReference,
+    SecretStore, SecretStoreChange, Section, Server, Skill, Span, Spent, Strictly, Suggest, Suggested,
+    TerminalData, TerminalId, TerminalPlace, ThreadId, Time, ToolLeave, Touched, TurnId, Underway, Verdict,
+    WorktreeSetup, Writing, WritingNow,
 };
 use crucible_proto::{ItemId, Prices};
 use tokio::sync::{mpsc, oneshot};
@@ -232,6 +232,8 @@ pub enum News {
     History(ProjectId, Option<String>, Result<Vec<Logged>, Failure>),
     /// All branches of a project, with their lines or without.
     Graph(ProjectId, bool, Result<crate::graph::Found, Failure>),
+    /// The queue after what was done with it, if anything was, and at which turn it was asked for.
+    MergeQueue(ProjectId, u64, Option<QueueAct>, Result<MergeQueue, Failure>),
     Steps(ProjectId, Result<Vec<crucible_proto::Step>, Failure>),
     Blame(ProjectId, String, Result<(Vec<crucible_proto::Blamed>, bool), Failure>),
     WentBack(ProjectId, Result<(), Failure>),
@@ -481,6 +483,7 @@ enum Wish {
     TakePull(ProjectId, u64, bool),
     History(ProjectId, Option<String>),
     Graph(ProjectId, bool),
+    MergeQueue(ProjectId, u64, Option<QueueAct>),
     Steps(ProjectId),
     Blame(ProjectId, String),
     GoBack(ProjectId, String),
@@ -657,6 +660,7 @@ impl Wish {
             | Self::TakePull(it, ..)
             | Self::History(it, _)
             | Self::Graph(it, _)
+            | Self::MergeQueue(it, ..)
             | Self::CommitDiff(it, _, _)
             | Self::Steps(it)
             | Self::Blame(it, _)
@@ -1349,6 +1353,12 @@ impl Link {
     /// All branches with their commits. Counting the `lines` too takes longer. Answered with [`News::Graph`].
     pub fn graph(&self, project: ProjectId, lines: bool) {
         self.wish(Wish::Graph(project, lines));
+    }
+
+    /// Does something with the pull requests that are merged one after another, or only asks for them. Answered with
+    /// [`News::MergeQueue`].
+    pub fn merge_queue(&self, project: ProjectId, turn: u64, act: Option<QueueAct>) {
+        self.wish(Wish::MergeQueue(project, turn, act));
     }
 
     /// Answered with [`News::Steps`].
@@ -2124,6 +2134,21 @@ async fn serve(
                             Err(error) => Err(error.into()),
                         };
                         report(News::Graph(project, lines, found));
+                    });
+                }
+                Some(Wish::MergeQueue(project, turn, act)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = match act.clone() {
+                            Some(act) => Call::ActOnQueue { project, act },
+                            None => Call::MergeQueue { project },
+                        };
+                        let found = match client.call(call).await {
+                            Ok(Reply::MergeQueue(queue)) => Ok(queue),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::MergeQueue(project, turn, act, found));
                     });
                 }
                 Some(Wish::CommitDiff(project, id, since)) => {

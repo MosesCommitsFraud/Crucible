@@ -79,7 +79,7 @@ fn line(app: &App, key: LinkKey, item: &LinkedItem, room: f32, look: &Look) -> E
     let project = key.project;
     let line = match item {
         LinkedItem::Pull(pull) => {
-            let entry = pull_list::order::Entry { project, pull };
+            let entry = app.pull_entry(project, pull);
             let under = pull_list::order::Kind::Only;
             let shows = pull_list::row::Shows { words: "", under, several: false, room };
             pull_list::row::line(app, &entry, shows, look)

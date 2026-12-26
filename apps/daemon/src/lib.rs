@@ -43,6 +43,7 @@ mod power;
 mod prices;
 mod private;
 mod programs;
+mod queue;
 mod quiet;
 mod quotas;
 mod recalled;

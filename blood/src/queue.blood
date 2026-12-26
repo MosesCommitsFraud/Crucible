@@ -1,0 +1,391 @@
+/// Merges pull requests one after another, also while no window is open. Each waits for its checks, and what is not as it
+/// should be stops the queue until the user has looked at it. As in Rust (`apps/daemon/src/queue.rs`).
+namespace crucibled.queue
+
+priv const FILE: str = "merging.json"
+
+/// So often the server is asked while checks run, and while it only works out whether a merge is possible.
+priv const PACE: u64 = 30_000
+priv const SOON: u64 = 5_000
+/// So long a server may take to begin checks, or to say that nothing blocks a merge any more.
+priv const PATIENCE: u64 = 120_000
+/// So many times in a row the server may not answer.
+priv const MISSES: u64 = 5
+/// So many are in one queue.
+priv const MOST: u64 = 100
+
+@derive(std.Json, std.Eq, std.Show, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Step { Waits, Updates, Checks, Merges, Merged, Stopped }
+
+@derive(std.Json, std.Eq, std.Show, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum Stop { Changed, Conflicts, Checks, Blocked, Behind, Draft, Closed, Refused }
+
+@derive(std.Json, std.Eq)
+pub struct Failure { pub kind: str, pub message: str, @std.Json(omit_empty: true) pub reason: Option<str> = Option.None }
+
+@derive(std.Json, std.Eq)
+pub struct Queued {
+    pub number: u64,
+    pub title: str = "",
+    pub branch: str = "",
+    pub base: str = "",
+    /// The commit that is merged and no other: the one the user saw, or what the queue made of it.
+    pub head: str,
+    pub how: crucibled.forge.Merging,
+    pub added: u64 = 0,
+    pub removed: u64 = 0,
+    /// How many commits it has, 0 as long as nobody knows.
+    pub commits: u64 = 0,
+    pub step: Step = .Waits,
+    pub since: u64 = 0,
+    @std.Json(omit_empty: true) pub stop: Option<Stop> = Option.None,
+    @std.Json(omit_empty: true) pub failure: Option<Failure> = Option.None,
+}
+
+/// The queue of a project, with what only the daemon needs to know at the end.
+@derive(std.Json, std.Eq)
+pub struct Queue {
+    pub project: str = "",
+    @std.Json(default: true) pub pulls: Vec<Queued>,
+    /// Each gets the newest commits of its base first, also where the server does not ask for that.
+    pub fresh: bool = false,
+    /// The commits that the one at work had before the queue brought it up to date.
+    @std.Json(omit_empty: true) pub had: Option<Vec<str>> = Option.None,
+    /// It had checks when it was last looked at, so it will have some again.
+    pub checked: bool = false,
+}
+
+pub fn Queue.new() -> Queue { Queue { pulls: [] } }
+
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "snake_case")
+pub enum Act {
+    Add { pull: crucibled.forge.Pull, how: crucibled.forge.Merging, commits: u64 = 0 },
+    Remove { number: u64 },
+    Move { number: u64, to: u64 },
+    Retry { number: u64, head: str },
+    Fresh { on: bool },
+    Clear,
+}
+
+/// What comes next for the one at work.
+@derive(std.Eq, std.Show)
+enum Next { Wait(Step, u64), Update, Merge, Merged, Stop(Stop) }
+
+/// When a project is looked at again, and how often its server did not answer.
+struct Turn { number: u64, due: u64, misses: u64, busy: bool }
+
+pub struct Queues { priv all: std.BTreeMap<str, Queue>, priv turns: std.Map<str, Turn> }
+
+pub fn open(folder: str) -> Queues needs { crucibled.win.Sys, std.sys.Fs } {
+    let file = "$folder\\$FILE"
+    let all: std.BTreeMap<str, Queue> = std.BTreeMap.new()
+    if crucibled.private.text_of(file) is .Some(text) {
+        try {
+            for it in std.json.decode<Vec<Queue>>(text)? { all.insert(it.project.clone(), it.clone()) }
+            crucibled.private.was_read(file)
+        } catch { std.json.Bad { .. } => crucibled.private.unread(file) }
+        let _ = crucibled.private.read(file)
+    }
+    // Whether a merge that was under way came through, the server says.
+    for project in all.keys_cloned() {
+        if all.get_cloned(project) is .Some(queue) {
+            for it in mut queue.pulls { if it.step == .Merges { it.step = .Checks } }
+            all.insert(project.clone(), queue)
+        }
+    }
+    Queues { all, turns: std.Map.new() }
+}
+
+/// Whether the commits are those from before with nothing but the base merged into them, or the same put onto it.
+fn is_ours(had: Vec<str>, has: Vec<str>) -> bool {
+    if has.len() < had.len() || has.len() > had.len() + 1 { return false }
+    for at in 0..had.len() { if had[at] != has[at] { return false } }
+    has.len() == had.len() || std.text.starts_with(has[had.len()], "Merge ")
+}
+
+fn titles(detail: crucibled.forge.PullDetail) -> Vec<str> { detail.commits.map { it => it.title.clone() } }
+
+/// `it` is changed only where the server shows what the queue itself did.
+fn next(mut it: Queued, mut queue: Queue, detail: crucibled.forge.PullDetail, now: u64) -> Next {
+    let .Some(pull) = detail.pull else { return .Wait(it.step, PACE) }
+    match pull.state {
+        .Merged => return .Merged,
+        .Closed => return .Stop(.Closed),
+        .Draft => return .Stop(.Draft),
+        .Open => (),
+    }
+    let updated = it.step == .Updates
+    if pull.head != it.head {
+        let ours = queue.had is .Some(had) && is_ours(had, titles(detail))
+        if !ours { return .Stop(.Changed) }
+        it.head = pull.head.clone()
+        it.step = .Checks
+        it.since = now
+        queue.had = .None
+    } else if updated && now.saturating_sub(it.since) < PATIENCE { return .Wait(.Updates, SOON) }
+    it.commits = detail.commits.len()
+    let .Some(merge) = detail.merge else { return .Wait(.Checks, PACE) }
+    if pull.conflicts || merge.state == .Conflicts { return .Stop(.Conflicts) }
+    // The server merges it by itself already.
+    if merge.queued || merge.auto is .Some(_) { return .Wait(.Checks, PACE) }
+    if merge.state == .Behind || queue.fresh && (merge.behind ?? 0) > 0 {
+        // Nothing came of it the last time.
+        return if updated && it.step == .Updates || !merge.can_update { .Stop(.Behind) } else { .Update }
+    }
+    let begun = if it.step == .Checks { it.since } else { now }
+    let young = now.saturating_sub(begun) < PATIENCE
+    let runs = false
+    for one in detail.checks {
+        if one.state == .Failed { return .Stop(.Checks) }
+        // One that waits for somebody would never end.
+        if one.state == .Pending && one.exact != Option.Some(crucibled.forge.CheckEnd.Waits) { runs = true }
+    }
+    if runs || detail.checks.len() == 0 && queue.checked && young { return .Wait(.Checks, PACE) }
+    match merge.state {
+        .Clean | .Unstable => .Merge,
+        .Blocked => if young { .Wait(.Checks, PACE) } else { .Stop(.Blocked) },
+        .Draft => .Stop(.Draft),
+        .Unknown => .Wait(.Checks, if young { SOON } else { PACE }),
+        _ => .Wait(.Checks, PACE),
+    }
+}
+
+/// Where the one is that is worked on, unless the queue is stopped or done.
+fn Queue.at_work(q: Queue) -> Option<u64> {
+    let at = q.pulls.find_index { it => it.step != .Merged } ?? return .None
+    if q.pulls[at].step == .Stopped { .None } else { .Some(at) }
+}
+
+priv fn Queue.works(q: Queue) -> Option<u64> { if q.at_work() is .Some(at) { .Some(q.pulls[at].number) } else { .None } }
+
+priv fn Queue.place(q: Queue, number: u64) -> u64 fails { crucibled.Refusal } {
+    q.pulls.find_index { it => it.number == number } ?? fail crucibled.Refusal { kind: "not_found", message: "this pull request is not in the queue" }
+}
+
+fn Queue.change(mut q: Queue, act: Act, now: u64) fails { crucibled.Refusal } {
+    let worked = q.works()
+    match act {
+        .Add { pull, how, commits } => {
+            if pull.state != .Open || pull.head == "" { fail crucibled.conflict("only an open pull request can be merged") }
+            if (q.pulls.find_index { it => it.step != .Merged }) is .None { q.pulls = [] }
+            q.pulls.retain { it => it.number != pull.number || it.step != .Merged }
+            if (q.pulls.find_index { it => it.number == pull.number }) is .Some(_) { return }
+            if q.pulls.len() >= MOST { fail crucibled.conflict("the queue is full") }
+            q.pulls.push(Queued {
+                number: pull.number, title: pull.title.clone(), branch: pull.branch.clone(), base: pull.base.clone(), head: pull.head.clone(), how,
+                added: pull.added, removed: pull.removed, commits, since: now,
+            })
+        },
+        .Remove { number } => {
+            let at = q.place(number)?
+            if q.pulls[at].step == .Merges { fail crucibled.Refusal.because(.Merging) }
+            q.pulls.retain { it => it.number != number }
+        },
+        .Move { number, to } => {
+            let at = q.place(number)?
+            if (q.pulls.find_index { it => it.step == .Merges }) is .Some(_) { fail crucibled.Refusal.because(.Merging) }
+            let it = q.pulls[at].clone()
+            q.pulls.retain { it => it.number != number }
+            // Those that are merged stay before all others.
+            let first = q.pulls.find_index { it => it.step != .Merged } ?? q.pulls.len()
+            let to = std.num.clamp(to, first, q.pulls.len())
+            let all: Vec<Queued> = []
+            for at in 0..q.pulls.len() {
+                if at == to { all.push(it.clone()) }
+                all.push(q.pulls[at].clone())
+            }
+            if to == q.pulls.len() { all.push(it) }
+            q.pulls = all
+        },
+        .Retry { number, head } => {
+            let at = q.place(number)?
+            if q.pulls[at].step == .Stopped && head != "" {
+                q.pulls[at].head = head.clone()
+                q.pulls[at].step = .Waits
+                q.pulls[at].since = now
+                q.pulls[at].stop = .None
+                q.pulls[at].failure = .None
+            }
+        },
+        .Fresh { on } => { q.fresh = on },
+        .Clear => q.pulls.retain { it => it.step != .Merged },
+    }
+    // Whoever had to make way begins anew.
+    let works = q.works()
+    if works == worked { return }
+    q.had = .None
+    q.checked = false
+    for it in mut q.pulls {
+        if Option.Some(it.number) != works && (it.step == .Updates || it.step == .Checks) {
+            it.step = .Waits
+            it.since = now
+        }
+    }
+}
+
+priv fn keep(folder: str, all: std.BTreeMap<str, Queue>) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+    let rows: Vec<Queue> = []
+    all.for_each { project, it => rows.push(Queue { project: project.clone(), ..it.clone() }) }
+    crucibled.private.write("$folder\\$FILE", crucibled.bytes_of(std.json.encode_pretty(rows)).view_of())?
+}
+
+/// What a window hears of it.
+priv fn said(queue: Queue) -> str { "{\"pulls\":${std.json.encode(queue.pulls)},\"fresh\":${queue.fresh}}" }
+
+pub fn show(common: crucibled.common.Common, project: str) -> str {
+    said(common.queues.with { mut it => it.all.get_cloned(project) ?? Queue.new() })
+}
+
+/// Changes it and keeps it, or neither.
+pub fn change(common: crucibled.common.Common, project: str, act: Act) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let now = crucibled.engine.now()
+    let done: std.Result<str, crucibled.Refusal> = common.queues.with { mut it => it.act(common.folder, project, act, now) }
+    match done { .Ok(it) => it, .Err(why) => fail why }
+}
+
+priv fn Queues.act(mut q: Queues, folder: str, project: str, act: Act, now: u64) -> std.Result<str, crucibled.Refusal> needs { crucibled.win.Sys, std.sys.Fs } {
+    try {
+        let queue = q.all.get_cloned(project) ?? Queue.new()
+        queue.change(act, now)?
+        let shown = said(queue)
+        let all = q.all.clone()
+        if queue.pulls.len() > 0 || queue.fresh { all.insert(project.clone(), queue) } else { let _ = all.remove(project) }
+        keep(folder, all)?
+        q.all = all
+        .Ok(shown)
+    } catch { crucibled.Refusal { kind, message, reason } => .Err(crucibled.Refusal { kind, message, reason }) }
+}
+
+/// Sends for what is due, and says in how many milliseconds something is due again.
+pub fn wake(common: crucibled.common.Common, mut hands: crucibled.hands.Hands, engine: crucibled.engine.Engine) -> u64 needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let now = crucibled.engine.now()
+    let (due, rest) = common.queues.with { mut it => it.due(now) }
+    for project in due {
+        let about = engine.about(project) catch { crucibled.Refusal { .. } => {
+            common.queues.with { mut it => it.forget(common.folder, project) }
+            continue
+        } }
+        hands.send(crucibled.errands.Errand.queue(project, about))
+    }
+    rest
+}
+
+priv fn Queues.due(mut q: Queues, now: u64) -> (Vec<str>, u64) {
+    let (due, rest): (Vec<str>, u64) = ([], PACE)
+    for project in q.all.keys_cloned() {
+        let works: Option<u64> = if q.all.get_view(project) is .Some(queue) { queue.works() } else { .None }
+        let .Some(number) = works else { continue }
+        let turn = q.turns.get_cloned(project) ?? Turn { number, due: 0, misses: 0, busy: false }
+        if turn.busy { continue }
+        // Another one than last time is looked at right away.
+        if turn.number == number && turn.due > now {
+            rest = std.num.min(rest, turn.due - now)
+            continue
+        }
+        q.turns.insert(project.clone(), Turn { number, due: 0, misses: turn.misses, busy: true })
+        due.push(project.clone())
+    }
+    (due, rest)
+}
+
+priv fn Queues.forget(mut q: Queues, folder: str, project: str) needs { crucibled.win.Sys, std.sys.Fs } {
+    let _ = q.all.remove(project)
+    let _ = q.turns.remove(project)
+    keep(folder, q.all) catch { crucibled.Refusal { .. } => () }
+}
+
+/// Keeps `it` as the one at work, if that is still the one that `was` there.
+priv fn Queues.note(mut q: Queues, common: crucibled.common.Common, project: str, was: Queued, it: Queued, had: Option<Vec<str>>, checked: bool) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let .Some(queue) = q.all.get_cloned(project) else { return false }
+    let .Some(at) = queue.at_work() else { return false }
+    if queue.pulls[at].number != was.number || queue.pulls[at].head != was.head { return false }
+    queue.pulls[at] = it.clone()
+    queue.had = had.clone()
+    queue.checked = checked
+    q.all.insert(project.clone(), queue)
+    keep(common.folder, q.all) catch { crucibled.Refusal { message, .. } => crucibled.log.note(common.log, "the merge queue was not kept: $message") }
+    true
+}
+
+priv fn Queued.stopped(it: Queued, why: Stop, failure: Option<crucibled.Refusal>, now: u64) -> Queued {
+    let failure: Option<Failure> = if failure is .Some(it) { .Some(Failure { kind: it.kind.clone(), message: it.message.clone(), reason: it.reason.clone() }) } else { .None }
+    Queued { step: .Stopped, since: now, stop: .Some(why), failure, ..it.clone() }
+}
+
+/// Does what is next in the queue of a project.
+pub fn step(common: crucibled.common.Common, project: str, about: crucibled.forge.About) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let misses = common.queues.with { mut it => if it.turns.get_view(project) is .Some(turn) { turn.misses } else { 0 } }
+    let after = advance(common, project, about, mut misses)
+    let due = crucibled.engine.now() + after
+    common.queues.with { mut it => it.rests(project, due, misses) }
+}
+
+priv fn Queues.rests(mut q: Queues, project: str, due: u64, misses: u64) {
+    if q.turns.get_cloned(project) is .Some(turn) { q.turns.insert(project.clone(), Turn { number: turn.number, due, misses, busy: false }) }
+}
+
+/// Says after how long to look again.
+priv fn advance(common: crucibled.common.Common, project: str, about: crucibled.forge.About, mut misses: u64) -> u64 needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let .Some(queue) = common.queues.with { mut it => it.all.get_cloned(project) } else { return PACE }
+    let .Some(at) = queue.at_work() else { return PACE }
+    let was = queue.pulls[at].clone()
+    let repo = crucibled.forge.Repo.open(common, about)
+    let detail = crucibled.servers.detail(common, repo, was.number) catch { crucibled.Refusal { kind, message, reason } => {
+        misses += 1
+        if misses >= MISSES {
+            let it = was.stopped(.Refused, .Some(crucibled.Refusal { kind, message, reason }), crucibled.engine.now())
+            let _ = common.queues.with { mut all => all.note(common, project, was, it, .None, false) }
+        }
+        return PACE
+    } }
+    misses = 0
+    // What the user changed meanwhile counts.
+    let .Some(queue) = common.queues.with { mut it => it.all.get_cloned(project) } else { return 0 }
+    let now = crucibled.engine.now()
+    let it = was.clone()
+    let next = next(mut it, mut queue, detail, now)
+    let checked = queue.checked || detail.checks.len() > 0
+    let had = queue.had.clone()
+    let step: Step = match next {
+        .Wait(step, _) => step,
+        .Update => {
+            had = .Some(titles(detail))
+            .Updates
+        },
+        .Merge => .Merges,
+        .Merged => {
+            had = .None
+            checked = false
+            .Merged
+        },
+        .Stop(why) => {
+            it.stop = .Some(why)
+            .Stopped
+        },
+    }
+    if it.step != step {
+        it.step = step
+        it.since = now
+    }
+    if !(common.queues.with { mut all => all.note(common, project, was, it, had, checked) }) { return 0 }
+    let act: crucibled.forge.MergeAct = match next {
+        .Wait(_, after) => return after,
+        .Merged | .Stop(_) => return 0,
+        .Update => .Update,
+        .Merge => .Merge { how: it.how, delete: false },
+    }
+    crucibled.servers.merge_on_page(common, repo, it.number, it.head, act) catch { crucibled.Refusal { kind, message, reason } => {
+        let why: Stop = if reason == Option.Some("pull_moved") { .Changed } else { .Refused }
+        let ended = it.stopped(why, .Some(crucibled.Refusal { kind, message, reason }), crucibled.engine.now())
+        let _ = common.queues.with { mut all => all.note(common, project, it, ended, had, checked) }
+        return 0
+    } }
+    if next == .Update { return SOON }
+    let ended = Queued { step: .Merged, since: crucibled.engine.now(), ..it.clone() }
+    let _ = common.queues.with { mut all => all.note(common, project, it, ended, .None, false) }
+    crucibled.log.note(common.log, "#${it.number} was merged from the queue")
+    0
+}

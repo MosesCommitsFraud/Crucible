@@ -55,6 +55,18 @@ As of 20 December 2026. Reason: A thread mostly works on a branch, and that bran
 - A squash commit only gets title and number. Otherwise GitHub enters the authors of all commits, agents too.
 - The branch stays after the merge. Cleaning up belongs to the worktree.
 
+## The merge queue
+
+**Derived:**
+
+- The queue is Crucible's own, one for each project. That of GitHub only exists for organizations. If a server has queued a pull request itself or merges it automatically, Crucible waits for that.
+- The daemon works on it, also without a window and after a restart. It lies in `merging.json` in the data folder.
+- They are merged one after another, in the order the user chose. The first that cannot be merged stops all behind it, since those may build on it.
+- A merge stays tied to the checked commit: the one the user saw when they queued it. The only other one is what the queue itself made of it when it brought the branch up to date, which it knows by the titles of the commits. Anything else stops the queue.
+- Failed checks stop it. The rules of the repository are not circumvented.
+- A branch is only brought up to date if the server asks for it or the user has turned it on for the queue.
+- The server is asked every 30 seconds while checks run, and only about the one that is next.
+
 ## Settling after the merge
 
 **Decided** (Plan, 7.1): A thread is settled when its pull request is merged or closed ([#83](https://github.com/MosesCommitsFraud/Crucible/issues/83)). Pinning turns this off, and so does the time limit for settling after inactivity when it is off.

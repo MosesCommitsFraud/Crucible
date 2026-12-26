@@ -100,6 +100,7 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
     let old = failed
         .filter(|_| !nothing)
         .map(|it| stale(texts.stale_pulls.replacen("{}", &it, 1), retry(app, look, Size::Xs), look));
+    let queues = crate::merge_queue::cards(app, look, room.min(WIDEST) - 2.0 * side(room), layer);
     let body = col()
         .key("middle")
         .w_full()
@@ -109,6 +110,7 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
         .pb(48.0)
         .gap(20.0)
         .child(bar)
+        .children(queues)
         .child(list)
         .children(old)
         .children((shown.more && !nothing).then(|| more(app, &shown, look)));
@@ -317,7 +319,7 @@ pub fn lines(entries: &[Entry], words: &str, (under, several, room): (Why, bool,
     rows::lines(entries.iter().map(key).collect(), look, move |app: &App, key, look: &Look| {
         let pull = app.pull_list.pull(key.project, key.number)?;
         let shows = rows::Shows { words: &words, under, several, room };
-        Some(rows::line(app, &Entry { project: key.project, pull }, shows, look))
+        Some(rows::line(app, &app.pull_entry(key.project, pull), shows, look))
     })
 }
 

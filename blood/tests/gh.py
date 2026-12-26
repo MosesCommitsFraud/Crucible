@@ -71,7 +71,8 @@ PULL = {
                 {"id": "PRR_3", "author": by("helper[bot]"), "body": "Old", "state": "DISMISSED", "submittedAt": "2026-12-20T09:32:00Z"}]}
 PULLS = {7: PULL, 8: {**PULL, "number": 8, "url": "https://github.com/o/r/pull/8", "state": "CLOSED", "closedAt": "2026-12-20T11:00:00Z", "isCrossRepository": True, "headRepositoryOwner": {"login": "eve"}, "reviewRequests": []},
          9: {**PULL, "number": 9, "url": "https://github.com/o/r/pull/9", "state": "MERGED", "mergedAt": "2026-12-20T12:00:00Z", "author": by("bob"), "reviewRequests": [by("eve")]},
-         10: {**PULL, "number": 10, "url": "https://github.com/o/r/pull/10", "isDraft": True, "author": None, "labels": [], "mergeable": "UNKNOWN", "reviewDecision": ""}}
+         10: {**PULL, "number": 10, "url": "https://github.com/o/r/pull/10", "isDraft": True, "author": None, "labels": [], "mergeable": "UNKNOWN", "reviewDecision": ""},
+         11: {**PULL, "number": 11, "url": "https://github.com/o/r/pull/11", "headRefOid": "beef11", "headRefName": "ready", "mergeable": "MERGEABLE", "reviewDecision": "", "statusCheckRollup": PULL["statusCheckRollup"][:1]}}
 ISSUE = {"number": 3, "title": "Crash", "state": "OPEN", "stateReason": "", "author": by("ana"), "labels": LABELS + [{"name": ""}], "assignees": [by("bob")], "createdAt": "2026-12-01T09:00:00Z",
          "updatedAt": "2026-12-20T09:00:00Z", "closedAt": None, "url": "https://github.com/o/r/issues/3", "body": "What happened",
          "comments": [{"id": "IC_5", "author": by("b"), "createdAt": "2026-12-20T10:00:00Z", "body": "later"}, {"id": "IC_4", "author": by("a"), "createdAt": "2026-12-20T09:00:00Z", "body": "first"},
@@ -113,7 +114,7 @@ def graph():
         return {"data": {"repository": {"pullRequest": {"isMergeQueueEnabled": False, "viewerMergeBodyText": "* One\n\nCo-authored-by: Claude <noreply@anthropic.com>" if number == 7 else "* One"}}}}
     if "mergeStateStatus" in query:
         return {"data": {"repository": {"squashMergeAllowed": True, "mergeCommitAllowed": True, "rebaseMergeAllowed": False, "deleteBranchOnMerge": True, "viewerDefaultMergeMethod": "MERGE", "pullRequest": {
-            "mergeStateStatus": {7: "BEHIND", 8: "DIRTY", 9: "UNKNOWN"}.get(number, "BLOCKED"), "isCrossRepository": number in (8, 10), "isInMergeQueue": False, "autoMergeRequest": {"mergeMethod": "SQUASH"} if number == 10 else None,
+            "mergeStateStatus": {7: "BEHIND", 8: "DIRTY", 9: "UNKNOWN", 11: "CLEAN"}.get(number, "BLOCKED"), "isCrossRepository": number in (8, 10), "isInMergeQueue": False, "autoMergeRequest": {"mergeMethod": "SQUASH"} if number == 10 else None,
             "viewerCanUpdateBranch": True, "viewerCanEnableAutoMerge": True, "timelineItems": {"nodes": [{"id": "D1", "createdAt": "2026-12-20T09:00:00Z", "reason": "FAILED"}] if number == 7 else []}}}}}
     if "behindBy" in query:
         return {"data": {"repository": {"pullRequest": {"state": PULLS[number]["state"], "baseRef": {"compare": {"behindBy": 4}}}}}}

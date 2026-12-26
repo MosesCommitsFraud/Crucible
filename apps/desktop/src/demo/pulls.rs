@@ -42,6 +42,14 @@ pub const SCENES: &[Scene] = &[
         ];
         app.quick_detail_known((project, pull.number), &Ok(PullDetail { checks, ..PullDetail::default() }));
     }),
+    ("harbor-merge-queue", |app| {
+        listed(app);
+        queue(app, None);
+    }),
+    ("harbor-merge-queue-stopped", |app| {
+        listed(app);
+        queue(app, Some(QueueStop::Conflicts));
+    }),
     ("harbor-pulls-loading", |app| {
         seed(app);
         app.show_pulls();
@@ -70,6 +78,33 @@ pub fn listed(app: &mut App) {
     seed(app);
     app.show_pulls();
     answer(app, &all());
+}
+
+/// Three on their way to `main`, of which one is there already. The second goes on unless it is stopped.
+pub fn queue(app: &mut App, stop: Option<QueueStop>) {
+    let step = if stop.is_some() { QueueStep::Stopped } else { QueueStep::Checks };
+    let queued = |number, title: &str, branch: &str, (added, removed, commits), step| QueuedPull {
+        number,
+        title: title.into(),
+        branch: branch.into(),
+        base: "main".into(),
+        head: "c0ffee".into(),
+        how: Merging::Squash,
+        added,
+        removed,
+        commits,
+        step,
+        since: NOW - 2 * MINUTE,
+        stop: stop.filter(|_| step == QueueStep::Stopped),
+        failure: None,
+    };
+    let pulls = vec![
+        queued(36, "Rewrite the quickstart guide", "docs/quickstart", (212, 38, 4), QueueStep::Merged),
+        queued(41, "Remove the sleep from the checkout test", "fix/flaky-checkout-test", (36, 19, 2), step),
+        queued(38, "Export notes as CSV", "feat/csv-export", (167, 12, 3), QueueStep::Waits),
+    ];
+    let project = one(app, 41).0;
+    app.hear(News::MergeQueue(project, 0, None, Ok(MergeQueue { pulls, fresh: false })));
 }
 
 fn one(app: &App, number: u64) -> (ProjectId, Pull) {

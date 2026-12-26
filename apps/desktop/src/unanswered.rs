@@ -66,6 +66,7 @@ fn deed(call: &Call, texts: &Texts) -> Option<&'static str> {
         | Call::ActOnPull { .. }
         | Call::EditPull { .. }
         | Call::ReadyPull { .. } => texts.did_change_pull,
+        Call::ActOnQueue { .. } => texts.did_queue,
         Call::ReviewPull { .. } => texts.review_send,
         Call::Discuss { .. } => texts.did_discuss,
         Call::CreateIssue { .. } => texts.issue_create,
@@ -197,6 +198,7 @@ fn deed(call: &Call, texts: &Texts) -> Option<&'static str> {
         | Call::PullDiff { .. }
         | Call::History { .. }
         | Call::Graph { .. }
+        | Call::MergeQueue { .. }
         | Call::Blame { .. }
         | Call::Steps { .. }
         | Call::CommitDiff { .. }

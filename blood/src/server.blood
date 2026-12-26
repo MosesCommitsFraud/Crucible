@@ -250,6 +250,8 @@ priv fn listen(mut port: crucibled.win.Port, mut listener: crucibled.win.Listene
         hands.work(mut agents, mut port, mut engine)
         let round = rounds.wake(mut hands, mut agents, mut port, mut engine, common)
         next = .Some(std.num.min(next ?? round, round))
+        let merging = crucibled.queue.wake(common, mut hands, engine)
+        next = .Some(std.num.min(next ?? merging, merging))
         if engine.write_back() is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if agents.soon(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }
         if terminals.wake(crucibled.engine.now()) is .Some(it) { next = .Some(std.num.min(next ?? it, it)) }

@@ -29,7 +29,7 @@ pub enum Of { Project, Thread, Nobody }
 
 pub fn is_about(call: str) -> Option<Of> {
     match call {
-        "pulls" | "pull_detail" | "pull_diff" | "act_on_pull" | "take_pull" | "review_pull" | "pull_options" | "edit_pull" | "merge_on_page" | "discuss" | "check_log" | "pull_artifacts" => .Some(.Project),
+        "pulls" | "pull_detail" | "pull_diff" | "act_on_pull" | "take_pull" | "review_pull" | "pull_options" | "edit_pull" | "merge_on_page" | "merge_queue" | "act_on_queue" | "discuss" | "check_log" | "pull_artifacts" => .Some(.Project),
         "issues" | "issue_detail" | "issue_templates" | "create_issue" | "act_on_issue" | "releases" | "release_detail" | "save_release" | "delete_release" => .Some(.Project),
         "runs" | "run_detail" | "act_on_run" | "project_folders" | "publish_project" | "suggest" | "release_notes" => .Some(.Project),
         "pull" | "ready_pull" | "merge_pull" => .Some(.Thread),
@@ -60,6 +60,10 @@ pub fn answer(common: crucibled.common.Common, call: str, wanted: Wanted, asked:
             if found.file is .Some(it) { fields.push(("file", std.json.encode(it))) }
             if found.offered.len() > 0 { fields.push(("offered", std.json.encode(found.offered))) }
             return crucibled.messages.said(mut out, id, "project_folders", fields)?
+        },
+        "merge_queue" | "act_on_queue" => if wanted.project is .Some(project) {
+            let queue = if call == "act_on_queue" { crucibled.queue.change(common, project, asked.field("act")?.decode<crucibled.queue.Act>()?)? } else { crucibled.queue.show(common, project) }
+            return crucibled.messages.whole(mut out, id, "merge_queue", queue)
         },
         "issue_templates" => return crucibled.messages.said(mut out, id, "issue_templates", [("templates", std.json.encode(crucibled.templates.read(wanted.about.folder)))])?,
         "forge_hosts" => return crucibled.messages.said(mut out, id, "forge_hosts", [("hosts", std.json.encode(crucibled.publish.hosts(common, wanted.about)))])?,

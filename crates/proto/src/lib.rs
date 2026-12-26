@@ -24,6 +24,7 @@ pub mod pages;
 mod pasted;
 pub mod profiles;
 pub mod pulls;
+pub mod queue;
 pub mod quotes;
 pub mod repos;
 pub mod secrets;
@@ -61,6 +62,7 @@ pub use pasted::{
 };
 pub use profiles::{BrowserProfile, Cookies};
 pub use pulls::*;
+pub use queue::{MergeQueue, QueueAct, QueueStep, QueueStop, QueuedPull};
 pub use quotes::{
     LONGEST_COMMENT, LONGEST_QUOTE, Quote, beside_quotes, cited_quotes, quotes_in, told_quotes,
     without_quotes,

@@ -1,0 +1,132 @@
+/// What the merge queue does next. The same cases as in Rust (`apps/daemon/src/queue.rs`).
+namespace crucibled.queue
+
+priv const NOW: u64 = 1_000_000
+
+priv fn pull(number: u64) -> crucibled.forge.Pull { crucibled.forge.Pull { number, title: "It", base: "main", head: "a", branch: "b$number", labels: [] } }
+
+priv fn commits(titles: Vec<str>) -> Vec<crucibled.forge.PullCommit> { titles.map { it => crucibled.forge.PullCommit { id: "", title: it.clone() } } }
+
+priv fn detail(state: crucibled.forge.MergeState, checks: Vec<crucibled.forge.CheckState>) -> crucibled.forge.PullDetail {
+    let checks = checks.map { it => crucibled.forge.Check { name: "c", state: it, url: .None } }
+    let merge = crucibled.forge.MergeBox { state, ways: [], can_update: true }
+    crucibled.forge.PullDetail { pull: .Some(pull(1)), checks, merge: .Some(merge), commits: commits(["One"]), ..crucibled.forge.PullDetail.new() }
+}
+
+priv fn queue(numbers: Vec<u64>) -> Queue fails { crucibled.Refusal } {
+    let queue = Queue.new()
+    for number in numbers { queue.change(.Add { pull: pull(number), how: .Squash, commits: 0 }, NOW)? }
+    queue
+}
+
+priv fn order(queue: Queue) -> Vec<u64> { queue.pulls.map { it => it.number } }
+
+/// What comes next for the first one, at `step` since then.
+priv fn after(mut queue: Queue, step: Step, since: u64, detail: crucibled.forge.PullDetail) -> (Next, Queued) {
+    let it = Queued { step, since, ..queue.pulls[0].clone() }
+    let next = next(mut it, mut queue, detail, NOW)
+    (next, it)
+}
+
+priv fn old(detail: crucibled.forge.PullDetail) -> Next fails { crucibled.Refusal } {
+    let queue = queue([1])?
+    after(mut queue, .Checks, 0, detail).0
+}
+
+test "it is merged once nothing stands in the way" {
+    assert old(detail(.Clean, [.Passed]))? == Next.Merge
+    assert old(detail(.Unstable, []))? == Next.Merge
+    assert old(detail(.Unstable, [.Passed, .Pending]))? == Next.Wait(.Checks, PACE)
+    assert old(detail(.Unstable, [.Failed, .Pending]))? == Next.Stop(.Checks)
+    assert old(detail(.Conflicts, [.Passed]))? == Next.Stop(.Conflicts)
+    assert old(detail(.Unknown, [.Passed]))? == Next.Wait(.Checks, PACE)
+    assert old(detail(.Blocked, [.Passed]))? == Next.Stop(.Blocked)
+    assert old(detail(.Behind, [.Pending]))? == Next.Update
+    let ended = detail(.Clean, [.Passed])
+    ended.pull = .Some(crucibled.forge.Pull { state: .Merged, ..pull(1) })
+    assert old(ended)? == Next.Merged
+    ended.pull = .Some(crucibled.forge.Pull { state: .Closed, ..pull(1) })
+    assert old(ended)? == Next.Stop(.Closed)
+    ended.pull = .Some(crucibled.forge.Pull { state: .Draft, ..pull(1) })
+    assert old(ended)? == Next.Stop(.Draft)
+}
+
+test "a server gets time to begin checks" {
+    let queue = queue([1])?
+    assert after(mut queue, .Checks, NOW - 1000, detail(.Blocked, [])).0 == Next.Wait(.Checks, PACE)
+    assert after(mut queue, .Checks, NOW - 1000, detail(.Unknown, [])).0 == Next.Wait(.Checks, SOON)
+    assert after(mut queue, .Checks, NOW - 1000, detail(.Clean, [])).0 == Next.Merge
+    queue.checked = true
+    assert after(mut queue, .Checks, NOW - 1000, detail(.Clean, [])).0 == Next.Wait(.Checks, PACE)
+}
+
+test "only the commit that was seen is merged" {
+    let changed = detail(.Clean, [])
+    changed.pull = .Some(crucibled.forge.Pull { head: "b", ..pull(1) })
+    changed.commits = commits(["One", "Merge branch 'main' into b1"])
+    // Nobody asked for that.
+    let queue = queue([1])?
+    assert after(mut queue, .Checks, 0, changed).0 == Next.Stop(.Changed)
+    queue.had = .Some(["One"])
+    let (next, it) = after(mut queue, .Updates, NOW - 1000, changed)
+    assert next == Next.Merge && it.head == "b" && it.commits == 2
+    changed.commits = commits(["One", "Two"])
+    queue.had = .Some(["One"])
+    let (next, it) = after(mut queue, .Updates, NOW - 1000, changed)
+    assert next == Next.Stop(.Changed) && it.head == "a"
+    // Put onto the base, they are the same with other names.
+    changed.commits = commits(["One"])
+    assert after(mut queue, .Updates, NOW - 1000, changed).0 == Next.Merge
+}
+
+test "a branch is brought up to date once" {
+    let queue = queue([1])?
+    assert after(mut queue, .Updates, NOW - 1000, detail(.Behind, [])).0 == Next.Wait(.Updates, SOON)
+    assert after(mut queue, .Updates, 0, detail(.Behind, [])).0 == Next.Stop(.Behind)
+    // The server does not ask for it, but the user may.
+    let lacks = detail(.Clean, [])
+    lacks.merge = .Some(crucibled.forge.MergeBox { state: .Clean, ways: [], can_update: true, behind: .Some(2) })
+    assert after(mut queue, .Checks, 0, lacks).0 == Next.Merge
+    queue.fresh = true
+    assert after(mut queue, .Checks, 0, lacks).0 == Next.Update
+}
+
+priv fn refuses(mut queue: Queue, act: Act) -> bool { try { queue.change(act, NOW)?; false } catch { crucibled.Refusal { .. } => true } }
+
+test "the user changes the order" {
+    let queue = queue([1, 2, 3, 2])?
+    assert order(queue) == [1u64, 2, 3]
+    queue.pulls[0].step = .Checks
+    queue.checked = true
+    queue.change(.Move { number: 3, to: 0 }, NOW)?
+    assert order(queue) == [3u64, 1, 2] && queue.pulls[1].step == .Waits && !queue.checked
+    // Nothing passes one that is merged, and nothing is taken away under a merge.
+    queue.pulls[0].step = .Merged
+    queue.change(.Move { number: 2, to: 0 }, NOW)?
+    assert order(queue) == [3u64, 2, 1]
+    queue.change(.Move { number: 2, to: 9 }, NOW)?
+    assert order(queue) == [3u64, 1, 2]
+    queue.pulls[1].step = .Merges
+    assert refuses(mut queue, .Remove { number: 1 }) && refuses(mut queue, .Move { number: 2, to: 1 })
+    queue.change(.Clear, NOW)?
+    assert order(queue) == [1u64, 2]
+}
+
+test "a stopped one holds up the others until the user goes on" {
+    let queue = queue([1, 2])?
+    queue.pulls[0].step = .Stopped
+    queue.pulls[0].stop = .Some(.Changed)
+    assert queue.at_work() is .None
+    queue.change(.Retry { number: 1, head: "new" }, NOW)?
+    assert queue.at_work() == Option.Some(0u64) && queue.pulls[0].head == "new" && queue.pulls[0].stop is .None
+    // One that is done makes room for a new round.
+    for it in mut queue.pulls { it.step = .Merged }
+    assert queue.at_work() is .None
+    queue.change(.Add { pull: pull(4), how: .Squash, commits: 3 }, NOW)?
+    assert order(queue) == [4u64]
+}
+
+test "what a window sends is understood" {
+    let act = std.json.decode<Act>("{\"retry\":{\"number\":7,\"head\":\"c0ffee\"}}")?
+    assert act == Act.Retry { number: 7, head: "c0ffee" } && std.json.decode<Act>("\"clear\"")? == Act.Clear
+}

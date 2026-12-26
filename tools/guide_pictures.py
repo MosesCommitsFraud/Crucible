@@ -34,6 +34,7 @@ PICTURES = {
     "changes": ("harbor-diff-split", "cloudbreaker"),
     "commit": ("harbor-details-git", "alpenglow"),
     "pull-requests": ("harbor-pulls-page", "iris"),
+    "merge-queue": ("harbor-merge-queue", "cloudbreaker"),
     "pull-request": ("harbor-pull-page", "iris"),
     "review-guide": ("harbor-pull-guide", "rose"),
     "issue": ("harbor-issue", "graphite"),

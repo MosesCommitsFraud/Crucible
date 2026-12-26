@@ -6,7 +6,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, GrowthSpec, ScrollSpec, Tx, col, row, text};
 
 use crate::rows::Row;
-use crate::{Access, Chat};
+use crate::{Access, Chat, earlier};
 
 /// Above the first row and below the last one.
 const END: f32 = 24.0;
@@ -55,8 +55,9 @@ pub fn transcript<S: 'static>(
         .grow(1.0)
         .min_h(0.0)
         .scroll(ScrollSpec::stick_bottom())
-        .on_scroll_tail_gap(FAR, move |state: &mut S, far| write(state).far = far)
+        .on_scroll_tail_gap(FAR, move |state: &mut S, far| write(state).is_away(far))
         .children(before)
+        .child(earlier::above(chat, &look, access).min_h(END))
         // The text does not break off hard above where the user writes.
         .child(
             col()
@@ -108,7 +109,6 @@ pub fn transcript<S: 'static>(
                             let mark = look.theme.found.bg.alpha(0.3);
                             content = content.fill(mark).radius(size::MESSAGE_RADIUS);
                         }
-                        let first = if index == 0 { END } else { 0.0 };
                         let last = if next.is_none() && after.is_none() { END } else { 0.0 };
                         let (above, below) = match shown {
                             // Nothing is there.
@@ -119,7 +119,7 @@ pub fn transcript<S: 'static>(
                         row()
                             .w_full()
                             .px(GUTTER)
-                            .pt(first + above)
+                            .pt(above)
                             .pb(below + last)
                             .justify_center()
                             .child(content.w_full().max_w(lane).shrink())

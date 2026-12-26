@@ -1541,6 +1541,8 @@ texts! {
     you_stopped_after: "Von dir nach {} gestoppt", "You stopped after {}";
     cancelled: "Abgebrochen", "Cancelled";
     no_output: "Keine Ausgabe", "No output";
+    earlier_loading: "Frühere Nachrichten werden geladen …", "Loading earlier messages…";
+    earlier_not_loaded: "Frühere Nachrichten konnten nicht geladen werden: {}", "Could not load earlier messages: {}";
     output_loading: "Der Anfang wird geladen …", "Loading the beginning…";
     output_not_loaded: "Der Anfang konnte nicht geladen werden: {}", "Could not load the beginning: {}";
     compacted: "Kontext komprimiert", "Context compacted";

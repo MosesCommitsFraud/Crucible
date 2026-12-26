@@ -61,6 +61,12 @@ pub enum Call {
         /// Leaves out what makes it long, see [`Conversation::left_out`]. An older daemon sends all of it.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         short: bool,
+        /// Only as much as fills one part: its end, or what is before this place, see [`Conversation::earlier`]. An
+        /// older daemon sends all of it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        parts: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<u64>,
     },
     /// All that a tool gave back. Answered with [`Reply::Output`].
     Output {
@@ -1978,7 +1984,10 @@ mod tests {
     #[test]
     fn messages_keep_their_shape_on_the_wire() {
         let thread = ThreadId::new();
-        let message = ClientMessage { id: 4, call: Call::Conversation { thread, short: false } };
+        let message = ClientMessage {
+            id: 4,
+            call: Call::Conversation { thread, short: false, parts: false, before: None },
+        };
         let json = serde_json::to_value(&message).unwrap();
         // As older windows ask, who get all of it.
         assert_eq!(json, serde_json::json!({ "id": 4, "call": "conversation", "thread": thread }));
@@ -1988,7 +1997,8 @@ mod tests {
         for call in [
             Call::Run { command: CommandId::new(), body },
             Call::Subscribe { after: Some(3) },
-            Call::Conversation { thread, short: true },
+            Call::Conversation { thread, short: true, parts: true, before: None },
+            Call::Conversation { thread, short: false, parts: true, before: Some(7) },
             Call::Output { thread, item: ItemId::new() },
             Call::Accounts,
             Call::CheckAccounts,

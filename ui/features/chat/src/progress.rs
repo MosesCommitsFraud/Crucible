@@ -211,7 +211,7 @@ impl Chat {
         let turn = Turn { state, started, ended, usage: None, error: None, on_its_own: false, ..turn };
         let left_out = &self.conversation.as_ref()?.1.left_out;
         let left_out = items.iter().filter_map(|it| Some((it.id, *left_out.get(&it.id)?))).collect();
-        Some(Conversation { seq: 0, turns: vec![turn], items, left_out })
+        Some(Conversation { seq: 0, turns: vec![turn], items, left_out, earlier: None })
     }
 
     /// Only those of this turn, if it is given.

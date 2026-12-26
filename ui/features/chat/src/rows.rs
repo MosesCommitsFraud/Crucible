@@ -254,12 +254,17 @@ fn last_words(conversation: &Conversation) -> HashSet<ItemId> {
     last
 }
 
-/// `held` is a text of which nothing can be seen yet.
-pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemId>) -> Vec<Row> {
+/// `held` is a text of which nothing can be seen yet. If the conversation is not `whole`, its beginning is still to come.
+pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemId>, whole: bool) -> Vec<Row> {
     let last = if calls == Calls::Zen { last_words(conversation) } else { HashSet::new() };
     let mut rows: Vec<Row> = Vec::new();
     let mut tasks: Vec<(&str, usize)> = Vec::new();
     let mut turns = conversation.turns.iter().peekable();
+    if !whole && let Some(first) = conversation.items.first().map(|it| it.turn) {
+        // How those before it ended is said once they are there.
+        let from = conversation.turns.iter().position(|it| it.id == first).unwrap_or(0);
+        turns = conversation.turns[from..].iter().peekable();
+    }
     let mut busy = false;
     let active = conversation.turns.last().filter(|it| it.state.is_active()).map(|it| it.id);
     // Where the turn under way begins, or goes on after a message that came in between.
@@ -322,6 +327,9 @@ pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemI
                     if let Row::Task(_, children) = &mut rows[*row] {
                         children.push(id);
                     }
+                    continue;
+                }
+                if !whole && tool.parent.is_some() {
                     continue;
                 }
                 match tool.class {

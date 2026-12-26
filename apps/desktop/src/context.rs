@@ -151,8 +151,9 @@ pub fn context(app: &App, look: &Look) -> El {
         .scroll(ScrollSpec::default())
         .role("tabpanel")
         .label(look.texts.context);
-    let Some(filling) = app.chat.filling() else {
-        let nothing = text(look.texts.context_nothing).font(font::UI).color(look.theme.muted).wrap();
+    let Some(filling) = app.chat.filling().filter(|_| app.chat.is_whole()) else {
+        let says = if app.chat.is_whole() { look.texts.context_nothing } else { look.texts.loading };
+        let nothing = text(says).font(font::UI).color(look.theme.muted).wrap();
         return page.padding(24.0).items_center().child(nothing);
     };
     let (setup, said): (Vec<_>, Vec<_>) = filling.buckets.iter().partition(|it| it.part.is_setup());

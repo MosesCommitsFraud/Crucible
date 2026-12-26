@@ -9,24 +9,37 @@ pub const HANDSHAKE_LIMIT: u32 = 65536
 pub const MAX_PAYLOAD: u32 = 16777216
 /// Control messages are JSON, all others are binary.
 pub const CONTROL: u32 = 0
+/// The beginning of a control message that is longer than a frame may be. Its end follows on [[CONTROL]].
+pub const MORE: u32 = 4294967295
+/// The longest message that is put together.
+pub const LONGEST: u64 = 268435456
 
 @derive(Copy, std.Eq, std.Show)
 pub struct TooLarge { pub length: u64, pub limit: u32 }
 
 /// Where a frame is in the decoder. It stays there until the next `push`.
 @derive(Copy, std.Eq, std.Show)
-pub struct Found { pub channel: u32, pub from: u64, pub to: u64 }
+pub struct Found { pub channel: u32, pub from: u64, pub to: u64, priv joined: bool }
 
 /// Splits a byte stream into frames. The limit is checked on the header, before a payload is collected.
-pub struct Decoder { priv buffer: std.bytes.Bytes, priv read: u64, priv limit: u32 }
-
-pub fn Decoder.new(limit: u32) -> Decoder {
-    Decoder { buffer: std.bytes.Bytes.new(), read: 0, limit }
+pub struct Decoder {
+    priv buffer: std.bytes.Bytes,
+    priv read: u64,
+    priv limit: u32,
+    /// Whether long messages come in several frames, what there is of one, and the last that was whole.
+    priv joins: bool,
+    priv begun: std.bytes.Bytes,
+    priv joined: std.bytes.Bytes,
 }
 
-/// Applies the limit agreed in the handshake.
-pub fn Decoder.set_limit(mut d: Decoder, limit: u32) {
+pub fn Decoder.new(limit: u32) -> Decoder {
+    Decoder { buffer: std.bytes.Bytes.new(), read: 0, limit, joins: false, begun: std.bytes.Bytes.new(), joined: std.bytes.Bytes.new() }
+}
+
+/// Applies what was agreed in the handshake.
+pub fn Decoder.agree(mut d: Decoder, limit: u32, joins: bool) {
     d.limit = limit
+    d.joins = joins
 }
 
 pub fn Decoder.push(mut d: Decoder, bytes: [u8]) {
@@ -46,17 +59,56 @@ priv fn u32_at(bytes: [u8], at: u64) -> u32 {
 
 /// The next complete frame, or `None` until more bytes arrive. After a failure the stream is unusable.
 pub fn Decoder.next(mut d: Decoder) -> Option<Found> fails { TooLarge } {
+    loop {
+        let .Some(found) = d.frame()? else { return .None }
+        if !d.joins || (found.channel != MORE && (found.channel != CONTROL || d.begun.is_empty())) { return .Some(found) }
+        let length = d.begun.len() + found.to - found.from
+        if length > LONGEST { fail TooLarge { length, limit: LONGEST.to_u32() } }
+        d.begun.push_bytes(d.buffer.view_range(found.from, found.to))
+        if found.channel == MORE { continue }
+        d.joined = std.mem.take(mut d.begun)
+        return .Some(Found { channel: CONTROL, from: 0, to: length, joined: true })
+    }
+}
+
+priv fn Decoder.frame(mut d: Decoder) -> Option<Found> fails { TooLarge } {
     let have = d.buffer.len() - d.read
     if have < 4 { return .None }
     let length = u32_at(d.buffer, d.read)
     if length > d.limit { fail TooLarge { length: length.to_u64(), limit: d.limit } }
     if have < HEADER + length.to_u64() { return .None }
     let from = d.read + HEADER
-    let found = Found { channel: u32_at(d.buffer, d.read + 4), from, to: from + length.to_u64() }
+    let found = Found { channel: u32_at(d.buffer, d.read + 4), from, to: from + length.to_u64(), joined: false }
     d.read = found.to
     .Some(found)
 }
 
 pub fn Decoder.payload(d: Decoder, found: Found) -> [u8] {
-    d.buffer.view_range(found.from, found.to)
+    if found.joined { d.joined.view_range(found.from, found.to) } else { d.buffer.view_range(found.from, found.to) }
+}
+
+/// Cuts the control messages from `from` on that are longer than a frame may be into several frames.
+pub fn split(mut out: std.bytes.Bytes, from: u64, limit: u32) {
+    let (at, limit) = (from, limit.to_u64())
+    while at < out.len() {
+        let length = u32_at(out, at).to_u64()
+        let (begin, end) = (at + HEADER, at + HEADER + length)
+        at = end
+        if length <= limit || u32_at(out, begin - 4) != CONTROL { continue }
+        // Each piece but the first needs room for a head of its own.
+        let (more, behind) = ((length - 1) / limit, out.len() - end)
+        out.resize(out.len() + more * HEADER, 0)
+        out.copy_within(end + more * HEADER, end, behind)
+        let piece = more
+        loop {
+            let (old, new) = (begin + piece * limit, begin + piece * (limit + HEADER))
+            let size = std.num.min(limit, end - old)
+            out.copy_within(new, old, size)
+            out.put_u32_le(new - HEADER, size.to_u32())
+            out.put_u32_le(new - 4, if piece == more { CONTROL } else { MORE })
+            if piece == 0 { break }
+            piece -= 1
+        }
+        at = end + more * HEADER
+    }
 }

@@ -58,6 +58,7 @@ impl Chat {
     pub(crate) fn search(&mut self) {
         let Some(mut finding) = self.finding.take() else { return };
         let words = FoldSearcher::new(Fold::default(), &finding.field.text);
+        let current = finding.hits.get(finding.current).copied();
         let mut scratch = FoldScratch::default();
         let query = &finding.field.text;
         let shown = named::transform(Writer::Agent, false, true, false);
@@ -74,7 +75,9 @@ impl Chat {
         };
         let hits = self.items().iter().filter(|it| !words.is_empty() && has(&it.kind));
         finding.hits = hits.map(|it| it.id).collect();
-        finding.current = finding.current.min(finding.hits.len().saturating_sub(1));
+        // Others may have come in above it.
+        let same = finding.hits.iter().position(|it| Some(*it) == current);
+        finding.current = same.unwrap_or(finding.current).min(finding.hits.len().saturating_sub(1));
         let first = finding.first.and_then(|(_, item)| finding.hits.iter().position(|it| *it == item));
         if let Some(at) = first {
             (finding.current, finding.first) = (at, None);
@@ -147,6 +150,7 @@ pub fn find_bar<S: 'static>(chat: &Chat, look: &Look, access: Access<S>) -> Opti
     let (count, write) = (finding.hits.len(), access.write);
     let place = match count {
         _ if finding.field.text.is_empty() => String::new(),
+        _ if !chat.is_whole() => texts.loading.to_owned(),
         0 => texts.nothing_found.to_owned(),
         _ => format!("{} / {count}", finding.current + 1),
     };

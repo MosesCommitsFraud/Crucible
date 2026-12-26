@@ -41,3 +41,34 @@ test "an oversized frame fails on its length alone" {
     let got = try { decoder.next()?; 0u64 } catch { TooLarge { length, .. } => length }
     assert got == 17
 }
+
+test "a long message goes out in several frames and is whole again" {
+    // One that fits, one that fills its frames exactly, one of another kind, and a longer one.
+    let sizes: Vec<(u32, u64)> = [(0, 16), (0, 48), (7, 40), (0, 33), (0, 2)]
+    let out = std.bytes.Bytes.new()
+    out.push_str("said")
+    for (channel, size) in sizes {
+        let payload = std.bytes.Bytes.new()
+        for at in 0..size { payload.push_byte(at.to_u8()) }
+        encode(channel, payload, mut out)
+    }
+    split(mut out, 4, 16)
+    assert out.len() == 4 + (16 + 48 + 40 + 33 + 2) + 8 * (1 + 3 + 1 + 3 + 1)
+    for step in [1u64, 9, out.len()] {
+        let decoder = Decoder.new(40)
+        decoder.agree(40, true)
+        let got: Vec<(u32, u64)> = []
+        let at: u64 = 4
+        while at < out.len() {
+            let end = std.num.min(at + step, out.len())
+            decoder.push(out.view_range(at, end))
+            while decoder.next()? is .Some(found) {
+                let payload = decoder.payload(found)
+                for i in 0..payload.len() { assert payload[i] == i.to_u8() }
+                got.push((found.channel, payload.len()))
+            }
+            at = end
+        }
+        assert got == sizes
+    }
+}

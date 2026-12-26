@@ -58,6 +58,7 @@ mod outputs;
 mod outside;
 mod panel;
 mod panes;
+mod parts;
 mod pasted;
 mod peek;
 mod pill;
@@ -6105,7 +6106,8 @@ fn a_thread_in_the_projects_folder_goes_on_from_an_earlier_state_elsewhere() {
         window.until(|app| app.repository().is_some());
         window.send("say done");
         window.until(|app| app.open.is_some() && app.thread().is_some_and(|it| !it.title.is_empty()));
-        window.until(|app| !app.chat.working());
+        // Its title is there before its first turn is.
+        window.until(|app| !app.chat.items().is_empty() && !app.chat.working());
         let (first, turn) = (window.rt.state.open.unwrap(), window.rt.state.chat.items()[0].turn);
         std::fs::write(&idea, "two").unwrap();
 

@@ -311,7 +311,7 @@ def sleepy(name, daemon):
             assert "ok" in answer, answer
 
         run(0, {"command": "create_thread", "id": T1, "account": "claude", "workdir": AWAY})
-        run(1, {"command": "rename", "thread": T1, "title": "x" * 100_000})
+        run(1, {"command": "rename", "thread": T1, "title": "x" * 300_000})
         slowest = 0
         for at in range(2, 302):
             if at == 50:

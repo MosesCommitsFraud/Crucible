@@ -128,14 +128,14 @@ fn the_tab_beside_is_read_again_after_a_lost_connection() {
     window.settle();
     window.rt.update(|app, _| {
         let side = app.aside().unwrap().id;
-        assert!(!app.aside_waits_for(side));
+        assert!(!app.aside_waits_for(side, true));
         // Nothing was missed, so what is there stays.
         app.resumed(None);
-        assert!(!app.aside_waits_for(side));
+        assert!(!app.aside_waits_for(side, true));
         app.refreshed(Some(&"anna@server".into()));
-        assert!(!app.aside_waits_for(side));
+        assert!(!app.aside_waits_for(side, true));
         app.refreshed(None);
-        assert!(app.aside_waits_for(side));
+        assert!(app.aside_waits_for(side, true));
     });
 }
 

@@ -2,10 +2,11 @@
 
 mod pane;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use crucible_chat::Chat;
-use crucible_proto::{Attachment, Command, Conversation, Delivery, Event, Quote, Thread, ThreadId};
+use crucible_proto::{Attachment, Command, Conversation, Delivery, Event, Quote, Thread, ThreadId, Turn};
 use rune::{Mods, TextEdit, Tx};
 use serde::{Deserialize, Serialize};
 
@@ -177,35 +178,43 @@ impl App {
         if self.others.homes.of(Thing::Thread(thread)).as_ref() != machine {
             return;
         }
-        self.aside.loading = Some(Loading::new(thread));
-        if let Some(link) = &self.link {
-            link.open(thread);
-        }
+        self.aside.loading = Some(Loading::ask(self.link.as_ref(), &self.aside.chat, thread));
     }
 
-    /// Whether its conversation is still to come.
-    pub fn aside_waits_for(&self, thread: ThreadId) -> bool {
-        self.aside.loading.as_ref().is_some_and(|it| it.thread == thread)
+    /// Whether its conversation is still to come, for the first time or `anew`.
+    pub fn aside_waits_for(&self, thread: ThreadId, anew: bool) -> bool {
+        self.aside.loading.as_ref().is_some_and(|it| it.thread == thread && it.anew == anew)
     }
 
-    pub fn aside_loaded(&mut self, thread: ThreadId, conversation: Conversation) {
-        let Some(loading) = self.aside.loading.take_if(|it| it.thread == thread) else { return };
+    pub fn aside_loaded(&mut self, mut parts: Vec<Conversation>) {
+        let Some(loading) = self.aside.loading.take() else { return };
+        let thread = loading.thread;
+        let turns = parts.first().map_or(Vec::new(), |it| it.turns.clone());
+        self.without_copied(thread, turns, &mut parts);
         self.aside.chat.ask_again();
-        self.aside.chat.show(thread, self.without_copied(thread, conversation));
+        self.aside.chat.show_parts(thread, parts);
         for (seq, event) in loading.missed {
             self.aside.chat.apply(seq, &event);
         }
+        self.fetch_earlier();
     }
 
     /// A side chat only shows what was said in it. The rest stands in the thread it is beside of.
-    fn without_copied(&self, thread: ThreadId, mut conversation: Conversation) -> Conversation {
-        let known = self.state.threads.get(&thread).filter(|it| self.is_side_chat(it));
-        if let Some(created) = known.map(|it| it.created) {
-            conversation.turns.retain(|it| it.started >= created);
-            let turns = &conversation.turns;
-            conversation.items.retain(|it| turns.iter().any(|turn| turn.id == it.turn));
+    /// `turns` are all of the thread, of which only the end of its conversation knows.
+    pub fn without_copied(&self, thread: ThreadId, turns: Vec<Turn>, parts: &mut Vec<Conversation>) {
+        let Some(it) = self.state.threads.get(&thread).filter(|it| self.is_side_chat(it)) else { return };
+        let own = turns.iter().filter(|turn| turn.started >= it.created);
+        let own: HashSet<_> = own.map(|it| it.id).collect();
+        for part in parts.iter_mut() {
+            part.turns.retain(|it| own.contains(&it.id));
+            // What was copied stands before all of its own, so nothing is missing before that.
+            if part.items.first().is_some_and(|it| !own.contains(&it.turn)) {
+                part.earlier = None;
+            }
+            part.items.retain(|it| own.contains(&it.turn));
         }
-        conversation
+        let last = parts.iter().position(|it| it.earlier.is_none()).map_or(parts.len(), |it| it + 1);
+        parts.truncate(last);
     }
 
     pub fn aside_happened(&mut self, seq: u64, event: &Event) {

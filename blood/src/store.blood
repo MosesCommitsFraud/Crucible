@@ -395,6 +395,63 @@ pub fn Store.conversation(mut s: Store, thread: str) -> Conversation needs { std
     }
 }
 
+/// A part of a conversation that ends where it does, or before a place in it.
+pub struct Part {
+    /// Only with the end.
+    pub turns: Vec<str>,
+    pub items: Vec<str>,
+    /// Which outputs are cut, and how long they are.
+    pub left_out: Vec<(str, u64)>,
+    /// Before which place the next part ends, if there is more.
+    pub earlier: Option<u64>,
+}
+
+/// A part is full with so many bytes. The item that fills it is still in it, however long it is.
+priv const FULL: u64 = 524288
+/// So many items are read at once.
+priv const AT_ONCE: u64 = 64
+
+/// What of a thread fills one part, as in Rust (`crates/store/src/lib.rs`).
+pub fn Store.part(mut s: Store, thread: str, before: Option<u64>, short: bool) -> Part needs { std.sys.Fs } fails { Trouble } {
+    try {
+        let part = Part { turns: [], items: [], left_out: [], earlier: .None }
+        if before is .None { part.turns = s.column("SELECT data FROM turns WHERE thread = ?1 AND cut = 0 ORDER BY position", [text(thread)])? }
+        let streamed = s.streamed(thread)?
+        let (from, size) = (bsqlite.OwnedVal.Int(i64.MAX), 0u64)
+        if before is .Some(it) { from = int(it) }
+        let more = true
+        while more && part.earlier is .None {
+            let rows = s.db.query_params("SELECT position, id, data FROM items WHERE thread = ?1 AND position < ?2 ORDER BY position DESC LIMIT $AT_ONCE", [text(thread), from.clone()])?
+            more = rows.len() == AT_ONCE
+            for i in 0..rows.len() {
+                if size >= FULL {
+                    if from is .Int(it) { part.earlier = .Some(it.to_u64()) }
+                    break
+                }
+                let (.Some(position), .Some(id), .Some(data)) = (rows.cell(i, 0), rows.cell(i, 1), rows.cell(i, 2)) else { continue }
+                let (.Some(position), .Some(id), .Some(data)) = (position.as_i64(), id.as_str(), data.as_str()) else { continue }
+                let item = match (streamed.find_index { it => it.item == id }) {
+                    .Some(at) => longer(data, streamed[at].text)?,
+                    .None => data,
+                }
+                if short && crucibled.short.cut(item)? is .Some((it, id, whole)) {
+                    item = it
+                    part.left_out.push((id, whole))
+                }
+                size += item.len()
+                part.items.push(item)
+                from = bsqlite.OwnedVal.Int(position)
+            }
+        }
+        part.items.reverse()
+        part.left_out.reverse()
+        part
+    } catch {
+        std.json.Bad { expected, .. } => fail unreadable(expected),
+        e => fail trouble(e),
+    }
+}
+
 /// One of the items of a thread as it is now.
 pub fn Store.item(mut s: Store, thread: str, item: str) -> Option<str> needs { std.sys.Fs } fails { Trouble } {
     try {

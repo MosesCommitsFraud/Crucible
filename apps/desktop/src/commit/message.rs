@@ -54,7 +54,9 @@ impl App {
     }
 
     fn send_commit(&mut self, apart: bool) {
-        let Some(part) = self.committing().map(|it| it.part(apart)) else { return };
+        let Some(part) = self.committing().filter(|it| it.is_clear()).map(|it| it.part(apart)) else {
+            return;
+        };
         if self.commit(part, Onward::Stay)
             && let Some(leaving) = &mut self.leaving
         {
@@ -97,8 +99,7 @@ impl App {
 
 pub fn dialog(app: &App, leaving: &Leaving, committing: &Committing, look: &Look, layer: &mut Vec<El>) {
     let texts = look.texts;
-    let some = committing.files.is_none() || committing.chosen().next().is_some();
-    let ready = app.can_commit() && some;
+    let ready = app.can_commit() && committing.is_clear();
     let goes = |path: &str| !committing.without.contains(path);
     let notes = notes::guarded(&leaving.found, look)
         .filter(|_| leaving.is_usual())

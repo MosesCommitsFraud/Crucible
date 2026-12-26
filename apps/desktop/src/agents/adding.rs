@@ -299,6 +299,8 @@ impl App {
         let Some(draft) = self.agents.draft.as_mut().filter(|it| !it.busy()) else { return };
         (draft.what, draft.tried, draft.failed) = (what, false, None);
         (draft.own_id, draft.label) = (false, TextEdit::default());
+        // They are meant for the agent they were written for.
+        (draft.program, draft.shadow, draft.arguments) = Default::default();
     }
 
     pub fn draft_field(&mut self, field: Field) -> &mut TextEdit {

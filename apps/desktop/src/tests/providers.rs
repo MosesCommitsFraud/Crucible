@@ -2,9 +2,10 @@
 
 use crucible_client::Profile;
 use crucible_proto::{AccountSetup, Variable};
-use rune::Key;
+use rune::{Key, TextEdit};
 
 use super::{Window, scene, texts, with_daemon};
+use crate::agents::adding::{Field, What};
 use crate::agents::care::Part;
 use crate::link::Link;
 use crate::settings::Page;
@@ -388,12 +389,19 @@ fn an_agent_of_ones_own_is_added_step_by_step() {
         window.settle();
         window.click("/head/named/add");
         window.settle();
-        // The registry is not asked for real here.
+        // The registry is not asked for real here. What was set up for another agent does not go along.
         window.rt.update(|app, _| {
-            if let Some(draft) = app.new_account() {
-                draft.more = true;
-                draft.what = crate::agents::adding::What::Local;
+            for field in [Field::Program, Field::Shadow, Field::Arguments] {
+                *app.draft_field(field) = TextEdit::new("codex");
             }
+            app.draft_what(What::Local);
+            let draft = app.new_account().unwrap();
+            draft.more = true;
+            assert_eq!(draft.get(Field::Program).text, "");
+            assert_eq!(
+                (draft.get(Field::Shadow).text.as_str(), draft.get(Field::Arguments).text.as_str()),
+                ("", "")
+            );
         });
         window.settle();
         window.click("/buttons/act");

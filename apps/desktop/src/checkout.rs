@@ -30,8 +30,8 @@ pub struct Checkout {
     written: Option<Time>,
     /// The number that was asked for last, and what came of it.
     asked: Option<(u64, Option<Result<Pull, Failure>>)>,
-    /// The branch is on its way, and whether to a worktree.
-    doing: Option<bool>,
+    /// The branch of this one is on its way, and whether to a worktree.
+    doing: Option<(bool, u64)>,
     /// Why it did not come.
     failed: Option<Failure>,
 }
@@ -158,7 +158,7 @@ impl App {
         }
         let Known::There(pull) = open.known(texts) else { return };
         let number = pull.number;
-        (open.doing, open.failed) = (Some(apart), None);
+        (open.doing, open.failed) = (Some((apart, number)), None);
         if let Some(link) = &self.link {
             link.take_pull(open.project, number, !apart);
         }
@@ -167,7 +167,7 @@ impl App {
     /// The branch came, or it did not. Says whether the dialog had asked for it.
     pub fn checked_out(&mut self, project: ProjectId, number: u64, taken: &Result<String, Failure>) -> bool {
         let Some(open) = self.checkout.as_mut().filter(|it| it.project == project) else { return false };
-        let Some(apart) = open.doing.filter(|_| open.asked.as_ref().is_some_and(|it| it.0 == number)) else {
+        let Some((apart, _)) = open.doing.filter(|it| it.1 == number) else {
             return false;
         };
         open.doing = None;

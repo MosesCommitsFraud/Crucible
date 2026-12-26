@@ -18,7 +18,7 @@ enum What {
 
 pub(crate) struct Passing {
     what: What,
-    file: usize,
+    pub(crate) file: usize,
     until: f64,
 }
 

@@ -159,6 +159,11 @@ impl Committing {
         self.files.iter().flatten().filter(|it| !self.without.contains(&it.path))
     }
 
+    /// Whether it is known what goes along, and that is something.
+    pub fn is_clear(&self) -> bool {
+        if self.files.is_none() { self.without.is_empty() } else { self.chosen().next().is_some() }
+    }
+
     pub fn has_all(&self) -> bool {
         self.files.iter().flatten().all(|it| !self.without.contains(&it.path))
     }

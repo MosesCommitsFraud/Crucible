@@ -4,7 +4,7 @@ use rune::PointerPress;
 
 use super::*;
 use crate::commit::{Committing, Doing, Step};
-use crucible_proto::{Reason, Underway};
+use crucible_proto::{Reason, Touched, Underway};
 
 #[test]
 fn the_card_shows_what_was_chosen_and_goes_back_to_the_usual() {
@@ -522,4 +522,27 @@ fn the_card_says_what_is_left_and_sums_up_the_conversation() {
     });
     window.settle();
     assert!(!window.rt.elements().iter().any(|it| !it.exiting && it.path.contains("/block-usage")));
+}
+
+#[test]
+fn files_that_were_left_out_of_a_refused_commit_stay_out_while_the_list_loads() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor"));
+    window.rt.update(|app, tx| {
+        let leaving = app.leaving.as_mut().unwrap();
+        leaving.doing = Some(Doing { step: Step::Commit, since: 0 });
+        let without = ["secret.env".to_owned()].into();
+        leaving.sent = Some(Committing { without, ..Committing::default() });
+        app.hear_in(News::Left(app.open.unwrap(), Err(Reason::Unknown.into())), tx);
+        app.start_commit(tx);
+    });
+    window.settle();
+    let can = |window: &Window, end: &str| {
+        window.rt.elements().iter().any(|it| it.path.ends_with(end) && !it.disabled)
+    };
+    // Until it is known which files there are, all of them would go.
+    assert!(!can(&window, "/buttons/act") && !can(&window, "/buttons/apart"));
+    let files = ["secret.env", "a.rs"].map(|path| Touched { path: path.into(), lines: None });
+    window.rt.update(|app, _| app.uncommitted_known(app.open.unwrap(), Ok(files.to_vec())));
+    window.settle();
+    assert!(can(&window, "/buttons/act"));
 }

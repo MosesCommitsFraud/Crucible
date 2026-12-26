@@ -5245,6 +5245,11 @@ fn a_release_is_read_and_its_form_is_filled_from_it() {
         window.settle();
         assert!(window.shows("First") && window.shows(texts().release_is_latest));
         window.click("/releases/v1");
+        window.settle();
+        // Before its notes are known they would be written over with nothing.
+        window.click("/release/actions/edit");
+        window.settle();
+        assert!(!window.rt.state.releases.form.open);
         window.rt.update(|app, _| {
             let project = app.project().unwrap();
             let detail = ReleaseDetail { body: "**Bold** notes".into(), ..ReleaseDetail::default() };
@@ -5261,7 +5266,27 @@ fn a_release_is_read_and_its_form_is_filled_from_it() {
         let form = &window.rt.state.releases.form;
         assert!(form.open && form.was.as_deref() == Some("v1") && form.name.text == "First");
         assert_eq!(form.body.text, "**Bold** notes");
+        // Notes that come after the form was left are for no other release.
+        window.rt.update(|app, _| {
+            app.releases.form.generating = true;
+            app.releases.busy = true;
+        });
+        window.settle();
         window.click("/form/actions/cancel");
+        window.settle();
+        window.rt.update(|app, _| {
+            app.releases.viewing = None;
+            app.write_release();
+            app.release_notes_known(app.project().unwrap(), Ok(("First".into(), "Notes".into())));
+            let releases = &app.releases;
+            assert!(
+                !releases.busy && releases.form.name.text.is_empty() && releases.form.body.text.is_empty()
+            );
+            app.view_release("v1".into());
+            let detail = ReleaseDetail { body: "**Bold** notes".into(), ..ReleaseDetail::default() };
+            app.release_detail_known(app.project().unwrap(), "v1".into(), Ok(detail));
+            app.releases.form.open = false;
+        });
         window.settle();
         assert!(!window.rt.state.releases.form.open && window.shows("Bold"));
     });

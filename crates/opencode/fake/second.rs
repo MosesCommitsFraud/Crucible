@@ -10,6 +10,9 @@ use serde_json::{Value, json};
 
 const SESSION: &str = "ses_1";
 
+/// What was set for the commands of the session.
+static ENVIRONMENT: Mutex<Value> = Mutex::new(Value::Null);
+
 /// Whoever listens to the events.
 type Listeners = Arc<Mutex<Vec<TcpStream>>>;
 
@@ -106,6 +109,10 @@ fn handle(method: &str, path: &str, body: &Value, listeners: &Listeners) -> (u16
         ("GET", "command" | "skill" | "mcp") => (200, json!({ "data": [] })),
         ("POST", "session") | ("GET", "session/ses_1") => (200, session()),
         ("GET", _) => (404, json!({ "message": "no such session" })),
+        ("PUT", "session/ses_1/environment") => {
+            *ENVIRONMENT.lock().unwrap() = body["variables"].clone();
+            (204, Value::Null)
+        }
         ("PUT" | "PATCH", _) | ("DELETE", "session/ses_1") => (204, Value::Null),
         ("POST", "session/ses_1/prompt") => {
             let words = body["text"].as_str().unwrap().to_owned();
@@ -126,6 +133,15 @@ fn handle(method: &str, path: &str, body: &Value, listeners: &Listeners) -> (u16
                         "options": [{ "value": "v", "label": "This one" }] });
                     let form = json!({ "id": "frm_1", "sessionID": SESSION, "title": "Question", "fields": [field] });
                     tell(listeners, "form.created", json!({ "form": form }));
+                }
+                // The variable with this name that the server has, and what its commands get.
+                name if name.starts_with("FAKE_") => {
+                    let own = std::env::var(name).unwrap_or_default();
+                    let around = ENVIRONMENT.lock().unwrap().clone();
+                    let [name, thread, password] =
+                        [name, "CRUCIBLE_THREAD", "OPENCODE_PASSWORD"].map(|it| &around[it]);
+                    say(listeners, &format!("{own} {name} {thread} {password}"));
+                    end();
                 }
                 words => {
                     say(listeners, words);

@@ -165,15 +165,7 @@ impl Talk {
                 wanted.push(self.ask(About::Setting, "POST", self.here("/model"), Some(model)));
             }
         }
-        // Otherwise commands get the environment of this server, and with its login one could allow itself
-        // anything.
-        let variables: serde_json::Map<String, Value> = std::env::vars_os()
-            .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-            .chain([(crucible_agent::process::MARK.to_owned(), self.spec.thread.clone())])
-            .map(|(name, value)| (name, value.into()))
-            .collect();
-        let variables = json!({ "variables": variables });
-        wanted.push(self.ask(About::Extra, "PUT", self.here("/environment"), Some(variables)));
+        wanted.push(self.surround(native));
         if !self.spec.note.is_empty() {
             let path = format!("/api/experimental/session/{native}/instructions/entries/{}", Crucible::NAME);
             let note = json!({ "value": self.spec.note });
@@ -181,6 +173,19 @@ impl Talk {
         }
         self.settings.extend(wanted.iter().map(|it| it.id));
         step.replies.extend(wanted);
+    }
+
+    /// Gives the commands of a session the environment of this daemon. Otherwise they get that of the server: with its
+    /// login one could allow itself anything, and the variables of the account, often keys, are for OpenCode alone.
+    pub fn surround(&mut self, session: &str) -> Ask {
+        let variables: serde_json::Map<String, Value> = std::env::vars_os()
+            .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+            .chain([(crucible_agent::process::MARK.to_owned(), self.spec.thread.clone())])
+            .map(|(name, value)| (name, value.into()))
+            .collect();
+        self.surrounded.insert(session.to_owned());
+        let path = format!("/api/session/{session}/environment");
+        self.ask(About::Extra, "PUT", path, Some(json!({ "variables": variables })))
     }
 
     /// Looks for the user's message after the place to branch off, from the latest one back.

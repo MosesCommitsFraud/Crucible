@@ -403,6 +403,23 @@ fn a_form_nobody_can_show_is_given_back() {
 }
 
 #[test]
+fn commands_of_subagents_do_not_get_the_environment_of_the_server_either() {
+    let mut talk = working();
+    let around = |step: Step<Ask>| {
+        let set = step.replies.into_iter().filter(|it| it.path.ends_with("/environment"));
+        set.map(|it| (it.method, it.path, it.body.unwrap()["variables"]["CRUCIBLE_THREAD"].clone()))
+            .collect::<Vec<_>>()
+    };
+    let begun = |id: &str| json!({ "sessionID": id, "parentID": "ses_1" });
+    for id in ["ses_2", "ses_3"] {
+        let wanted = ("PUT", format!("/api/session/{id}/environment"), json!("t"));
+        assert_eq!(around(tell(&mut talk, "session.created", begun(id))), [wanted]);
+        assert_eq!(around(tell(&mut talk, "session.execution.started", begun(id))), []);
+    }
+    assert_eq!(around(tell(&mut talk, "session.execution.started", json!({}))), []);
+}
+
+#[test]
 fn a_subagent_shows_its_calls_below_its_own() {
     let mut talk = working();
     begin(&mut talk, "ses_1", "c", "subagent", json!({ "description": "Look around" }));

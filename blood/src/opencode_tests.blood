@@ -360,6 +360,19 @@ test "a question gets its answer" {
     assert t.heard.len() == 0 && t.next().method == "DELETE"
 }
 
+test "commands of subagents do not get the environment of the server either" {
+    let t = working()
+    t.asked = []
+    for id in ["ses_2", "ses_3"] {
+        for kind in ["session.created", "session.execution.started"] { t.hears("{\"event\":{\"type\":\"$kind\",\"data\":{\"sessionID\":\"$id\"}}}") }
+        let it = t.next()
+        assert it.method == "PUT" && it.path == "/api/session/$id/environment" && std.text.contains(it.body, "CRUCIBLE_THREAD")
+        assert t.asked.len() == 0
+    }
+    t.tells("session.execution.started", "{}")
+    assert t.asked.len() == 0
+}
+
 test "a subagent shows its calls below its own" {
     let t = working()
     let _ = t.calls("ses_1", "c", "subagent", "{\"description\":\"Look around\"}")
@@ -376,6 +389,7 @@ test "a subagent shows its calls below its own" {
     assert t.heard.len() == 0
     t.hears("{\"event\":{\"type\":\"session.tool.success\",\"data\":{\"sessionID\":\"ses_1\",\"id\":\"c\",\"content\":[],\"metadata\":{\"sessionID\":\"ses_2\",\"status\":\"running\"}}}}")
     assert t.heard[1] is .Background { tasks } && tasks[0].id == "ses_2" && tasks[0].title == "Look around" && tasks[0].call == Option.Some("c") && t.c.busy()
+    t.asked = []
     t.c.stop_background(mut t.ids, mut t.out, "ses_2")
     t.note()
     assert t.next().path == "/api/session/ses_2/interrupt"

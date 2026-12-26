@@ -90,6 +90,8 @@ pub struct Talk {
     children: HashMap<String, String>,
     /// What came from sessions nobody knows yet.
     strangers: Vec<Value>,
+    /// The sessions whose commands got their own environment.
+    surrounded: HashSet<String>,
     plan: Option<ItemId>,
     trouble: Option<ItemId>,
     requests: HashMap<String, Asked>,
@@ -125,6 +127,7 @@ impl Talk {
             calls: HashMap::new(),
             children: HashMap::new(),
             strangers: Vec::new(),
+            surrounded: HashSet::new(),
             plan: None,
             trouble: None,
             requests: HashMap::new(),
@@ -273,6 +276,14 @@ impl Talk {
     pub fn event(&mut self, event: &Value) -> Step<Ask> {
         let mut step = Step::default();
         let (kind, data) = (text(&event["type"]), &event["data"]);
+        // A subagent works in a session of its own, which has nothing of what was set for this one. It is heard of
+        // as soon as it exists, before its model can ask for a command.
+        if let Some(session) = data["sessionID"].as_str()
+            && self.native.as_deref().is_some_and(|it| it != session)
+            && !self.surrounded.contains(session)
+        {
+            step.replies.push(self.surround(session));
+        }
         match kind {
             "mcp.status.changed" => step.replies.push(self.ask(About::Servers, "GET", "/api/mcp", None)),
             "command.updated" => step.replies.push(self.ask(About::Commands, "GET", "/api/command", None)),

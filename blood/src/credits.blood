@@ -1,21 +1,73 @@
 /// Lines that name an agent as an author. Such a commit must not go to a server.
 namespace crucibled.credits
 
-/// Parts of the names and addresses agents sign with.
-priv const AGENTS: [str; 8] = ["claude", "anthropic", "codex", "openai", "opencode", "copilot", "cursoragent", "gemini"]
+/// Words in the names agents sign with. People are called Claude too.
+priv const AGENTS: Vec<str> = ["claude", "anthropic", "codex", "openai", "opencode", "copilot", "cursoragent", "gemini"]
+/// What may stand beside them in the name of an agent, as versions do. With any other word it is a person.
+priv const BESIDE: Vec<str> = [
+    "agent", "ai", "assistant", "bot", "by", "chatgpt", "cli", "code", "coding", "context", "cursor", "fable", "flash", "github", "google", "gpt", "haiku", "opus",
+    "preview", "pro", "sonnet", "swe", "via", "with",
+]
+/// The accounts they have at GitHub like anybody else. Those of apps end with `[bot]`.
+priv const ACCOUNTS: Vec<str> = ["claude", "copilot", "cursoragent"]
+/// Who makes them. People work there as well.
+priv const MAKERS: Vec<str> = ["anthropic.com", "claude.ai", "claude.com", "cursor.com", "openai.com", "opencode.ai"]
 
+priv fn words(said: str) -> Vec<str> {
+    let all: Vec<str> = []
+    let word = ""
+    for it in said.chars() {
+        if std.text.is_alphanumeric(it) { std.text.push_char(mut word, it) } else if word != "" {
+            all.push(word.clone())
+            word = ""
+        }
+    }
+    if word != "" { all.push(word) }
+    all
+}
+
+/// Whether only an agent has this name: `claude opus 4.6 (1m context)`, but not `claude monet`.
+priv fn is_agents(name: str) -> bool {
+    let words = words(name)
+    words.any({ it => AGENTS.contains(it) }) && words.all({ it => AGENTS.contains(it) || BESIDE.contains(it) || it.byte(0) >= '0' && it.byte(0) <= '9' })
+}
+
+/// Whether an agent stands behind a name, an address, or both: `Claude <noreply@anthropic.com>`.
 pub fn names_agent(person: str) -> bool {
-    let person = std.text.lower(person)
-    for agent in AGENTS { if std.text.contains(person, agent) { return true } }
+    // There may be several on one line.
+    for it in std.text.split(std.text.lower(person), ">") { if is_agent(it) { return true } }
     false
 }
 
-/// Whether a message has a line that names an agent as an author. Writing about one is fine.
+priv fn is_agent(person: str) -> bool {
+    let (name, address) = crucibled.last_cut(person, "<") ?? (if std.text.contains(person, "@") { ("", person.clone()) } else { (person.clone(), "") })
+    let address = std.text.trim(address)
+    let (login, server) = crucibled.git.cut(address, "@") ?? (address.clone(), "")
+    let (hosted, made) = (server == "users.noreply.github.com", MAKERS.contains(server))
+    // The number of the account stands before it.
+    if hosted && crucibled.git.cut(login, "+") is .Some((_, rest)) { login = rest }
+    if std.text.ends_with(login, "[bot]") && words(login[0..login.len() - 5]).any({ it => AGENTS.contains(it) || it == "cursor" || it == "devin" }) { return true }
+    let silent = login == "noreply" || login == "no-reply"
+    if ADDRESSES.contains(address) || made && (silent || is_agents(login)) || hosted && ACCOUNTS.contains(login) { return true }
+    // Somebody called Claude has an address where they can be reached.
+    let own = !silent && !made && std.text.contains(server, ".")
+    for sign in ["(", ")", "[", "]", "&", "+"] { name = std.text.replace(name, sign, "/") }
+    std.text.split(name, "/").any({ it => is_agents(it) && !(own && std.text.trim(it) == "claude") })
+}
+
+/// Whether the line, in small letters, says that an agent made it.
+priv fn is_made_by_agent(line: str) -> bool {
+    let .Some((_, with)) = crucibled.git.cut(line, "generated with") else { return false }
+    let (with, by) = crucibled.git.cut(with, " by ") ?? (with.clone(), "")
+    words(with).any({ it => AGENTS.contains(it) }) || names_agent(by)
+}
+
+/// Whether a message has a line that names an agent as an author. Writing about one is fine, and so are people who are called like one.
 pub fn credits_agent(message: str) -> bool {
     for line in std.text.split(message, "\n") {
         let line = std.text.lower(std.text.trim(line))
-        if std.text.starts_with(line, "co-authored-by:") && names_agent(line) { return true }
-        if std.text.contains(line, "generated with") && names_agent(line) { return true }
+        if after(line, "co-authored-by:") is .Some(person) && names_agent(person) { return true }
+        if is_made_by_agent(line) { return true }
     }
     false
 }
@@ -86,6 +138,73 @@ priv fn signs(line: str) -> bool {
         by = name
     }
     PROGRAMS.contains(std.text.trim(by))
+}
+
+test "people are told apart from agents that are called alike" {
+    for it in [
+        "Claude Monet <claude@example.org>",
+        "Claude <claude.martin@example.org>",
+        "Claude <12345+cmartin@users.noreply.github.com>",
+        "Jean-Claude Dupont <jc@example.org>",
+        "Marie Claude <marie@example.org>",
+        "Claudette Colbert <claudette@example.org>",
+        "Claude Monet",
+        "Devin Smith <devin@example.org>",
+        "Devin <12345+devin@users.noreply.github.com>",
+        "Cursor Miller <cursor@example.org>",
+        "Gemini Ganesan <gemini@example.org>",
+        "Anna <anna@copilot-travel.example.org>",
+        "Anna <anna@anthropic.com>",
+        "Anna <anna@openai.com>",
+        "GitHub <noreply@github.com>",
+        "dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+        "precursor[bot] <1+precursor[bot]@users.noreply.github.com>",
+        "",
+    ] { assert !names_agent(it) }
+    for it in [
+        "Claude",
+        "Claude <noreply@anthropic.com>",
+        "Claude <noreply@example.invalid>",
+        "Claude <claude@localhost>",
+        "Claude <81847+claude@users.noreply.github.com>",
+        "claude[bot] <209825114+claude[bot]@users.noreply.github.com>",
+        "Claude Opus <noreply@anthropic.com>",
+        "Claude Opus 4.6 (1M context) <noreply@anthropic.com>",
+        "Claude Sonnet 4.5 <me@example.org>",
+        "Claude Code <me@example.org>",
+        "Anna <noreply@anthropic.com>",
+        "Anna (Claude Code) <anna@example.org>",
+        "aider (claude-3-5-sonnet) <aider@aider.chat>",
+        "Codex <codex@openai.com>",
+        "OpenAI Codex <me@example.org>",
+        "GPT-5 Codex <me@example.org>",
+        "chatgpt-codex-connector[bot] <1+chatgpt-codex-connector[bot]@users.noreply.github.com>",
+        "Copilot <175728472+Copilot@users.noreply.github.com>",
+        "Copilot <noreply@github.com>",
+        "copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>",
+        "Cursor <cursoragent@cursor.com>",
+        "cursor[bot] <206951365+cursor[bot]@users.noreply.github.com>",
+        "devin-ai-integration[bot] <158243242+devin-ai-integration[bot]@users.noreply.github.com>",
+        "gemini-cli <me@example.org>",
+        "opencode <noreply@opencode.ai>",
+        "claude@anthropic.com",
+        "Claude <noreply@anthropic.com>, Anna <anna@example.org>",
+    ] { assert names_agent(it) }
+}
+
+test "what an agent made is told apart from what a person made" {
+    for it in [
+        "Generated with love by Claude Monet",
+        "Generated with claudette",
+        "Drive Claude Code over stream-json",
+        "Thanks to Claude",
+    ] { assert !credits_agent(it) }
+    for it in [
+        "🤖 Generated with [Claude Code](https://claude.com/claude-code)",
+        "Generated with Claude Code",
+        "Generated with the help of OpenAI's Codex",
+        "Generated with love by Claude",
+    ] { assert credits_agent(it) }
 }
 
 test "only agents are left out" {

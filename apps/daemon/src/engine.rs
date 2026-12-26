@@ -77,8 +77,6 @@ const TIDY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How often a project that keeps up with its server asks it.
 const NEWS: Duration = Duration::from_secs(5 * 60);
 const PULLS: Duration = Duration::from_secs(30 * 60);
-/// How often the forge is asked about a watched pull request. Each time asks a server.
-const WATCHED: Duration = Duration::from_secs(3 * 60);
 /// How old the last sizes have to be before a turn, which may have built something, is a reason for new ones.
 const MEASURE: Time = 60 * 60 * 1000;
 const LIVE_EVENTS: usize = 4096;
@@ -2796,7 +2794,7 @@ struct Worker {
     /// Whether it had an open one then.
     open_pulls: HashMap<ThreadId, bool>,
     /// When the forge was last asked about a watched pull request.
-    watched: HashMap<ThreadId, Instant>,
+    watched: crate::watch::Rounds,
     /// When the server of a project that keeps up with it was last asked.
     news: HashMap<ProjectId, Instant>,
     /// What the build folders took last.
@@ -2936,7 +2934,7 @@ pub fn start(
         tidied: None,
         pulls: HashMap::new(),
         open_pulls: HashMap::new(),
-        watched: HashMap::new(),
+        watched: crate::watch::Rounds::default(),
         news: HashMap::new(),
         measured: Measured::default(),
         worked: false,
@@ -5040,19 +5038,14 @@ impl Worker {
 
     /// Asks the forge, now and then, about the pull requests that are watched for their agents.
     fn look_at_watched(&mut self) {
-        let due = |seen: Option<&Instant>| seen.is_none_or(|it| it.elapsed() >= WATCHED);
         let watched = self.state.threads.values().filter(|it| it.state == ThreadState::Active);
-        let asked: Vec<_> = watched
+        let mut asked: Vec<_> = watched
             .filter_map(|it| Some((it.id, PathBuf::from(&it.workdir), it.watching.clone()?)))
-            .filter(|it| due(self.watched.get(&it.0)))
             .collect();
-        let known: std::collections::HashSet<_> = asked.iter().map(|it| it.0).collect();
-        self.watched.retain(|it, _| known.contains(it));
+        let due = self.watched.due(asked.iter().map(|it| it.0).collect(), Instant::now());
+        asked.retain(|it| due.contains(&it.0));
         if asked.is_empty() {
             return;
-        }
-        for (thread, ..) in &asked {
-            self.watched.insert(*thread, Instant::now());
         }
         let inbox = self.inbox.clone();
         tokio::spawn(async move {

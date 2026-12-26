@@ -80,14 +80,24 @@ fn missing(said: &str) -> Seen {
     if said.contains("no pull requests found for branch") { Seen::Missing } else { Seen::Unknown }
 }
 
+/// How a pull request stands, and its text. On GitHub that is one question, and what `detail` asks beyond it stays empty.
+pub async fn brief(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
+    match Forge::of(folder).await {
+        Some(it) => it.pull_detail(number).await,
+        None => Ok(read_detail(&view(folder, number).await?)),
+    }
+}
+
+async fn view(folder: &Path, number: u64) -> Result<Value, Failure> {
+    let fields =
+        format!("{FIELDS},body,comments,reviews,reviewRequests,assignees,labels,milestone,createdAt");
+    ask(folder, &["pr", "view", &number.to_string(), "--json", &fields]).await
+}
+
 pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
     if let Some(it) = Forge::of(folder).await {
         return it.pull_detail(number).await;
     }
-    let fields =
-        format!("{FIELDS},body,comments,reviews,reviewRequests,assignees,labels,milestone,createdAt");
-    let named = number.to_string();
-    let view = ["pr", "view", &named, "--json", &fields];
     // Remarks on lines come from elsewhere, as does what the user may do. Without them the rest still says something.
     let which = format!("number={number}");
     let graph = |query: &'static str| {
@@ -109,7 +119,7 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
         Ok(all)
     };
     // All at the same time, as somebody waits for it. If there is no such pull request the rest is given up.
-    let (said, (talks, merge, about, behind, seen)) = tokio::try_join!(ask(folder, &view), rest)?;
+    let (said, (talks, merge, about, behind, seen)) = tokio::try_join!(view(folder, number), rest)?;
     let mut detail = read_detail(&said);
     detail.viewed = seen;
     if let Ok(said) = talks {

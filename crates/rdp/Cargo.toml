@@ -1,0 +1,26 @@
+[package]
+name = "crucible-rdp"
+description = "The desktop of another computer over RDP, through a connection that somebody else holds"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+ironrdp-client.workspace = true
+ironrdp-input.workspace = true
+ironrdp-pdu.workspace = true
+ironrdp-tls.workspace = true
+log.workspace = true
+tokio.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-registry.workspace = true
+
+[dev-dependencies]
+image.workspace = true
+
+[lints]
+workspace = true

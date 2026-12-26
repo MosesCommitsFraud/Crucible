@@ -1144,7 +1144,7 @@ async fn read(
                 }));
                 continue;
             }
-            Call::WatchMachineScreen { channel, .. }
+            Call::WatchMachineScreen { channel, .. } | Call::WatchDesktop { channel, .. }
                 if channel == Channel::CONTROL.0
                     || views.contains_key(&channel)
                     || screens.contains_key(&channel) =>
@@ -1157,16 +1157,28 @@ async fn read(
                 spots.insert(channel, (machine.clone(), vm.clone()));
                 let (machines, outgoing_) = (machines.clone(), outgoing.downgrade());
                 asking.spawn(answer(message.id, &outgoing, async move {
-                    let mut screen = machines.screen(&machine, vm.as_deref()).await?;
-                    let (from, to) = (screen.stdout.take(), screen.stdin.take());
-                    let (from, to) = from.zip(to).ok_or(Reason::NoMachineScreen)?;
-                    tokio::spawn(async move {
-                        relay(from, to, Start::SIGNED_IN, Channel(channel), taken, outgoing_).await;
-                        let _ = screen.kill().await;
-                    });
-                    Ok(Reply::Done)
+                    let screen = machines.screen(&machine, vm.as_deref()).await?;
+                    pass(screen, Start::SIGNED_IN, Channel(channel), taken, outgoing_)
                 }));
                 continue;
+            }
+            Call::OpenDesktop { machine, vm } => {
+                let machines = machines.clone();
+                // It goes on without the window, or a copy would be left half set up.
+                later(message.id, &outgoing, async move {
+                    machines.open_desktop(&machine, vm.as_deref()).await.map(Reply::Desktop)
+                });
+                continue;
+            }
+            Call::WatchDesktop { machine, vm, port, channel } => {
+                let (input, taken) = mpsc::unbounded_channel();
+                let desktop = machines.desktop(&machine, vm.as_deref(), port);
+                desktop.and_then(|it| {
+                    pass(it, Start::default(), Channel(channel), taken, outgoing.downgrade())?;
+                    screens.insert(channel, input);
+                    spots.insert(channel, (machine, vm));
+                    Ok(Reply::Done)
+                })
             }
             Call::Machines { watched } => Ok(Reply::Machines { machines: machines.all(watched) }),
             Call::SaveMachine { machine } => {
@@ -1370,6 +1382,22 @@ struct Start {
 impl Start {
     /// The daemon signed in already.
     const SIGNED_IN: Self = Self { says: crate::machines::WELCOME, hears: crate::machines::ANSWERED };
+}
+
+/// The same for a program that is connected to the screen, which ends with it.
+fn pass(
+    mut screen: tokio::process::Child,
+    start: Start,
+    channel: Channel,
+    taken: mpsc::UnboundedReceiver<Vec<u8>>,
+    outgoing: mpsc::WeakSender<Out>,
+) -> Result<Reply, Failure> {
+    let (from, to) = screen.stdout.take().zip(screen.stdin.take()).ok_or(Reason::NoMachineScreen)?;
+    tokio::spawn(async move {
+        relay(from, to, start, channel, taken, outgoing).await;
+        let _ = screen.kill().await;
+    });
+    Ok(Reply::Done)
 }
 
 /// Passes the bytes of a screen both ways until either side ends. Then an empty frame tells the client.

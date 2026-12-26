@@ -1,13 +1,13 @@
 /// Where the screen of a machine or of one of its virtual machines is, and how it is reached.
 namespace crucibled.machines
 
-/// The command line that connects to a screen, and its password.
-pub struct Line { pub text: str, pub password: Option<str> }
+/// The command line that connects to a screen. The daemon signs in to one with VNC, with this password.
+pub struct Line { pub text: str, pub password: Option<str>, pub signs: bool }
 
 /// Where a screen listens as the end of the way sees it.
 priv struct Place { way: Way, host: str, port: u16, password: Password }
 
-priv const HERE: str = "127.0.0.1"
+const HERE: str = "127.0.0.1"
 
 /// The daemon opens no port for it.
 pub fn line(common: crucibled.common.Common, spot: Spot) -> Line needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
@@ -20,11 +20,11 @@ pub fn line(common: crucibled.common.Common, spot: Spot) -> Line needs { crucibl
         Place { way: way_to(machine, 10), host: own.host.clone() ?? HERE.clone(), port: port ?? fail crucibled.Refusal.because(.NoMachineScreen), password: own.password.clone() }
     }
     let password = word(common, place.password)?
-    Line { text: through(ssh(common)?, place.way, place.host, place.port), password }
+    Line { text: through(ssh(common)?, place.way, place.host, place.port), password, signs: true }
 }
 
 /// What a look found: the port of the machine's own screen, and the virtual machine.
-priv fn Machines.found(m: Machines, spot: Spot) -> (Option<u16>, Option<VmSeen>) {
+fn Machines.found(m: Machines, spot: Spot) -> (Option<u16>, Option<VmSeen>) {
     let .Some(known) = m.known.get_view(spot.machine) else { return (.None, .None) }
     let .Some(seen) = known.seen else { return (.None, .None) }
     let port: Option<u16> = if seen.host is .Some(host) { host.screen } else { .None }

@@ -78,15 +78,16 @@ pub fn Screens.reserve(mut s: Screens, client: u64, channel: u32, spot: Option<c
 pub fn Screens.ask(mut s: Screens, client: u64, asked: crucibled.messages.Asked, payload: [u8], common: crucibled.common.Common, terminals: crucibled.terminals.Terminals, mut hands: crucibled.hands.Hands, mut out: std.bytes.Bytes) -> bool
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad } {
     match asked.call {
-        "watch_screen" | "watch_machine_screen" => {
+        "watch_screen" | "watch_machine_screen" | "watch_desktop" => {
             let spot: Option<crucibled.machines.Spot> = if asked.call == "watch_screen" { .None } else {
                 .Some(crucibled.machines.Spot { machine: asked.message.field("machine")?.as_str()?, vm: asked.message.opt_str("vm")? })
             }
             let vm = if asked.call == "watch_screen" { asked.message.field("vm")?.as_str()? } else { "" }
+            let port: Option<u16> = if asked.call == "watch_desktop" { .Some(asked.message.field("port")?.as_u64()?.to_u16()) } else { .None }
             let channel = asked.message.field("channel")?.as_u64()?.to_u32()
             if hands.screens.shows(client, channel) { fail crucibled.invalid("this channel is taken") }
             let number = s.reserve(client, channel, spot, terminals) ?? fail crucibled.invalid("this channel is taken")
-            hands.send(crucibled.errands.Errand { client, id: asked.id, call: asked.call.clone(), payload: std.bytes.Bytes.new(), known: .Screen { number, vm, spot } })
+            hands.send(crucibled.errands.Errand { client, id: asked.id, call: asked.call.clone(), payload: std.bytes.Bytes.new(), known: .Screen { number, vm, spot, port } })
         },
         "unwatch_screen" => {
             s.leave(client, .Some(asked.message.field("channel")?.as_u64()?.to_u32()), common)
@@ -158,7 +159,7 @@ pub fn Screens.begin(mut s: Screens, client: u64, found: Found, common: crucible
     let going = try {
         let (link, vm, signs) = match found.way {
             .Here { address, port: to, vm } => (crucibled.links.Link.socket(mut port, address, to)?, vm.clone(), false),
-            .There(line) => (crucibled.links.Link.program(mut port, line.text, line.password, common.folder, common.places.with([]))?, "", true),
+            .There(line) => (crucibled.links.Link.program(mut port, line.text, line.password, line.signs, common.folder, common.places.with([]))?, "", line.signs),
         }
         Going { number: found.number, client, channel, id: found.id, vm, link: move link, due: moment() + PATIENCE, answered: false, hears: if signs { crucibled.vnc.ANSWERED } else { 0 }, signs }
     } catch {
@@ -167,7 +168,9 @@ pub fn Screens.begin(mut s: Screens, client: u64, found: Found, common: crucible
             return
         },
     }
+    let is_open = going.link.state == .Open
     s.going.push(going)
+    if is_open { s.settle(s.going.len() - 1, std.bytes.Bytes.new(), mut out) }
 }
 
 priv fn moment() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }

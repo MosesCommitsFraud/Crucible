@@ -36,7 +36,7 @@ use crate::others::{Homes, Thing};
 use crate::preparing::Known;
 use crate::reason::own;
 use crate::said::Seeker;
-use crate::screen::Shown;
+use crate::screen::{Heard, Shown};
 use crate::tracked::Listed;
 use crate::worktree::Tree;
 
@@ -77,6 +77,8 @@ pub enum News {
     Update(Box<Update>),
     /// The system gave no window to show a screen in.
     NoWindow,
+    /// A screen on that computer has nothing to show over RDP.
+    NoDesktop(crate::vms::Home, Shown),
     Conversation(ThreadId, Conversation),
     Accounts(Vec<Account>),
     /// From the daemon of another computer, by its address.
@@ -537,7 +539,8 @@ enum Wish {
     MakeProject(ProjectId, Option<String>, String),
     CloseTerminal(TerminalId),
     Watch(TerminalId, Sink),
-    Screen(Shown, crucible_client::ScreenSink),
+    /// The last says that it is to be without RDP.
+    Screen(Shown, bool, HeardSink),
     Browse(Whose, crucible_proto::BrowserAct),
     ClearProfile(Cookies),
     BrowserTab(Whose, String, (u32, u32, f32), crucible_client::ScreenSink),
@@ -1705,9 +1708,10 @@ impl Link {
         &self,
         home: Option<&str>,
         shown: Shown,
-        sink: impl FnMut(crucible_client::ScreenBytes) + Send + 'static,
+        plain: bool,
+        sink: impl FnMut(Heard) + Send + 'static,
     ) {
-        self.wish_at(home, Wish::Screen(shown, Box::new(sink)));
+        self.wish_at(home, Wish::Screen(shown, plain, Box::new(sink)));
     }
 
     /// Answered with [`News::Watching`].
@@ -2630,12 +2634,12 @@ async fn serve(
                     ask(&client, Call::CloseTerminal { terminal }, &report, |_| None);
                 }
                 Some(Wish::Watch(id, sink)) => report(News::Watching(id, client.watch(id, sink))),
-                Some(Wish::Screen(shown, sink)) => {
-                    let screening = match &shown {
-                        Shown::Vm(vm) => client.screen(vm, sink),
-                        Shown::Host { machine, vm, .. } => client.machine_screen(machine, vm.as_deref(), sink),
-                    };
-                    report(News::Screening(shown, screening));
+                Some(Wish::Screen(shown, plain, sink)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let screening = screen(&client, &shown, plain, sink).await;
+                        report(News::Screening(shown, screening));
+                    });
                 }
                 Some(Wish::BrowserTab(whose, tab, size, sink)) => {
                     let screening = client.browser(whose, &tab, size, sink);
@@ -3486,6 +3490,30 @@ async fn write_new(client: &Client, thread: ThreadId, path: String, text: String
     let Reply::File(Content::Text { version, .. }) = made else { return Err(Reason::Unknown.into()) };
     client.call(Call::SaveFile { thread, path, text, version }).await?;
     Ok(())
+}
+
+type HeardSink = Box<dyn FnMut(Heard) + Send>;
+
+/// Opens a screen over RDP where the daemon knows how, and else, or if it is to be `plain`, over VNC.
+async fn screen(
+    client: &Client,
+    shown: &Shown,
+    plain: bool,
+    mut sink: HeardSink,
+) -> crucible_client::Screening {
+    let Shown::Host { machine, vm, .. } = shown else {
+        return client.screen(shown.name(), move |it| sink(Heard::Bytes(it)));
+    };
+    let vm = vm.as_deref();
+    let asked = Call::OpenDesktop { machine: machine.clone(), vm: vm.map(str::to_owned) };
+    // An older daemon does not know what that is.
+    let desktop = if plain { None } else { client.call(asked).await.ok() };
+    let Some(Reply::Desktop(desktop)) = desktop else {
+        return client.machine_screen(machine, vm, move |it| sink(Heard::Bytes(it)));
+    };
+    let port = desktop.port;
+    sink(Heard::Desktop(desktop));
+    client.desktop(machine, vm, port, move |it| sink(Heard::Bytes(it)))
 }
 
 /// Whether nothing is missing if the connection is lost before the answer: the window asks again once it is back,

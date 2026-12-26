@@ -165,6 +165,13 @@ def screen(port):
 
     if port == 5903:
         os._exit(0)
+    if port == 3389:
+        # The client speaks first here.
+        while data := os.read(0, 65536):
+            if data == b"end":
+                os._exit(0)
+            send(data.upper())
+        os._exit(0)
     if port == 5904:
         time.sleep(25)
         os._exit(0)
@@ -267,12 +274,17 @@ def ssh(arguments):
         screen(int(options[options.index("-W") + 1].rsplit(":", 1)[1]))
     read = sys.stdin.buffer.read()
     line = command[0] if command else ""
-    note({"ssh": arguments, "read": read.decode()})
+    made = read.endswith(b"-aA1\n")
+    note({"ssh": arguments, "read": "a new word, %s" % (len(read) > 40 and read.count(b"\n") == 1) if made else read.decode()})
     state = plays().get(target)
     if state:
         if state[0]:
             time.sleep(state[0])
         say(state[1], state[2], state[3])
+    if made:
+        say(*plays().get("lets_in", ["port|3389\r\nuser|bob\r\nword|the one that counts\r\n"]))
+    if b"hypr-rdp" in read:
+        say(*plays().get("desktop", [""]))
     if "crucible-copies.lock" in read.decode():
         say("", *plays().get(read.decode().split()[-1], [0, ""]))
     if "crucible-going" in read.decode():

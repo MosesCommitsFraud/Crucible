@@ -256,6 +256,22 @@ impl Client {
         Screening { channel, orders: self.orders.clone() }
     }
 
+    /// The same for the desktop of either over RDP, where a server listens on `port` for the machine itself. Whoever
+    /// calls this signs in to it.
+    pub fn desktop(
+        &self,
+        machine: &str,
+        vm: Option<&str>,
+        port: u16,
+        sink: impl FnMut(ScreenBytes) + Send + 'static,
+    ) -> Screening {
+        let channel = self.channels.fetch_add(1, Ordering::Relaxed);
+        let (machine, vm) = (machine.to_owned(), vm.map(str::to_owned));
+        let call = Call::WatchDesktop { machine, vm, port, channel };
+        let _ = self.orders.send(Order::Screen { channel, call: Box::new(call), sink: Box::new(sink) });
+        Screening { channel, orders: self.orders.clone() }
+    }
+
     /// Shows a tab of the browser of `project`, each frame a [`crucible_proto::BrowserSeen`]; what is sent is a
     /// [`crucible_proto::BrowserInput`]. Begins again with [`ScreenBytes::Start`] after the connection was lost.
     pub fn browser(

@@ -13,7 +13,7 @@ use crate::guides::GuideNow;
 use crate::hosts::HostSeen;
 use crate::ids::{CommandId, HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId};
 use crate::issues::IssueQuery;
-use crate::machine::{Machine, MachineAct, MachineNow, MachineSeen};
+use crate::machine::{Desktop, Machine, MachineAct, MachineNow, MachineSeen};
 use crate::model::{
     Account, AccountSetup, AgentSession, AgentSessions, Attachment, Blamed, Broken, Changes, ClassModel,
     Cloning, Command, Compared, Content, Conversation, Discussing, Elsewhere, Event, Files, Folder, Found,
@@ -1052,6 +1052,19 @@ pub enum Call {
         vm: Option<String>,
         channel: u32,
     },
+    /// Asks how to sign in to the desktop of a machine, or of one of its virtual machines, over RDP. Lets the user of a
+    /// copy in first. Answered with [`Reply::Desktop`], or refused where there is only [`Call::WatchMachineScreen`].
+    OpenDesktop {
+        machine: String,
+        vm: Option<String>,
+    },
+    /// Passes a connection to that server through `channel`, like [`Call::WatchScreen`]. The window signs in.
+    WatchDesktop {
+        machine: String,
+        vm: Option<String>,
+        port: u16,
+        channel: u32,
+    },
     UnwatchScreen {
         channel: u32,
     },
@@ -1509,6 +1522,7 @@ pub enum Reply {
         machines: Vec<MachineNow>,
     },
     MachineSeen(Box<MachineSeen>),
+    Desktop(Desktop),
     Browser {
         tabs: Vec<BrowserTab>,
         /// The tab that was just opened, to be shown.
@@ -2075,6 +2089,8 @@ mod tests {
                 act: MachineAct::Vm { vm: "win".into(), act: crate::machine::VmPower::Reboot },
             },
             Call::WatchMachineScreen { machine: "atlas".into(), vm: Some("win".into()), channel: 5 },
+            Call::OpenDesktop { machine: "atlas".into(), vm: None },
+            Call::WatchDesktop { machine: "atlas".into(), vm: None, port: 3389, channel: 5 },
             Call::Power { restart: true },
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },
             Call::OwnTools { token: "t".into() },

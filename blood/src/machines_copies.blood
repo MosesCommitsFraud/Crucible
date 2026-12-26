@@ -473,7 +473,7 @@ priv fn Machines.enter(mut m: Machines, id: str, vm: MachineVm) -> Option<crucib
 }
 
 /// Changes the entry of a copy, or takes it away.
-priv fn Machines.change_copy(mut m: Machines, id: str, vm: str, new: Option<CopyOf>) -> Option<crucibled.Refusal> {
+fn Machines.change_copy(mut m: Machines, id: str, vm: str, new: Option<CopyOf>) -> Option<crucibled.Refusal> {
     let .Some(at) = m.all.find_index { it => it.id == id } else { return .Some(crucibled.Refusal.because(.NoMachine)) }
     if new is .None {
         m.all[at].vms.retain { it => it.id != vm }

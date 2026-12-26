@@ -24,14 +24,14 @@ priv fn Link.new(state: State, password: Option<str>) -> Link {
     Link { state, refused: .None, programs: [], sockets: [], sign: crucibled.vnc.SignIn.new(password), typed: std.bytes.Bytes.new(), sent: 0, rests: true }
 }
 
-/// Starts a program whose input and output are the connection, and signs in.
-pub fn Link.program(mut port: crucibled.win.Port, line: str, password: Option<str>, folder: str, environment: Vec<str>) -> Link needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
-    let l = Link.new(.Signing, password)
+/// Starts a program whose input and output are the connection. Signs in, or leaves that to whoever looks at it.
+pub fn Link.program(mut port: crucibled.win.Port, line: str, password: Option<str>, signs: bool, folder: str, environment: Vec<str>) -> Link needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
+    let l = Link.new(if signs { .Signing } else { .Open }, password)
     let program = crucibled.win.Process.start(mut port, line, folder, environment)?
     // Nobody wants to know, but it may not wait for that.
     if !program.errors.read() { program.errors.close() }
     l.programs.push(program)
-    l.read()
+    if signs { l.read() }
     l
 }
 

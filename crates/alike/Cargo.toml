@@ -12,21 +12,44 @@ publish.workspace = true
 # What stands here is what the whole workspace asks for anyway, so nothing new gets into the programs.
 # `cargo xtask deps verify` finds what differs again.
 [dependencies]
+block-buffer = { workspace = true, features = ["zeroize"] }
 bytemuck = { workspace = true, features = ["extern_crate_alloc", "min_const_generics"] }
+const-oid = { workspace = true, features = ["db"] }
+crypto-common = { workspace = true, features = ["getrandom", "rand_core"] }
+digest = { workspace = true, features = ["mac", "rand_core", "zeroize"] }
+digest-10 = { workspace = true, features = ["mac"] }
+flate2 = { workspace = true, features = ["zlib"] }
+futures-core.workspace = true
+futures-sink.workspace = true
+futures-util = { workspace = true, features = ["default"] }
+getrandom = { workspace = true, features = ["std", "sys_rng"] }
+hashbrown = { workspace = true, features = ["default-hasher"] }
+hybrid-array = { workspace = true, features = ["alloc", "subtle", "zeroize"] }
 libc = { workspace = true, features = ["extra_traits"] }
+# Packages for Linux would need the one of the system otherwise.
+libz-sys.workspace = true
 memchr.workspace = true
+num-traits = { workspace = true, features = ["i128"] }
 serde_core = { workspace = true, features = ["alloc", "result"] }
+sha2 = { workspace = true, features = ["zeroize"] }
+slab.workspace = true
+smallvec = { workspace = true, features = ["const_generics", "const_new"] }
+spin.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Media_MediaFoundation", "Win32_NetworkManagement_Dns", "Win32_Security_Cryptography", "Win32_System_Time"] }
 windows-sys = { workspace = true, features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_IO", "Win32_Devices_Communication", "Win32_Foundation", "Win32_Networking_WinSock", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI_Shell"] }
 
 # For macros and build scripts, which Cargo counts apart.
 [build-dependencies]
+cc = { workspace = true, features = ["parallel"] }
+getrandom = { workspace = true, features = ["std", "sys_rng"] }
 libc = { workspace = true, features = ["extra_traits"] }
 proc-macro2.workspace = true
 quote.workspace = true
-syn = { workspace = true, features = ["full"] }
-syn-2 = { workspace = true, features = ["derive", "full"] }
+syn = { workspace = true, features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
+syn-2 = { workspace = true, features = ["derive", "extra-traits", "full", "visit"] }
 
 [lints]
 workspace = true

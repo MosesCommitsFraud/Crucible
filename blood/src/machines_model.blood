@@ -115,6 +115,8 @@ pub struct CopyOf {
     pub by_agent: bool = false,
     /// It has a name and keys of its own by now.
     pub ready: bool = false,
+    /// What its user signs in with over RDP, once somebody looked at it that way. The daemon made it.
+    @std.Json(omit_empty: true) pub password: Option<Password> = Option.None,
 }
 
 /// What it keeps in any case, in MB.
@@ -348,7 +350,13 @@ priv fn Machine.passwords(m: Machine, how: |Option<str>, Password| -> Password) 
 }
 
 /// As a window may see it.
-fn Machine.veiled(m: Machine) -> Machine { m.passwords() { _, it => it.veiled() } }
+fn Machine.veiled(m: Machine) -> Machine {
+    let new = m.passwords() { _, it => it.veiled() }
+    for vm in mut new.vms {
+        if vm.copy.clone() is .Some(copy) && copy.password is .Some(it) { vm.copy = .Some(CopyOf { password: .Some(it.veiled()), ..copy }) }
+    }
+    new
+}
 
 /// Whether one of its passwords is read from this account of a password manager.
 fn Machine.reads(m: Machine, store: str) -> bool {

@@ -15,6 +15,8 @@ pub const BROADCAST: &str = "255.255.255.255";
 pub const WAKE_PORT: u16 = 9;
 /// Where a VNC server in a guest listens if nothing else is said.
 pub const VNC_PORT: u16 = 5900;
+/// Where an RDP server listens.
+pub const RDP_PORT: u16 = 3389;
 
 /// What the machine itself keeps of its memory if nothing else is said, in MB.
 pub const KEEPS: u32 = 2048;
@@ -136,6 +138,9 @@ pub struct CopyOf {
     /// It has a name and keys of its own by now.
     #[serde(default)]
     pub ready: bool,
+    /// What its user signs in with over RDP, once somebody looked at it that way. The daemon made it.
+    #[serde(default, skip_serializing_if = "Password::is_none")]
+    pub password: Password,
 }
 
 impl CopyOf {
@@ -206,6 +211,10 @@ pub enum Password {
 }
 
 impl Password {
+    fn is_none(&self) -> bool {
+        *self == Self::None
+    }
+
     fn reads(&self, store: &str) -> bool {
         matches!(self, Self::From(it) if it.store == store)
     }
@@ -223,6 +232,20 @@ impl fmt::Debug for Password {
             Self::Is(_) => "Is(…)",
             Self::From(_) => "From(…)",
         })
+    }
+}
+
+/// How a window signs in to a desktop over RDP, and where that listens for the machine itself.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Desktop {
+    pub user: String,
+    pub password: String,
+    pub port: u16,
+}
+
+impl fmt::Debug for Desktop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Desktop").field("user", &self.user).field("port", &self.port).finish_non_exhaustive()
     }
 }
 
@@ -372,7 +395,10 @@ impl Machine {
     }
 
     fn passwords_mut(&mut self) -> impl Iterator<Item = &mut Password> {
-        let vms = self.vms.iter_mut().filter_map(|it| Some(&mut it.screen.as_mut()?.way.password));
+        let vms = self.vms.iter_mut().flat_map(|it| {
+            let screen = it.screen.as_mut().map(|it| &mut it.way.password);
+            screen.into_iter().chain(it.copy.as_mut().map(|it| &mut it.password))
+        });
         self.screen.iter_mut().map(|it| &mut it.password).chain(vms)
     }
 

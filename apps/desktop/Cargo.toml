@@ -17,6 +17,7 @@ crucible-diff.workspace = true
 crucible-files.workspace = true
 crucible-kit.workspace = true
 crucible-proto.workspace = true
+crucible-rdp.workspace = true
 crucible-terminal.workspace = true
 crucible-theme.workspace = true
 crucible-voice.workspace = true

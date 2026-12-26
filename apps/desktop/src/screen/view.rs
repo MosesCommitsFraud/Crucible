@@ -1,8 +1,12 @@
 //! How a screen is drawn, in a dialog of the main window or in a window of its own.
 
 use crucible_kit::{Button, Kind, Look, Size, working};
+use crucible_rdp::Button as Pressed;
 use crucible_theme::{font, icons, size};
-use rune::{Color, El, Icon, KeyEvent, SurfaceFit, Tx, WheelEvent, col, el, icon, row, text};
+use rune::{
+    Color, Cursor, El, Icon, KeyEvent, PhysicalInput, PointerEvent, SurfaceFit, Tx, WheelEvent, col, el,
+    icon, row, text,
+};
 use rune_kit::Dialog;
 
 use super::{Live, PICTURE, Screen, Shows, lock};
@@ -38,6 +42,7 @@ pub fn bar<S: Shows>(part: &Part<'_>, last: El) -> El {
     let (screen, look) = (part.screen, part.look);
     let (t, texts) = (&look.theme.t, look.texts);
     let word = if screen.control { texts.vm_give_control } else { texts.vm_take_control };
+    let there = part.live.is_remote;
     let status = match screen.control {
         true => Some(texts.vm_control_taken),
         false => part.agent_uses.then_some(texts.screen_used_by_agent),
@@ -54,21 +59,21 @@ pub fn bar<S: Shows>(part: &Part<'_>, last: El) -> El {
         .child(icon(&icons::MONITOR, 14.0).key("sign").color(t.muted_foreground).a11y_hidden())
         .child(name.font(font::SMALL).color(t.foreground).truncate())
         .children(status.map(|it| text(it).key("taken").font(font::SMALL).color(t.muted_foreground)))
-        .children(screen.control.then(|| {
+        .children((screen.control || there).then(|| {
             Button::new("Ctrl+Alt+Del")
                 .kind(Kind::GhostMuted)
                 .size(Size::Compact)
                 .build(look, |it: &mut S| on(it, Screen::press_ctrl_alt_del))
                 .key("ctrl-alt-del")
         }))
-        .child(
+        .children((!there).then(|| {
             Button::new(word)
                 .kind(Kind::Outline)
                 .size(Size::Compact)
                 .enabled(screen.pixels.size().0 > 0 && part.live.ended.is_none())
                 .build(look, |it: &mut S, tx: &mut Tx| on(it, |it| it.take_control(tx)))
-                .key("control"),
-        )
+                .key("control")
+        }))
         .child(last)
 }
 
@@ -85,6 +90,9 @@ pub fn ground<S: Shows>(part: &Part<'_>, space: [f32; 2]) -> El {
     let image = screen.pixels.size();
     let is_loaded = image.0 > 0;
     let picture = is_loaded.then(|| {
+        if part.live.is_remote {
+            return desktop::<S>(part, space);
+        }
         let [wide, high] = fitting(image, space.map(|it| it - 2.0 * AROUND));
         let shown = el()
             .key(PICTURE)
@@ -125,8 +133,15 @@ pub fn ground<S: Shows>(part: &Part<'_>, space: [f32; 2]) -> El {
         let white = Color::WHITE.alpha(0.7);
         row().key("connecting").role("status").label(texts.vm_screen_connecting).child(working(look, white))
     });
+    // Also before there is a picture, so that the first one has the right size already.
+    let room = |it: &mut S, [_, _, width, height]: [f32; 4], tx: &mut Tx| {
+        let scale = tx.scale();
+        on(it, |it| it.make_room(width, height, scale));
+        tx.live_only();
+    };
     col()
         .key("ground")
+        .on_layout_tx(room)
         .w_full()
         .h(0.0)
         .grow(1.0)
@@ -135,6 +150,37 @@ pub fn ground<S: Shows>(part: &Part<'_>, space: [f32; 2]) -> El {
         .children(picture)
         .children(waits)
         .children(trouble)
+}
+
+/// The picture of a desktop that takes on the size of this space, with the pointer and the keys on it. It draws its own
+/// pointer.
+fn desktop<S: Shows>(part: &Part<'_>, space: [f32; 2]) -> El {
+    let image = part.screen.pixels.size();
+    let scale = part.live.remote.room.map_or(1.0, |it| it.scale as f32 / 100.0);
+    // Until it has the new size, the old one is made to fit.
+    let [wide, high] = fitting(image, space.map(|it| it * scale)).map(|it| it / scale);
+    el().key(PICTURE)
+        .size(wide, high)
+        .pixels_fit(&part.screen.pixels, SurfaceFit::Fit)
+        .role("image")
+        .label(part.title.to_owned())
+        .cursor(Cursor::Hidden)
+        .focusable(true)
+        .autofocus()
+        .on_pointer_move_local(|it: &mut S, at: PointerEvent, tx: &mut Tx| {
+            on(it, |it| it.point_there(at.x, at.y, [at.w, at.h]));
+            tx.live_only();
+        })
+        .on_pressing_change(|it: &mut S, down: bool, _: &mut Tx| on(it, |it| it.hold_there(down)))
+        .on_secondary_press(|it: &mut S, _, _: &mut Tx| on(it, |it| it.click_there(Pressed::Right)))
+        .on_middle_press(|it: &mut S, _: &mut Tx| on(it, |it| it.click_there(Pressed::Middle)))
+        .on_wheel(|it: &mut S, wheel: WheelEvent, _: &mut Tx| {
+            on(it, |it| it.scroll_there(wheel.dx, wheel.dy));
+            true
+        })
+        .on_physical_input(|it: &mut S, input: &PhysicalInput, _: &mut Tx| {
+            it.screen().is_some_and(|it| it.press_there(input))
+        })
 }
 
 pub fn dialog(app: &App, look: &Look, window: (f32, f32), layer: &mut Vec<El>) {

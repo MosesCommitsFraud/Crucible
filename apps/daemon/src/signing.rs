@@ -122,7 +122,8 @@ fn fits(server: &McpSetup, own: bool, id: &str, issuer: &str, tokens: &str) -> b
     named && tokens_fit(server, issuer, tokens) && issuer_fits(server, issuer)
 }
 
-fn random() -> String {
+/// A word that nobody guesses, of letters, digits, `-` and `_`.
+pub fn random() -> String {
     let mut all = Sha256::new();
     // An id is random only in part.
     (0..8).for_each(|_| all.update(ThreadId::new().to_string()));

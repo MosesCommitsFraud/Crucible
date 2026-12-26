@@ -7,17 +7,16 @@ use std::sync::{Arc, Mutex};
 
 use crucible_kit::Look;
 use crucible_theme::{Tokens, icons, size};
-use rune::{App as Window, AppHandle, AppSpec, Cx, El, Titlebar, Tx, WindowSpec, col, open_window};
+use rune::{App as Window, AppHandle, AppSpec, Cx, El, Pixels, Titlebar, Tx, WindowSpec, col, open_window};
 
 use super::view::{Part, bar, ground, sign};
-use super::{Live, Screen, Shown, Shows, lock};
+use super::{Line, Live, Screen, Shown, Shows, lock};
 use crate::app::App;
 use crate::link::News;
 use crate::reason::own;
 use crate::settings::Settings;
 use crate::vms::Home;
 use crate::{fonts, typefaces};
-use crucible_client::Screening;
 
 const SIZE: (f32, f32) = (1280.0, 800.0);
 const SMALLEST: (f32, f32) = (480.0, 320.0);
@@ -32,6 +31,8 @@ struct Told {
     label: String,
     agent_uses: bool,
     ended: bool,
+    /// Of the picture, which only the main window hears of.
+    size: (u32, u32),
 }
 
 pub struct Own {
@@ -60,8 +61,9 @@ pub struct OwnScreens {
 pub struct Opened {
     home: Home,
     pub(super) shown: Shown,
-    live: Arc<Mutex<Live>>,
-    pub(super) screening: Arc<Mutex<Option<Screening>>>,
+    pub(super) live: Arc<Mutex<Live>>,
+    pub(super) line: Arc<Line>,
+    pixels: Pixels,
     handle: AppHandle<Own>,
     told: Told,
     closed: Arc<AtomicBool>,
@@ -85,6 +87,12 @@ impl Own {
 }
 
 impl Opened {
+    /// What it shows, for whoever connects it again.
+    pub(super) fn screen(&self) -> Screen {
+        let (live, line) = (Arc::clone(&self.live), Arc::clone(&self.line));
+        Screen::new(self.home.clone(), self.shown.clone(), live, line, self.pixels.clone())
+    }
+
     fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Acquire)
     }
@@ -151,7 +159,7 @@ fn view(own: &Own, cx: &mut Cx<Own>) -> El {
 }
 
 impl App {
-    fn told(&self, home: &Home, shown: &Shown, live: &Mutex<Live>) -> Told {
+    fn told(&self, home: &Home, shown: &Shown, live: &Mutex<Live>, pixels: &Pixels) -> Told {
         Told {
             settings: self.settings,
             themes: [self.seen(false), self.seen(true)],
@@ -159,6 +167,7 @@ impl App {
             label: self.name_of_screen(home, shown),
             agent_uses: self.agent_uses(home, shown),
             ended: lock(live).ended.is_some(),
+            size: pixels.size(),
         }
     }
 
@@ -182,8 +191,9 @@ impl App {
     fn taken_out(&mut self) -> Option<WindowSpec<Own>> {
         let screen = self.screen.take()?;
         let (home, shown) = (screen.home.clone(), screen.shown.clone());
-        let (live, screening) = (Arc::clone(&screen.live), Arc::clone(&screen.screening));
-        let (told, closed) = (self.told(&home, &shown, &live), Arc::new(AtomicBool::new(false)));
+        let (live, line, pixels) =
+            (Arc::clone(&screen.live), Arc::clone(&screen.line), screen.pixels.clone());
+        let (told, closed) = (self.told(&home, &shown, &live, &pixels), Arc::new(AtomicBool::new(false)));
         let report = self.link.as_ref().map(|it| it.reporter());
         let failed = move || {
             if let Some(report) = &report {
@@ -200,7 +210,7 @@ impl App {
         };
         let window = window(key, title, own);
         let handle = window.app.handle();
-        self.own_screens.all.push(Opened { home, shown, live, screening, handle, told, closed });
+        self.own_screens.all.push(Opened { home, shown, live, line, pixels, handle, told, closed });
         Some(window)
     }
 
@@ -209,7 +219,7 @@ impl App {
         self.own_screens.all.retain(|it| !it.is_closed());
         for at in 0..self.own_screens.all.len() {
             let it = &self.own_screens.all[at];
-            let told = self.told(&it.home, &it.shown, &it.live);
+            let told = self.told(&it.home, &it.shown, &it.live, &it.pixels);
             if told != it.told {
                 self.own_screens.all[at].told = told.clone();
                 self.own_screens.all[at].handle.update(move |own, tx| own.hear(told, tx));
@@ -234,7 +244,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use rune::{Env, Pixels, Runtime};
+    use rune::{Env, Runtime};
 
     use super::*;
 
@@ -273,6 +283,20 @@ mod tests {
         own.frame(1.0 / 60.0);
         assert!(has(&own, "trouble/ended") || own.elements().iter().any(|it| it.path.contains("/ended")));
         assert_eq!(own.state.told.settings.brightness, crate::settings::Brightness::Light);
+    }
+
+    #[test]
+    fn its_window_follows_a_picture_of_another_size() {
+        let (mut app, mut own) = out();
+        let picture = |own: &Runtime<Own>| {
+            own.elements().iter().find(|it| it.path.ends_with("/machine-picture")).map(|it| it.rect[2])
+        };
+        assert_eq!(picture(&own), Some(2.0));
+        let cache = rune::ImageCache::new(Arc::new(|| {}));
+        cache.rgba_into(&app.own_screens.all[0].pixels, 4, 1, vec![9u8; 16]);
+        app.tell_own_screens();
+        own.frame(1.0 / 60.0);
+        assert_eq!(picture(&own), Some(4.0));
     }
 
     #[test]

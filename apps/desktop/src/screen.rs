@@ -5,12 +5,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crucible_client::rfb::{Seen, Session, keysym};
 use crucible_client::{ScreenBytes, Screening};
+use crucible_proto::machine::Desktop;
 use rune::{ImageCache, Key, KeyEvent, Pixels, SurfaceFit, SurfacePlace, Tx, Waker};
 
+use self::remote::{Remote, Then};
 use crate::app::App;
+use crate::link::News;
 use crate::vms::Home;
 
 mod own;
+mod remote;
 mod view;
 
 pub use own::OwnScreens;
@@ -29,17 +33,37 @@ pub enum Shown {
 }
 
 impl Shown {
-    fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         match self {
             Self::Vm(name) | Self::Host { name, .. } => name,
         }
     }
 }
 
+/// What the link says of a screen that it opens.
+pub enum Heard {
+    /// It is one over RDP, and this is how to sign in. Said before anything else.
+    Desktop(Desktop),
+    Bytes(ScreenBytes),
+}
+
+/// The way to a screen. What is said before the link has started it waits.
+#[derive(Default)]
+pub struct Way {
+    screening: Option<Screening>,
+    early: Vec<Vec<u8>>,
+}
+
+pub type Line = Mutex<Way>;
+
 /// What the screen sent so far, shared with the thread that receives it.
 #[derive(Default)]
 pub struct Live {
     session: Session,
+    /// The same if it comes over RDP.
+    remote: Remote,
+    /// Whether it does.
+    pub is_remote: bool,
     /// Why it is not shown, once it ended.
     pub ended: Option<String>,
 }
@@ -49,7 +73,7 @@ pub struct Screen {
     pub shown: Shown,
     pub live: Arc<Mutex<Live>>,
     /// Filled once the daemon's link has started it. Dropping it stops the screen.
-    pub screening: Arc<Mutex<Option<Screening>>>,
+    pub line: Arc<Line>,
     pub pixels: Pixels,
     /// Whether the pointer and keys go to the machine.
     pub control: bool,
@@ -61,13 +85,29 @@ pub struct Screen {
 impl Screen {
     /// A picture that does not change, for the scenes.
     pub fn still(home: Home, shown: Shown, pixels: Pixels) -> Self {
-        let (live, screening) = (Arc::default(), Arc::new(Mutex::new(None)));
-        Self { home, shown, live, screening, pixels, control: false, at: (0, 0), held: 0 }
+        Self::new(home, shown, Arc::default(), Arc::default(), pixels)
+    }
+
+    /// The same for a desktop over RDP.
+    pub fn still_remote(home: Home, shown: Shown, pixels: Pixels) -> Self {
+        let it = Self::still(home, shown, pixels);
+        lock(&it.live).is_remote = true;
+        it
+    }
+
+    fn new(home: Home, shown: Shown, live: Arc<Mutex<Live>>, line: Arc<Line>, pixels: Pixels) -> Self {
+        Self { home, shown, live, line, pixels, control: false, at: (0, 0), held: 0 }
+    }
+
+    /// The same one, for whoever connects it again.
+    fn again(&self) -> Self {
+        let (live, line) = (Arc::clone(&self.live), Arc::clone(&self.line));
+        Self::new(self.home.clone(), self.shown.clone(), live, line, self.pixels.clone())
     }
 
     fn take_control(&mut self, tx: &mut Tx) {
         self.control = !self.control;
-        if let Some(it) = &*self.screening.lock().unwrap_or_else(PoisonError::into_inner) {
+        if let Some(it) = &way(&self.line).screening {
             it.hold(self.control);
         }
         if self.control {
@@ -80,6 +120,15 @@ impl Screen {
         if !self.control {
             return;
         }
+        self.place(x, y, size);
+        if let Some(buttons) = buttons {
+            self.held = buttons;
+        }
+        self.say(|session, at, held| session.pointer(at.0, at.1, held));
+    }
+
+    /// Notes where the pointer is, in pixels of the picture.
+    fn place(&mut self, x: f32, y: f32, size: [f32; 2]) {
         let image = self.pixels.size();
         if image.0 > 0 && size[0] > 0.0 {
             let fit = SurfaceFit::Fit.source_point_clamped(SurfacePlace::default(), size, image, [x, y]);
@@ -87,10 +136,6 @@ impl Screen {
                 self.at = (x as u16, y as u16);
             }
         }
-        if let Some(buttons) = buttons {
-            self.held = buttons;
-        }
-        self.say(|session, at, held| session.pointer(at.0, at.1, held));
     }
 
     /// A press of a mouse button and its release, where the pointer is.
@@ -103,6 +148,7 @@ impl Screen {
 
     /// What no window gets to see, since the system itself takes it.
     fn press_ctrl_alt_del(&mut self) {
+        self.secure_there();
         let held = [0xffe3, 0xffe9, 0xffff];
         self.say(|session, _, _| {
             held.iter().for_each(|it| session.key(*it, true));
@@ -122,7 +168,7 @@ impl Screen {
         if self.control {
             let mut live = lock(&self.live);
             what(&mut live.session, self.at, self.held);
-            flush(&mut live, &self.screening);
+            flush(&mut live, &self.line);
         }
     }
 }
@@ -154,25 +200,34 @@ fn lock(live: &Mutex<Live>) -> std::sync::MutexGuard<'_, Live> {
     live.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What the machine is sent now, if the link is there.
-fn flush(live: &mut Live, screening: &Mutex<Option<Screening>>) {
-    let out = live.session.take_out();
-    if let Some(screening) = screening.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
-        screening.send(out);
+fn way(line: &Line) -> std::sync::MutexGuard<'_, Way> {
+    line.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn send(line: &Line, bytes: Vec<u8>) {
+    let mut way = way(line);
+    match &way.screening {
+        Some(it) => it.send(bytes),
+        None => way.early.push(bytes),
     }
+}
+
+/// What the machine is sent now.
+fn flush(live: &mut Live, line: &Line) {
+    send(line, live.session.take_out());
 }
 
 /// Takes what came from the screen, away from the window's thread. Says whether the window must draw again.
 pub fn take(
     bytes: ScreenBytes,
     live: &Mutex<Live>,
-    screening: &std::sync::Weak<Mutex<Option<Screening>>>,
+    line: &std::sync::Weak<Line>,
     show: impl Fn(u32, u32, Vec<u8>),
 ) -> bool {
     let mut live = lock(live);
     let seen = match bytes {
         ScreenBytes::Start => {
-            *live = Live::default();
+            (live.session, live.ended) = (Session::default(), None);
             return true;
         }
         ScreenBytes::End(said) => {
@@ -181,8 +236,8 @@ pub fn take(
         }
         ScreenBytes::Bytes(bytes) => live.session.feed(&bytes),
     };
-    if let Some(screening) = screening.upgrade() {
-        flush(&mut live, &screening);
+    if let Some(line) = line.upgrade() {
+        flush(&mut live, &line);
     }
     let mut draw = false;
     for it in seen {
@@ -215,32 +270,77 @@ impl App {
         if self.show_own_screen(&home, &shown) {
             return;
         }
-        let Some(link) = &self.link else { return };
-        let Some(cache) = self.screens.cache.clone() else { return };
-        let (live, screening, pixels) = (Arc::default(), Arc::new(Mutex::new(None)), Pixels::new());
-        let (shared, weak, target, report) =
-            (Arc::clone(&live), Arc::downgrade(&screening), pixels.clone(), link.reporter());
-        let sink = move |bytes: ScreenBytes| {
-            let show = |width, height, rgba: Vec<u8>| cache.rgba_into(&target, width, height, rgba);
-            if take(bytes, &shared, &weak, show) {
-                report(crate::link::News::Drawn);
+        let screen = Screen::new(home, shown, Arc::default(), Arc::default(), Pixels::new());
+        if self.reach_screen(&screen, false) {
+            // It would lie on the picture.
+            self.hosts.shown = false;
+            self.screen = Some(screen);
+        }
+    }
+
+    /// Has the link open it. `plain` is without RDP. False if there is no link.
+    fn reach_screen(&self, screen: &Screen, plain: bool) -> bool {
+        let (Some(link), Some(cache)) = (&self.link, self.screens.cache.clone()) else { return false };
+        let (live, line) = (Arc::clone(&screen.live), Arc::downgrade(&screen.line));
+        let (pixels, report) = (screen.pixels.clone(), Arc::new(link.reporter()));
+        let (home, shown) = (screen.home.clone(), screen.shown.clone());
+        let then: Arc<dyn Fn(Then) + Send + Sync> = {
+            let (cache, pixels, report) = (Arc::clone(&cache), pixels.clone(), Arc::clone(&report));
+            Arc::new(move |it| match it {
+                Then::Show(width, height, rgba) => {
+                    cache.rgba_into(&pixels, width, height, rgba);
+                    report(News::Drawn);
+                }
+                Then::Over => report(News::Drawn),
+                Then::Never => report(News::NoDesktop(home.clone(), shown.clone())),
+            })
+        };
+        let mut login = None;
+        let sink = move |heard| match (heard, &login) {
+            (Heard::Desktop(it), _) => {
+                lock(&live).is_remote = true;
+                login = Some(it);
+            }
+            (Heard::Bytes(bytes), Some(login)) => remote::take(bytes, login, &live, &line, &then),
+            (Heard::Bytes(bytes), None) => {
+                let show = |width, height, rgba: Vec<u8>| cache.rgba_into(&pixels, width, height, rgba);
+                if take(bytes, &live, &line, show) {
+                    report(News::Drawn);
+                }
             }
         };
-        link.screen(home.as_deref(), shown.clone(), sink);
-        self.screen =
-            Some(Screen { home, shown, live, screening, pixels, control: false, at: (0, 0), held: 0 });
+        link.screen(screen.home.as_deref(), screen.shown.clone(), plain, sink);
+        true
+    }
+
+    /// Nobody could sign in there over RDP, or nothing was shown. The same window goes on with the plain screen.
+    pub fn no_desktop(&mut self, home: &Home, shown: &Shown) {
+        let own = self.own_screens.all.iter().map(|it| it.screen());
+        let all = self.screen.iter().map(|it| it.again()).chain(own);
+        for screen in all.filter(|it| it.home == *home && it.shown == *shown).collect::<Vec<_>>() {
+            let mut live = lock(&screen.live);
+            if live.is_remote && !live.remote.drew {
+                *live = Live::default();
+                drop(live);
+                *way(&screen.line) = Way::default();
+                self.reach_screen(&screen, true);
+            }
+        }
     }
 
     /// The link started it.
     pub fn screening(&mut self, shown: &Shown, screening: Screening) {
-        let own = self.own_screens.all.iter().map(|it| (&it.shown, &it.screening));
-        let all = self.screen.iter().map(|it| (&it.shown, &it.screening)).chain(own);
-        let slots =
-            all.filter(|it| it.0 == shown).map(|it| it.1.lock().unwrap_or_else(PoisonError::into_inner));
-        if let Some(mut slot) = slots.into_iter().find(|it| it.is_none()) {
-            screening.hold(false);
-            *slot = Some(screening);
-        }
+        let own = self.own_screens.all.iter().map(|it| (&it.shown, &it.live, &it.line));
+        let mut all = self.screen.iter().map(|it| (&it.shown, &it.live, &it.line)).chain(own);
+        let Some((_, live, line)) = all.find(|it| it.0 == shown && way(it.2).screening.is_none()) else {
+            return;
+        };
+        // A Windows has only one desktop, so nobody else gets anything from its screen meanwhile.
+        let alone = matches!(shown, Shown::Host { vm: Some(_), .. }) && lock(live).is_remote;
+        screening.hold(alone);
+        let mut way = way(line);
+        way.early.drain(..).for_each(|it| screening.send(it));
+        way.screening = Some(screening);
     }
 
     fn close_screen(&mut self) {

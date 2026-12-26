@@ -1714,6 +1714,7 @@ impl App {
             // Being here is enough: the window is drawn again.
             News::Drawn => self.browser_seen(),
             News::NoWindow => self.no_window(),
+            News::NoDesktop(home, shown) => self.no_desktop(&home, &shown),
             News::ProfileCleared(profile, done) => self.profile_cleared(profile, done),
             News::Browsed(home, tabs) => self.browsed(home, tabs),
             News::BrowserShown(tab, shown) => self.browser_shown(&tab, shown),

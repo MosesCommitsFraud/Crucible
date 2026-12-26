@@ -20,6 +20,7 @@ use tokio::task::JoinSet;
 pub mod agents;
 mod copies;
 mod des;
+mod desktop;
 mod doing;
 mod input;
 mod note;
@@ -398,23 +399,23 @@ impl Machines {
         Ok(())
     }
 
+    /// What is known of a screen.
+    fn spot(&self, id: &str, vm: Option<&str>) -> Result<Screen, Failure> {
+        let machine = self.get(id)?;
+        let inner = self.lock();
+        let seen = inner.known.get(id).and_then(|it| it.seen.as_ref());
+        let vm = match vm {
+            Some(vm) => Some(machine.vms.iter().find(|it| it.id == vm).cloned().ok_or(Reason::NoMachine)?),
+            None => None,
+        };
+        let inside = vm.as_ref().and_then(|vm| seen?.vms.iter().find(|it| it.id.as_ref() == Some(&vm.id)));
+        let found = seen.and_then(|it| it.host.as_ref()?.screen);
+        Ok(Screen { seen: inside.cloned(), vm, found, machine })
+    }
+
     /// A connection to a screen, already signed in. The daemon opens no port for it.
     pub async fn screen(&self, id: &str, vm: Option<&str>) -> Result<Child, Failure> {
-        let screen = {
-            let machine = self.get(id)?;
-            let inner = self.lock();
-            let seen = inner.known.get(id).and_then(|it| it.seen.as_ref());
-            let vm = match vm {
-                Some(vm) => {
-                    Some(machine.vms.iter().find(|it| it.id == vm).cloned().ok_or(Reason::NoMachine)?)
-                }
-                None => None,
-            };
-            let inside =
-                vm.as_ref().and_then(|vm| seen?.vms.iter().find(|it| it.id.as_ref() == Some(&vm.id)));
-            let found = seen.and_then(|it| it.host.as_ref()?.screen);
-            Screen { seen: inside.cloned(), vm, found, machine }
-        };
+        let screen = self.spot(id, vm)?;
         let (way, host, port, password) = screen.place().await?;
         let password = self.password(password).await?;
         let mut child = ssh::through(&way, &host, port).map_err(|it| no_ssh(&it))?;

@@ -1542,28 +1542,10 @@ const OWN: &[Scene] = &[
         machines(app);
         app.page = Some(Page::Machines);
         vms(app);
-        // A desktop in two colours with a window in it.
-        let (width, height) = (640u32, 400u32);
-        let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-        for y in 0..height {
-            for x in 0..width {
-                let window = (120..520).contains(&x) && (80..320).contains(&y);
-                let bar = window && y < 104;
-                let pixel = if bar {
-                    [60, 64, 72, 255]
-                } else if window {
-                    [236, 238, 241, 255]
-                } else {
-                    [(30 + y / 8) as u8, (70 + x / 16) as u8, 120, 255]
-                };
-                rgba.extend_from_slice(&pixel);
-            }
-        }
-        let pixels = rune::Pixels::from_rgba(width, height, rgba);
         app.screen = Some(crate::screen::Screen::still(
             Some("anna@server".into()),
             Shown::Vm("builder".into()),
-            pixels,
+            still_desktop(640, 400),
         ));
     }),
     ("browser", |app| browsing(app, 600)),
@@ -3611,6 +3593,25 @@ fn terminal_tabs(app: &mut App) {
     let last = app.terminals[1].id;
     app.type_in(last, &mut Tx::default());
     write(app, last, &on_screen());
+}
+
+/// A desktop in two colours with a window in it.
+fn still_desktop(width: u32, height: u32) -> rune::Pixels {
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let window = (120..520).contains(&x) && (80..320).contains(&y);
+            let pixel = if window && y < 104 {
+                [60, 64, 72, 255]
+            } else if window {
+                [236, 238, 241, 255]
+            } else {
+                [(30 + y / 8) as u8, (70 + x / 16) as u8, 120, 255]
+            };
+            rgba.extend_from_slice(&pixel);
+        }
+    }
+    rune::Pixels::from_rgba(width, height, rgba)
 }
 
 fn on_screen() -> String {

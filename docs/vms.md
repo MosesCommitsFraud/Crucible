@@ -102,17 +102,25 @@ somebody once clicked. A check at the end builds a small Rust program and starts
 
 ## The screen from afar
 
-Today the window asks for raw pixels only: about 8 MB for each full picture at 1920 × 1080, so a wired gigabit network
-manages some 14 pictures a second at best. In this order:
+The window shows it over RDP where there is a server for it, and over VNC elsewhere.
 
-1. RDP in the window, as the one way for Windows and Linux: H.264 pictures, sound, copy and paste, and a desktop that takes on
-   the size of the window. Windows has a server for it. On Hyprland it is
-   [hypr-rdp](https://github.com/MuNeNiCK/hypr-rdp), which needs Hyprland 0.54 or newer. It listens only on the machine
-   itself, and Crucible comes in through SSH.
-2. VNC stays for machines without RDP, and from libvirt for the time in which Windows installs itself or does not start.
-3. A password for RDP is made by Crucible for each VM and kept with its other secrets. Nobody has to type it.
-4. A window of its own: the screen can be pulled out of Crucible and put on another monitor, one window for each VM, with full
-   screen and all shortcuts passed on. It remembers where it was, and closing it does not end the VM.
+1. **RDP** for Windows and Linux: H.264 pictures and a desktop that takes on the size and the scale of the window. Windows has a
+   server for it. On Hyprland it is [hypr-rdp](https://github.com/MuNeNiCK/hypr-rdp), which needs Hyprland 0.54 or newer.
+   `crates/rdp` draws it in the window with [IronRDP](https://github.com/Devolutions/IronRDP). The daemon only passes the bytes on.
+2. It listens for the machine itself only, and no port is opened. Crucible comes in through SSH, so the key of SSH says which
+   computer that is, and the certificate of the RDP server is not looked at. Windows makes itself a new one twice a year.
+3. Nobody types a password. A copy of a template gets one when somebody looks at it for the first time, and the daemon keeps it
+   in `machines.json`. On a machine with hypr-rdp, the daemon reads it from the settings of that server. The user's own Windows
+   VMs are left as they are and use VNC.
+4. While somebody looks at a copy over RDP, Windows shows only its lock screen on VNC, which is the one that agents see. The
+   daemon keeps them from using it meanwhile. A task in the copy brings the desktop back there once nobody looks any more.
+5. **VNC** stays for machines without RDP, and from libvirt for the time in which Windows installs itself or does not start. It
+   sends raw pixels, about 8 MB for each full picture at 1920 × 1080.
+6. A window of its own: the screen can be pulled out of Crucible and put on another monitor, one window for each VM, with full
+   screen. Closing it does not end the VM.
+
+Still missing: copy and paste, sound, settings for both, the shortcuts that the system keeps for itself (such as those with the
+Windows key), and a window that remembers where it was.
 
 ## Settings of a machine
 
@@ -152,6 +160,9 @@ memory back after a look. Both work under the lock that all changes to copies ta
 **Done when:** the example above works, and a VM that needs its memory is left alone and named.
 
 ### 4. The better screen
+
+**Built in part**, see [above](#the-screen-from-afar) for what is missing. The part of the daemon is in
+`apps/daemon/src/machines/desktop.rs`.
 
 **Done when:** writing in an editor on the remote desktop feels close to working locally, and copying works both ways.
 
@@ -194,6 +205,9 @@ On 25 December 2026 on a computer with 8 cores and 32 GB, libvirt 12.0 and QEMU 
 | Build Crucible from nothing in the template, 12 processors and 16 GB | 6 min 16 s |
 | Update a template that is current already, checks and new disk of 37 GB included | 2 min 35 s |
 | Five updates of Windows, one of them the monthly one | about 16 min |
+| First picture over RDP: Hyprland, a copy with Windows | 0.4 s, about 1 s |
+| From a key to the picture that answers it, in a copy with Windows | 0.17 s in the middle |
+| Pictures for 180 moves of the pointer in 3 s, in a copy with Windows | 177 over RDP, 53 before parts of the picture were taken |
 | Three copies with 8 GB each at the same time, each with its own name and SSH key | ready after 45 s, under 200 MB each |
 
 Templates and sizes are for libvirt only. Both daemons, Rust and Blood, need every change to the protocol.

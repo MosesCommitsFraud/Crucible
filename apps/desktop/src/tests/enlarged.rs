@@ -232,3 +232,22 @@ fn a_box_on_an_image_goes_into_the_message_with_what_is_said() {
     window.press(Key::Escape);
     assert!(window.rt.state.enlarged.is_none());
 }
+
+#[test]
+fn a_box_on_a_page_says_where_it_is_in_percent() {
+    let mut window = Window::new(|app| *app = scene("harbor-page-full"));
+    window.settle();
+    window.click("/zoom/point");
+    window.settle();
+    pull(&mut window, "/point-ground", [0.1, 0.2], [0.5, 0.6]);
+    window.press(Key::Text("in green".into()));
+    window.press(Key::Enter);
+    window.settle();
+    let area = texts().point_share.replace("{x}", "10\u{2013}50").replace("{y}", "20\u{2013}60");
+    let written = window.rt.state.written_text();
+    assert!(
+        written.contains("chart.html") && written.ends_with(&format!("({area}): in green\n")),
+        "{written}"
+    );
+    assert!(window.rt.state.attached.values().all(|it| it.files.is_empty()));
+}

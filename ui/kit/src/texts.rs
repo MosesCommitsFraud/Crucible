@@ -3002,6 +3002,9 @@ texts! {
     usage_by_project: "Nutzung nach Projekt", "Usage by project";
     usage_by_thread: "Nutzung nach Thread", "Usage by thread";
     usage_period: "Zeitraum der Nutzung", "Usage period";
+    own_days: "Eigener Zeitraum", "Custom range";
+    pick_days: "Wähle den ersten und den letzten Tag.", "Pick the first and the last day.";
+    show_days: "Anzeigen", "Show";
     usage_no_place: "Wähle eine Umgebung, um die Nutzung zu sehen.", "Select an environment to see usage.";
     usage_access: "Zugriff auf die Nutzung", "Usage access";
     reads_history: "Liest den Verlauf seiner Sitzungen.", "Reads its session history.";
@@ -4831,6 +4834,7 @@ texts! {
     reset_credits: ("1 Reset-Guthaben angespart", "{n} Reset-Guthaben angespart"), ("1 reset credit banked", "{n} reset credits banked");
     limit_hours: ("1 Stunde", "{n} Stunden"), ("1 hour", "{n} hours");
     limit_days: ("1 Tag", "{n} Tage"), ("1 day", "{n} days");
+    threads_want_you: ("1 Thread wartet auf dich", "{n} Threads warten auf dich"), ("1 thread is waiting for you", "{n} threads are waiting for you");
     in_hours: ("in 1 Stunde", "in {n} Stunden"), ("in 1 hour", "in {n} hours");
     in_days: ("in 1 Tag", "in {n} Tagen"), ("in 1 day", "in {n} days");
     days_ago: ("vor 1 Tag", "vor {n} Tagen"), ("1 day ago", "{n} days ago");

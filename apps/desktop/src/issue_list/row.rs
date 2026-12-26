@@ -10,7 +10,9 @@ use super::keeper::{Keeper, place};
 use crate::app::App;
 use crate::others::Thing;
 use crate::pull_list::filters::face;
-use crate::pull_list::row::{FACES, NUMBER, PLACE, age, column, good, repository, shell, titled, violet};
+use crate::pull_list::row::{
+    FACES, NUMBER, PLACE, age, column, good, offered, repository, shell, titled, violet,
+};
 
 /// About how much a line needs beside its title and the place: its edges, the state, the faces, the comments and the
 /// time, with the room between.
@@ -139,11 +141,12 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, look: &Look) -> El {
     let shown = app.board.is_some() && app.issues.viewing == Some((project, number));
     let said = format!("{} {}: {}", texts.issue, issue.called(), issue.title);
     let said = if shows.assigned { format!("{said}, {}", texts.assigned_to_you) } else { said };
-    shell(of, said, shown, look)
+    let line = shell(of, said, shown, look)
         .child(state)
         .child(title)
         .child(about)
-        .on_press(move |app: &mut App| app.visit_issue(project, number))
+        .on_press(move |app: &mut App| app.visit_issue(project, number));
+    offered(line, app, &issue.url, look)
 }
 
 /// The lines of these issues, of which only those in sight are drawn.

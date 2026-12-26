@@ -215,7 +215,7 @@ pub fn chart(
                 app.spending.pointed = None;
             }
         });
-    let axis = |at: usize| small(slots.name(at, texts).to_uppercase(), AXIS);
+    let axis = |at: usize| small(slots.name(at, texts), AXIS);
     col()
         .key(key)
         .w_full()

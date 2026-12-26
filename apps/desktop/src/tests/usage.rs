@@ -778,3 +778,35 @@ fn the_token_for_quotas_is_read_from_a_place_that_can_be_one() {
     window.settle();
     assert!(!act(&window) && !window.shows(texts.bad_secret_reference));
 }
+
+#[test]
+fn days_of_ones_own_are_chosen_in_a_calendar() {
+    let mut window = tall("harbor-usage-cost");
+    let texts = texts();
+    window.click("/usage-period-trigger/period");
+    window.settle();
+    window.click_entry(texts.own_days);
+    let days = |window: &Window| window.rt.state.spending.shown.days;
+    assert!(window.rt.state.spending.choosing && days(&window).is_none());
+    // The scene is of the 21 December 2026.
+    window.click("day-2026-12-18");
+    window.click("day-2026-12-10");
+    window.settle();
+    window.click("/act");
+    window.settle();
+    let first = 20_797;
+    assert_eq!(days(&window), Some([first, first + 8]), "whichever was pressed first");
+    assert!(!window.rt.state.spending.choosing && there(&window, "/plot"));
+    // It is kept, and one of the usual periods takes its place.
+    let kept = serde_json::to_string(&window.rt.state.spending.shown).unwrap();
+    assert_eq!(serde_json::from_str::<crate::usage::Shown>(&kept).unwrap(), window.rt.state.spending.shown);
+    window.rt.update(|app, _| app.show_period(Period::Week));
+    assert_eq!(days(&window), None);
+}
+
+#[test]
+fn a_time_without_any_use_says_so_once() {
+    let window = tall("harbor-usage-none");
+    assert!(window.shows(texts().no_activity));
+    assert!(!there(&window, "/plot") && !there(&window, "/breakdown/table"));
+}

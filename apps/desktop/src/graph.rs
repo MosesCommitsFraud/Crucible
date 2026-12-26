@@ -20,6 +20,7 @@ use crate::reason;
 
 pub mod draw;
 pub mod layout;
+pub mod live;
 
 use draw::{Doing, Node};
 use layout::{Layout, Stand};
@@ -29,6 +30,22 @@ pub const MOST: u16 = 200;
 const PULLS: u16 = 100;
 /// More branches beside each other nobody can follow.
 const LANES: usize = 8;
+
+/// What the page with the history shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shown {
+    /// The commits of the branch that is checked out.
+    #[default]
+    This,
+    /// Those of all branches.
+    All,
+    /// What goes on right now, and what came last.
+    Live,
+}
+
+impl Shown {
+    pub const ALL: [Self; 3] = [Self::This, Self::All, Self::Live];
+}
 
 /// What the daemon said.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -40,12 +57,12 @@ pub struct Found {
 
 #[derive(Default)]
 pub struct Graph {
-    /// All branches are shown instead of the one that is checked out.
-    pub shown: bool,
+    pub shown: Shown,
     pub known: Option<Result<Found, Failure>>,
     pub asking: bool,
     /// Those of the project, whoever asked for them.
     pub pulls: Vec<Pull>,
+    pub live: live::Live,
 }
 
 /// A branch with all that is known of it here.
@@ -74,20 +91,39 @@ fn own_name(branch: &Branched) -> &str {
 impl App {
     /// Asks for the branches if they are in sight.
     pub fn look_at_graph(&mut self) {
-        let Some(project) =
-            self.history_project().filter(|_| self.history.graph.shown && self.history.file.is_none())
-        else {
+        let graph = &self.history.graph;
+        if graph.shown == Shown::This || self.history.file.is_some() || graph.asking {
             return;
-        };
-        let Some(link) = self.link.as_ref().filter(|_| !self.history.graph.asking) else { return };
-        link.graph(project, false);
-        for query in [PullQuery::open(), PullQuery::ended()] {
-            link.pulls(project, PullsAsked { query, most: PULLS });
         }
-        self.history.graph.asking = true;
+        self.ask_for_graph();
+        self.ask_for_graph_pulls();
     }
 
-    pub fn show_graph(&mut self, shown: bool) {
+    fn ask_for_graph(&mut self) {
+        let now = (self.clock)();
+        let (Some(project), Some(link)) = (self.history_project(), &self.link) else { return };
+        link.graph(project, false);
+        let graph = &mut self.history.graph;
+        graph.asking = true;
+        (graph.live.asked, graph.live.stale) = (now, false);
+    }
+
+    fn ask_for_graph_pulls(&mut self) {
+        let now = (self.clock)();
+        let (Some(project), Some(link)) = (self.history_project(), &self.link) else { return };
+        let live = &mut self.history.graph.live;
+        // Never the same question twice at once.
+        if !live.awaited.is_empty() {
+            return;
+        }
+        for query in [PullQuery::open(), PullQuery::ended()] {
+            live.awaited.push(query.clone());
+            link.pulls(project, PullsAsked { query, most: PULLS });
+        }
+        live.asked_pulls = now;
+    }
+
+    pub fn show_graph(&mut self, shown: Shown) {
         self.history.graph.shown = shown;
         self.look_at_graph();
     }
@@ -98,7 +134,9 @@ impl App {
             return;
         }
         let graph = &mut self.history.graph;
-        graph.asking = !lines && found.is_ok();
+        // What is live is asked for often, and does not show what takes longer.
+        let live = graph.shown == Shown::Live;
+        graph.asking = !lines && found.is_ok() && !live;
         match found {
             Ok(mut found) => {
                 if !lines {
@@ -115,7 +153,8 @@ impl App {
             }
             // What is shown already stays.
             Err(failure) if matches!(graph.known, Some(Ok(_))) => {
-                if !lines {
+                // Whoever asks again and again by itself does not complain each time.
+                if !lines && !live {
                     self.problem = Some(failure);
                 }
             }
@@ -127,13 +166,23 @@ impl App {
     }
 
     /// Whoever asked for them.
-    pub fn graph_pulls_known(&mut self, project: ProjectId, found: &Result<PullsFound, Failure>) {
-        let Some(found) = found.as_ref().ok().filter(|_| self.history_project() == Some(project)) else {
+    pub fn graph_pulls_known(
+        &mut self,
+        project: ProjectId,
+        asked: &PullsAsked,
+        found: &Result<PullsFound, Failure>,
+    ) {
+        if self.history_project() != Some(project) {
             return;
-        };
+        }
+        if asked.most == PULLS {
+            self.history.graph.live.awaited.retain(|it| *it != asked.query);
+        }
+        let Ok(found) = found else { return };
         let pulls = &mut self.history.graph.pulls;
         pulls.retain(|it| !found.pulls.iter().any(|new| new.number == it.number));
         pulls.extend(found.pulls.iter().cloned());
+        self.live_pulls_known();
     }
 
     /// The branches with what belongs to them. What goes on comes before what is over.
@@ -198,6 +247,7 @@ pub fn list(app: &App, look: &Look) -> Vec<El> {
             usual: it.branch.usual,
             hidden: it.is_over() && it.squashed.is_none() && it.branch.ahead != Some(0),
             squashed: it.squashed,
+            on: false,
         })
         .collect();
     let layout = Layout::new(&found.commits, &stands, LANES);

@@ -8,7 +8,7 @@ use rune::{Color, Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, SegmentedControl, TextInput};
 
 use crate::app::App;
-use crate::graph::{self, Graph};
+use crate::graph::{self, Graph, Shown, live};
 use crate::overview;
 use crate::project::{Listed, hint};
 use crate::reason;
@@ -325,28 +325,39 @@ pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .h(28.0)
         .pl(9.0)
         .grow(1.0)
+        .flex_basis(140.0)
         .min_w(0.0)
         .child(crucible_kit::glass(look))
         .child(row().key("text").ml(-3.0).grow(1.0).min_w(0.0).child(field));
     // One file has no branches.
-    let all = app.history.graph.shown && app.history.file.is_none();
+    let shown = app.history.graph.shown;
+    let all = shown != Shown::This && app.history.file.is_none();
+    let at = Shown::ALL.iter().position(|it| *it == shown);
     let which = app.history.file.is_none().then(|| {
-        SegmentedControl::new(&[texts.this_branch, texts.all_branches], Some(usize::from(all)))
+        SegmentedControl::new(&[texts.this_branch, texts.all_branches, texts.live], at)
             .key("which")
             .label(texts.history)
             .fit()
             .look(look.theme.segmented())
-            .on_pick(|app: &mut App, at, _| app.show_graph(at == 1))
+            .on_pick(|app: &mut App, at, _| app.show_graph(Shown::ALL[at]))
             .build(&look.theme.kit)
     });
-    let asking = if all { app.history.graph.asking } else { app.history.asking };
+    // What is live is asked for again and again, and says so by itself.
+    let asking = match shown {
+        Shown::Live if all => app.history.graph.known.is_none() && app.history.graph.asking,
+        _ if all => app.history.graph.asking,
+        _ => app.history.asking,
+    };
     let controls = row()
         .key("controls")
         .w_full()
+        .mb(8.0)
         .px(10.0)
         .py(4.0)
         .gap(8.0)
         .center_y()
+        // Without room for all of it in one line, it takes two.
+        .flex_wrap()
         .child(search)
         .children(asking.then(|| spinner(look, SIGN, look.theme.muted)))
         .children(which)
@@ -390,6 +401,9 @@ pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             .child(col().key("blame").w_full().children(rows));
     }
     let rows = match &app.history.known {
+        _ if all && shown == Shown::Live && app.history.search.text.trim().is_empty() => {
+            live::list(app, look)
+        }
         _ if all => graph::list(app, look),
         None => Vec::new(),
         Some(Err(failure)) => vec![hint(&reason::said(failure, texts), look)],

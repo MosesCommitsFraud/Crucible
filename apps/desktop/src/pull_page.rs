@@ -15,7 +15,7 @@ mod log;
 mod people;
 mod rail;
 pub mod remarks;
-mod stands;
+pub mod stands;
 mod summary;
 mod timeline;
 

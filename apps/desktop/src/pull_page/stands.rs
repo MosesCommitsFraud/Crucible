@@ -41,7 +41,7 @@ pub fn whole<'a>(app: &App, pull: &'a Pull, detail: Option<&PullDetail>) -> Cow<
 }
 
 /// Why it needs the user if it does, else what it waits for or how it ended.
-fn sentence(pull: &Pull, texts: &Texts) -> String {
+pub fn sentence(pull: &Pull, texts: &Texts) -> String {
     let of = |words: &str| words.replacen("{}", &pull.base, 1);
     let checks = outcome(pull.checks);
     let need = Need::of(pull);

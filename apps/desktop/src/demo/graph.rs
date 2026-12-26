@@ -1,15 +1,34 @@
 //! All branches of a project, with pull requests in every state and threads that work on them.
 
-use crucible_proto::{Branched, Checks, Logged, ProjectId, Pull, PullState};
+use crucible_proto::{
+    Branched, Changes, Checks, Logged, MergeBox, MergeState, Merging, ProjectId, Pull, PullCommit,
+    PullDetail, PullQuery, PullState, Reviewed, TurnState,
+};
 
 use super::harbor::HOUR;
-use super::{NOW, Scene, harbor};
+use super::{MINUTE, NOW, Scene, harbor};
 use crate::app::App;
-use crate::graph::Found;
-use crate::link::PullsFound;
+use crate::graph::{Found, Shown};
+use crate::link::{News, PullsAsked, PullsFound};
 use crate::project::Listed;
 
-pub const SCENES: &[Scene] = &[("harbor-graph", branches)];
+pub const SCENES: &[Scene] = &[
+    ("harbor-graph", branches),
+    ("harbor-live", live),
+    ("harbor-live-open", |app| {
+        live(app);
+        open(app);
+    }),
+    ("harbor-live-quiet", |app| {
+        live(app);
+        let project = app.history_project();
+        app.history.graph.pulls.clear();
+        let threads = app.state.threads.values().filter(|it| it.project == project).map(|it| it.id);
+        for id in threads.collect::<Vec<_>>() {
+            app.state.turns.remove(&id);
+        }
+    }),
+];
 
 /// Id, title, author, hours ago, the branches and tags at it, and what it follows on. The newest first.
 const COMMITS: [(&str, &str, &str, u64, &str, &str); 17] = [
@@ -51,8 +70,73 @@ fn branches(app: &mut App) {
     let project = app.state.projects.values().find(|it| it.name == "harbor").expect("it is there").id;
     app.new_thread(Some(project));
     app.list_on_page(Listed::History);
-    app.show_graph(true);
+    app.show_graph(Shown::All);
     show(app, project);
+}
+
+/// Two threads work, one of them on a branch without a pull request, and three pull requests wait.
+fn live(app: &mut App) {
+    branches(app);
+    let project = app.history_project().expect("it is shown");
+    app.show_graph(Shown::Live);
+    let works = [("feat/editor-dark-mode", "feat/dark-mode"), ("feat/offline-sync", "feat/offline-sync")];
+    for (before, branch) in works {
+        let threads = app.state.threads.values_mut();
+        let thread =
+            threads.filter(|it| it.project == Some(project)).find(|it| it.branch.as_deref() == Some(before));
+        let thread = thread.expect("it is there");
+        thread.branch = Some(branch.into());
+        let turn = app.state.turns.get_mut(&thread.id).expect("it worked");
+        (turn.state, turn.started, turn.ended) = (TurnState::Running, NOW - 4 * MINUTE, None);
+    }
+    let about = [
+        (42, "Sync edits that were made offline", "mia-lindqvist", 1, 412, 38, None),
+        (41, "Fix the flaky checkout test", "alex-rivera", 2, 36, 19, Some(Reviewed::Approved)),
+        (40, "Dark mode for the editor", "sam-okafor", 5, 191, 25, None),
+    ];
+    for (number, title, author, hours, added, removed, review) in about {
+        let pull = app.history.graph.pulls.iter_mut().find(|it| it.number == number).expect("it is there");
+        (pull.title, pull.author) = (title.into(), author.into());
+        (pull.created, pull.updated) = (NOW - hours * HOUR, NOW - hours * HOUR);
+        (pull.added, pull.removed, pull.review) = (added, removed, review);
+    }
+}
+
+fn open(app: &mut App) {
+    let project = app.history_project().expect("it is shown");
+    let pull = app.history.graph.pulls.iter().find(|it| it.number == 41).cloned().map(Box::new);
+    let commit = |title: &str| PullCommit { title: title.into(), ..PullCommit::default() };
+    let detail = PullDetail {
+        pull,
+        body: "## What\n\nThe test waited for a second and hoped that the order was there by then. Now it waits for \
+               the order itself, so it is faster and fails only when something is wrong.\n\nCloses #37."
+            .into(),
+        commits: vec![
+            commit("Remove the sleep from the checkout test"),
+            commit("Wait for the order instead of a second"),
+        ],
+        merge: Some(Box::new(MergeBox {
+            state: MergeState::Clean,
+            ways: vec![Merging::Squash],
+            ..MergeBox::default()
+        })),
+        ..PullDetail::default()
+    };
+    app.open_live(41);
+    app.hear(News::PullDetail(project, 41, Ok(detail)));
+    let file = |path: &str, added: usize, removed: usize| {
+        let (plus, minus) = ("+it\n".repeat(added), "-it\n".repeat(removed));
+        format!(
+            "diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1,{removed} +1,{added} @@\n{minus}{plus}"
+        )
+    };
+    let patch = [
+        file("tests/checkout.spec.ts", 24, 17),
+        file("tests/helpers/orders.ts", 10, 2),
+        file("package.json", 2, 0),
+    ];
+    let changes = Changes { patch: patch.concat(), ..Changes::default() };
+    app.hear(News::PullDiff(project, 41, None, Ok(changes)));
 }
 
 fn show(app: &mut App, project: ProjectId) {
@@ -111,5 +195,6 @@ fn show(app: &mut App, project: ProjectId) {
         pull(40, "feat/dark-mode", PullState::Draft, checks(2, 1, 0)),
         pull(38, "feat/csv-export", PullState::Merged, checks(3, 0, 0)),
     ];
-    app.graph_pulls_known(project, &Ok(PullsFound { pulls, more: false }));
+    let asked = PullsAsked { query: PullQuery::open(), most: 100 };
+    app.graph_pulls_known(project, &asked, &Ok(PullsFound { pulls, more: false }));
 }

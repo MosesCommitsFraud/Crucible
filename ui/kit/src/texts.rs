@@ -1231,6 +1231,12 @@ texts! {
     server_switched_off: "In Crucible aus, gilt ab der nächsten Sitzung", "Off in Crucible, from the next session on";
     this_branch: "Dieser Branch", "This branch";
     all_branches: "Alle Branches", "All branches";
+    live: "Live", "Live";
+    right_now: "Jetzt", "Now";
+    nobody_works: "Hier arbeitet gerade kein Thread", "No thread is working here";
+    one_commit: "Commit", "Commit";
+    branch_began: "Branch begonnen", "Branch began";
+    caught_up: "Aufgeholt", "Caught up";
     ahead_and_behind: "{} Commits voraus, {} zurück", "{} commits ahead, {} behind";
     no_history: "Noch keine Commits.", "No commits yet.";
     search_history: "Commits suchen", "Search commits";
@@ -4797,6 +4803,9 @@ texts! {
     only_attached: ("(1 Anhang)", "({n} Anhänge)"), ("(1 attachment)", "({n} attachments)");
     models_count: ("1 Modell", "{n} Modelle"), ("1 model", "{n} models");
     starred_count: ("1 Favorit", "{n} Favoriten"), ("1 favorite", "{n} favorites");
+    working_now: ("1 Thread arbeitet gerade", "{n} Threads arbeiten gerade"), ("1 thread is working", "{n} threads are working");
+    more_pulls: ("1 weiterer Pull Request", "{n} weitere Pull Requests"), ("1 more pull request", "{n} more pull requests");
+    more_files_changed: ("1 weitere Datei", "{n} weitere Dateien"), ("1 more file", "{n} more files");
     branches_left_out: ("1 Branch ist hier nicht zu sehen, weil er älter oder abgeschlossen ist.", "{n} Branches sind hier nicht zu sehen, weil sie älter oder abgeschlossen sind."), ("1 branch is not shown here because it is older or finished.", "{n} branches are not shown here because they are older or finished.");
     hidden_count: ("1 ausgeblendet", "{n} ausgeblendet"), ("1 hidden", "{n} hidden");
     import_and_start: ("1 Projekt importieren und starten", "{n} Projekte importieren und starten"), ("Import 1 project and start", "Import {n} projects and start");

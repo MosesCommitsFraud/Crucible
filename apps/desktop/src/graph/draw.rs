@@ -9,13 +9,15 @@ use crate::history::SIGN;
 use super::layout::{Dot, Layout, Piece};
 
 /// The colours of the branches, from the names of `crucible_theme::HUES`, one after another by their tone. Red, green
-/// and amber mean how something went, so they are not among them.
-const INKS: [&str; 6] = ["cyan", "pink", "indigo", "teal", "fuchsia", "sky"];
+/// and amber mean how something went, so they are not among them, nor is teal, which is too close to green. The
+/// first four are all different. Sky is like cyan and pink like fuchsia, so these stand apart, also where the row begins
+/// anew, for which indigo is there twice.
+const INKS: [&str; 6] = ["cyan", "pink", "indigo", "fuchsia", "sky", "indigo"];
 
 /// How tall a row is, and how far apart the lanes are.
 pub const ROW: f32 = 48.0;
-const LANE: f32 = 14.0;
-const LINE: f32 = 2.0;
+pub const LANE: f32 = 14.0;
+pub const LINE: f32 = 2.0;
 const DOT: f32 = 4.0;
 /// The line of what came in as one commit, which Git knows nothing of.
 const FAINT: f32 = 0.45;

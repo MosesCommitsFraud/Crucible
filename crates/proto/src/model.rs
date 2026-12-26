@@ -2435,11 +2435,15 @@ pub struct Overview {
 }
 
 /// One conversation as of event `seq`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Conversation {
     pub seq: u64,
     pub turns: Vec<Turn>,
     pub items: Vec<Item>,
+    /// Of these tools only the end of what they gave back is here, and all of it is so many bytes long. Only for those
+    /// who asked for a [`short`](crate::Call::Conversation::short) one. [`Call::Output`](crate::Call::Output) has the rest.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub left_out: BTreeMap<ItemId, u64>,
 }
 
 /// A provider account as the user can choose it.

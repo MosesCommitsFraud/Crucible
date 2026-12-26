@@ -2,6 +2,8 @@
 //! (MIT, see `tools/licenses.toml`): what the provider says about itself is taken as it is, and the conversation
 //! is estimated from its items and fitted into what is left.
 
+use std::collections::BTreeMap;
+
 use crucible_proto::{
     Context, FRESH, Item, ItemId, ItemKind, Share, ShareKind, Tool, ToolClass, TurnId, compacted_in,
 };
@@ -90,7 +92,7 @@ fn written(value: &Value) -> usize {
     }
 }
 
-fn of_tool(tool: &Tool) -> (Part, u64) {
+fn of_tool(tool: &Tool, output: usize) -> (Part, u64) {
     let part = match tool.class {
         ToolClass::Read | ToolClass::Search | ToolClass::Edit => Part::Files,
         ToolClass::Command => Part::Commands,
@@ -100,7 +102,7 @@ fn of_tool(tool: &Tool) -> (Part, u64) {
         ToolClass::Todo | ToolClass::Other => Part::Others,
     };
     let diff = tool.diff.as_ref().map_or(0, String::len);
-    (part, estimate(written(&tool.input) + tool.output.len() + diff, CODE))
+    (part, estimate(written(&tool.input) + output + diff, CODE))
 }
 
 fn first_line(text: &str) -> &str {
@@ -108,7 +110,7 @@ fn first_line(text: &str) -> &str {
 }
 
 /// What one item takes up, and what it is called.
-fn of_item(item: &Item) -> Vec<(Part, Piece<'_>)> {
+fn of_item<'a>(item: &'a Item, left_out: &BTreeMap<ItemId, u64>) -> Vec<(Part, Piece<'a>)> {
     let piece = |part, name, tokens| (part, Piece { name, tokens, item: Some(item.id) });
     match &item.kind {
         ItemKind::User { text, attachments } => attachments
@@ -132,7 +134,8 @@ fn of_item(item: &Item) -> Vec<(Part, Piece<'_>)> {
         }
         // What a subagent does stays in its own memory.
         ItemKind::Tool(tool) if tool.parent.is_none() => {
-            let (part, tokens) = of_tool(tool);
+            let (part, tokens) =
+                of_tool(tool, left_out.get(&item.id).map_or(tool.output.len(), |it| *it as usize));
             let name = if tool.title.is_empty() { &tool.name } else { &tool.title };
             vec![piece(part, name, tokens)]
         }
@@ -178,10 +181,12 @@ pub(crate) fn fill<'a>(
     context: Option<Context>,
     setup: &'a [Share],
     items: &'a [Item],
+    left_out: &BTreeMap<ItemId, u64>,
 ) -> Option<Filling<'a>> {
     let summed_up = |it: &Item| matches!(&it.kind, ItemKind::Notice { text } if compacted_in(text).is_some() || text == FRESH);
     let start = items.iter().rposition(summed_up).map_or(0, |it| it + 1);
-    let mut said: Vec<_> = items[start..].iter().flat_map(of_item).filter(|it| it.1.tokens > 0).collect();
+    let mut said: Vec<_> =
+        items[start..].iter().flat_map(|it| of_item(it, left_out)).filter(|it| it.1.tokens > 0).collect();
     let brought: u64 = setup.iter().map(|it| it.tokens).sum();
     let mut estimated: u64 = said.iter().map(|it| it.1.tokens).sum();
     let measured = context.is_some_and(|it| it.used > 0);
@@ -228,7 +233,7 @@ impl Chat {
         let conversation = &self.conversation.as_ref()?.1;
         let mut usages = conversation.turns.iter().rev().filter_map(|it| it.usage.as_ref());
         let setup = usages.find(|it| !it.setup.is_empty()).map_or(&[][..], |it| &it.setup);
-        fill(self.context(), setup, &conversation.items)
+        fill(self.context(), setup, &conversation.items, &conversation.left_out)
     }
 
     /// How full it was after each turn, the latest last.
@@ -317,7 +322,7 @@ mod tests {
         let items = [said(400), tool(ToolClass::Read, 700, None), tool(ToolClass::Read, 9_000, Some("c"))];
         let setup = [share(ShareKind::System, 300)];
         let full = Some(Context { used: 1_000, size: Some(2_000), compacts: None });
-        let filling = fill(full, &setup, &items).unwrap();
+        let filling = fill(full, &setup, &items, &BTreeMap::new()).unwrap();
         let parts = [(Part::Rest, 400), (Part::System, 300), (Part::Files, 200), (Part::Messages, 100)];
         assert_eq!(told(&filling), parts);
         assert_eq!(filling.buckets[2].pieces[0].item, Some(items[1].id));
@@ -328,7 +333,8 @@ mod tests {
         let items = [said(4_000), tool(ToolClass::Command, 10_500, None)];
         let setup = [share(ShareKind::Skills, 200)];
         let filling =
-            fill(Some(Context { used: 1_000, size: None, compacts: None }), &setup, &items).unwrap();
+            fill(Some(Context { used: 1_000, size: None, compacts: None }), &setup, &items, &BTreeMap::new())
+                .unwrap();
         let parts = [(Part::Commands, 600), (Part::Skills, 200), (Part::Messages, 200)];
         assert_eq!(told(&filling), parts);
     }
@@ -337,10 +343,10 @@ mod tests {
     fn only_what_came_after_a_summary_counts() {
         let notice = item(ItemKind::Notice { text: crucible_proto::COMPACTED.into() });
         let items = [said(8_000), notice, said(40)];
-        let filling = fill(None, &[], &items).unwrap();
+        let filling = fill(None, &[], &items, &BTreeMap::new()).unwrap();
         assert!(!filling.measured);
         assert_eq!((told(&filling), filling.context.used), (vec![(Part::Messages, 10)], 10));
-        assert!(fill(None, &[], &[]).is_none());
+        assert!(fill(None, &[], &[], &BTreeMap::new()).is_none());
     }
 
     #[test]
@@ -351,7 +357,9 @@ mod tests {
         }
         let items = [skill];
         let setup = [share(ShareKind::Skills, 30), share(ShareKind::Mcp, 5), share(ShareKind::Mcp, 6)];
-        let filling = fill(Some(Context { used: 61, size: None, compacts: None }), &setup, &items).unwrap();
+        let filling =
+            fill(Some(Context { used: 61, size: None, compacts: None }), &setup, &items, &BTreeMap::new())
+                .unwrap();
         assert_eq!(told(&filling), [(Part::Skills, 50), (Part::Mcp, 11)]);
     }
 }

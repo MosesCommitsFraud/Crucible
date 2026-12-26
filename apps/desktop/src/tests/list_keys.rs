@@ -120,7 +120,10 @@ fn what_was_found_in_a_message_is_found_in_its_thread() {
     window.settle();
     // The conversation comes later.
     window.rt.update(move |app, _| {
-        app.hear(News::Conversation(thread, Conversation { seq: 1, turns: Vec::new(), items }));
+        app.hear(News::Conversation(
+            thread,
+            Conversation { seq: 1, turns: Vec::new(), items, ..Conversation::default() },
+        ));
     });
     window.settle();
     let app = &window.rt.state;

@@ -1386,7 +1386,7 @@ fn an_agent_hears_of_work_that_ended_with_its_session() {
 /// A thread with a finished turn for each of these messages, and its conversation.
 fn talked(messages: &[&str]) -> (World, Conversation) {
     let mut world = World::new();
-    let mut conversation = Conversation { seq: 0, turns: Vec::new(), items: Vec::new() };
+    let mut conversation = Conversation::default();
     let mut seq = 0;
     for text in messages {
         let at = (*text).to_owned();
@@ -1833,4 +1833,40 @@ fn a_goal_is_kept_and_a_message_about_it_stops_who_cannot_hear_it_meanwhile() {
     // Another message that waits does not go on after a stop.
     world.run(Command::Stop { thread: world.thread });
     assert!(world.report(ProviderEvent::TurnEnded { how: Ended::Stopped, usage: None }).effects.is_empty());
+}
+
+#[test]
+fn a_short_conversation_has_only_the_end_of_long_outputs() {
+    let long = "line\n".repeat(1000);
+    let end = format!("{}\n{}", "b".repeat(500), "ü\n".repeat(100));
+    let lines = format!("{}\n{end}", "ä".repeat(2000));
+    let cases = [
+        (ToolClass::Command, ToolState::Failed, lines.as_str(), Some(end.as_str())),
+        (ToolClass::Read, ToolState::Done, &format!("a{}", "€".repeat(1000)), Some(&"€".repeat(341))),
+        (ToolClass::Read, ToolState::Done, &"a".repeat(2048), None),
+        // A line that ends the text says nothing.
+        (
+            ToolClass::Read,
+            ToolState::Done,
+            &format!("{}\n", "a".repeat(3000)),
+            Some(&format!("{}\n", "a".repeat(1023))),
+        ),
+        (ToolClass::Read, ToolState::Running, &long, None),
+        (ToolClass::Todo, ToolState::Done, &long, None),
+        (ToolClass::Task, ToolState::Done, &long, None),
+    ];
+    for (class, state, output, short) in cases {
+        let ItemKind::Tool(tool) = tool(state) else { panic!() };
+        let kind = ItemKind::Tool(Tool { class, output: output.into(), ..tool });
+        let (id, thread) = (ItemId::new(), ThreadId::new());
+        let item = Item { id, thread, turn: TurnId::new(), started: None, ended: None, kind };
+        let mut conversation = Conversation { items: vec![item.clone()], ..Conversation::default() };
+        crate::shorten(&mut conversation);
+        let ItemKind::Tool(tool) = &conversation.items[0].kind else { panic!() };
+        assert_eq!(tool.output, short.unwrap_or(output));
+        assert_eq!(conversation.left_out.get(&id).copied(), short.map(|_| output.len() as u64));
+        // An event brings all of it.
+        crate::fold(&mut conversation, &[(1, Event::Item(item.clone()))], thread);
+        assert_eq!((&conversation.items[0], conversation.left_out.len()), (&item, 0));
+    }
 }

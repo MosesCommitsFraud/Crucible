@@ -89,11 +89,19 @@ impl<S: 'static> Rows<'_, S> {
                 .max_h(high)
                 .border_sides([0.0, edge, 0.0, 0.0], line)
                 .scroll(ScrollSpec::stick_bottom())
-                .child(col().w_full().px(12.0).py(6.0).child(code(shown, theme.muted)))
+                .child(
+                    col()
+                        .w_full()
+                        .px(12.0)
+                        .py(6.0)
+                        .children(self.rest_comes(id))
+                        .child(code(shown, theme.muted)),
+                )
         });
         let handle = (shown.lines().count() as f32 * font.line_height > OUTPUT).then(|| self.height_of(id));
         let images = (!tool.images.is_empty()).then(|| self.given(state, &tool.images));
-        let output = self.boxed().key(format!("output-{id}")).children(command).children(said);
+        let output = self.boxed().key(format!("output-{id}")).children(command);
+        let output = output.children(self.rest_failed(id)).children(said);
         output.children(handle).children(images)
     }
 

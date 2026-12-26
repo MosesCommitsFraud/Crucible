@@ -52,6 +52,7 @@ mod harbor;
 mod hosts;
 mod issues;
 pub mod joined;
+pub mod outputs;
 pub mod pasted;
 pub mod previews;
 mod providers;
@@ -173,7 +174,7 @@ pub fn theme() -> Option<Named> {
 
 /// Every scene there is.
 pub const SCENES: &[Scene] = {
-    const PARTS: [&[Scene]; 14] = [
+    const PARTS: [&[Scene]; 15] = [
         OWN,
         busy::SCENES,
         everything::SCENES,
@@ -181,6 +182,7 @@ pub const SCENES: &[Scene] = {
         hosts::SCENES,
         joined::SCENES,
         issues::SCENES,
+        outputs::SCENES,
         pasted::SCENES,
         providers::SCENES,
         pull::SCENES,
@@ -3072,7 +3074,7 @@ fn filled(app: &mut App, open: Option<Part>) {
         let turn = turns[at].id;
         said.push(Item { id: ItemId::new(), thread, turn, started: None, ended: None, kind });
     }
-    app.chat.show(thread, Conversation { seq: 5, turns, items: said });
+    app.chat.show(thread, Conversation { seq: 5, turns, items: said, ..Conversation::default() });
     let share = |kind, tokens, pieces: &[(&str, u64)]| Share {
         kind,
         tokens,
@@ -3141,7 +3143,7 @@ fn changed_files(app: &mut App) {
         items.push(Item { id: ItemId::new(), thread, turn: turn.id, started: None, ended: None, kind });
     }
     items.push(answer);
-    app.chat.show(thread, Conversation { seq: 3, turns: vec![turn], items });
+    app.chat.show(thread, Conversation { seq: 3, turns: vec![turn], items, ..Conversation::default() });
 }
 
 /// What the agent of the last turn says it brought along.
@@ -3734,7 +3736,7 @@ fn compact(app: &mut App, state: TurnState) {
         turns.push(last);
         items.extend(after);
     }
-    app.chat.show(thread, Conversation { seq: 3, turns, items });
+    app.chat.show(thread, Conversation { seq: 3, turns, items, ..Conversation::default() });
     app.hear(News::from(Update::Event { seq: 4, event: Event::Turn(newest) }));
     *app.draft_mut() = TextEdit::new("Und jetzt räum auf.");
 }
@@ -3781,7 +3783,10 @@ fn conversation(app: &mut App, state: TurnState) {
         items.push(item(ItemKind::Text { text: "Fixed. The logger now writes the last lines too:\n\n- `main` returns an `ExitCode`, so `Drop` runs and flushes the buffer.\n- A test checks that the last line is in the file.".into() }));
     }
     app.open(id);
-    app.hear(News::Conversation(id, Conversation { seq: 1, turns: vec![turn.clone()], items }));
+    app.hear(News::Conversation(
+        id,
+        Conversation { seq: 1, turns: vec![turn.clone()], items, ..Conversation::default() },
+    ));
     app.hear(News::from(Update::Event { seq: 2, event: Event::Turn(turn) }));
     *app.draft_mut() = TextEdit::new("");
 }

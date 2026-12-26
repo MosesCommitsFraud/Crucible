@@ -138,6 +138,14 @@ pub fn Engine.conversation(mut e: Engine, thread: str) -> crucibled.store.Conver
     try { e.store.conversation(thread)? } catch { crucibled.store.Trouble { why } => fail internal(why) }
 }
 
+/// All that a tool gave back.
+pub fn Engine.output(mut e: Engine, thread: str, item: str) -> str needs { std.sys.Fs } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    let (thread, item) = (crucibled.model.id(thread)?, crucibled.model.id(item)?)
+    let found = try { e.store.item(thread, item)? } catch { crucibled.store.Trouble { why } => fail internal(why) }
+    if found is .Some(it) && crucibled.model.Item.read(it)?.kind is .Tool(tool) { return tool.output.clone() }
+    fail crucibled.Refusal { kind: "not_found", message: "this is not in the conversation" }
+}
+
 /// Takes in what an agent said of its work in a thread.
 pub fn Engine.hear(mut e: Engine, thread: str, move heard: crucibled.state.Heard) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
     if e.broken { return }

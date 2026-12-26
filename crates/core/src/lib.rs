@@ -8,7 +8,7 @@ mod decide;
 mod provider;
 mod state;
 
-pub use conversation::{cut, fold};
+pub use conversation::{cut, fold, shorten};
 pub use decide::{Context, Decision, Effect, Goals, Input, can_go_on};
 pub use provider::{Ended, ProviderEvent};
 pub use state::{CutShort, Resting, State, append};

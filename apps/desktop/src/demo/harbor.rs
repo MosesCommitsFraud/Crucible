@@ -1369,7 +1369,7 @@ fn fill(app: &mut App) -> Vec<(ThreadId, Conversation)> {
             own.push(turn);
         }
         turns.extend(own.last().cloned());
-        held.push((id, Conversation { seq: 1, turns: own, items }));
+        held.push((id, Conversation { seq: 1, turns: own, items, ..Conversation::default() }));
         threads.push(told.thread);
     }
     app.project = Some(projects[0].id);
@@ -1629,7 +1629,7 @@ fn side_chat(app: &mut App, asked: bool) {
     let id = ThreadId::new();
     let title = if asked { "What if the clocks differ?".into() } else { String::new() };
     let aside = Thread { id, title, side: Some(open.id), created: NOW - 60_000, unread: false, ..open };
-    let mut conversation = Conversation { seq: 0, turns: Vec::new(), items: Vec::new() };
+    let mut conversation = Conversation::default();
     if asked {
         let (turn, thread) = (TurnId::new(), id);
         conversation.turns.push(Turn {

@@ -366,7 +366,9 @@ async fn read(
                 reply
             }),
             Call::Run { command, body } => engine.run(command, body).await,
-            Call::Conversation { thread } => engine.conversation(thread).await,
+            Call::Conversation { thread, short: true } => engine.short_conversation(thread).await,
+            Call::Conversation { thread, short: false } => engine.conversation(thread).await,
+            Call::Output { thread, item } => engine.output(thread, item).await,
             Call::Accounts => engine.accounts().await,
             Call::AddAccount { provider, name, account, setup, acp } => {
                 let engine = engine.clone();

@@ -167,6 +167,28 @@ class Daemon:
         self.until(lambda: self.seq >= answer["ok"]["seq"], "everything before the conversation is there")
         self.told.append(("conversation", {**answer["ok"], "seq": 0}))
 
+    def look_short(self, thread):
+        """The conversation without what makes it long, and then the rest of it, which makes it whole again."""
+        def ask(call, **more):
+            self.at += 1
+            self.client.send({"id": 100000 + self.at, "call": call, "thread": thread, **more})
+            while (answer := self.client.next()).get("id") != 100000 + self.at:
+                pass
+            return answer
+
+        whole, short = ask("conversation")["ok"], ask("conversation", short=True)["ok"]
+        left_out = short.pop("left_out")
+        self.told.append(("short", {**short, "seq": 0, "left_out": [[id, size] for id, size in left_out.items()]}))
+        for it in short["items"]:
+            if it["id"] in left_out:
+                it["output"] = ask("output", item=it["id"])["ok"]["output"]
+                if len(it["output"].encode()) != left_out[it["id"]]:
+                    raise RuntimeError("%s: another length was said" % self.name)
+        if short != whole:
+            raise RuntimeError("%s: the short conversation does not become whole" % self.name)
+        for item in (whole["items"][0]["id"], P):
+            self.told.append(("no output", {**ask("output", item=item), "id": 0}))
+
     def end(self, kills=False):
         if kills:
             self.process.kill()
@@ -223,7 +245,9 @@ def story(d):
     d.send(one, "Say  this first, please, and make sure that the title of it is cut at a word\nand more")
     d.send(one, "tools")
     d.send(one, "retry")
+    d.send(one, "at length")
     d.look(one)
+    d.look_short(one)
 
     def answers(text, *all):
         for answer in all:

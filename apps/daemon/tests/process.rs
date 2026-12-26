@@ -68,7 +68,8 @@ async fn waiting_turn(
 async fn turns(client: &Client, thread: ThreadId) -> Vec<TurnState> {
     loop {
         // Fails until the client has noticed the new daemon.
-        if let Ok(Reply::Conversation(found)) = client.call(Call::Conversation { thread }).await {
+        if let Ok(Reply::Conversation(found)) = client.call(Call::Conversation { thread, short: false }).await
+        {
             return found.turns.iter().map(|turn| turn.state).collect();
         }
         tokio::time::sleep(Duration::from_millis(20)).await;

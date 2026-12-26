@@ -162,6 +162,7 @@ fn deed(call: &Call, texts: &Texts) -> Option<&'static str> {
         // Only asks.
         | Call::Subscribe { .. }
         | Call::Conversation { .. }
+        | Call::Output { .. }
         | Call::Accounts
         | Call::CheckAccounts
         | Call::CheckLimits

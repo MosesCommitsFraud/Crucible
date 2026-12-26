@@ -202,7 +202,9 @@ impl Chat {
         let (started, ended) = (item.started.unwrap_or(turn.started), item.ended);
         let ended = ended.filter(|_| state != TurnState::Running);
         let turn = Turn { state, started, ended, usage: None, error: None, on_its_own: false, ..turn };
-        Some(Conversation { seq: 0, turns: vec![turn], items })
+        let left_out = &self.conversation.as_ref()?.1.left_out;
+        let left_out = items.iter().filter_map(|it| Some((it.id, *left_out.get(&it.id)?))).collect();
+        Some(Conversation { seq: 0, turns: vec![turn], items, left_out })
     }
 
     /// Only those of this turn, if it is given.

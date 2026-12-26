@@ -40,7 +40,10 @@ fn a_thread_below_the_pointer_is_there_with_the_click() {
     let (last, first) = items.split_last().unwrap();
     let (last, first) = (last.clone(), first.to_vec());
     let come = move |app: &mut App| {
-        app.hear(News::Conversation(id, Conversation { seq: 1, turns: Vec::new(), items: first.clone() }));
+        app.hear(News::Conversation(
+            id,
+            Conversation { seq: 1, turns: Vec::new(), items: first.clone(), ..Conversation::default() },
+        ));
     };
 
     point_at(&mut window, id);

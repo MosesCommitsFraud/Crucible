@@ -1,7 +1,7 @@
 //! A provider that follows the message instead of a model, for tests and for working on the interface
 //! without using up a plan. Each line of a message is a step:
 //!
-//! `think <text>`, `say <text>`, `tool <command>`, `ask <command>`, `wait` (until stopped), `ignore stops`,
+//! `think <text>`, `say <text>`, `tool <command>` (`long` gives back a thousand lines), `ask <command>`, `wait` (until stopped), `ignore stops`,
 //! `slowly <text>` (100 words a second), `limit <milliseconds>` (until it starts over), `fail <error>`, `crash`, `server <name>` (one that
 //! wants a sign-in), `background <title>`, `writes <file>` (what that writes to), `crucible` (says the token of Crucible's own
 //! tools), `forget` (this session cannot be continued later). Any other line is repeated as the answer.
@@ -368,7 +368,11 @@ impl Actor {
             })
         };
         self.emit(ProviderEvent::Item { id, kind: tool(ToolState::Running, "") }).await;
-        self.emit(ProviderEvent::Item { id, kind: tool(end, "done\n") }).await;
+        let said = match command {
+            "long" => (1..=1000).map(|it| format!("line {it}\n")).collect(),
+            _ => "done\n".to_owned(),
+        };
+        self.emit(ProviderEvent::Item { id, kind: tool(end, &said) }).await;
     }
 
     /// Waits for the answer to `native`, or with `None` for a stop.

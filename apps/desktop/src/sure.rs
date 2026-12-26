@@ -209,39 +209,22 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
 /// What the user wants to be asked before.
 pub fn rows(app: &App, look: &Look) -> Vec<El> {
     let (texts, now, usual) = (look.texts, app.settings.sure, Sure::default());
-    let line = |key: &'static str, name: &str, detail: &str, now: bool, usual: bool, choose| {
+    let line = |key: &'static str, name: &str, now: bool, usual: bool, choose| {
         let state = (Some(usize::from(now)), Some(usize::from(usual)));
-        setting(look, key, name, Some(detail), &[texts.off, texts.on], state, choose)
+        setting(look, key, name, None, &[texts.off, texts.on], state, choose)
     };
     vec![
-        line("unpin", texts.asks_unpin, texts.asks_unpin_detail, now.unpin, usual.unpin, |app, at, _| {
+        line("unpin", texts.asks_unpin, now.unpin, usual.unpin, |app, at, _| {
             app.settings.sure.unpin = at == 1;
         }),
-        line(
-            "archive",
-            texts.asks_archive,
-            texts.asks_archive_detail,
-            now.archive,
-            usual.archive,
-            |app, at, _| app.settings.sure.archive = at == 1,
-        ),
-        line(
-            "delete",
-            texts.asks_delete,
-            texts.asks_delete_detail,
-            now.delete,
-            usual.delete,
-            |app, at, _| {
-                app.settings.sure.delete = at == 1;
-            },
-        ),
-        line(
-            "terminal",
-            texts.asks_terminal,
-            texts.asks_terminal_detail,
-            now.terminal,
-            usual.terminal,
-            |app, at, _| app.settings.sure.terminal = at == 1,
-        ),
+        line("archive", texts.asks_archive, now.archive, usual.archive, |app, at, _| {
+            app.settings.sure.archive = at == 1
+        }),
+        line("delete", texts.asks_delete, now.delete, usual.delete, |app, at, _| {
+            app.settings.sure.delete = at == 1;
+        }),
+        line("terminal", texts.asks_terminal, now.terminal, usual.terminal, |app, at, _| {
+            app.settings.sure.terminal = at == 1
+        }),
     ]
 }

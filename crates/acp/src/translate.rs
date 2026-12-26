@@ -638,7 +638,7 @@ impl Translator {
         if let Some(cost) = update["cost"]["amount"].as_f64().filter(|_| update["cost"]["currency"] == "USD")
         {
             // What an earlier process spent on this session is not this turn's.
-            if !self.open {
+            if !self.open && self.own.is_none() {
                 self.cost.1 = cost;
             }
             self.cost.0 = cost;

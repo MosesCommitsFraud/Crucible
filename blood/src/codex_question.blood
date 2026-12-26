@@ -44,7 +44,7 @@ priv fn file(it: crucibled.speech.Errand, kind: str) -> str {
     // Several may run in the same folder.
     let mark = 5381u64
     for text in [source(it.purpose), it.prompt.text.clone(), it.model.clone()] { for i in 0..text.len() { mark = (mark * 33 + text.byte(i).to_u64()) % 1_000_000_007 } }
-    "${folder[0..end]}$separator$kind-$mark.json"
+    "${folder[0..end]}$separator$kind-$mark${if it.mark == "" { "" } else { "-${it.mark}" }}.json"
 }
 
 /// Where the JSON Schema of the answer has to be before the errand starts.
@@ -136,6 +136,8 @@ test "servers are switched off and images come first" {
 test "files stay out of what is studied" {
     let shape = errand_shape(an_errand())
     assert std.text.starts_with(shape, "/none/it/shape-") && errand_without(an_errand(), []).file == Option.Some(std.text.replace(shape, "shape-", "answer-"))
+    // The same question may be asked twice at once.
+    assert errand_shape(crucibled.speech.Errand { mark: "1", ..an_errand() }) != errand_shape(crucibled.speech.Errand { mark: "2", ..an_errand() })
     assert std.text.starts_with(errand_shape(crucibled.speech.Errand { purpose: .Guide, folder: "C:\\a\\it", ..an_errand() }), "C:\\a\\shape-")
 }
 

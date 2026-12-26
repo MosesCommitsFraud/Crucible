@@ -1518,6 +1518,30 @@ fn a_fork_says_the_same_and_costs_nothing() {
 }
 
 #[test]
+fn a_workflow_goes_on_in_the_thread_and_not_in_its_fork() {
+    let (mut world, mut conversation) = talked(&["one"]);
+    let thread = world.thread;
+    let flow = Flow {
+        call: "c".into(),
+        name: "look".into(),
+        about: String::new(),
+        script: String::new(),
+        phases: Vec::new(),
+        agents: Vec::new(),
+        state: ToolState::Running,
+    };
+    let (id, turn, kind) = (ItemId::new(), conversation.turns[0].id, ItemKind::Flow(flow));
+    conversation.items.push(Item { id, thread, turn, started: Some(1), ended: None, kind });
+    let fork = Command::Fork { id: ThreadId::new(), thread, before: None, branch: None, side: false };
+    let forked = world.input(within(fork, &conversation)).unwrap();
+    let copied = forked.events.iter().find_map(|it| match it {
+        Event::Item(Item { ended, kind: ItemKind::Flow(flow), .. }) => Some((ended.is_some(), flow.state)),
+        _ => None,
+    });
+    assert_eq!(copied, Some((true, ToolState::Cancelled)), "nobody would tell of its end");
+}
+
+#[test]
 fn a_fork_is_brought_back_once_and_only_to_a_thread_at_rest() {
     let (mut world, conversation) = talked(&["one"]);
     let (thread, id) = (world.thread, ThreadId::new());

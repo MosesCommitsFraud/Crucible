@@ -4569,6 +4569,8 @@ impl Worker {
         let (worktree, apart) = (*worktree, *apart);
         let parent = self.state.threads.get(&from).ok_or(Failure::from(Reason::NoThread))?.clone();
         let child = ThreadId::new();
+        // Refused before there is a thread that nobody writes to.
+        crate::own::hop(&mut self.hops, from, child)?;
         let create = Command::CreateThread {
             id: child,
             project: parent.project,
@@ -4602,7 +4604,6 @@ impl Worker {
         }
         self.run(CommandId::new(), Command::Rename { thread: child, title: title.to_owned() })?;
         let parent_title = if parent.title.is_empty() { "(no title)" } else { &parent.title };
-        crate::own::hop(&mut self.hops, from, child)?;
         let text = if apart { task.clone() } else { crucible_proto::task_from(parent_title, from, task) };
         let send = Command::Send {
             thread: child,
@@ -4816,7 +4817,13 @@ impl Worker {
                         format!("the account {chosen} cannot be held to reading only, so it cannot advise");
                     return Err(Failure::new(FailureKind::Invalid, said));
                 }
-                let same = chosen == asker.account;
+                let model = match strong {
+                    Some((_, model)) => Some(model),
+                    None if chosen == asker.account => asker.model.clone(),
+                    None => None,
+                };
+                // The effort of another model may mean nothing to this one.
+                let same = chosen == asker.account && model == asker.model;
                 let advisor = ThreadId::new();
                 let create = Command::CreateThread {
                     id: advisor,
@@ -4828,11 +4835,7 @@ impl Worker {
                     origin: None,
                     beside: None,
                     remote: None,
-                    model: match strong {
-                        Some((_, model)) => Some(model),
-                        None if same => asker.model.clone(),
-                        None => None,
-                    },
+                    model,
                     effort: if same { asker.effort.clone() } else { None },
                     mode: crucible_proto::Mode::ReadOnly,
                 };

@@ -214,8 +214,11 @@ impl Translator {
                 }
             },
             Want::Compact => {
+                let waited = !self.held.is_empty();
                 self.free(step);
                 match error {
+                    // The turn that asked for it was stopped, or has a message of its own to go on with.
+                    Some(error) if waited => self.notice(error, step),
                     Some(error) if !self.interrupted => {
                         self.failure = Some(error);
                         self.end(step);

@@ -28,7 +28,11 @@ pub fn update(tool: &mut Tool, call: &Value, workdir: &Path) {
         tool.name = call["name"].as_str().unwrap_or(named).into();
     }
     let title = title(&tool.input, workdir);
-    tool.title = if title.is_empty() { named.to_owned() } else { title };
+    if !title.is_empty() {
+        tool.title = title;
+    } else if !named.is_empty() {
+        tool.title = named.to_owned();
+    }
     match text(&call["status"]) {
         "pending" | "in_progress" => tool.state = ToolState::Running,
         "completed" => tool.state = ToolState::Done,

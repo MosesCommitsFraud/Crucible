@@ -390,6 +390,7 @@ test "a command in the background wakes the agent later" {
     let _ = t.calls("ses_1", "c", "shell", "{\"command\":\"serve\"}")
     t.tells("session.tool.success", "{\"id\":\"c\",\"content\":[],\"metadata\":{\"shellID\":\"sh_1\"}}")
     assert crucibled.wire.background(t.heard) == 1
+    assert t.heard[t.heard.len() - 1] is .Background { tasks } && tasks[0].call == Option.Some("c")
     t.c.stop_background(mut t.ids, mut t.out, "sh_1")
     t.note()
     assert t.next().path == "/api/shell/sh_1"

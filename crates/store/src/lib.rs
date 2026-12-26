@@ -224,7 +224,8 @@ impl Store {
             .prepare("SELECT id, effect FROM outbox WHERE state = 'pending' ORDER BY id")?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<Result<_, _>>()?;
-        tx.execute("UPDATE outbox SET state = 'unclear' WHERE state = 'pending'", [])?;
+        // They hold the messages of threads that may be deleted later.
+        tx.execute("DELETE FROM outbox", [])?;
         tx.commit()?;
         rows.into_iter()
             .map(|(id, effect)| Ok(Pending { id, effect: serde_json::from_str(&effect)? }))

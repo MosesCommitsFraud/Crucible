@@ -583,7 +583,7 @@ impl Talk {
         }
         if let Some(child) = metadata["sessionID"].as_str().filter(|_| tool.class == ToolClass::Task) {
             if kind == "session.tool.success" && metadata["status"] == "running" {
-                self.goes_on(child, &tool.title, ToolClass::Task, step);
+                self.goes_on(child, call, &tool.title, ToolClass::Task, step);
             }
             self.adopt(child, call, step);
         }
@@ -591,7 +591,7 @@ impl Talk {
             let over =
                 ["exit", "signal"].iter().any(|it| !metadata[*it].is_null()) || metadata["timeout"] == true;
             if !over {
-                self.goes_on(shell, &tool.title, ToolClass::Command, step);
+                self.goes_on(shell, call, &tool.title, ToolClass::Command, step);
             }
         }
     }
@@ -608,14 +608,13 @@ impl Talk {
         }
     }
 
-    fn goes_on(&mut self, id: &str, title: &str, class: ToolClass, step: &mut Step<Ask>) {
+    fn goes_on(&mut self, id: &str, call: &str, title: &str, class: ToolClass, step: &mut Step<Ask>) {
         if self.background.iter().any(|it| it.id == id) {
             return;
         }
-        let call = Some(self.children.get(id).map_or(id, |it| it).to_owned());
         self.background.push(Background {
             id: id.into(),
-            call,
+            call: Some(call.into()),
             file: None,
             title: title.into(),
             class,

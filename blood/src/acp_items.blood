@@ -114,7 +114,7 @@ priv fn Acp.spent(mut c: Acp, update: std.json.DocNode) {
     }
     if word(update, ["cost", "currency"]) == "USD" && update.get("cost") is .Some(cost) && cost.get("amount") is .Some(amount) && amount.as_f64() is .Some(amount) {
         // What an earlier process spent on this session is not this turn's.
-        if !c.open { c.before = amount }
+        if !c.open && c.own is .None { c.before = amount }
         c.cost = amount
     }
 }

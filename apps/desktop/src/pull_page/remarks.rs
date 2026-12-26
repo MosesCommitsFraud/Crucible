@@ -282,15 +282,19 @@ fn card(
     };
     let chat = to_chat(app, it, talk, quiet(texts.add_to_chat, &icons::MESSAGE_SQUARE_PLUS), look);
     // The reactions stand a little higher than the rest.
-    let head = talk::card_head(look)
-        .child(identity(app, it, look).mt(7.0))
-        .child(spacer())
+    let acts = row()
+        .key("acts")
+        .gap(8.0)
+        .items_start()
         .children(said.map(|it| it.mt(8.0)))
         .children(fix.map(|it| it.mt(3.0)))
         .children(chat.map(|it| it.mt(3.0)))
         .children(talk.and_then(|it| to_answer(app, it, look)).map(|it| it.mt(3.0)))
         .children(talk.map(|it| settle(app, it, look).mt(3.0)))
         .children(reactions(app, On::Pull, it, look, layer));
+    // Where both have no room, the buttons go below who said it.
+    let head =
+        talk::card_head(look).flex_wrap().child(identity(app, it, look).mt(7.0)).child(spacer()).child(acts);
     let place = talk.map(|it| col().key("place").w_full().px(12.0).pt(8.0).child(location(it, look)));
     let words = words::words(app, On::Pull, it, look)
         .map(|it| col().key("body").w_full().px(12.0).py(12.0).child(it));

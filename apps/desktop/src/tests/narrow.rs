@@ -144,3 +144,35 @@ fn nothing_in_the_card_reaches_out_of_it() {
         }
     }
 }
+
+#[test]
+fn nobody_at_a_comment_is_hidden_by_the_buttons_beside_them() {
+    for wide in [1024.0, 1280.0] {
+        let mut window = Window::sized((wide, 1600.0), |app| *app = scene("harbor-pull"));
+        window.settle();
+        let elements = window.rt.elements();
+        let is = |it: &&ElementInfo, end: &str| {
+            !it.exiting && it.path.contains("/card-") && it.path.ends_with(&format!("/head/{end}"))
+        };
+        let heads: Vec<_> = elements.iter().filter(|it| is(it, "identity")).collect();
+        assert!(!heads.is_empty());
+        for who in heads {
+            let card = who.path.strip_suffix("identity").unwrap();
+            let of = |end: &str| elements.iter().find(|it| it.path == format!("{card}{end}").as_str());
+            let (acts, when) = (of("acts").unwrap(), of("identity/when").unwrap());
+            let below = acts.rect[1] >= who.rect[1] + who.rect[3];
+            assert!(below || acts.rect[0] >= right(when), "{wide}: {:?} {:?}", when.rect, acts.rect);
+        }
+    }
+}
+
+#[test]
+fn a_panel_over_the_chat_has_each_button_once() {
+    let mut window = Window::sized((1024.0, 700.0), |app| *app = scene("harbor-side"));
+    window.settle();
+    let name = texts().toggle_info_panel;
+    let elements = window.rt.elements();
+    let named =
+        |it: &&ElementInfo| !it.exiting && it.path.contains("/panels/") && it.label.as_deref() == Some(name);
+    assert_eq!(elements.iter().filter(named).count(), 1);
+}

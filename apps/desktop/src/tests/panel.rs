@@ -209,7 +209,10 @@ fn the_edge_of_the_panel_makes_it_wider() {
 
 #[test]
 fn the_arrows_beside_many_tabs_scroll_them() {
-    let mut window = Window::sized((1000.0, 700.0), |app| *app = scene("terminal-tabs"));
+    let mut window = Window::sized((1000.0, 700.0), |app| {
+        *app = scene("terminal-tabs");
+        app.panel.tabs.extend([Tab::Changes, Tab::Files, Tab::Links]);
+    });
     window.settle();
     let first = |window: &Window| {
         let tab = |it: &rune::ElementInfo| it.role == "tab" && it.path.contains("/tabs/");

@@ -67,8 +67,9 @@ impl Forwards {
     }
 }
 
-/// The parts of an address that leads to the computer it is opened on: its scheme, its port and what comes after.
-fn at_home(url: &str) -> Option<(&str, u16, &str)> {
+/// The parts of an address that leads to the computer it is opened on: its scheme, its name if it has one of its own,
+/// its port and what comes after.
+fn at_home(url: &str) -> Option<(&str, &str, u16, &str)> {
     let (scheme, rest) = url.split_once("://")?;
     let usual = match scheme {
         "http" => 80,
@@ -87,7 +88,9 @@ fn at_home(url: &str) -> Option<(&str, u16, &str)> {
         || host.ends_with(".localhost")
         || matches!(host.as_str(), "[::1]" | "[::]")
         || numbers(&host).is_ok_and(|it| it.is_loopback() || it.is_unspecified());
-    own.then_some((scheme, port, path))
+    // A server may tell its pages apart by the name before it, which leads to any computer itself.
+    let name = if host.ends_with(".localhost") { &place[..host.len()] } else { "localhost" };
+    own.then_some((scheme, name, port, path))
 }
 
 impl App {
@@ -100,7 +103,7 @@ impl App {
     /// first.
     pub fn open_outside(&mut self, url: &str, tx: &mut Tx) {
         match (self.ports_of(), at_home(url)) {
-            (Some(of), Some((_, port, _))) => {
+            (Some(of), Some((_, _, port, _))) => {
                 self.forward(&of, port, Then::Open(url.to_owned()));
                 self.show_forwarded(tx);
             }
@@ -157,7 +160,7 @@ impl App {
             }
             Then::Open(url) => {
                 self.forwards.page =
-                    at_home(&url).map(|(scheme, _, path)| format!("{scheme}://localhost:{here}{path}"));
+                    at_home(&url).map(|(scheme, name, _, path)| format!("{scheme}://{name}:{here}{path}"));
             }
         }
     }
@@ -189,6 +192,9 @@ mod tests {
         app.forwards.pretend(&of, 5173, 50_123);
         app.forward(&of, 5173, Then::Open("http://127.0.0.1:5173/a?b".into()));
         assert_eq!(app.forwards.page.take().as_deref(), Some("http://localhost:50123/a?b"));
+        // A server may tell its pages apart by the name.
+        app.forward(&of, 5173, Then::Open("http://tenant.localhost:5173/x".into()));
+        assert_eq!(app.forwards.page.take().as_deref(), Some("http://tenant.localhost:50123/x"));
 
         // The way may lead back to this computer. Then the address is right as it is.
         let url = "http://localhost:5432/";
@@ -210,12 +216,12 @@ mod tests {
     #[test]
     fn addresses_of_the_computer_itself_are_known() {
         for (url, parts) in [
-            ("http://localhost:5173/a?b#c", ("http", 5173, "/a?b#c")),
-            ("https://app.localhost", ("https", 443, "")),
-            ("http://127.0.0.1?a", ("http", 80, "?a")),
-            ("http://0.0.0.0:8080/", ("http", 8080, "/")),
-            ("http://[::1]:3000/x", ("http", 3000, "/x")),
-            ("http://[::1]/x", ("http", 80, "/x")),
+            ("http://localhost:5173/a?b#c", ("http", "localhost", 5173, "/a?b#c")),
+            ("https://app.localhost", ("https", "app.localhost", 443, "")),
+            ("http://127.0.0.1?a", ("http", "localhost", 80, "?a")),
+            ("http://0.0.0.0:8080/", ("http", "localhost", 8080, "/")),
+            ("http://[::1]:3000/x", ("http", "localhost", 3000, "/x")),
+            ("http://[::1]/x", ("http", "localhost", 80, "/x")),
         ] {
             assert_eq!(at_home(url), Some(parts), "{url}");
         }

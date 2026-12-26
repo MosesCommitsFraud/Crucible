@@ -105,6 +105,23 @@ fn a_subagent_opens_where_the_settings_say() {
 }
 
 #[test]
+fn the_tab_beside_is_read_again_after_a_lost_connection() {
+    let mut window = Window::new(|app| *app = scene("harbor-side-asked"));
+    window.settle();
+    window.rt.update(|app, _| {
+        let side = app.aside().unwrap().id;
+        assert!(!app.aside_waits_for(side));
+        // Nothing was missed, so what is there stays.
+        app.resumed(None);
+        assert!(!app.aside_waits_for(side));
+        app.refreshed(Some(&"anna@server".into()));
+        assert!(!app.aside_waits_for(side));
+        app.refreshed(None);
+        assert!(app.aside_waits_for(side));
+    });
+}
+
+#[test]
 fn the_tab_of_a_removed_side_chat_goes() {
     let mut window = Window::new(|app| *app = scene("harbor-side-asked"));
     window.settle();

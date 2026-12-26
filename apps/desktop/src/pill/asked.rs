@@ -8,7 +8,7 @@ use rune::{Cursor, El, Icon, Tx, col, icon, row, spacer, text};
 use super::{HIGH, go};
 use crate::app::App;
 use crate::banner::act;
-use crate::{approval, emblem, plan, question, subagents, wishes};
+use crate::{approval, emblem, plan, question, wishes};
 
 /// A request with its place among those that wait.
 pub struct Asked<'a> {
@@ -119,7 +119,7 @@ fn name(app: &App, thread: ThreadId) -> &str {
 fn asker(app: &App, look: &Look, request: &Request, steps: Option<(usize, usize)>) -> El {
     let (t, texts, thread) = (&look.theme.t, look.texts, request.thread);
     let name = name(app, thread);
-    let account = app.state.threads.get(&thread).and_then(|it| subagents::account_of(app, it));
+    let account = app.state.threads.get(&thread).and_then(|it| app.account_of(it));
     let face = match account {
         Some(it) => emblem::agent(&it.provider, look, 14.0),
         None => icon(&icons::AGENT, 14.0).color(t.muted_foreground).a11y_hidden(),

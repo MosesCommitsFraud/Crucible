@@ -1,7 +1,7 @@
 //! How much is done without anybody having asked for it, as one choice, and in a dialog piece by piece.
 
 use crucible_kit::{Button, Kind, Look, Size, Texts};
-use crucible_proto::{Chores, ChoresWay, Terms};
+use crucible_proto::{Chores, ChoresWay, Upkeep};
 use crucible_theme::icons;
 use rune::{El, col, el, row};
 use rune_kit::NumberFieldState;
@@ -40,51 +40,58 @@ fn place(way: ChoresWay) -> usize {
 impl App {
     /// Whether something about it is not as its way has it.
     fn chores_own(&self) -> bool {
-        let chores = self.state.terms.chores;
-        let every = self.agents.care.upkeep.map_or(chores.way.every(), |it| it.every);
+        let chores = self.terms().chores;
+        let upkeep = self.agents.care.upkeep.filter(|_| self.shows_own());
+        let every = upkeep.map_or(chores.way.every(), |it| it.every);
         chores != chores.way.chores() || every != chores.way.every()
     }
 
-    fn set_chores_way(&mut self, way: ChoresWay) {
-        self.set_chores(way.chores());
-        self.set_upkeep(|it| it.every = way.every());
+    /// Whether this computer is among those that are shown. How often it looks for new programs is only known of it.
+    fn shows_own(&self) -> bool {
+        self.scope_home().is_none_or(|it| it.is_none())
     }
 
-    fn set_chores(&self, chores: Chores) {
-        self.set_terms(Terms { chores, ..self.state.terms });
+    fn set_every(&mut self, change: impl FnOnce(&mut Upkeep)) {
+        if self.shows_own() {
+            self.set_upkeep(change);
+        }
+    }
+
+    fn set_chores_way(&mut self, way: ChoresWay) {
+        self.change_terms(|it| it.chores = way.chores());
+        self.set_every(|it| it.every = way.every());
     }
 
     /// Another way takes along what the user has set differently.
     fn change_chores_way(&mut self, way: ChoresWay) {
-        let now = self.state.terms.chores;
-        let (old, new) = (now.way.chores(), way.chores());
+        let was = self.state.terms.chores.way;
         let kept = |now: bool, old: bool, new: bool| if now == old { new } else { now };
-        self.set_chores(Chores {
-            way,
-            fetch: if now.fetch == old.fetch { new.fetch } else { now.fetch },
-            locked: kept(now.locked, old.locked, new.locked),
-            saving: kept(now.saving, old.saving, new.saving),
-            battery: kept(now.battery, old.battery, new.battery),
+        self.change_terms(|it| {
+            let now = it.chores;
+            let (old, new) = (now.way.chores(), way.chores());
+            it.chores = Chores {
+                way,
+                fetch: if now.fetch == old.fetch { new.fetch } else { now.fetch },
+                locked: kept(now.locked, old.locked, new.locked),
+                saving: kept(now.saving, old.saving, new.saving),
+                battery: kept(now.battery, old.battery, new.battery),
+            };
         });
-        self.set_upkeep(|it| {
-            if it.every == now.way.every() {
+        self.set_every(|it| {
+            if it.every == was.every() {
                 it.every = way.every();
             }
         });
     }
 
-    fn change_chores(&self, change: impl FnOnce(&mut Chores)) {
-        let mut chores = self.state.terms.chores;
-        change(&mut chores);
-        if chores != self.state.terms.chores {
-            self.set_chores(chores);
-        }
+    fn change_chores(&mut self, change: impl Fn(&mut Chores)) {
+        self.change_terms(|it| change(&mut it.chores));
     }
 }
 
 pub fn row_of(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
-    let way = app.state.terms.chores.way;
+    let way = app.terms().chores.way;
     let own = app.chores_own();
     let detail = match (own, way) {
         (true, _) => texts.chores_own.replacen("{}", name(way, texts), 1),
@@ -143,7 +150,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
 
 fn body(app: &App, look: &Look, lists: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let now = app.state.terms.chores;
+    let now = app.terms().chores;
     let ways = ChoresWay::ALL.map(|it| name(it, texts));
     let way = List {
         key: "chores-way".into(),
@@ -166,7 +173,7 @@ fn body(app: &App, look: &Look, lists: &mut Vec<El>) -> El {
         place: |app| &mut app.tuning.fetch,
         set: |app, it| app.change_chores(|chores| chores.fetch = it),
     };
-    let every = app.agents.care.upkeep.map(|it| Seconds {
+    let every = app.agents.care.upkeep.filter(|_| app.shows_own()).map(|it| Seconds {
         name: texts.checks_every,
         now: it.every,
         step: 30,

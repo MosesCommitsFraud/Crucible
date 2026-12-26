@@ -105,7 +105,7 @@ pub fn levels(app: &App, room: f32, look: &Look) -> Vec<El> {
         .iter()
         .filter(|it| !it.missing && warned.as_ref() != Some(&it.id))
         .filter_map(|it| {
-            let limits = app.limits_of(&it.id);
+            let limits = app.limits_at(None, &it.id);
             let least = least(&limits, now)?.clone();
             Some((it, limits, limits::left(&least, now), least))
         })

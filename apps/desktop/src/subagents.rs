@@ -2,7 +2,7 @@
 
 use crucible_chat::Agent;
 use crucible_kit::{Button, Kind, Look, Size, Texts, duration, empty, so_far, spinner};
-use crucible_proto::{Account, Thread, ThreadId, Time, ToolState, TurnState};
+use crucible_proto::{Thread, ThreadId, Time, ToolState, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, ScrollSpec, Tx, col, el, icon, row, spacer, text};
 
@@ -121,7 +121,7 @@ pub fn pane(app: &App, look: &Look) -> El {
         states.push(at);
         lines.push(task(app, thread, at, deep, look));
     }
-    let provider = app.thread().and_then(|it| account_of(app, it)).map(|it| it.provider.as_str());
+    let provider = app.thread().and_then(|it| app.account_of(it)).map(|it| it.provider.as_str());
     for agent in &own {
         states.push(of_tool(agent.state));
         lines.push(helper(agent, provider, look));
@@ -144,14 +144,14 @@ pub fn pane(app: &App, look: &Look) -> El {
 pub fn short(app: &App, look: &Look) -> Vec<El> {
     let Some(open) = app.open else { return Vec::new() };
     let since = app.chat.last_turn().map_or(app.now, |it| it.started);
-    let provider = app.thread().and_then(|it| account_of(app, it)).map(|it| it.provider.clone());
+    let provider = app.thread().and_then(|it| app.account_of(it)).map(|it| it.provider.clone());
     let mut all = Vec::new();
     for thread in app.working_for(open).iter().filter_map(|it| app.state.threads.get(&it.0)) {
         let turn = app.state.turns.get(&thread.id);
         let at = at(app, thread, look);
         if matches!(at, At::Works | At::Asks(_)) || turn.is_some_and(|it| it.started >= since) {
             let took = turn.map(|it| it.ended.unwrap_or(app.now).saturating_sub(it.started));
-            let provider = account_of(app, thread).map(|it| it.provider.clone());
+            let provider = app.account_of(thread).map(|it| it.provider.clone());
             all.push((thread.id.to_string(), thread.title.clone(), provider, at, took));
         }
     }
@@ -202,10 +202,6 @@ fn sign_of(provider: Option<&str>, look: &Look) -> El {
         Some(it) => logo(it, look, 14.0),
         None => icon(&icons::AGENT, 14.0).color(look.theme.t.muted_foreground).a11y_hidden(),
     }
-}
-
-pub fn account_of<'a>(app: &'a App, thread: &Thread) -> Option<&'a Account> {
-    app.accounts.iter().find(|it| it.id == thread.account)
 }
 
 fn at(app: &App, thread: &Thread, look: &Look) -> At {
@@ -330,7 +326,7 @@ fn line(face: El, title: &str, end: El, below: Vec<El>, deep: usize, look: &Look
 /// A thread with a task from the open one, or from one of those.
 fn task(app: &App, thread: &Thread, at: At, deep: usize, look: &Look) -> El {
     let (t, texts, id) = (&look.theme.t, look.texts, thread.id);
-    let account = account_of(app, thread);
+    let account = app.account_of(thread);
     let title = crate::aside::title(app, thread, look);
     let turn = app.state.turns.get(&id);
     let took = turn.map(|it| it.ended.unwrap_or(app.now).saturating_sub(it.started));

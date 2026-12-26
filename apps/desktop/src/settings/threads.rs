@@ -111,7 +111,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     }
     let pace = pace(app, look, layer);
     let rows = |all: &[Rule]| all.iter().map(|it| it.row(app, rules)).collect::<Vec<_>>();
-    let mut between = vec![chores::row_of(app, look, layer)];
+    let mut between = vec![chores::row_of(app, rules, layer)];
     between.extend(rows(&background));
     if let Some(status) = &app.machine.known {
         between.push(talk(status, look));

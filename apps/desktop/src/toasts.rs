@@ -80,7 +80,7 @@ impl App {
     /// Stays until the user closes it. One about something else leaves it there.
     pub fn say_until_closed(&mut self, title: String, about: String) {
         let now = self.seconds();
-        let key = about.clone();
+        let key = format!("{title}\n{about}");
         let options = Toast::Words { title, about: Some(about), tone: Tone::Warning };
         self.toasts.step(ToastEvent::Shown { key, options, secs: None, now });
     }

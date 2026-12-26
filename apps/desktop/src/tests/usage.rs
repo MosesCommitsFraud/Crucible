@@ -11,6 +11,7 @@ use rune::Key;
 
 use super::{Window, scene, texts, with_agent, with_daemon};
 use crate::app::App;
+use crate::others::Thing;
 use crate::overview;
 use crate::settings::{Language, Page};
 use crate::usage::{Cause, Measure, Period};
@@ -299,6 +300,21 @@ fn plain_letters_lead_through_the_page_and_stop_below_what_covers_it() {
     window.press(Key::Escape);
     window.settle();
     assert!(window.rt.state.spending.open.is_none() && window.rt.state.page == Some(Page::Usage));
+}
+
+#[test]
+fn the_same_account_on_another_computer_has_limits_of_its_own() {
+    let mut app = scene("used-up");
+    let (open, account) = (app.open.unwrap(), app.account().unwrap().id.clone());
+    assert!(app.used_up(&account));
+    crate::demo::joined::joined(&mut app);
+    let server = app.others.all[0].address.clone();
+    app.others.homes.put(Thing::Thread(open), &server);
+    assert!(app.accounts_here().iter().any(|it| it.id == account));
+    assert!(!app.used_up(&account) && app.used_up_at(None, &account));
+    // The settings are about this computer.
+    app.page = Some(Page::Threads);
+    assert!(app.used_up(&account));
 }
 
 #[test]

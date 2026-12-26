@@ -325,7 +325,7 @@ pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .min_w(0.0)
         .gap(8.0)
         .center_y()
-        .child(icon(&icons::SEARCH, 14.0).color(look.theme.muted).a11y_hidden())
+        .child(icon(&icons::SEARCH, SIGN).color(look.theme.muted).a11y_hidden())
         .child(row().key("text").grow(1.0).min_w(0.0).child(field));
     // One file has no branches.
     let all = app.history.graph.shown && app.history.file.is_none();
@@ -366,7 +366,7 @@ pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             .py(4.0)
             .gap(8.0)
             .center_y()
-            .child(icon(&icons::HISTORY, 14.0).color(look.theme.muted).a11y_hidden())
+            .child(icon(&icons::HISTORY, SIGN).color(look.theme.muted).a11y_hidden())
             .child(text(path.clone()).key("path").font(font::CODE).color(look.theme.text).truncate().shrink())
             .child(spacer())
             .child(switch)
@@ -424,7 +424,7 @@ fn chunk(app: &App, chunk: &Blamed, look: &Look) -> El {
         .py(4.0)
         .gap(2.0)
         .radius(size::CONTROL_RADIUS)
-        .hover(theme.raised)
+        .hover_fill(theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(chunk.title.clone())
@@ -470,11 +470,11 @@ fn undo(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .gap(4.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover_fill(theme.raised)
+        .hover_fill(theme.calm.rest)
         .cursor(Cursor::Pointer)
-        .child(icon(&icons::ARROW_BACK_UP, 14.0).color(theme.muted).a11y_hidden())
+        .child(icon(&icons::ARROW_BACK_UP, SIGN).color(theme.muted).a11y_hidden())
         .child(text(texts.undo_steps).font(font::UI).color(theme.text))
-        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
+        .child(icon(&icons::CHEVRON_DOWN, SIGN).color(theme.muted).a11y_hidden());
     let menu = Menu::new("undo")
         .label(texts.undo_steps)
         .trigger(trigger)
@@ -510,10 +510,10 @@ fn compared(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .gap(4.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover_fill(theme.raised)
+        .hover_fill(theme.calm.rest)
         .cursor(Cursor::Pointer)
         .child(text(name).key("since").font(font::UI).color(theme.text).truncate().shrink())
-        .child(icon(&icons::CHEVRON_DOWN, 14.0).color(theme.muted).a11y_hidden());
+        .child(icon(&icons::CHEVRON_DOWN, SIGN).color(theme.muted).a11y_hidden());
     let viewing = app.history.viewing.clone();
     let menu = Menu::new("compare")
         .label(texts.compared_to)
@@ -550,13 +550,16 @@ pub fn refs(commit: &Logged, ink: Option<Color>, look: &Look) -> impl Iterator<I
     let theme = &look.theme;
     let ink = ink.unwrap_or(theme.muted);
     commit.refs.iter().enumerate().map(move |(at, name)| {
+        let sign = if commit.tags.contains(name) { &icons::TAG } else { &icons::GIT_BRANCH };
         row()
             .key(format!("ref-{at}"))
             .h(20.0)
             .px(6.0)
+            .gap(4.0)
             .center_y()
-            .radius(10.0)
-            .fill(theme.raised)
+            .radius(size::SMALL_ROW_RADIUS)
+            .fill(theme.calm.rest)
+            .child(icon(sign, 12.0).color(ink).a11y_hidden())
             .child(text(name.clone()).font(font::SMALL).color(ink).truncate())
             .max_w(160.0)
     })
@@ -582,7 +585,7 @@ fn line(app: &App, commit: &Logged, graph: Option<(&Lanes, usize)>, look: &Look)
         .gap(10.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover(theme.raised)
+        .hover_fill(theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(commit.title.clone())
@@ -633,20 +636,21 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .gap(6.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover_fill(theme.raised)
+        .hover_fill(theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{}: {}", texts.back, texts.history))
         .focusable(true)
-        .child(icon(&icons::ARROW_LEFT, 14.0).color(theme.muted).a11y_hidden())
+        .child(icon(&icons::ARROW_LEFT, SIGN).color(theme.muted).a11y_hidden())
         .child(text(texts.history).font(font::UI).color(theme.muted))
         .on_press(App::leave_commit);
     let title = row()
         .key("title")
         .w_full()
         .gap(10.0)
+        .center_y()
         .child(text(commit.title.clone()).key("name").font(font::QUESTION).color(theme.text).shrink())
-        .child(text(short(&commit.id).to_owned()).key("id").font(font::QUESTION).color(theme.muted));
+        .child(text(short(&commit.id).to_owned()).key("id").font(font::CODE).color(theme.muted));
     let (whole, id) = (commit.id.clone(), commit.id.clone());
     let copy = icon_button(look, &icons::COPY, texts.copy_id)
         .key("copy")

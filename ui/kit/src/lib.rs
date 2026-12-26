@@ -26,7 +26,7 @@ use crucible_theme::{Theme, font};
 use rune::{Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyle, col, el, row, text};
 
 pub use attached::{file, framed, full, picture};
-pub use cells::{cells, track};
+pub use cells::{cells, parted, track};
 pub use control::{
     Button, Kind, Size, Sunk, ToggleKind, Tone, badge, choice, chosen_sign, field, field_after, ground,
     label_ink, sign_toggle, toggle, well,

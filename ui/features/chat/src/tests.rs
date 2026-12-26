@@ -1,4 +1,4 @@
-use crucible_kit::{ENGLISH, GERMAN};
+use crucible_kit::{Dots, ENGLISH, GERMAN};
 use crucible_proto::{
     COMPACTED, COMPACTS_FIRST, Context, Conversation, Event, Flow, HtmlPage, Item, ItemId, ItemKind,
     RequestId, ThreadId, Tool, ToolClass, ToolState, Turn, TurnId, TurnState, Usage,
@@ -312,6 +312,8 @@ fn the_state_of_the_work_comes_from_the_conversation() {
     let agents = chat.agents(0);
     assert_eq!(agents.iter().map(|it| it.call).collect::<Vec<_>>(), ["a", "c"]);
     assert_eq!((agents[0].step, agents[1].step), (Some("b"), None));
+    // It reads, and the other one has not begun with anything.
+    assert_eq!((agents[0].does, agents[1].does), (Dots::Look, Dots::Think));
 }
 
 #[test]

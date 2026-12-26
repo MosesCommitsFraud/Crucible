@@ -27,7 +27,7 @@ pub fn threads(app: &App, look: &Look) -> Option<El> {
     let thread = |id: ThreadId, of: Option<ThreadId>, glyph: &'static Icon, key: String| {
         let known = app.state.threads.get(&id);
         let title = known.map_or(texts.new_thread, |it| crate::aside::title(app, it, look));
-        let mark = if works(id) { running(look) } else { sign(glyph, look) };
+        let mark = if works(id) { running(Dots::Busy, look) } else { sign(glyph, look) };
         let account = known.and_then(|it| app.account_of(it));
         // What works for the open one says with what.
         let with = known.filter(|_| of == Some(open)).map(|it| {
@@ -144,16 +144,17 @@ fn merge_back(app: &App, to: &Thread, look: &Look) -> El {
         .on_press(App::merge_back)
 }
 
-fn running(look: &Look) -> El {
+/// The light says what it does.
+fn running(does: Dots, look: &Look) -> El {
     let mark = row().key("sign").size(size::ICON, size::ICON).center();
-    mark.child(working(look, look.theme.t.muted_foreground)).a11y_hidden()
+    mark.child(does.live(size::ICON, look.theme.t.muted_foreground)).a11y_hidden()
 }
 
 /// A subagent, with what it does now.
 fn agent(agent: &Agent<'_>, look: &Look) -> El {
     let (theme, texts) = (&look.theme, look.texts);
     let (mark, state) = match agent.state {
-        ToolState::Running => (running(look), agent.step.unwrap_or(texts.todo_current)),
+        ToolState::Running => (running(agent.does, look), agent.step.unwrap_or(texts.todo_current)),
         ToolState::Failed => {
             let sign = Dots::Failed.still(size::ICON, theme.error);
             (sign, texts.failed)

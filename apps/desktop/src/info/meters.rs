@@ -1,7 +1,7 @@
 //! How much is left or used of something: the limits of the account, the memory of the conversation and the computer.
 
 use crucible_chat::Part as Filling;
-use crucible_kit::{Look, Texts, cells, clock, track};
+use crucible_kit::{Look, Texts, cells, clock, parted, track};
 use crucible_proto::strain::{Drive, Short};
 use crucible_proto::{Context, Load, ThreadId, Time};
 use crucible_theme::{icons, size};
@@ -352,31 +352,24 @@ fn line(meter: Meter, look: &Look) -> El {
     let muted = t.muted_foreground;
     let track = meter.full.filter(|_| meter.bar).map(|full_of| {
         let bar = row().key("bar").h(9.0).min_w(SHORTEST).grow(1.0).center_y().a11y_hidden();
-        // As much of the row as it is full.
-        let inside = match &meter.parts[..] {
-            [] | [_] => el().h(BAR).w_full(),
-            parts => {
-                let shade = |at: usize| SHADES[at.min(SHADES.len() - 1)];
-                let part = |(at, share): (usize, &f32)| {
-                    el().h(BAR).w(0.0).grow(*share).fill(meter.color.alpha(meter.color.a * shade(at)))
-                };
-                let line = row().w_full().h(BAR).gap(1.0).clip_rounded(BAR / 2.0);
-                line.children(parts.iter().enumerate().map(part))
-            }
-        };
-        let full = [row().key("full").w(0.0).grow(full_of).child(inside), el().w(0.0).grow(100.0 - full_of)];
+        // As much of the row as it is full, measured by the tests.
+        let full = [el().key("full").h(BAR).w(0.0).grow(full_of), el().w(0.0).grow(100.0 - full_of)];
         let place = |it: El| it.absolute(0.0, (9.0 - BAR) / 2.0).w_full().h(BAR).clip_rounded(BAR / 2.0);
         let share = full_of / 100.0;
         let ink = t.foreground;
         let track = place(track(share, ink.alpha(ink.a * 0.16))).fill(ink.alpha(ink.a * 0.05)).key("track");
-        // One thing alone dissolves where it ends. Parts end where they end.
-        let cells = (meter.parts.len() < 2).then(|| place(cells(share, meter.color)).key("cells"));
+        // Each part has a shade of its own, and the last one dissolves where the bar ends.
+        let shaded = meter.parts.iter().enumerate().map(|(at, it)| (*it, SHADES[at.min(SHADES.len() - 1)]));
+        let cells = match meter.parts.len() {
+            0 | 1 => cells(share, meter.color),
+            _ => parted(share, meter.color, shaded.collect()),
+        };
         let tick = meter.tick.map(|it| {
             let mark = el().key("compacts-at").size(1.0, 9.0).fill(t.foreground.alpha(t.foreground.a * 0.75));
             let place = row().absolute(0.0, 0.0).w_full().h_full();
             place.child(el().w(0.0).grow(it)).child(mark).child(el().w(0.0).grow(100.0 - it))
         });
-        bar.child(track).children(cells).children(full).children(tick)
+        bar.child(track).child(place(cells).key("cells")).children(full).children(tick)
     });
     let space = track.is_none().then(spacer);
     let word = |it: String, font, color| text(it).font(font).color(color);

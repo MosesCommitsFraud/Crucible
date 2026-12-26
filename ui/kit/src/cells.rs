@@ -44,40 +44,74 @@ fn share(column: usize, row: usize, (solid, end): (f32, f32)) -> f32 {
 
 /// As much of the bar as is `full`, from 0 to 1. It fills its place.
 pub fn cells(full: f32, color: Color) -> El {
-    canvas_with(move |size @ [wide, high], _| {
-        let side = side(size);
-        let columns = (wide / side).ceil();
-        let (solid, end) = edges(full, columns);
-        let first = solid.floor();
-        let mut shape = Shape::new();
+    canvas_with(move |size @ [wide, _], _| {
+        let columns = (wide / side(size)).ceil();
+        let first = edges(full, columns).0.floor();
         // Ever stronger towards its end, in whole squares.
         let step = (first / STEPS as f32).ceil().max(1.0);
-        let mut at = 0.0;
-        while at < first {
-            let next = (at + step).min(first);
-            let part = START + (1.0 - START) * (next / first.max(1.0));
-            shape = shape.rounded_rect(
-                [at * side, 0.0, (next - at) * side, high],
-                0.0,
-                color.alpha(color.a * part),
-            );
-            at = next;
-        }
-        for row in 0..(high / side).ceil() as usize {
-            for column in first as usize..end.ceil().min(columns) as usize {
-                let share = share(column, row, (solid, end));
-                if share > 0.0 {
-                    shape = shape.rounded_rect(
-                        square(column, row, side, size),
-                        0.0,
-                        color.alpha(color.a * share),
-                    );
-                }
-            }
-        }
-        shape
+        let steps = (0..(first / step).ceil() as usize).map(|at| {
+            let (from, to) = (at as f32 * step, ((at + 1) as f32 * step).min(first));
+            (from, to, START + (1.0 - START) * (to / first.max(1.0)))
+        });
+        draw(full, size, color, steps, 1.0)
     })
     .a11y_hidden()
+}
+
+/// The same of several parts, each with how large it is beside the others and how strong. A gap tells them apart, and
+/// the last one dissolves.
+pub fn parted(full: f32, color: Color, parts: Vec<(f32, f32)>) -> El {
+    canvas_with(move |size @ [wide, _], _| {
+        let columns = (wide / side(size)).ceil();
+        let steps = bounds(&parts, edges(full, columns).0.floor());
+        draw(full, size, color, steps.into_iter(), parts.last().map_or(1.0, |it| it.1))
+    })
+    .a11y_hidden()
+}
+
+/// From which column to which each part goes. One too small for a square and the gap before it is left out.
+fn bounds(parts: &[(f32, f32)], first: f32) -> Vec<(f32, f32, f32)> {
+    let whole = parts.iter().map(|it| it.0).sum::<f32>().max(f32::MIN_POSITIVE);
+    let (mut sum, mut from) = (0.0, 0.0);
+    let mut found = Vec::new();
+    for (share, strength) in parts {
+        sum += share;
+        let to = (sum / whole * first).round();
+        // Half a square is free.
+        let begin = if from > 0.0 { from + 0.5 } else { 0.0 };
+        if to > begin {
+            found.push((begin, to, *strength));
+            from = to;
+        }
+    }
+    found
+}
+
+/// What is solid, in stretches of columns, and what dissolves behind it.
+fn draw(
+    full: f32,
+    size: [f32; 2],
+    color: Color,
+    solid: impl Iterator<Item = (f32, f32, f32)>,
+    last: f32,
+) -> Shape {
+    let ([wide, high], side) = (size, side(size));
+    let columns = (wide / side).ceil();
+    let (level, end) = edges(full, columns);
+    let mut shape = solid.fold(Shape::new(), |shape, (from, to, strength)| {
+        let place = [from * side, 0.0, (to - from) * side, high];
+        shape.rounded_rect(place, 0.0, color.alpha(color.a * strength))
+    });
+    for row in 0..(high / side).ceil() as usize {
+        for column in level.floor() as usize..end.ceil().min(columns) as usize {
+            let share = share(column, row, (level, end));
+            if share > 0.0 {
+                let ink = color.alpha(color.a * share * last);
+                shape = shape.rounded_rect(square(column, row, side, size), 0.0, ink);
+            }
+        }
+    }
+    shape
 }
 
 /// What the bar has not reached: every other square, faintly.
@@ -113,6 +147,13 @@ mod tests {
         assert_eq!(edges(1.0, 100.0).0, 100.0);
         // The least there is can be seen.
         assert!(edges(0.001, 100.0).1 >= 1.0);
+    }
+
+    #[test]
+    fn parts_follow_each_other_with_a_gap() {
+        let parts = bounds(&[(30.0, 1.0), (10.0, 0.6), (0.01, 0.4), (0.0, 0.2)], 40.0);
+        assert_eq!(parts, [(0.0, 30.0, 1.0), (30.5, 40.0, 0.6)]);
+        assert!(bounds(&[(1.0, 1.0)], 0.0).is_empty());
     }
 
     #[test]

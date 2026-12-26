@@ -40,6 +40,8 @@ pub struct Agent<'a> {
     pub state: ToolState,
     /// The last thing it did.
     pub step: Option<&'a str>,
+    /// What it does right now. Between two steps it thinks.
+    pub does: Dots,
     /// What it was asked to work with, if that was said.
     pub model: Option<&'a str>,
     pub effort: Option<&'a str>,
@@ -223,9 +225,14 @@ impl Chat {
                 _ => None,
             })
             .collect();
-        let step = |of: &Tool| {
+        let last = |of: &Tool| {
             let mut steps = tools.iter().rev().filter(|it| it.1.parent.as_deref() == Some(&of.call));
-            steps.next().map(|it| if it.1.title.is_empty() { &*it.1.name } else { &*it.1.title })
+            steps.next().map(|it| it.1)
+        };
+        let step = |of: &Tool| last(of).map(|it| if it.title.is_empty() { &*it.name } else { &*it.title });
+        let does = |of: &Tool| {
+            let running = last(of).filter(|it| it.state == ToolState::Running);
+            running.map_or(Dots::Think, |it| dots(it.class))
         };
         tools
             .iter()
@@ -236,6 +243,7 @@ impl Chat {
                 task: if tool.title.is_empty() { &tool.name } else { &tool.title },
                 state: tool.state,
                 step: step(tool),
+                does: does(tool),
                 model: tool.input["model"].as_str().filter(|it| !it.is_empty()),
                 effort: ["effort", "reasoning_effort"].iter().find_map(|it| tool.input[*it].as_str()),
                 took: item.started.map(|it| item.ended.unwrap_or(now).saturating_sub(it)),

@@ -27,6 +27,12 @@ impl App {
         self.chat.call(call).map(|it| it.0)
     }
 
+    /// What goes on there, seen from up close: of a subagent, what it does itself.
+    pub fn does_of(&self, task: &Background) -> Dots {
+        let helper = self.helper_of(task).and_then(|it| self.chat.agent(it, self.now));
+        helper.map_or_else(|| dots(task), |it| it.does)
+    }
+
     fn stop_all_background(&mut self) {
         let tasks = self.thread().map(|it| it.background.clone()).unwrap_or_default();
         for task in tasks {

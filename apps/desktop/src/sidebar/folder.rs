@@ -14,9 +14,8 @@ use crate::others::Thing;
 use crate::overview::{self, Folder};
 use crate::sorting::{Row, sortable};
 
-pub fn folder(app: &App, project: &Project, look: &Look) -> El {
+pub fn folder(app: &App, project: &Project, folder: Folder<'_>, look: &Look) -> El {
     let id = project.id;
-    let folder = overview::folder(app, id);
     let heading = sortable(app, Row::Top(id), heading(app, project, &folder, look), look);
     let more = more(app, id, &folder, look);
     let empty = folder.shown.is_empty() && folder.hidden.is_empty() && !app.is_folded(id);

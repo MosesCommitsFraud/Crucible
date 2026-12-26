@@ -2277,6 +2277,51 @@ fn threads_are_shown_in_one_list_from_the_palette() {
     assert_eq!(only(&window), None);
 }
 
+/// What the list shows of a project.
+fn folder_of(app: &App, project: ProjectId) -> overview::Folder<'_> {
+    let found = overview::folders(app).0.into_iter().find(|it| it.0.id == project);
+    found.expect("the project is in the list").1
+}
+
+/// Every thread is somewhere in the list, and only there, however they are spread over projects.
+#[test]
+fn the_folders_and_the_rest_hold_every_thread_once() {
+    let window = Window::new(|app| {
+        *app = scene("windows");
+        let one = app.thread().expect("a thread is open").clone();
+        let like = app.state.projects.values().next().expect("there is a project").clone();
+        let ids: Vec<_> = (0..4).map(|_| ProjectId::new()).collect();
+        // The last one is not known, as if it was taken out of the list.
+        for id in &ids[..3] {
+            app.state.projects.insert(*id, Project { id: *id, ..like.clone() });
+        }
+        for number in 0..23 {
+            let (id, project) = (ThreadId::new(), ids.get(number % 5).copied());
+            app.state
+                .threads
+                .insert(id, Thread { id, project, pinned: number == 9, side: None, ..one.clone() });
+        }
+    });
+    let app = &window.rt.state;
+    let (folders, free) = overview::folders(app);
+    for (project, folder) in &folders {
+        let there = folder.shown.iter().chain(&folder.hidden);
+        assert!(there.clone().count() > 0);
+        assert!(there.clone().all(|it| app.first_of(it.project.unwrap()) == project.id));
+        let mut order = overview::of_project(app, project.id);
+        order.retain(|it| folder.shown.iter().any(|shown| shown.id == it.id));
+        assert!(order.iter().map(|it| it.id).eq(folder.shown.iter().map(|it| it.id)), "as they are sorted");
+    }
+    assert!(free.len() >= 8, "without a project, or with one that is gone");
+    let mut found: Vec<_> = folders.iter().flat_map(|it| it.1.shown.iter().chain(&it.1.hidden)).collect();
+    found.extend(&free);
+    let mut found: Vec<_> = found.iter().map(|it| it.id).collect();
+    let mut all: Vec<_> = overview::threads(app, overview::Shelf::Active).iter().map(|it| it.id).collect();
+    found.sort();
+    all.sort();
+    assert_eq!(found, all);
+}
+
 #[test]
 fn a_long_folder_holds_back_what_is_old() {
     let mut window = Window::sized((1280.0, 1800.0), |app| {
@@ -2293,7 +2338,7 @@ fn a_long_folder_holds_back_what_is_old() {
     // What is pinned there stands above those.
     let (all, first) = (threads.len(), 6 + threads.iter().filter(|it| it.pinned).count());
     assert!(threads[0].pinned);
-    let count = |window: &Window| overview::folder(&window.rt.state, project).shown.len();
+    let count = |window: &Window| folder_of(&window.rt.state, project).shown.len();
     let more = format!("/{project}/more");
     assert_eq!(count(&window), first);
     assert!(window.shows(&(texts().show_more)(all - first)));
@@ -2304,7 +2349,7 @@ fn a_long_folder_holds_back_what_is_old() {
     window.settle();
     assert_eq!(count(&window), first);
     // The open thread is there wherever it stands, also in a folded one. Its heading says how many are hidden.
-    let old = overview::folder(&window.rt.state, project).hidden[0].id;
+    let old = folder_of(&window.rt.state, project).hidden[0].id;
     window.rt.update(|app, _| app.open(old));
     window.settle();
     assert_eq!(count(&window), first + 1);

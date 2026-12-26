@@ -42,6 +42,7 @@ pub enum TemplateField {
     Names,
     Memory,
     Cpus,
+    Least,
 }
 
 /// The fields for one of its virtual machines.
@@ -112,7 +113,7 @@ pub struct VmDraft {
 pub struct TemplateDraft {
     /// Empty until it is saved.
     id: String,
-    fields: [TextEdit; 7],
+    fields: [TextEdit; 8],
     /// What has no field.
     guest: Guest,
     pub renews: bool,
@@ -305,6 +306,7 @@ impl TemplateDraft {
                 edit(Some(&it.names.join(", "))),
                 edit(Some(&gigabytes(it.memory))),
                 edit(Some(&it.cpus.to_string())),
+                edit(it.least.map(gigabytes).as_deref()),
             ],
             guest: it.guest.clone(),
             renews: it.renews,
@@ -326,6 +328,7 @@ impl TemplateDraft {
             names,
             memory: megabytes(&of(TemplateField::Memory).unwrap_or_default()).ok_or(Wrong::Size)?,
             cpus,
+            least: memory(&self.fields[TemplateField::Least as usize])?,
             renews: self.renews,
             // The daemon keeps what it knows.
             renewed: None,
@@ -549,6 +552,7 @@ mod tests {
                 names: vec!["rob".into(), "robin".into()],
                 memory: 6144,
                 cpus: 6,
+                least: Some(2048),
                 renews: false,
                 renewed: None,
             }],

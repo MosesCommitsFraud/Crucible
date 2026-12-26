@@ -41,6 +41,9 @@ tokio.workspace = true
 toml.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+# Not used itself: with the features the window needs, `sysinfo` is built once for both.
+windows.workspace = true
+windows-core.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]

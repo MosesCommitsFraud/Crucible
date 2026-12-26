@@ -9,6 +9,16 @@ fn pull(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucible
     }
 }
 
+/// The same with each of its checks, where they come with it. On GitHub they do.
+fn pull_with_checks(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> (crucibled.github.Seen, Option<Vec<crucibled.forge.Check>>) needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if repo.kind == .GitHub { crucibled.github.pull_with_checks(common, repo) } else { (pull(common, repo), .None) }
+}
+
+/// Says also whether all came that an agent is told about, where that is known.
+fn detail_if_whole(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> (crucibled.forge.PullDetail, bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if repo.kind == .GitHub { crucibled.github.detail_if_whole(common, repo, number)? } else { (detail(common, repo, number)?, false) }
+}
+
 fn ready(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match repo.kind {
         .GitHub => crucibled.github.ready(common, repo, number)?,
@@ -31,6 +41,11 @@ pub fn issues(common: crucibled.common.Common, repo: crucibled.forge.Repo, query
         .GitLab => crucibled.gitlab.issues(common, repo, query, most)?,
         .Azure => crucibled.azure.issues(common, repo, query, most)?,
     }
+}
+
+/// How a pull request stands, and its text. The other servers say the rest as well.
+pub fn brief(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.PullDetail needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if repo.kind == .GitHub { crucibled.github.brief(common, repo, number)? } else { detail(common, repo, number)? }
 }
 
 pub fn detail(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64) -> crucibled.forge.PullDetail needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
@@ -57,12 +72,13 @@ fn options(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> cruci
     }
 }
 
-pub fn log(common: crucibled.common.Common, repo: crucibled.forge.Repo, url: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
-    match repo.kind {
-        .GitHub => crucibled.github.log(common, repo, url)?,
+pub fn log(common: crucibled.common.Common, repo: crucibled.forge.Repo, url: str, agent: bool) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let said = match repo.kind {
+        .GitHub => return crucibled.github.log(common, repo, url, agent)?,
         .GitLab => crucibled.gitlab.log(common, repo, url)?,
         .Azure => crucibled.azure.log(common, repo, url)?,
     }
+    if agent { crucibled.read.last_lines(crucibled.read.without_passed(std.text.lines(said))) } else { said }
 }
 
 fn artifacts(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, head: str, page: u64) -> crucibled.forge.PullArtifacts needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {

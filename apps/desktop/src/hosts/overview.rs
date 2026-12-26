@@ -13,6 +13,7 @@ use super::{Making, State, place, used};
 use crate::app::App;
 use crate::handing::Home;
 use crate::screen::Shown;
+use crate::storage;
 use crate::usage::span;
 
 /// What the settings add to a machine.
@@ -305,14 +306,14 @@ fn line(
             let (home, machine) = (this.home.clone(), this.now.machine.clone());
             let (id, copy) = (vm.id.clone(), copy.clone());
             let resize = move |app: &mut App| {
-                app.hosts.making = Some(Making::resize(home.clone(), &machine, &id, &copy));
+                app.hosts.making = Some(Making::resize(home.clone(), &machine, &id, &copy, on));
             };
             // Nobody can look into one that is off, so that is said right away.
             let looks = running && seen.is_some_and(|it| it.let_in == Some(true));
             let unfinished = vm.copy.as_ref().is_some_and(|it| !it.ready);
             let delete = MachineAct::Delete { vm: vm.id.clone(), unsaved: !looks && !unfinished };
             groups.push(vec![
-                MenuItem::new(texts.copy_resize).key("resize").disabled(on).on_select(resize),
+                MenuItem::new(texts.copy_resize).key("resize").on_select(resize),
                 MenuItem::new(texts.copy_delete).key("delete").danger(true).on_select(this.ask(delete)),
             ]);
         }
@@ -340,10 +341,20 @@ fn line(
     let copy = vm.copy.iter().flat_map(|it| {
         let template = this.now.machine.templates.iter().find(|of| of.id == it.template);
         let of = texts.cousin_of.replacen("{}", template.map_or(&it.template, |it| &it.name), 1);
-        let size = texts.copy_size.replacen("{}", &gigabytes(it.memory), 1);
+        // It may have given some up for others, or the user wants it smaller.
+        let has = seen.and_then(|it| it.used.memory);
+        let size = match has.filter(|has| (has >> 20) + 256 <= u64::from(it.memory)) {
+            Some(has) => texts.copy_size_now.replacen("{}", &storage::memory(has, texts), 1).replacen(
+                "{}",
+                &gigabytes(it.memory),
+                1,
+            ),
+            None => texts.copy_size.replacen("{}", &gigabytes(it.memory), 1),
+        };
+        let reserved = it.reserved.then(|| texts.copy_is_reserved.to_owned());
         let agent = it.by_agent.then(|| texts.copy_by_agent.to_owned());
         let unfinished = (!it.ready && doing.is_none()).then(|| texts.copy_unfinished.to_owned());
-        [Some(of), Some(size.replacen("{}", &it.cpus.to_string(), 1)), agent, unfinished]
+        [Some(of), Some(size.replacen("{}", &it.cpus.to_string(), 1)), reserved, agent, unfinished]
             .into_iter()
             .flatten()
     });

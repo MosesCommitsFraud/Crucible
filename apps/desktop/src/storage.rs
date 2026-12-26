@@ -568,12 +568,18 @@ pub fn bytes(count: u64, texts: &Texts) -> String {
     }
 }
 
+/// The same for memory, whose GB have 1024 MB, as everywhere where its size is chosen.
+pub fn memory(count: u64, texts: &Texts) -> String {
+    bytes((u128::from(count) * 1_000_000_000 / (1 << 30)) as u64, texts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn sizes_are_said_in_short() {
+        assert_eq!(memory(16 << 30, Texts::of(None)), "16.0 GB");
         let german = Texts::of(Some("de"));
         let cases =
             [(0, "0 MB"), (850_000_000, "850 MB"), (999_600_000, "1,0 GB"), (2_140_000_000, "2,1 GB")];

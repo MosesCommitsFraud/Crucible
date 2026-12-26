@@ -38,6 +38,7 @@ use crate::backups;
 use crate::carry::Carry;
 use crate::elsewhere;
 use crate::expiry::{PREFIX, Tidying};
+use crate::forge::Reader;
 use crate::leftovers::Leftovers;
 use crate::logins::{Logins, New};
 use crate::said;
@@ -77,8 +78,6 @@ const TIDY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How often a project that keeps up with its server asks it.
 const NEWS: Duration = Duration::from_secs(5 * 60);
 const PULLS: Duration = Duration::from_secs(30 * 60);
-/// How often the forge is asked about a watched pull request. Each time asks a server.
-const WATCHED: Duration = Duration::from_secs(3 * 60);
 /// How old the last sizes have to be before a turn, which may have built something, is a reason for new ones.
 const MEASURE: Time = 60 * 60 * 1000;
 const LIVE_EVENTS: usize = 4096;
@@ -688,10 +687,10 @@ enum Message {
         thread: ThreadId,
         open: bool,
     },
-    /// A watched pull request has news for the thread's agent.
+    /// A watched pull request was looked at, and may have news for the thread's agent.
     Watched {
         thread: ThreadId,
-        found: crate::watch::Found,
+        looked: Box<crate::watch::Looked>,
     },
     /// Nobody needs the thread's session at the moment. With `serves` a server of its agent still listens.
     Resting {
@@ -827,9 +826,8 @@ impl Engine {
     pub async fn repository(&self, project: ProjectId) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
         // Git may take its time, so the engine does not wait for it.
-        let found = crucible_git::repository(&root).await;
+        let (found, (home, address)) = tokio::join!(crucible_git::repository(&root), address(&root));
         let found = found.map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
-        let (home, address) = address(&root).await;
         Ok(Reply::Repository {
             fresh: found.is_none() && crucible_git::in_repository(&root),
             repository: found.map(|it| Repository {
@@ -1630,7 +1628,7 @@ impl Engine {
 
     pub async fn check_log(&self, project: ProjectId, url: String) -> Answered {
         let root = self.ask(|reply| Message::Root { project, reply }).await?;
-        Ok(Reply::CheckLog { log: crate::forge::log(&root, &url).await? })
+        Ok(Reply::CheckLog { log: crate::forge::log(&root, &url, Reader::User).await? })
     }
 
     pub async fn pull_artifacts(&self, project: ProjectId, number: u64, head: &str, page: u32) -> Answered {
@@ -2412,17 +2410,17 @@ impl Engine {
             }
             crate::own::CHECK_LOG => {
                 let url = text("url").ok_or_else(|| Failure::new(FailureKind::Invalid, "give the url"))?;
-                crate::forge::log(&root, url).await
+                crate::forge::log(&root, url, Reader::Agent).await
             }
             crate::own::GUIDE => {
                 let number = number()?;
-                let pull = crate::forge::detail(&root, number).await?.pull.ok_or(Reason::Unknown)?;
+                let pull = crate::forge::brief(&root, number).await?.pull.ok_or(Reason::Unknown)?;
                 Ok(self.told_guide(&pull))
             }
             crate::own::GUIDES_WRITE => self.begin_guides(project, arguments).await,
             crate::own::PULL_LINK => {
                 let number = number()?;
-                let pull = crate::forge::detail(&root, number).await?.pull.ok_or(Reason::Unknown)?;
+                let pull = crate::forge::brief(&root, number).await?.pull.ok_or(Reason::Unknown)?;
                 let item = LinkedItem::Pull(pull);
                 self.run(CommandId::new(), Command::Link { thread, project, item }).await?;
                 Ok(format!("Pull request #{number} is linked to this thread."))
@@ -2797,7 +2795,7 @@ struct Worker {
     /// Whether it had an open one then.
     open_pulls: HashMap<ThreadId, bool>,
     /// When the forge was last asked about a watched pull request.
-    watched: HashMap<ThreadId, Instant>,
+    watched: crate::watch::Rounds,
     /// When the server of a project that keeps up with it was last asked.
     news: HashMap<ProjectId, Instant>,
     /// What the build folders took last.
@@ -2937,7 +2935,7 @@ pub fn start(
         tidied: None,
         pulls: HashMap::new(),
         open_pulls: HashMap::new(),
-        watched: HashMap::new(),
+        watched: crate::watch::Rounds::default(),
         news: HashMap::new(),
         measured: Measured::default(),
         worked: false,
@@ -3631,7 +3629,12 @@ impl Worker {
                 }
             }
             Message::PullSeen { thread, open } => drop(self.open_pulls.insert(thread, open)),
-            Message::Watched { thread, found } => self.tell_watched(thread, found),
+            Message::Watched { thread, looked } => {
+                self.watched.saw(thread, looked.before);
+                if let Some(found) = looked.found {
+                    self.tell_watched(thread, found);
+                }
+            }
             Message::Resting { thread, serves } => self.end_resting(thread, serves),
             Message::Round => {
                 self.signing.renew(self.setups.all());
@@ -5041,19 +5044,14 @@ impl Worker {
 
     /// Asks the forge, now and then, about the pull requests that are watched for their agents.
     fn look_at_watched(&mut self) {
-        let due = |seen: Option<&Instant>| seen.is_none_or(|it| it.elapsed() >= WATCHED);
         let watched = self.state.threads.values().filter(|it| it.state == ThreadState::Active);
-        let asked: Vec<_> = watched
+        let mut asked: Vec<_> = watched
             .filter_map(|it| Some((it.id, PathBuf::from(&it.workdir), it.watching.clone()?)))
-            .filter(|it| due(self.watched.get(&it.0)))
             .collect();
-        let known: std::collections::HashSet<_> = asked.iter().map(|it| it.0).collect();
-        self.watched.retain(|it, _| known.contains(it));
+        let mut due = self.watched.due(asked.iter().map(|it| it.0).collect(), Instant::now());
+        asked.retain(|it| due.contains_key(&it.0));
         if asked.is_empty() {
             return;
-        }
-        for (thread, ..) in &asked {
-            self.watched.insert(*thread, Instant::now());
         }
         let inbox = self.inbox.clone();
         tokio::spawn(async move {
@@ -5061,9 +5059,9 @@ impl Worker {
                 if !folder.exists() {
                     continue;
                 }
-                if let Some(found) = crate::watch::look(&folder, &watching).await {
-                    let _ = inbox.send(Message::Watched { thread, found }).await;
-                }
+                let before = due.remove(&thread).flatten();
+                let looked = Box::new(crate::watch::look(&folder, &watching, before).await);
+                let _ = inbox.send(Message::Watched { thread, looked }).await;
             }
         });
     }
@@ -5422,21 +5420,12 @@ impl Place {
         if !self.folder.exists() {
             return Ok(None);
         }
-        let branch = match crucible_git::repository(&self.folder).await? {
-            Some(repository) => repository.branch,
-            // The first commit is still to come.
-            None if crucible_git::in_repository(&self.folder) => crucible_git::branch(&self.folder).await?,
-            None => return Ok(None),
+        let Some(found) = crucible_git::leaving(&self.folder, self.base.as_deref()).await? else {
+            return Ok(None);
         };
-        let found = crucible_git::outgoing(&self.folder).await?;
+        let crucible_git::Leaving { branch, outgoing: found, beyond, origin } = found;
         let commit =
             |it: crucible_git::Commit| Commit { id: it.id, title: it.title, credits_agent: it.credits_agent };
-        let beyond = match &found.remote {
-            Some(remote) if !found.fresh => {
-                crucible_git::beyond(&self.folder, remote, self.base.as_deref()).await?
-            }
-            _ => None,
-        };
         let (onto, beyond) = beyond.map_or((None, Vec::new()), |(onto, commits)| (Some(onto), commits));
         Ok(Some(Outgoing {
             branch,
@@ -5455,7 +5444,7 @@ impl Place {
                 .map(|(path, bytes)| LargeFile { path, bytes })
                 .collect(),
             guarded: None,
-            github: crucible_forge::on_github(&self.folder).await,
+            github: origin.is_some_and(|it| crucible_forge::is_github(&it)),
         }))
     }
 
@@ -5493,7 +5482,7 @@ impl Place {
             };
         }
         // What follows needs a commit.
-        if crucible_git::repository(folder).await?.is_none() {
+        if !crucible_git::has_commit(folder).await? {
             return Ok(None);
         }
         if let Span::Commit { id } = span {

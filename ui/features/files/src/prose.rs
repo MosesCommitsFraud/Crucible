@@ -139,6 +139,8 @@ pub(crate) fn rendered<S: 'static>(state: &S, path: &str, page: &Text, look: &Lo
     let said = look
         .markdown(written)
         .key("md-file")
+        // Only the blocks and rows of tables in sight are laid out.
+        .windowed(true)
         .images(move |source| images.get(source).map(|it| it.1.clone()))
         .image_frame(move |drawn, frame| {
             let Some((path, _)) = pictures.get(frame.src) else { return drawn };

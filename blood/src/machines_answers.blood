@@ -24,7 +24,7 @@ pub fn answer(common: crucibled.common.Common, e: crucibled.errands.Errand, aske
             crucibled.messages.said(mut out, e.id, "machines", [("machines", list(common, true))])?
         },
         "renew_template" => if e.known is .Renew { machine, template } { renew_in_turn(common, machine, template) },
-        "look_at_machine" => if e.known is .Machine(it) { let _ = look(common, it) },
+        "look_at_machine" => if e.known is .Machine(it) { balance_due(common, it, look(common, it)) },
         _ => if e.known is .Screen { number, vm, spot } {
             let way: crucibled.screens.Way = if spot is .Some(spot) { .There(line(common, spot)?) } else {
                 let (address, port) = crucibled.vms.screen(common, vm)?

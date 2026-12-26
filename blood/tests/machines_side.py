@@ -278,7 +278,7 @@ def ssh(arguments):
     if "crucible-going" in read.decode():
         say("crucible-going\n", 255, "Connection to atlas closed by remote host.\n")
     if read.startswith(b"export LC_ALL=C\necho"):
-        say(HOST % (plays().get("up", 86400), plays().get("win11", "running")))
+        say(HOST % (plays().get("up", 86400), plays().get("win11", "running")) + plays().get("host", ""))
     if "screenshot" in line:
         say(*{"plain": (b"P6\n# from QEMU\n4 2\n255\n" + bytes(range(24)),), "builder": (b"P6 4 2 255 cut",)}.get(next((it for it in ("plain", "builder", "gone") if it in line), ""), ("", 1, "error: Domain is off\n")))
     if "awk" in line and "ipv4" in line:

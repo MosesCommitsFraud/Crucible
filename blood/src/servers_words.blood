@@ -77,7 +77,7 @@ pub fn linked(common: crucibled.common.Common, about: crucibled.forge.About, sai
 priv fn known(common: crucibled.common.Common, repo: crucibled.forge.Repo, it: crucibled.linked.Linked) -> Option<(str, str)> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     try {
         if it.pull {
-            let detail = detail(common, repo, it.number)?
+            let detail = brief(common, repo, it.number)?
             if detail.pull is .Some(pull) { return .Some((pull.title.clone(), detail.body.clone())) }
         } else {
             let detail = issue_detail(common, repo, it.number)?

@@ -34,17 +34,27 @@ pub(crate) async fn within(mut command: Command, longest: Duration, most: u64) -
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
     command.process_group(0);
-    let mut running = Running(command.spawn().context("could not run git")?);
+    let child = command.spawn().context("could not run git")?;
+    let mut running = Running {
+        #[cfg(windows)]
+        job: job::Job::with(&child),
+        child,
+    };
     let ended = tokio::time::timeout(longest, running.read(most)).await;
     ended.context("git took too long and was ended")?.context("could not run git")
 }
 
 /// Ends with everything it started, unless it is over.
-struct Running(Child);
+struct Running {
+    child: Child,
+    /// All that it starts, also what is left when the one that started it has ended.
+    #[cfg(windows)]
+    job: Option<job::Job>,
+}
 
 impl Running {
     async fn read(&mut self, most: u64) -> std::io::Result<(Output, bool)> {
-        let (Some(mut out), Some(mut errors)) = (self.0.stdout.take(), self.0.stderr.take()) else {
+        let (Some(mut out), Some(mut errors)) = (self.child.stdout.take(), self.child.stderr.take()) else {
             return Err(std::io::ErrorKind::BrokenPipe.into());
         };
         let said = async {
@@ -72,14 +82,17 @@ impl Running {
             Some(it) => it,
             None => complaints.await?,
         };
-        Ok((Output { status: self.0.wait().await?, stdout, stderr }, true))
+        Ok((Output { status: self.child.wait().await?, stdout, stderr }, true))
     }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        // On Windows, the Git that is found first only starts another one.
-        let Some(pid) = self.0.id() else { return };
+        let Some(pid) = self.child.id() else { return };
+        #[cfg(windows)]
+        if self.job.as_ref().is_some_and(job::Job::end) {
+            return;
+        }
         #[cfg(unix)]
         let mut end = {
             let mut end = std::process::Command::new("kill");
@@ -94,6 +107,46 @@ impl Drop for Running {
             end
         };
         let _ = end.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
+}
+
+#[cfg(windows)]
+mod job {
+    #![expect(unsafe_code, reason = "Windows offers this only as C functions")]
+
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::ptr::null;
+
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject,
+    };
+
+    /// A program with everything it starts. When this is dropped, they go on: Git leaves some work to a program of
+    /// its own that may take longer.
+    pub struct Job(OwnedHandle);
+
+    impl Job {
+        /// It joins right after its start, long before Git has read what it is to start itself. `None` if Windows
+        /// does not allow it.
+        pub fn with(child: &tokio::process::Child) -> Option<Self> {
+            let process = child.raw_handle()?;
+            // SAFETY: neither a name nor rights are given, which the call allows.
+            let job = unsafe { CreateJobObjectW(null(), null()) };
+            if job.is_null() {
+                return None;
+            }
+            // SAFETY: the handle was just made, and nobody else has it.
+            let job = Self(unsafe { OwnedHandle::from_raw_handle(job) });
+            // SAFETY: both handles are open, that of the process as long as `child` is there.
+            let joined = unsafe { AssignProcessToJobObject(job.0.as_raw_handle(), process) } != 0;
+            joined.then_some(job)
+        }
+
+        /// Ends all of them, and says whether that went well.
+        pub fn end(&self) -> bool {
+            // SAFETY: the handle is open.
+            unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) != 0 }
+        }
     }
 }
 
@@ -128,6 +181,34 @@ mod tests {
     #[test]
     fn what_hangs_is_ended_with_all_it_started() {
         run(ended_with_all_it_started());
+    }
+
+    /// A filter or a hook may leave something behind that nobody waits for. Whoever started it is gone then.
+    #[test]
+    fn what_was_left_behind_is_ended_too() {
+        run(async {
+            let dir = tempfile::tempdir().unwrap();
+            let _ = hanging(dir.path()).await;
+            let filter = "sh -c 'while sleep 0.1; do echo on >> alive; done &'; sleep 60";
+            say(dir.path(), &["config", "filter.slow.clean", filter]).await;
+            let mut command = git(dir.path());
+            command.args(["add", "big"]);
+            let alive = || std::fs::metadata(dir.path().join("alive")).map_or(0, |it| it.len());
+            let runs = async {
+                while alive() == 0 {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            };
+            tokio::select! {
+                _ = within(command, Duration::from_secs(50), MOST) => panic!("it cannot end by itself"),
+                () = runs => {}
+            }
+            // What was being written may still come.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let last = alive();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(alive(), last, "it still runs");
+        });
     }
 
     async fn ended_with_all_it_started() {

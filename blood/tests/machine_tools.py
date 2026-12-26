@@ -248,6 +248,18 @@ def copies(d):
     d.tool("machine_vm_power", machine="atlas", vm="rob", act="power_off")
     for more in ({"vm": "win", "memory": 2048}, {"vm": "rob", "memory": 9000}, {"vm": "rob", "cpus": 3}, {}):
         d.tool("machine_vm_resize", machine="atlas", **more)
+    # Others may give up memory for it.
+    d.plays(start=[69, "gives|win11|8192|4096\ngives|odd|2048|1024\n"])
+    d.tool("machine_vm_power", machine="atlas", vm="rob", act="start")
+    d.tool("machine_vm_power", machine="atlas", vm="rob", act="start", share="yes")
+    d.plays(start=[61, "needs|win11|8192|7000\nit is full\n"])
+    d.tool("machine_vm_power", machine="atlas", vm="rob", act="start", share=True)
+    d.plays()
+    d.tool("machine_vm_power", machine="atlas", vm="rob", act="start", share=True)
+    d.plays(host="vm|rob|running\ndom|1|Domain: 'rob'\ndom|1|balloon.current=1048576\n")
+    d.tool("machine_look", machine="atlas")
+    d.plays()
+    d.tool("machine_look", machine="atlas")
     d.tool("machine_vm_delete", machine="atlas", vm="win")
     d.after("no", d.no(d.one, "machine_vm_delete", machine="atlas", vm="rob"))
     d.plays(work="work|C:\\a\r\nlooked\r\n")

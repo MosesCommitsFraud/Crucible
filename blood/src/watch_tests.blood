@@ -81,3 +81,20 @@ test "conflicts are told once for each commit" {
     assert std.text.contains(std.text.join(round(mut watching, "a1", true, .None), "|"), "conflicts with main")
     assert round(mut watching, "a1", true, .None).len() == 0
 }
+
+test "a short look is enough while nothing changed" {
+    let watching = crucibled.model.Watching { told: ["a"], since: 100 }
+    let checks: Vec<crucibled.forge.Check> = [crucibled.forge.Check { name: "Tests", state: .Failed, url: .None }]
+    let before = Before { at: 1000, pull: pull("a1", false), checks: checks.clone(), queued: false, dropped: .None, told: ["a"], since: 100 }
+    let same: Option<Vec<crucibled.forge.Check>> = .Some(checks.clone())
+    assert before.is_enough(watching, pull("a1", false), same, 181_000)
+    assert !before.is_enough(watching, pull("a1", false), same, 1000 + TRUSTED)
+    assert !before.is_enough(watching, crucibled.forge.Pull { updated: 1, ..pull("a1", false) }, same, 181_000)
+    // One fails as another one passes, or the server does not say.
+    let other: Option<Vec<crucibled.forge.Check>> = .Some([crucibled.forge.Check { name: "Lint", state: .Failed, url: .None }])
+    assert !before.is_enough(watching, pull("a1", false), other, 181_000)
+    assert !before.is_enough(watching, pull("a1", false), .None, 181_000)
+    // Watched anew.
+    assert !before.is_enough(since(100), pull("a1", false), same, 181_000)
+    assert !before.is_enough(crucibled.model.Watching { told: ["a"], since: 200 }, pull("a1", false), same, 181_000)
+}

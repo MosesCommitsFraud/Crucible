@@ -309,6 +309,7 @@ name = "crucible-agent"
 version = "0.2.4"
 dependencies = [
  "anyhow",
+ "crucible-alike",
  "crucible-core",
  "crucible-proto",
  "log",
@@ -316,6 +317,21 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "crucible-alike"
+version = "0.2.4"
+dependencies = [
+ "bytemuck",
+ "libc",
+ "memchr",
+ "proc-macro2",
+ "quote",
+ "serde_core",
+ "syn 2.0.119",
+ "syn 3.0.10",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -367,6 +383,7 @@ name = "crucible-cli"
 version = "0.2.4"
 dependencies = [
  "anyhow",
+ "crucible-alike",
  "crucible-client",
  "crucible-proto",
  "crucibled",
@@ -408,6 +425,7 @@ dependencies = [
 name = "crucible-core"
 version = "0.2.4"
 dependencies = [
+ "crucible-alike",
  "crucible-proto",
  "serde",
 ]
@@ -497,11 +515,13 @@ name = "crucible-git"
 version = "0.2.4"
 dependencies = [
  "anyhow",
+ "crucible-alike",
  "log",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -529,6 +549,7 @@ name = "crucible-licenses"
 version = "0.2.4"
 dependencies = [
  "anyhow",
+ "crucible-alike",
  "serde",
  "serde_json",
  "tempfile",
@@ -582,6 +603,7 @@ name = "crucible-proto"
 version = "0.2.4"
 dependencies = [
  "base64",
+ "crucible-alike",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -651,6 +673,7 @@ dependencies = [
 name = "crucible-theme"
 version = "0.2.4"
 dependencies = [
+ "crucible-alike",
  "rune",
  "rune-kit",
  "serde",
@@ -709,6 +732,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
+ "windows",
+ "windows-core",
  "windows-sys 0.61.2",
 ]
 
@@ -3507,6 +3532,7 @@ name = "xtask"
 version = "0.2.4"
 dependencies = [
  "anyhow",
+ "crucible-alike",
  "crucible-disk",
  "crucible-licenses",
  "serde",

@@ -27,6 +27,7 @@ mod about;
 mod acts;
 mod artifacts;
 mod list;
+mod logs;
 mod runs;
 mod seen;
 mod suggest;
@@ -37,6 +38,7 @@ pub use acts::act_on_pull;
 pub use artifacts::artifacts;
 pub use list::pulls;
 pub(crate) use list::{AT_ONCE, labels, quote};
+pub use logs::{Reader, log};
 pub use take::take;
 
 /// It asks a server, which may be slow, but not this slow.
@@ -57,22 +59,40 @@ pub enum Seen {
 
 /// The pull request of the branch checked out in `folder`.
 pub async fn pull(folder: &Path) -> Seen {
-    if let Some(it) = Forge::of(folder).await {
-        let Ok(Some(branch)) = crucible_git::branch(folder).await else { return Seen::Unknown };
-        return match it.pull(&branch).await {
-            Ok(Some(pull)) => Seen::Pull(Box::new(pull)),
-            Ok(None) => Seen::Missing,
-            Err(_) => Seen::Unknown,
-        };
+    pull_with_checks(folder).await.0
+}
+
+/// The same with each of its checks, where they come with it. On GitHub they do.
+pub async fn pull_with_checks(folder: &Path) -> (Seen, Option<Vec<Check>>) {
+    match on_server(folder).await {
+        Some(seen) => (seen, None),
+        None => on_github(folder).await,
     }
-    let Ok(output) = gh(folder, &["pr", "view", "--json", FIELDS], "").await else { return Seen::Unknown };
+}
+
+/// Unless it is on GitHub.
+async fn on_server(folder: &Path) -> Option<Seen> {
+    let it = Forge::of(folder).await?;
+    let Ok(Some(branch)) = crucible_git::branch(folder).await else { return Some(Seen::Unknown) };
+    Some(match it.pull(&branch).await {
+        Ok(Some(pull)) => Seen::Pull(Box::new(pull)),
+        Ok(None) => Seen::Missing,
+        Err(_) => Seen::Unknown,
+    })
+}
+
+async fn on_github(folder: &Path) -> (Seen, Option<Vec<Check>>) {
+    let Ok(output) = gh(folder, &["pr", "view", "--json", FIELDS], "").await else {
+        return (Seen::Unknown, None);
+    };
     if !output.status.success() {
-        return missing(&String::from_utf8_lossy(&output.stderr));
+        return (missing(&String::from_utf8_lossy(&output.stderr)), None);
     }
-    serde_json::from_slice(&output.stdout)
-        .ok()
-        .and_then(|it| read(&it))
-        .map_or(Seen::Unknown, |it| Seen::Pull(Box::new(it)))
+    let said: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    match read(&said) {
+        Some(it) => (Seen::Pull(Box::new(it)), Some(each_check(&said))),
+        None => (Seen::Unknown, None),
+    }
 }
 
 /// The program speaks English whatever the system speaks.
@@ -80,38 +100,56 @@ fn missing(said: &str) -> Seen {
     if said.contains("no pull requests found for branch") { Seen::Missing } else { Seen::Unknown }
 }
 
-pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
-    if let Some(it) = Forge::of(folder).await {
-        return it.pull_detail(number).await;
+/// How a pull request can be merged, on GitHub.
+pub async fn merge_state(folder: &Path, number: u64) -> Option<MergeBox> {
+    merge_box(&graph(folder, number, MERGE).await.ok()?)
+}
+
+async fn graph(folder: &Path, number: u64, query: &str) -> Result<Value, Failure> {
+    let which = format!("number={number}");
+    let asked = ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", &which, "-f", query];
+    ask(folder, &asked).await
+}
+
+/// How a pull request stands, and its text. On GitHub that is one question, and what `detail` asks beyond it stays empty.
+pub async fn brief(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
+    match Forge::of(folder).await {
+        Some(it) => it.pull_detail(number).await,
+        None => Ok(read_detail(&view(folder, number).await?)),
     }
+}
+
+async fn view(folder: &Path, number: u64) -> Result<Value, Failure> {
     let fields =
         format!("{FIELDS},body,comments,reviews,reviewRequests,assignees,labels,milestone,createdAt");
-    let named = number.to_string();
-    let view = ["pr", "view", &named, "--json", &fields];
+    ask(folder, &["pr", "view", &number.to_string(), "--json", &fields]).await
+}
+
+pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
+    Ok(detail_if_whole(folder, number).await?.0)
+}
+
+/// Says also whether all came that an agent is told about. What is missing is left out without a word.
+pub async fn detail_if_whole(folder: &Path, number: u64) -> Result<(PullDetail, bool), Failure> {
+    if let Some(it) = Forge::of(folder).await {
+        return Ok((it.pull_detail(number).await?, false));
+    }
     // Remarks on lines come from elsewhere, as does what the user may do. Without them the rest still says something.
-    let which = format!("number={number}");
-    let graph = |query: &'static str| {
-        let which = which.clone();
-        async move {
-            let asked =
-                ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", &which, "-f", query];
-            ask(folder, &asked).await
-        }
-    };
     let rest = async {
         let all = tokio::join!(
-            graph(DISCUSSIONS),
-            graph(MERGE),
-            graph(about::QUERY),
+            graph(folder, number, DISCUSSIONS),
+            graph(folder, number, MERGE),
+            graph(folder, number, about::QUERY),
             behind(folder, number),
             seen::seen(folder, number)
         );
         Ok(all)
     };
     // All at the same time, as somebody waits for it. If there is no such pull request the rest is given up.
-    let (said, (talks, merge, about, behind, seen)) = tokio::try_join!(ask(folder, &view), rest)?;
+    let (said, (talks, merge, about, behind, seen)) = tokio::try_join!(view(folder, number), rest)?;
     let mut detail = read_detail(&said);
     detail.viewed = seen;
+    let mut whole = talks.is_ok() && about.is_ok();
     if let Ok(said) = talks {
         detail.discussions = discussions(&said);
         let lines = detail.discussions.iter().flat_map(|it| it.remarks.iter().cloned());
@@ -124,6 +162,7 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
     }
     detail.remarks.sort_by_key(|it| it.at);
     detail.merge = merge.ok().and_then(|it| merge_box(&it)).map(Box::new);
+    whole &= detail.merge.is_some();
     if let Ok(said) = about {
         about::add(&mut detail, &said);
     }
@@ -135,7 +174,7 @@ pub async fn detail(folder: &Path, number: u64) -> Result<PullDetail, Failure> {
     if open && detail.can.rerun && detail.merge.as_ref().is_some_and(|it| it.foreign) {
         detail.can.allow_runs = runs::wait(folder, number).await;
     }
-    Ok(detail)
+    Ok((detail, whole))
 }
 
 /// How many commits of the base its branch lacks. It is asked by itself, as GitHub refuses the whole question where
@@ -614,82 +653,6 @@ fn bounded(patch: String, most: usize) -> Changes {
     Changes { patch: patch[..end].to_owned(), cut: true, ..Changes::default() }
 }
 
-/// How many lines of a log go to the window, the last ones.
-const LOG_LINES: usize = 400;
-
-/// The failed steps of a job of GitHub Actions, or all of it if none failed.
-pub async fn log(folder: &Path, url: &str) -> Result<String, Failure> {
-    if let Some(it) = Forge::of(folder).await {
-        return it.log(url).await;
-    }
-    let job = job(url).ok_or(Reason::NoLog)?;
-    let mut said = String::new();
-    for which in ["--log-failed", "--log"] {
-        let output = gh(folder, &["run", "view", "--job", job, which], "")
-            .await
-            .map_err(|error| Failure::new(FailureKind::Internal, format!("{error:#}")))?;
-        if !output.status.success() {
-            return Err(refusal(&String::from_utf8_lossy(&output.stderr)));
-        }
-        said = String::from_utf8_lossy(&output.stdout).into_owned();
-        if !said.trim().is_empty() {
-            break;
-        }
-    }
-    Ok(readable(&said))
-}
-
-/// The number of the job in the address of a check.
-fn job(url: &str) -> Option<&str> {
-    let rest = url.strip_prefix("https://")?.split_once("/actions/runs/")?.1;
-    let job = rest.split_once("/job/")?.1.split(['/', '?', '#']).next()?;
-    (!job.is_empty() && job.bytes().all(|it| it.is_ascii_digit())).then_some(job)
-}
-
-/// Each line without the name of its job, its time and colours, as it is read. A step is named once, above its lines.
-fn readable(said: &str) -> String {
-    let mut current: Option<String> = None;
-    let mut lines = Vec::new();
-    for (step, line) in said.lines().map(|line| {
-        let mut parts = line.splitn(3, '\t');
-        let (_, step, rest) = (parts.next(), parts.next(), parts.next());
-        let rest = rest.unwrap_or(line);
-        // The time GitHub put in front, such as `2026-12-20T19:19:26.9796161Z `.
-        let rest = match rest.split_once(' ') {
-            Some((time, after)) if time.ends_with('Z') && time.contains('T') => after,
-            _ => rest,
-        };
-        (step.filter(|it| !it.is_empty()), plain(rest))
-    }) {
-        if let Some(step) = step.filter(|it| current.as_deref() != Some(*it)) {
-            lines.push(format!("── {step}"));
-            current = Some(step.to_owned());
-        }
-        lines.push(line);
-    }
-    let from = lines.len().saturating_sub(LOG_LINES);
-    lines[from..].join("\n")
-}
-
-/// Without the signs that colour a terminal.
-fn plain(line: &str) -> String {
-    let mut said = String::with_capacity(line.len());
-    let mut chars = line.chars();
-    while let Some(it) = chars.next() {
-        if it == '\u{1b}' {
-            // Up to and with the letter that ends it.
-            for it in chars.by_ref() {
-                if it.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-        } else {
-            said.push(it);
-        }
-    }
-    said
-}
-
 fn refusal(said: &str) -> Failure {
     if said.contains("gh auth login") {
         return Reason::NoForgeLogin.into();
@@ -918,8 +881,6 @@ fn reviewed(said: &str) -> Option<Reviewed> {
 fn read_detail(said: &Value) -> PullDetail {
     let list = |name: &str| said[name].as_array().map_or(&[][..], Vec::as_slice);
     let cut = |it: &Value| it.as_str().unwrap_or_default().chars().take(LONGEST).collect::<String>();
-    let mut checks: Vec<_> = list("statusCheckRollup").iter().filter_map(check).collect();
-    checks.sort_by_key(|it| it.state);
     let comments = list("comments").iter().map(|it| (it, "createdAt"));
     let reviews = list("reviews").iter().map(|it| (it, "submittedAt"));
     let remarks = comments.chain(reviews).map(|(it, at)| Remark {
@@ -946,7 +907,7 @@ fn read_detail(said: &Value) -> PullDetail {
             Box::new(Pull { created, labels: list::labels(&said["labels"]), ..it })
         }),
         body: cut(&said["body"]),
-        checks,
+        checks: each_check(said),
         remarks,
         discussions: Vec::new(),
         reviewers: names("reviewRequests", "login"),
@@ -955,6 +916,14 @@ fn read_detail(said: &Value) -> PullDetail {
         milestone: said["milestone"]["title"].as_str().filter(|it| !it.is_empty()).map(str::to_owned),
         ..PullDetail::default()
     }
+}
+
+/// Failed ones come first.
+fn each_check(said: &Value) -> Vec<Check> {
+    let all = said["statusCheckRollup"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut checks: Vec<_> = all.iter().filter_map(check).collect();
+    checks.sort_by_key(|it| it.state);
+    checks
 }
 
 fn check(said: &Value) -> Option<Check> {
@@ -1193,29 +1162,6 @@ mod tests {
         let cut = bounded(patch, 30);
         assert!(cut.cut);
         assert_eq!(cut.patch, "diff --git a/a b/a\n+1\n");
-    }
-
-    #[test]
-    fn the_log_of_a_job_is_read_without_time_and_colours() {
-        assert_eq!(
-            job("https://github.com/o/r/actions/runs/50668635320/job/156347374770"),
-            Some("156347374770")
-        );
-        assert_eq!(job("https://github.com/o/r/actions/runs/5/job/7?pr=3"), Some("7"));
-        for other in [
-            "https://github.com/o/r/pull/3",
-            "http://x/actions/runs/1/job/2",
-            "https://x/actions/runs/1/job/a",
-        ] {
-            assert_eq!(job(other), None, "{other}");
-        }
-        let said =
-            "Rules\tRun cargo\t2026-12-20T19:19:26.9796161Z \u{1b}[31merror\u{1b}[0m: 2 problems\nplain line";
-        assert_eq!(readable(said), "── Run cargo\nerror: 2 problems\nplain line");
-        assert_eq!(readable("j\ts\ta\nj\ts\tb\nj\tt\tc"), "── s\na\nb\n── t\nc");
-        let long: String = (0..1000).map(|it| format!("{it}\n")).collect();
-        let kept = readable(&long);
-        assert!(kept.starts_with("600\n") && kept.ends_with("999"));
     }
 
     #[test]

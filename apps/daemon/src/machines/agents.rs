@@ -74,6 +74,33 @@ struct Asked {
     memory: Option<u32>,
     cpus: Option<u32>,
     unsaved: bool,
+    share: bool,
+}
+
+/// What the tools that need memory say of that.
+const SHARE: &str = "Let virtual machines that run give up memory that they do not need. Say so once you were told that \
+                     it only fits then";
+
+/// Tells an agent in words who has the memory that is missing.
+fn in_words(machine: &Machine, failure: Failure) -> Failure {
+    let others = super::copies::told_of(&failure.message);
+    if others.is_empty() {
+        return failure;
+    }
+    let needs = failure.reason == Some(Reason::NeedsMemory);
+    let of = |(domain, has, then): &(&str, u32, u32)| {
+        let vm = machine.vms.iter().find(|it| it.domain == *domain);
+        let name = vm.map_or(*domain, |it| &it.name);
+        if needs {
+            format!("{name} from {has} to {then} MB")
+        } else {
+            format!("{name} needs {then} of its {has} MB")
+        }
+    };
+    let others: Vec<String> = others.iter().map(of).collect();
+    let first = failure.message.lines().next().unwrap_or_default();
+    let then = if needs { ". Ask for it again with share set to true for that." } else { "." };
+    Failure { message: format!("{first}: {}{then}", others.join(", ")), ..failure }
 }
 
 fn invalid(said: impl Into<String>) -> Failure {
@@ -186,6 +213,7 @@ pub fn all() -> Vec<OwnTool> {
             json!({
                 "vm": { "type": "string", "description": "Its id or name" },
                 "act": { "type": "string", "enum": ["start", "shut_down", "reboot", "power_off"] },
+                "share": { "type": "boolean", "description": SHARE },
             }),
             &["vm", "act"],
         ),
@@ -202,6 +230,7 @@ pub fn all() -> Vec<OwnTool> {
                 },
                 "memory": { "type": "integer", "description": "In MB; that of the template if left out" },
                 "cpus": { "type": "integer", "description": "How many processors; as the template if left out" },
+                "share": { "type": "boolean", "description": SHARE },
             }),
             &[],
         ),
@@ -391,7 +420,7 @@ impl Machines {
         let what = match vm_act(&asked.act)? {
             // What agents made is theirs to use.
             _ if vm.copy.as_ref().is_some_and(|it| it.by_agent) => return Ok(None),
-            VmPower::Start => return Ok(None),
+            VmPower::Start | VmPower::StartSharing => return Ok(None),
             VmPower::ShutDown => "Shut down",
             VmPower::Reboot => "Restart",
             VmPower::PowerOff => "Force off",
@@ -450,8 +479,12 @@ impl Machines {
             }
             VM_POWER => {
                 let vm = find_vm(&machine, asked.vm.as_deref().unwrap_or_default())?;
-                let act = MachineAct::Vm { vm: vm.id.clone(), act: vm_act(&asked.act)? };
-                self.act(&id, act).await?;
+                let act = match vm_act(&asked.act)? {
+                    VmPower::Start if asked.share => VmPower::StartSharing,
+                    act => act,
+                };
+                let act = MachineAct::Vm { vm: vm.id.clone(), act };
+                self.act_for(&id, act, true).await.map_err(|it| in_words(&machine, it))?;
                 Ok(format!("Done: {} {}. machine_look says how it is.", asked.act, vm.name))
             }
             CREATE => {
@@ -463,8 +496,9 @@ impl Machines {
                     memory: Some(memory),
                     cpus: asked.cpus,
                     by_agent: true,
+                    share: asked.share,
                 };
-                let vm = self.copy(&id, wanted).await?;
+                let vm = self.copy(&id, wanted).await.map_err(|it| in_words(&machine, it))?;
                 Ok(format!(
                     "{} ({}) is ready on {}: a copy of {} with {memory} MB of memory. Delete it once nobody needs it.",
                     vm.name, vm.id, machine.name, template.name
@@ -474,7 +508,11 @@ impl Machines {
                 let (vm, copy) = own_vm(&machine, &asked)?;
                 let memory = fair(&machine, asked.memory.unwrap_or(copy.memory))?;
                 let cpus = asked.cpus.unwrap_or(copy.cpus);
-                self.resize(&id, &vm.id, memory, cpus).await?;
+                let how = |it: &mut CopyOf| {
+                    (it.memory, it.cpus) = (memory, cpus);
+                    (it.least, it.now) = (it.least.map(|it| it.min(memory)), it.now.map(|it| it.min(memory)));
+                };
+                self.resize(&id, &vm.id, how).await?;
                 Ok(format!(
                     "{} has {memory} MB of memory and {cpus} processors from its next start on.",
                     vm.name
@@ -695,6 +733,11 @@ fn said(it: &MachineNow) -> String {
                 ", a copy of {template} with {} MB and {} processors, {who}",
                 copy.memory, copy.cpus
             ));
+            // It may have given some up for others.
+            let has = now.filter(|it| it.runs == VmRuns::Running).and_then(|it| it.used.memory);
+            if let Some(has) = has.map(|it| it >> 20).filter(|it| *it < copy.memory.into()) {
+                line.push_str(&format!(", {has} MB of them now"));
+            }
         }
         said.push(line);
     }
@@ -710,6 +753,25 @@ mod tests {
     use crucible_proto::machine::{Guest, SshWay};
 
     use super::*;
+
+    #[test]
+    fn an_agent_is_told_who_has_the_memory() {
+        let vm = MachineVm { name: "Rob".into(), domain: "rob".into(), ..MachineVm::default() };
+        let machine = Machine { vms: vec![vm], ..Machine::default() };
+        let said = |reason: Reason, message: &str| {
+            in_words(&machine, Failure { message: message.into(), ..reason.into() }).message
+        };
+        assert_eq!(
+            said(Reason::NeedsMemory, "It fits then\nrob|16384|8448\neve|8192|4096"),
+            "It fits then: Rob from 16384 to 8448 MB, eve from 8192 to 4096 MB. Ask for it again with share set to \
+             true for that."
+        );
+        assert_eq!(
+            said(Reason::MachineFull, "Too little\nrob|16384|9000"),
+            "Too little: Rob needs 9000 of its 16384 MB."
+        );
+        assert_eq!(said(Reason::MachineFull, "Too little"), "Too little");
+    }
 
     fn machines(agents: AgentAccess) -> Machines {
         let vm = MachineVm {

@@ -5,7 +5,7 @@ use crucible_proto::machine::{CardUsed, Used};
 use crucible_theme::font;
 use rune::{Color, El, col, el, row, text};
 
-use crate::storage::bytes;
+use crate::storage::{bytes, memory};
 use crate::usage::percent;
 
 const GAP: f32 = 12.0;
@@ -27,10 +27,10 @@ fn taken(all: u64, free: Option<u64>) -> Option<f32> {
 }
 
 fn card(it: &CardUsed, texts: &Texts) -> String {
-    let memory = it.memory_used.zip(it.memory);
+    let used = it.memory_used.zip(it.memory);
     let parts = [
         it.busy.map(|it| percent(it.into(), texts)),
-        memory.map(|(used, all)| format!("{} / {}", bytes(used, texts), bytes(all, texts))),
+        used.map(|(used, all)| format!("{} / {}", memory(used, texts), memory(all, texts))),
         it.warm.map(|it| format!("{} °C", it.round())),
     ];
     let said: Vec<_> = parts.into_iter().flatten().collect();
@@ -47,8 +47,8 @@ fn lines(used: &Used, texts: &Texts) -> Vec<Line> {
     }
     if let Some(all) = used.memory {
         let value = match used.memory_free {
-            Some(free) => format!("{} / {}", bytes(all.saturating_sub(free), texts), bytes(all, texts)),
-            None => bytes(all, texts),
+            Some(free) => format!("{} / {}", memory(all.saturating_sub(free), texts), memory(all, texts)),
+            None => memory(all, texts),
         };
         lines.push(Line { name: texts.load_storage, full: taken(all, used.memory_free), warns: true, value });
     }
@@ -115,8 +115,8 @@ mod tests {
         let used = Used {
             cpus: Some(8),
             cpu: Some(12.4),
-            memory: Some(32_000_000_000),
-            memory_free: Some(3_200_000_000),
+            memory: Some(32 << 30),
+            memory_free: Some((32 << 30) / 10),
             cards: vec![CardUsed { name: "Card".into(), ..CardUsed::default() }],
             ..Used::default()
         };

@@ -5,8 +5,8 @@ use std::f32::consts::FRAC_PI_2;
 use crucible_kit::{Button, Kind, Look, Size, Sunk, Texts, working};
 use crucible_proto::Call;
 use crucible_proto::machine::{
-    AGENT_COPIES, AGENT_MEMORY, AgentAccess, BROADCAST, KEEPS, LIBVIRT, MachineSeen, VNC_PORT, WAKE_PORT,
-    Wrong,
+    AGENT_COPIES, AGENT_MEMORY, AgentAccess, BROADCAST, KEEPS, LEAST, LIBVIRT, MachineSeen, VNC_PORT,
+    WAKE_PORT, Wrong,
 };
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, LiveRegion, TextEdit, Tx, col, icon, row, spacer, text};
@@ -362,6 +362,7 @@ impl Form<'_> {
         let size = vec![
             self.field("memory", of(TemplateField::Memory), texts.copy_memory, "8"),
             self.field("cpus", of(TemplateField::Cpus), texts.copy_cpus, "4"),
+            self.field("least", of(TemplateField::Least), texts.copy_least, &gigabytes(LEAST)),
         ];
         let rows = [
             self.line("first", names),
@@ -476,7 +477,13 @@ impl Form<'_> {
                 self.field("count", At::Own(Field::MostCopies), texts.agent_copies_most, &count),
                 self.field("memory", At::Own(Field::MostMemory), texts.agent_memory_most, &memory),
             ];
-            self.line("most", fields)
+            let shares = self.switch(
+                "shares",
+                [texts.agent_shares, texts.agent_shares_why],
+                may.shares,
+                move |draft| draft.agents.shares = !may.shares,
+            );
+            col().key("limits").w_full().gap(8.0).child(self.line("most", fields)).child(shares)
         });
         let part = self.part("agents", texts.host_agents, vec![self.note(texts.host_agents_why)]);
         part.gap(8.0).children(rows).children(most)

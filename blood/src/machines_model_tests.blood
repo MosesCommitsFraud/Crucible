@@ -72,7 +72,7 @@ test "a password stays with the daemon" {
 test "a machine survives its way and needs little" {
     let least = std.json.decode<Machine>(r#"{"id":"a","name":"A","ssh":{"target":"a"}}"#)?
     assert !least.agents.any() && least.wrong() is .None
-    assert std.json.encode(least) == r#"{"id":"a","name":"A","ssh":{"target":"a"},"agents":{"see":false,"run":false,"power":false,"control":false,"copies":false}}"#
+    assert std.json.encode(least) == r#"{"id":"a","name":"A","ssh":{"target":"a"},"agents":{"see":false,"run":false,"power":false,"control":false,"copies":false,"shares":false}}"#
     let all = plain()
     all.vms[0].screen = .Some(VmScreen { inside: true, way: ScreenWay { port: .Some(5901) } })
     all.vms[0].guest = .Some(Guest { windows: true })

@@ -144,6 +144,9 @@ Today they hold the ways to it (SSH, Wake-on-LAN, screen, libvirt), the VMs ente
 
 ### 3. Sharing memory while running
 
+**Built.** The part on the machine is in `apps/daemon/src/machines/copies.sh`: `fits` finds room for one more, `balance` gives
+memory back after a look. Both work under the lock that all changes to copies take.
+
 - Minimum, maximum and "reserved" for each VM, and the rules above. The page of the machine shows who has how much.
 
 **Done when:** the example above works, and a VM that needs its memory is left alone and named.
@@ -170,7 +173,6 @@ Today they hold the ways to it (SSH, Wake-on-LAN, screen, libvirt), the VMs ente
 
 - **Speed:** the same build in one large, well set up Windows VM and on Windows directly. If the VM is far slower, step 2
   has to be thought over.
-- **Balloon under load:** shrink a Windows VM while it builds. Idle is measured, see below.
 - **Template:** whether a copy needs `sysprep`, or a new name and host key are enough. Which license the copies use.
 
 ## Measured
@@ -181,6 +183,10 @@ On 25 December 2026 on a computer with 8 cores and 32 GB, libvirt 12.0 and QEMU 
 |---|---|
 | Thin copy of an installed Windows, from start to SSH | 14 s, 50 MB on the disk at first |
 | Shrink from 16 to 8 GB without a graphics card | all 8 GB back, about 600 MB/s |
+| Shrink from 16 to 10 GB while a program uses 6 GB of it all the time | 12 s, the program does not get slower, its longest pause is 0.1 s |
+| Then ask for 7 GB | Windows stops at 9.1 GB by itself, the program goes on as before |
+| Start a program with 4.5 GB in a VM that was shrunk to 3.5 GB | it runs, but some 300 times slower. Windows takes nothing back by itself, so the machine is safe |
+| Give 6 GB back to a VM | about 120 MB/s, so it is done in parts of 20 s |
 | Then start a second copy with 8 GB beside it | works, ready after 14 s |
 | Shrink from 16 to 8 GB with the graphics card passed through | nothing back |
 | Hand the graphics card from the desktop to a VM and back | 3 s there; the desktop is back by itself after the VM ends |

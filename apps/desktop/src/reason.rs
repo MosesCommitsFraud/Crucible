@@ -120,6 +120,7 @@ pub fn said(failure: &Failure, texts: &Texts) -> String {
         Some(Reason::StillAsleep) => texts.because_still_asleep,
         Some(Reason::NoAnswer) => texts.because_no_answer,
         Some(Reason::MachineFull) => texts.because_machine_full,
+        Some(Reason::NeedsMemory) => texts.memory_ask_why,
         Some(Reason::NoTemplate) => texts.because_no_template,
         Some(Reason::TemplateInUse) => texts.because_template_in_use,
         Some(Reason::VmNameTaken) => texts.because_vm_name_taken,

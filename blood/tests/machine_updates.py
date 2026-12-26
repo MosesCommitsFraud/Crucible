@@ -14,7 +14,7 @@ base = {"__name__": "machines", "__file__": os.path.join(HERE, "machines.py")}
 exec(compile(open(base["__file__"], encoding="utf-8").read(), "machines.py", "exec"), base)
 base["base"]["TIMES"].add("built")
 BOB = {**base["BOB"], "renews": False}
-COPY = {"id": "win", "name": "Win", "domain": "win11", "guest": {"windows": True, "user": "bob"}, "copy": {"template": "bob", "made": 5, "memory": 4096, "cpus": 2, "by_agent": False, "ready": True}}
+COPY = {"id": "win", "name": "Win", "domain": "win11", "guest": {"windows": True, "user": "bob"}, "copy": {"template": "bob", "made": 5, "memory": 8192, "cpus": 2, "by_agent": False, "ready": True}}
 LAB = {"id": "lab", "name": "Lab", "ssh": {"target": "lab", "port": 2222}, "templates": [BOB, {**BOB, "id": "tux", "name": "Tux", "domain": "tux", "guest": {"windows": False}}], "vms": [{"id": "bob", "name": "B", "domain": "bob"}, COPY],
        "wake": {"mac": "00:00:5E:00:53:01", "broadcast": "127.0.0.1", "port": 9}}
 PARTS = {"crucible": ["new|Crucible|0.2.4|0.2.4\r\n"], "agents": ["same|Rust|1.2.3\r\nnew|Codex|1.0|1.1\r\n"], "programs": ["\ufeffsame|Git|2.5\r\nfailed|CMake|could not load it\r\n"],

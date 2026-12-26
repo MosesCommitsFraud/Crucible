@@ -192,7 +192,7 @@ async fn changes_include_commits_and_new_files_and_leave_the_index_alone() {
         say(&root, &["config", name, value]).await;
     }
     add_worktree(&root, &tree, "work", None).await.unwrap();
-    let since = fork_point(&root, &tree, None).await.unwrap();
+    let since = base(&tree, Some(&root), None, None).await.unwrap().commit;
     assert_eq!(changes(&tree, &since, 10_000, false).await.unwrap(), Changes::default());
 
     std::fs::write(tree.join("file"), "two").unwrap();
@@ -203,7 +203,7 @@ async fn changes_include_commits_and_new_files_and_leave_the_index_alone() {
     say(&root, &["add", "other"]).await;
     say(&root, &["commit", "--quiet", "--message", "elsewhere"]).await;
 
-    let since = fork_point(&root, &tree, None).await.unwrap();
+    let since = base(&tree, Some(&root), None, None).await.unwrap().commit;
     let before = say(&tree, &["status", "--porcelain"]).await;
     let found = changes(&tree, &since, 10_000, false).await.unwrap();
     assert!(!found.cut);
@@ -791,11 +791,11 @@ async fn work_is_committed_and_pushed_in_the_users_name_only() {
         found.map(|(onto, all)| (onto, all.into_iter().map(|it| it.title).collect::<Vec<_>>()))
     };
     let waits = Some(("main".to_owned(), vec!["Add a file".to_owned()]));
-    assert_eq!(titles(beyond(&tree, "origin", None).await.unwrap()), waits);
-    assert_eq!(titles(beyond(&tree, "origin", Some("gone")).await.unwrap()), waits);
-    assert_eq!(beyond(&root, "origin", None).await.unwrap(), None, "it is that branch");
+    assert_eq!(titles(leaving(&tree, None).await.unwrap().unwrap().beyond), waits);
+    assert_eq!(titles(leaving(&tree, Some("gone")).await.unwrap().unwrap().beyond), waits);
+    assert_eq!(leaving(&root, None).await.unwrap().unwrap().beyond, None, "it is that branch");
     say(&root, &["push", "--quiet", "origin", "main:next"]).await;
-    let next = titles(beyond(&tree, "origin", Some("next")).await.unwrap());
+    let next = titles(leaving(&tree, Some("next")).await.unwrap().unwrap().beyond);
     assert_eq!(next.map(|it| it.0).as_deref(), Some("next"));
 
     // An agent that commits by itself may sign.
@@ -862,14 +862,14 @@ async fn a_worktree_starts_at_the_chosen_branch() {
     branches.sort();
     assert_eq!(branches, ["main", "next", "origin/later"]);
 
-    for (index, base) in ["next", "origin/later"].into_iter().enumerate() {
+    for (index, from) in ["next", "origin/later"].into_iter().enumerate() {
         let (tree, branch) = (dir.path().join(format!("tree{index}")), format!("work{index}"));
-        add_worktree(&root, &tree, &branch, Some(base)).await.unwrap();
+        add_worktree(&root, &tree, &branch, Some(from)).await.unwrap();
         assert_eq!(std::fs::read_to_string(tree.join("file")).unwrap(), "next");
-        let since = fork_point(&root, &tree, Some(base)).await.unwrap();
+        let since = base(&tree, Some(&root), Some(from), None).await.unwrap().commit;
         assert_eq!(changes(&tree, &since, 10_000, false).await.unwrap(), Changes::default());
         // Compared with what the project is on, everything of the other branch would be the thread's.
-        let since = fork_point(&root, &tree, Some("gone")).await.unwrap();
+        let since = base(&tree, Some(&root), Some("gone"), None).await.unwrap().commit;
         assert!(changes(&tree, &since, 10_000, false).await.unwrap().patch.contains("+next"));
     }
     for base in ["gone", "--force", "HEAD"] {

@@ -6,7 +6,7 @@ use crucible_forge::Forge;
 use crucible_proto::{Failure, PullAct, Reason};
 use serde_json::Value;
 
-use super::{FIELDS, about, ask, delete_branch, job, read, refusal, runs, seen};
+use super::{FIELDS, about, ask, delete_branch, logs::job, read, refusal, runs, seen};
 use crate::storage::refused;
 
 /// What `gh` is asked to do: its arguments, and what goes into it.

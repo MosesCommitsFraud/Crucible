@@ -69,7 +69,14 @@ fn description(app: &App, detail: &PullDetail, look: &Look) -> El {
     });
     section(app, (On::Pull, DESCRIPTION, true), texts.pull_body, look, edit.into_iter().collect(), || {
         if writing {
-            return vec![words::editor(app, On::Pull, look, texts.edit_description, texts.describe_pull)];
+            return vec![words::editor(
+                app,
+                On::Pull,
+                &Field::Body,
+                look,
+                texts.edit_description,
+                texts.describe_pull,
+            )];
         }
         let said = detail.body.trim();
         let said = if said.is_empty() { format!("_{}_", texts.pull_no_description) } else { said.to_owned() };

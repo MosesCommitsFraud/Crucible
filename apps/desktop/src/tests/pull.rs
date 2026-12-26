@@ -210,19 +210,19 @@ fn discussions_on_lines_are_answered_and_settled_on_the_page_of_a_pull_request()
     assert!(window.shows("This one still says") && window.shows("Good catch"));
     window.press_on("answer", |it| it.path.ends_with("/to-answer"));
     window.settle();
-    assert_eq!(window.rt.state.pulls.answering.as_ref().map(|it| it.0.as_str()), Some("d1"));
+    assert_eq!(window.rt.state.pulls.answering[0].0, "d1");
     window.press(Key::Text("Moved.".into()));
     window.settle();
-    assert_eq!(window.rt.state.pulls.answering.as_ref().unwrap().1.text, "Moved.");
+    assert_eq!(window.rt.state.pulls.answering[0].1.text, "Moved.");
     let (project, number) = viewed(&window);
     let act = Discussing::Answer("Moved.".into());
     window.rt.update(|app, _| app.discussed(project, number, "d1", &act, Err(no_login())));
     window.settle();
     // The answer stays to be sent again.
-    assert!(window.rt.state.problem.is_some() && window.rt.state.pulls.answering.is_some());
+    assert!(window.rt.state.problem.is_some() && window.rt.state.pulls.answering.len() == 1);
     window.rt.update(|app, _| app.discussed(project, number, "d1", &act, Ok(())));
     window.settle();
-    assert!(window.rt.state.pulls.answering.is_none() && window.rt.state.pulls.discussing.is_none());
+    assert!(window.rt.state.pulls.answering.is_empty() && window.rt.state.pulls.discussing.is_none());
 }
 
 #[test]
@@ -457,17 +457,19 @@ fn the_name_and_the_description_are_written_anew() {
     let (project, number) = viewed(&window);
     window.click_text(texts.markdown_preview);
     window.settle();
-    assert!(window.rt.state.pulls.desk.preview && window.shows("Runs 200 times"));
-    window.rt.update(|app, _| *app.pulls.desk.words() = rune::TextEdit::new(""));
+    assert!(window.rt.state.pulls.desk.writing[0].preview && window.shows("Runs 200 times"));
+    window.rt.update(|app, _| *app.pulls.desk.words(&Field::Body) = rune::TextEdit::new(""));
     // A description may be empty, a name may not.
-    assert!(window.rt.state.can_save(On::Pull));
+    assert!(window.rt.state.can_save(On::Pull, &Field::Body));
     window.rt.update(|app, _| app.pulls.desk.write(Field::Title, ""));
-    assert!(!window.rt.state.can_save(On::Pull));
-    let act = PullAct::Rename { title: "Wait for the checkout".into() };
+    assert!(!window.rt.state.can_save(On::Pull, &Field::Title));
+    let title = "Wait for the checkout";
+    window.rt.update(|app, _| *app.pulls.desk.words(&Field::Title) = rune::TextEdit::new(title));
+    let act = PullAct::Rename { title: title.into() };
     window.rt.update(|app, _| app.pull_acted(project, number, &act, Ok(())));
     window.settle();
     // The list knows it as well.
-    assert!(window.rt.state.pulls.desk.writing.is_none());
+    assert!(window.rt.state.pulls.desk.written(&Field::Title).is_none());
     assert!(count(&window, "/first/title") > 0 && window.shows("Wait for the checkout"));
     assert!(!window.shows("Remove the sleep from the checkout test"));
 }

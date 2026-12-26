@@ -250,7 +250,7 @@ fn a_title_is_written_anew_where_it_stands() {
     let mut window = shown("harbor-issue");
     window.click("/head/title/edit");
     window.settle();
-    let writing = |app: &App| app.issues.desk.writing.as_ref().map(|it| it.1.text.clone());
+    let writing = |app: &App| app.issues.desk.writing.first().map(|it| it.words.text.clone());
     assert_eq!(writing(&window.rt.state).as_deref(), Some(OFFLINE));
     window.press(Key::Escape);
     window.settle();

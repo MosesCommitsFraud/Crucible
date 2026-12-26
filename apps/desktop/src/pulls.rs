@@ -16,11 +16,11 @@ use rune_kit::{Markdown, MarkdownStyle, MenuState};
 use crate::app::{App, Notice};
 use crate::artifacts::Artifacts;
 use crate::begun::Sent;
-use crate::desk::{Desk, On};
+use crate::desk::{Desk, Field, On};
 use crate::project::{Listed, hint};
 use crate::pull_page::approve::Approval;
 use crate::pull_page::asks::About;
-use crate::pull_page::inline;
+use crate::pull_page::{inline, remarks};
 use crate::reason;
 use crate::toasts::Tone;
 
@@ -81,8 +81,10 @@ pub struct Pulls {
     pub oldest_event: bool,
     /// How many more times ten comments are shown.
     pub further: usize,
-    /// The discussion that is being answered, and the answer.
-    pub answering: Option<(String, TextEdit)>,
+    /// The discussions that are being answered, and the answers.
+    pub answering: Vec<(String, TextEdit)>,
+    /// What comes for the field of an answer that is closed already.
+    no_answer: TextEdit,
     /// The discussion whose change is on its way.
     pub discussing: Option<String>,
     /// A change is on its way.
@@ -157,6 +159,11 @@ impl Pulls {
     /// Why the changes that are shown are missing.
     pub fn failed(&self) -> Option<&Failure> {
         if self.commit.is_some() { self.commit_failed.as_ref() } else { self.files_failed.as_ref() }
+    }
+
+    /// The answer that is being written to a discussion.
+    pub fn answer(&self, discussion: &str) -> Option<&TextEdit> {
+        self.answering.iter().find(|it| it.0 == discussion).map(|it| &it.1)
     }
 
     /// What is known of it, once it is.
@@ -298,6 +305,7 @@ impl App {
         self.look_at_check();
         self.look_at_artifacts();
         self.look_at_kinds();
+        self.follow_originals(On::Pull);
     }
 
     /// Where there is room for it, the page says what the changed lines are for.
@@ -526,15 +534,27 @@ impl App {
         self.refresh_pull();
     }
 
-    /// Opens the field for an answer under a discussion.
+    /// Opens the field for an answer under a discussion. Those begun under others stay.
     pub fn answer_discussion(&mut self, discussion: String, tx: &mut Tx) {
-        let scope = format!("answer-{discussion}");
-        self.pulls.answering = Some((discussion, TextEdit::new("")));
-        tx.focus_when_shown_in(scope, "answer", false);
+        tx.focus_when_shown(remarks::field(&discussion), false);
+        if self.pulls.answer(&discussion).is_none() {
+            self.pulls.answering.push((discussion, TextEdit::new("")));
+        }
     }
 
-    pub fn discussion_answer(&mut self) -> &mut TextEdit {
-        &mut self.pulls.answering.get_or_insert_with(|| (String::new(), TextEdit::new(""))).1
+    pub fn discussion_answer(&mut self, discussion: &str) -> &mut TextEdit {
+        let pulls = &mut self.pulls;
+        let found = pulls.answering.iter_mut().find(|it| it.0 == discussion);
+        found.map_or(&mut pulls.no_answer, |it| &mut it.1)
+    }
+
+    /// Closes the field again, unless something is on its way. Says whether it did.
+    pub fn drop_answer(&mut self, discussion: &str) -> bool {
+        let there = self.pulls.discussing.is_none() && self.pulls.answer(discussion).is_some();
+        if there {
+            self.pulls.answering.retain(|it| it.0 != discussion);
+        }
+        there
     }
 
     /// Sends what is to be done with a discussion of the pull request on its page.
@@ -552,11 +572,11 @@ impl App {
         self.pulls.discussing = Some(discussion);
     }
 
-    pub fn send_answer(&mut self) {
-        let Some((discussion, said)) = &self.pulls.answering else { return };
+    pub fn send_answer(&mut self, discussion: &str) {
+        let Some(said) = self.pulls.answer(discussion) else { return };
         let said = said.text.trim().to_owned();
         if !said.is_empty() {
-            self.discuss(discussion.clone(), Discussing::Answer(said));
+            self.discuss(discussion.to_owned(), Discussing::Answer(said));
         }
     }
 
@@ -580,7 +600,7 @@ impl App {
         match done {
             Ok(()) => {
                 if let Discussing::Answer(said) = act {
-                    self.pulls.answering.take_if(|it| it.0 == discussion && it.1.text.trim() == said);
+                    self.pulls.answering.retain(|it| it.0 != discussion || it.1.text.trim() != said);
                 }
                 self.refresh_pull();
             }
@@ -675,10 +695,16 @@ impl App {
         };
         self.quick_done((project, number), state, &done);
         if !self.is_in_sight(project, number) {
-            if let (PullAct::Comment { body } | PullAct::Close { body } | PullAct::Reopen { body }, Ok(())) =
-                (act, &done)
-            {
-                self.sent_unseen(LinkKey { project, issue: false, number }, |it| it.commented(body));
+            if done.is_ok() {
+                self.sent_unseen(LinkKey { project, issue: false, number }, |it| match act {
+                    PullAct::Comment { body } | PullAct::Close { body } | PullAct::Reopen { body } => {
+                        it.commented(body);
+                    }
+                    PullAct::Rename { title } => it.saved(&Field::Title, title),
+                    PullAct::Describe { body } => it.saved(&Field::Body, body),
+                    PullAct::Reword { remark, body } => it.saved(&Field::Remark(remark.clone()), body),
+                    _ => {}
+                });
             }
             self.problem = done.err().or(self.problem.take());
             return;
@@ -691,6 +717,7 @@ impl App {
         self.pulls.acting = None;
         if let Err(failure) = done {
             self.problem = Some(failure);
+            self.pulls.desk.not_saved();
             // It may have been done in part, or somebody else was faster.
             self.refresh_pull();
             return;
@@ -708,16 +735,18 @@ impl App {
             PullAct::Ready => self.change_pull(project, number, |it| it.state = PullState::Open),
             PullAct::Draft => self.change_pull(project, number, |it| it.state = PullState::Draft),
             PullAct::Rename { title } => {
-                self.pulls.desk.writing = None;
+                self.pulls.desk.saved(&Field::Title, title);
                 self.change_pull(project, number, |it| it.title.clone_from(title));
             }
             PullAct::Describe { body } => {
-                self.pulls.desk.writing = None;
+                self.pulls.desk.saved(&Field::Body, body);
                 if let Some(Ok(detail)) = &mut self.pulls.detail {
                     detail.body.clone_from(body);
                 }
             }
-            PullAct::Reword { .. } => self.pulls.desk.writing = None,
+            PullAct::Reword { remark, body } => {
+                self.pulls.desk.saved(&Field::Remark(remark.clone()), body);
+            }
             PullAct::Maintainers { may } => {
                 if let Some(Ok(detail)) = &mut self.pulls.detail {
                     detail.can.maintainers = Some(*may);

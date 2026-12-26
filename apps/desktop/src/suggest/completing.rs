@@ -1,11 +1,13 @@
 //! Completes `@name` and `#12` in what the user writes about a pull request. What counts as one of them follows
 //! DevBench, see tools/licenses.toml.
 
+use std::borrow::Cow;
+
 use crucible_proto::{Person, ProjectId, PullState, Reason, Reference, Suggest};
 use rune::{Key, KeyEvent, TextEdit};
 
 use crate::app::App;
-use crate::desk::{Field, On, words};
+use crate::desk::{Field, words};
 use crate::pull_page::{compose, remarks};
 
 /// How many are offered.
@@ -82,28 +84,23 @@ impl Offer {
 
 impl App {
     /// The field about a pull request that has the keyboard, and what is in it.
-    pub fn written_field(&self) -> Option<(&'static str, &TextEdit)> {
+    pub fn written_field(&self) -> Option<(Cow<'static, str>, &TextEdit)> {
         let pulls = &self.pulls;
-        let desk = self.desk(On::Pull).writing.as_ref().filter(|it| it.0 != Field::Title);
-        let all = [
-            Some((compose::comment_field(self), &pulls.comment)),
-            Some((compose::FIELD, &pulls.summary)),
-            pulls.answering.as_ref().map(|it| (remarks::ANSWER, &it.1)),
-            desk.map(|it| (words::FIELD, &it.1)),
-            pulls.files.written().map(|it| (crucible_diff::FIELD, it)),
-        ];
-        all.into_iter().flatten().find(|it| it.1.focused)
+        let own = [(compose::comment_field(self), &pulls.comment), (compose::FIELD, &pulls.summary)];
+        let files = pulls.files.written().map(|it| (crucible_diff::FIELD, it));
+        let fixed = own.into_iter().chain(files).map(|(key, it)| (Cow::Borrowed(key), it));
+        let answers = pulls.answering.iter().map(|it| (remarks::field(&it.0).into(), &it.1));
+        let desk = pulls.desk.writing.iter().filter(|it| it.field != Field::Title);
+        let desk = desk.map(|it| (words::key(&it.field).into(), &it.words));
+        fixed.chain(answers).chain(desk).find(|it| it.1.focused)
     }
 
     fn written_words(&mut self) -> Option<&mut TextEdit> {
-        let key = self.written_field()?.0;
-        match key {
-            _ if self.pulls.comment.focused => Some(&mut self.pulls.comment),
-            compose::FIELD => Some(&mut self.pulls.summary),
-            remarks::ANSWER => self.pulls.answering.as_mut().map(|it| &mut it.1),
-            words::FIELD => self.desk_mut(On::Pull).writing.as_mut().map(|it| &mut it.1),
-            _ => self.pulls.files.written_mut(),
-        }
+        let pulls = &mut self.pulls;
+        let own = [&mut pulls.comment, &mut pulls.summary].into_iter().chain(pulls.files.written_mut());
+        let answers = pulls.answering.iter_mut().map(|it| &mut it.1);
+        let desk = pulls.desk.writing.iter_mut().filter(|it| it.field != Field::Title);
+        own.chain(answers).chain(desk.map(|it| &mut it.words)).find(|it| it.focused)
     }
 
     /// What is to be completed now, and in which project.

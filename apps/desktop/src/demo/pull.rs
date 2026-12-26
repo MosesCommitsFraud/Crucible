@@ -100,6 +100,22 @@ pub const SCENES: &[Scene] = &[
         upgrade(app, PullTab::Summary);
         with_detail(app, talks);
     }),
+    ("harbor-pull-answers", |app| {
+        upgrade(app, PullTab::Summary);
+        with_detail(app, |detail| {
+            talks(detail);
+            let it = &detail.discussions[0];
+            let asked = "Does the cache still fit?".into();
+            let other = Remark { id: "t4".into(), body: asked, ..it.remarks[0].clone() };
+            let other = Discussion { id: "d3".into(), line: 40, remarks: vec![other], ..it.clone() };
+            detail.discussions.push(other);
+        });
+        let answer = |id: &str, said: &str| (id.into(), TextEdit::new(said));
+        app.pulls.answering = vec![
+            answer("d1", "Both say `node:24` now."),
+            answer("d3", "Yes, its key has the version in it."),
+        ];
+    }),
     ("harbor-pull-talks-code", |app| {
         upgrade(app, PullTab::Code);
         with_detail(app, |detail| {
@@ -122,6 +138,18 @@ pub const SCENES: &[Scene] = &[
         flaky(app);
         let body = app.pulls.known().expect("it is there").body.clone();
         app.pulls.desk.write(Field::Body, &body);
+    }),
+    ("harbor-pull-editing-changed", |app| {
+        flaky(app);
+        let words =
+            "The test slept for 50 ms while its time limit was 45 ms.\n\nIt waits for the answer now.";
+        rewrite(app, "Wait for the checkout instead of sleeping", words);
+        with_detail(app, |detail| {
+            detail.body.push_str("\n\nTested on Windows and Linux.");
+            let pull = detail.pull.as_mut().expect("it is there");
+            (pull.title, pull.updated) = ("Fix the flaky checkout test".into(), NOW);
+        });
+        app.pulls.desk.turn("now-desk-text-field");
     }),
     ("harbor-pull-moved", |app| {
         upgrade(app, PullTab::Code);
@@ -323,6 +351,16 @@ pub fn fails(app: &mut App) {
     let number = pull.number;
     app.pulled(thread, Some(pull), false);
     app.hear(News::PullDetail(project, number, Ok(PullDetail { checks, ..PullDetail::default() })));
+}
+
+/// Its name and its description are being written anew.
+fn rewrite(app: &mut App, title: &str, body: &str) {
+    let name = app.viewed_pull().expect("it is there").title.clone();
+    let said = app.pulls.known().expect("it is there").body.clone();
+    for (field, now, words) in [(Field::Title, name, title), (Field::Body, said, body)] {
+        app.pulls.desk.write(field.clone(), &now);
+        *app.pulls.desk.words(&field) = TextEdit::new(words);
+    }
 }
 
 /// What is known of the one that is in sight then.

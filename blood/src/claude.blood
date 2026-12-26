@@ -731,7 +731,8 @@ priv fn Claude.result(mut c: Claude, line: std.json.DocNode, now: u64, mut ids: 
     c.turn = false
     // The daemon closes what is still open. Calls go on in the background or were cut off.
     c.retry = .None
-    c.asks = []
+    // What goes on in the background may still wait for an answer.
+    if c.tasks.len() == 0 || !(how is .Finished) { c.asks = [] }
     c.rested = .None
     c.calls = []
     c.aside = Aside.new()

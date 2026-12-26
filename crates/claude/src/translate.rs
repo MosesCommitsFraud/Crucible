@@ -680,7 +680,10 @@ impl Translator {
         self.turn = false;
         // The daemon closes one that is still open.
         self.retry = None;
-        self.asks.clear();
+        // What goes on in the background may still wait for an answer.
+        if !(self.background && matches!(how, Ended::Finished)) {
+            self.asks.clear();
+        }
         self.rested = None;
         // Calls that are still open go on in the background or were cut off; the daemon closes them.
         self.calls.clear();

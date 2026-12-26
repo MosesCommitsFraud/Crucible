@@ -423,7 +423,10 @@ impl Translator {
         self.calls.clear();
         self.children.clear();
         self.plan = None;
-        self.asks.clear();
+        // What goes on in the background may still wait for an answer.
+        if self.beyond.is_empty() || !matches!(how, Ended::Finished) {
+            self.asks.clear();
+        }
         let cost = (self.cost.0 - self.cost.1).max(0.0);
         self.cost.1 = self.cost.0;
         let used = std::mem::take(&mut self.used);

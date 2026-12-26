@@ -80,6 +80,43 @@ test "only the session that asked is answered" {
     }
 }
 
+priv fn asks(mut e: Engine, id: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    e.hear(THREAD, .RequestOpened { id: id.clone(), native: "n-$id", kind: .Plan { plan: "p" } })
+}
+
+test "work in the background can ask without a turn" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        working(mut engine)?
+        let task = crucibled.model.Background { id: "a", title: "Look around", class: .Task, call: .None, file: .None }
+        engine.hear(THREAD, .Background { tasks: [task] })
+        // Asked shortly before the turn is over, and after it.
+        asks(mut engine, "0190a0b0-0000-7000-8000-000000000001")
+        engine.hear(THREAD, .TurnEnded { how: .Finished, usage: .None })
+        asks(mut engine, "0190a0b0-0000-7000-8000-000000000002")
+        assert state(engine) == Option.Some(.Finished) && engine.state.requests.len() == 2
+        // A message goes its way meanwhile, and its turn does not take them along when it ends.
+        let _ = run(mut engine, [send("more")])?
+        engine.hear(THREAD, .TurnEnded { how: .Finished, usage: .None })
+        assert engine.state.requests.len() == 2
+        let _ = run(mut engine, ["{\"command\":\"answer\",\"thread\":\"$THREAD\",\"request\":\"0190a0b0-0000-7000-8000-000000000002\",\"answer\":{\"answer\":\"allow\"}}"])?
+        assert engine.state.requests.len() == 1 && state(engine) == Option.Some(.Finished)
+        // They end with the work, and with the daemon.
+        engine.hear(THREAD, .Background { tasks: [] })
+        assert engine.state.requests.len() == 0
+        asks(mut engine, "0190a0b0-0000-7000-8000-000000000003")
+        assert engine.state.requests.len() == 1
+        engine.recover()
+        assert engine.state.requests.len() == 0
+        // Whoever stopped the thread is not asked.
+        let _ = run(mut engine, [send("again")])?
+        engine.hear(THREAD, .TurnEnded { how: .Stopped, usage: .None })
+        asks(mut engine, "0190a0b0-0000-7000-8000-000000000004")
+        assert engine.state.requests.len() == 0
+    }
+}
+
 test "a turn that was cut short goes on, but not for ever" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
         for at in 0..5 {

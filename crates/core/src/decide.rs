@@ -306,8 +306,13 @@ impl State {
                     decision.effects.extend(ended.effects);
                 }
                 let idle = self.threads.values().filter(|it| self.active_turn(it.id).is_none());
-                let left = idle.filter(|it| !it.background.is_empty());
-                decision.events.extend(left.map(|it| Event::Thread(cut_off(it))));
+                for thread in idle {
+                    let asks = self.background_asks(thread).next().is_some();
+                    if asks || !thread.background.is_empty() {
+                        self.lose_background(&mut decision, thread);
+                        decision.events.push(Event::Thread(cut_off(thread)));
+                    }
+                }
                 Ok(decision)
             }
             Input::Again { thread, turn } => {
@@ -713,8 +718,9 @@ impl State {
                     .get(&request)
                     .filter(|it| it.thread == thread)
                     .ok_or_else(|| Failure::from(Reason::Closed))?;
+                let lives = self.thread(thread)?.generation == request.generation;
                 match answer {
-                    answer if self.active_turn(thread).is_some() => self.answer(request, answer),
+                    answer if lives || self.active_turn(thread).is_some() => self.answer(request, answer),
                     Answer::Deny { .. } => {
                         Ok(Decision::event(Event::RequestClosed { thread, request: request.id }))
                     }
@@ -900,8 +906,11 @@ impl State {
             let mut decision = Decision::default();
             let thread = cut(&mut decision, thread.clone());
             let fresh = delivery == Delivery::Fresh;
-            // A question may have outlived the session that asked it.
-            self.close_requests(&mut decision, id);
+            // A question may have outlived the session that asked it. What works in the background still waits.
+            let over = self.requests_of(id).filter(|it| fresh || it.generation != thread.generation);
+            decision
+                .events
+                .extend(over.map(|request| Event::RequestClosed { thread: id, request: request.id }));
             start_turn(&mut decision, context.now, thread, TurnId::new(), message, fresh);
             return Ok(decision);
         };
@@ -1125,6 +1134,20 @@ impl State {
         decision.events.extend(closed);
     }
 
+    /// What the thread's session asks for that still runs.
+    fn background_asks(&self, thread: &Thread) -> impl Iterator<Item = &Request> {
+        let generation = thread.generation;
+        self.requests_of(thread.id).filter(move |it| it.generation == generation)
+    }
+
+    /// The session of an idle thread is gone. Nobody can answer it any more, but the next one can be told the answers.
+    fn lose_background(&self, decision: &mut Decision, thread: &Thread) {
+        let told = |it: &&Request| thread.side.is_none() && matches!(it.kind, RequestKind::Question { .. });
+        let closed = self.background_asks(thread).filter(|it| !told(it));
+        let closed = closed.map(|it| Event::RequestClosed { thread: thread.id, request: it.id });
+        decision.events.extend(closed);
+    }
+
     /// Events of an ended session or turn arrive late and change nothing.
     fn provider(&self, context: Context, id: ThreadId, generation: u64, event: ProviderEvent) -> Decision {
         let mut decision = Decision::default();
@@ -1186,20 +1209,22 @@ impl State {
                     decision.events.push(Event::Append { thread: id, item, text });
                 }
             }
-            ProviderEvent::RequestOpened { id: request, native, kind } => match turn {
-                Some(turn) if turn.state != TurnState::Stopping => {
+            // One without a turn is of what still works in the background, and belongs to the last one.
+            ProviderEvent::RequestOpened { id: request, native, kind } => match self.turns.get(&id) {
+                Some(turn) if !matches!(turn.state, TurnState::Stopping | TurnState::Stopped) => {
                     let request =
                         Request { id: request, thread: id, turn: turn.id, generation, native, kind };
                     decision.events.push(Event::RequestOpened(request));
-                    if turn.state != TurnState::Waiting {
+                    if turn.state.is_active() && turn.state != TurnState::Waiting {
                         decision.events.push(Event::Turn(Turn { state: TurnState::Waiting, ..turn.clone() }));
                     }
                 }
-                _ => decision.effects.push(Effect::Answer {
-                    thread: id,
-                    native,
-                    answer: Answer::Deny { reason: "The user stopped this turn.".into() },
-                }),
+                known => {
+                    let stopped = known.is_some();
+                    let why = if stopped { "The user stopped this turn." } else { "Nobody could be asked." };
+                    let answer = Answer::Deny { reason: why.into() };
+                    decision.effects.push(Effect::Answer { thread: id, native, answer });
+                }
             },
             ProviderEvent::RequestClosed { id: request } => {
                 if let Some(request) = self.requests.get(&request).filter(|it| it.thread == id) {
@@ -1263,6 +1288,11 @@ impl State {
             | ProviderEvent::Servers(_)
             | ProviderEvent::Plugins(_) => {}
             ProviderEvent::Background(mut background) => {
+                if background.is_empty() && turn.is_none() {
+                    let over = self.background_asks(thread);
+                    let over = over.map(|it| Event::RequestClosed { thread: id, request: it.id });
+                    decision.events.extend(over);
+                }
                 for task in &mut background {
                     let before = thread.background.iter().find(|it| it.id == task.id);
                     task.since = before.map_or(context.now, |it| it.since);
@@ -1295,7 +1325,10 @@ impl State {
                     Some(_) => {
                         self.end_turn(&mut decision, context, next, TurnState::Interrupted, error, None)
                     }
-                    None => decision.events.push(Event::Thread(next)),
+                    None => {
+                        self.lose_background(&mut decision, thread);
+                        decision.events.push(Event::Thread(next));
+                    }
                 }
             }
         }
@@ -1314,7 +1347,10 @@ impl State {
     ) {
         let Some(turn) = self.active_turn(thread.id) else { return };
         let now = context.now;
-        self.close_requests(decision, thread.id);
+        // One that ended well waits for no answer: what is still asked is of what goes on in the background.
+        if state != TurnState::Finished || thread.background.is_empty() {
+            self.close_requests(decision, thread.id);
+        }
         let open = self.open_items.values().filter(|item| item.thread == thread.id);
         let open = open.filter(|it| !matches!(it.kind, ItemKind::Flow(_)));
         let (unread, open): (Vec<_>, Vec<_>) = open.partition(|it| it.unread());

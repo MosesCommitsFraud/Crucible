@@ -92,7 +92,6 @@ fn head(app: &App, look: &Look) -> El {
         .items_center()
         .child(icon(&icons::CRUCIBLE, 72.0).color(theme.text).a11y_hidden())
         .child(text("Crucible").key("crucible").font(font::QUESTION).color(theme.text))
-        .child(text(texts.about_detail).key("what").font(font::UI).color(theme.muted).wrap())
         .child(row().key("which").pt(8.0).child(version))
 }
 

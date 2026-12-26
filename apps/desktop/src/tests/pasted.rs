@@ -5,6 +5,7 @@ use crucible_proto::{Event, Request, RequestId, RequestKind, SecretWish, TurnId,
 use rune::ClipboardContent;
 
 use super::{Window, scene, texts, with_daemon};
+use crate::app::App;
 use crate::link::News;
 
 fn there(window: &Window, end: &str) -> bool {
@@ -102,6 +103,45 @@ fn a_key_is_added_on_purpose() {
         window.until(|app| app.pasted.adding.is_none() && app.waiting_keys().is_empty());
         let written = window.rt.state.written_text();
         assert_eq!(kept_keys_in(&written).pop().unwrap().1.name, "GITHUB_TOKEN");
+    });
+}
+
+#[test]
+fn a_key_stays_with_the_new_thread_it_was_pasted_into() {
+    with_daemon(|profile| {
+        let texts = texts();
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        let paste = |app: &mut App, name: &str| {
+            assert!(app.paste(&ClipboardContent::new(format!("{name}={}", key()))));
+        };
+        window.rt.update(|app, _| {
+            let project = app.project();
+            app.rewrite("Deploy it".to_owned());
+            paste(app, "FIRST_KEY");
+            let (first, number) = (app.writing_id(), app.waiting_keys()[0].number);
+            app.new_thread(project);
+            assert!(app.waiting_keys().is_empty() && app.keys_block(texts).is_none());
+            // One that has nothing but a key is there still, but no key is ever kept for the next start.
+            paste(app, "SECOND_KEY");
+            app.new_thread(project);
+            assert_eq!((app.listed_unsent().len(), app.kept_unsent().len()), (2, 1));
+            // The daemon may have kept it by the time that another one is written.
+            app.key_kept(Some(first), number, Ok("/keys/first".into()));
+            assert!(app.written_text().is_empty());
+            app.open_unsent(first);
+            assert!(
+                app.waiting_keys().is_empty() && app.written_text().starts_with("Deploy it FIRST_KEY (saved")
+            );
+            paste(app, "THIRD_KEY");
+            app.new_thread(project);
+            app.open_unsent(first);
+            assert_eq!(app.waiting_keys().len(), 1);
+            app.discard_unsent(first);
+            assert!(app.waiting_keys().is_empty());
+            app.undo();
+            assert_eq!(app.waiting_keys()[0].name, "THIRD_KEY");
+        });
     });
 }
 

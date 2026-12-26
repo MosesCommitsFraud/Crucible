@@ -614,9 +614,7 @@ impl Wish {
             | Self::Fetch(it, _)
             | Self::SaveFile(it, _)
             | Self::WriteFile(it, ..)
-            | Self::KeepKey(Some(it), ..)
-            | Self::GiveSecret(it, ..)
-            | Self::Attach(Some(it), ..) => Some(Thing::Thread(*it)),
+            | Self::GiveSecret(it, ..) => Some(Thing::Thread(*it)),
             Self::About(it, _) => Some(Thing::Thread(it.thread)),
             Self::Repository(it)
             | Self::StopClone(it)
@@ -665,7 +663,10 @@ impl Wish {
             | Self::CreateIssue(it, ..)
             | Self::IssueTemplates(it)
             | Self::ActOnIssue(it, ..) => Some(Thing::Project(*it)),
-            Self::Attach(None, _, place, _) | Self::KeepKey(None, _, _, place) => *place,
+            // Where a thread is that nothing was sent in yet, only its project knows.
+            Self::Attach(draft, _, place, _) | Self::KeepKey(draft, _, _, place) => {
+                place.or(draft.map(Thing::Thread))
+            }
             Self::OpenTerminal(_, place, ..) | Self::Mentionable(place) => Thing::at(*place),
             Self::CloseTerminal(it) | Self::Watch(it, _) => Some(Thing::Terminal(*it)),
             // Everything else is about this computer.
@@ -3516,6 +3517,16 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn what_is_put_into_a_new_thread_goes_to_the_computer_of_its_project() {
+        let (thread, project) = (Some(ThreadId::new()), Some(Thing::Project(ProjectId::new())));
+        let given = || Given::Pasted(Vec::new());
+        // Nobody knows a thread that nothing was sent in yet.
+        assert_eq!(Wish::Attach(thread, given(), project, true).thing(), project);
+        assert_eq!(Wish::KeepKey(thread, 1, Call::Tasks, project).thing(), project);
+        assert_eq!(Wish::Attach(thread, given(), None, true).thing(), thread.map(Thing::Thread));
+    }
 
     #[tokio::test]
     async fn only_what_is_not_asked_again_is_reported_as_lost() {

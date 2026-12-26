@@ -665,6 +665,10 @@ fn a_permission_is_asked_for_and_answered() {
         window.press(Key::Text("x".into()));
         assert!(window.rt.state.decides().is_none());
         window.press(Key::Backspace);
+        // With the infos above the chat this key only closes them, and does not stop the agent.
+        window.rt.state.info = true;
+        window.press(Key::Escape);
+        assert!(!window.rt.state.info);
         window.rt.key(KeyEvent { key: Key::Enter, mods: mods(false) });
         window.until(|app| app.state.requests.is_empty() && !app.chat.working());
         assert_eq!((ended(&window), window.rt.state.problem.clone()), (Some(ToolState::Done), None));

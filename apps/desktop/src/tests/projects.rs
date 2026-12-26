@@ -302,3 +302,18 @@ fn an_action_of_the_repository_does_nothing_before_the_user_took_it_over() {
         assert_eq!(window.rt.state.actions()[0].command, "echo > marked");
     });
 }
+
+#[test]
+fn a_sync_that_failed_is_said_although_another_project_is_in_sight() {
+    let mut window = Window::new(|app| *app = scene("sync"));
+    window.rt.update(|app, _| {
+        let project = app.project().unwrap();
+        let other = app.state.projects.keys().copied().find(|it| *it != project).unwrap();
+        app.new_thread(Some(other));
+        app.look_at_sync();
+        app.tracking_known(project, Err(crucible_proto::Reason::NoForgeLogin.into()), false);
+        assert!(app.problem.is_none(), "nobody asked for that");
+        app.tracking_known(project, Err(crucible_proto::Reason::NoForgeLogin.into()), true);
+        assert!(app.problem.is_some());
+    });
+}

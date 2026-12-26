@@ -115,6 +115,17 @@ impl App {
     pub fn thread_is_gone(&mut self, thread: ThreadId) {
         self.move_on(&[thread]);
         self.doomed.remove(&thread);
+        // Those behind it still wait to be asked about.
+        self.deleting.take_if(|it| match it {
+            Deleting::Threads(all) => {
+                all.retain(|it| *it != thread);
+                all.is_empty()
+            }
+            Deleting::Trees(all) => {
+                all.retain(|it| *it != thread);
+                all.is_empty()
+            }
+        });
         self.forget_draft(thread);
         let list = &mut self.list;
         list.pins.retain(|it| *it != thread);

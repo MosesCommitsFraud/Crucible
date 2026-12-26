@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use crucible_kit::chip::Refers;
 use crucible_kit::{Look, chip, split_path};
 use crucible_proto::{
     FileQuote, KeptKey, NamedThread, Quote, Skill, file_quotes_in, kept_keys_in, machines_in, models_in,
@@ -75,8 +76,12 @@ fn label(written: &str) -> String {
         return cut(&named.title);
     }
     if let Some(quote) = quote(written) {
-        let said = if quote.comment.is_empty() { quote.line() } else { one_line(&quote.comment) };
-        return cut(&said) + PEN;
+        let said = cut(&quote.line());
+        if quote.comment.is_empty() {
+            return said + PEN;
+        }
+        let few: String = quote.line().chars().take(SHOWN / 2).collect();
+        return format!("{}… · {}{PEN}", few.trim_end(), cut(&one_line(&quote.comment)));
     }
     if let Some(FileQuote { path, lines: (first, last), .. }) = file_quote(written) {
         let name = split_path(&path).1;
@@ -204,15 +209,25 @@ pub fn logos(app: &App, edit: &TextEdit) -> Vec<Logo> {
     named.filter_map(|id| Some((app.logo_of(&id)?.0, id))).map(|(logo, id)| (id, logo)).collect()
 }
 
-/// All look the same: only the sign tells one kind from another.
-pub fn look(look: &Look) -> PillStyle {
-    let ink = look.theme.t.foreground;
+/// Which of the three kinds it is.
+fn refers(written: &str) -> Refers {
+    if thread(written).is_some() || quote(written).is_some() {
+        Refers::Talk
+    } else if file_quote(written).is_some() || path(written).is_some() {
+        Refers::File
+    } else {
+        Refers::Tool
+    }
+}
+
+pub fn look(written: &str, look: &Look) -> PillStyle {
+    let ink = refers(written).ink(look);
     PillStyle::new().bg(ink.alpha(chip::FILL)).fg(ink).radius(chip::RADIUS).pad_x(5.0).margin_x(1.0)
 }
 
-/// The sign before the name, which is quieter than the name.
+/// The sign before the name.
 pub fn picture(written: &str, logos: &[Logo], look: &Look) -> Option<Pixels> {
-    sign_picture(sign(written, logos), look.theme.t.muted_foreground)
+    sign_picture(sign(written, logos), refers(written).ink(look))
 }
 
 fn sign(written: &str, logos: &[Logo]) -> &'static Icon {

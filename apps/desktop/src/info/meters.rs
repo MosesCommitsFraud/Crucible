@@ -1,7 +1,7 @@
 //! How much is left or used of something: the limits of the account, the memory of the conversation and the computer.
 
 use crucible_chat::Part as Filling;
-use crucible_kit::{Look, Texts, clock};
+use crucible_kit::{Look, Texts, cells, clock, track};
 use crucible_proto::strain::{Drive, Short};
 use crucible_proto::{Context, Load, ThreadId, Time};
 use crucible_theme::{icons, size};
@@ -16,7 +16,7 @@ use crate::usage::limits;
 
 /// How often a computer is asked how busy it is while that is shown.
 const AGAIN: Time = 5_000;
-const BAR: f32 = 4.0;
+const BAR: f32 = 6.0;
 /// More limits than this are folded away behind the one with the least left.
 const UNFOLDED: usize = 2;
 /// How strong the parts of what fills the memory are, the largest first. All others are as the last one.
@@ -119,10 +119,13 @@ pub fn usage(app: &App, look: &Look) -> Vec<El> {
             glyph: if limits::is_weekly(&limit) { &icons::CALENDAR } else { &icons::CLOCK },
             said: said.join("\n"),
             name,
-            bar: false,
+            bar: true,
             full: Some(shown),
             parts: Vec::new(),
-            tick: None,
+            tick: limits::elapsed(&limit, now).map(|it| {
+                let over = it as f32 * 100.0;
+                if used { over } else { 100.0 - over }
+            }),
             color,
             sign: ahead.then_some(&icons::GAUGE_FAST),
             value,
@@ -347,12 +350,11 @@ fn room_said(load: &Load, texts: &Texts) -> String {
 fn line(meter: Meter, look: &Look) -> El {
     let t = &look.theme.t;
     let muted = t.muted_foreground;
-    let track = meter.full.filter(|_| meter.bar).map(|full| {
-        let round = |color| el().h(BAR).radius(BAR / 2.0).fill(color);
+    let track = meter.full.filter(|_| meter.bar).map(|full_of| {
         let bar = row().key("bar").h(9.0).min_w(SHORTEST).grow(1.0).center_y().a11y_hidden();
         // As much of the row as it is full.
         let inside = match &meter.parts[..] {
-            [] | [_] => round(meter.color).w_full(),
+            [] | [_] => el().h(BAR).w_full(),
             parts => {
                 let shade = |at: usize| SHADES[at.min(SHADES.len() - 1)];
                 let part = |(at, share): (usize, &f32)| {
@@ -362,15 +364,19 @@ fn line(meter: Meter, look: &Look) -> El {
                 line.children(parts.iter().enumerate().map(part))
             }
         };
-        let full = [row().key("full").w(0.0).grow(full).child(inside), el().w(0.0).grow(100.0 - full)];
-        let track =
-            round(t.foreground.alpha(t.foreground.a * 0.08)).w_full().absolute(0.0, (9.0 - BAR) / 2.0);
+        let full = [row().key("full").w(0.0).grow(full_of).child(inside), el().w(0.0).grow(100.0 - full_of)];
+        let place = |it: El| it.absolute(0.0, (9.0 - BAR) / 2.0).w_full().h(BAR).clip_rounded(BAR / 2.0);
+        let share = full_of / 100.0;
+        let ink = t.foreground;
+        let track = place(track(share, ink.alpha(ink.a * 0.16))).fill(ink.alpha(ink.a * 0.05)).key("track");
+        // One thing alone dissolves where it ends. Parts end where they end.
+        let cells = (meter.parts.len() < 2).then(|| place(cells(share, meter.color)).key("cells"));
         let tick = meter.tick.map(|it| {
             let mark = el().key("compacts-at").size(1.0, 9.0).fill(t.foreground.alpha(t.foreground.a * 0.75));
             let place = row().absolute(0.0, 0.0).w_full().h_full();
             place.child(el().w(0.0).grow(it)).child(mark).child(el().w(0.0).grow(100.0 - it))
         });
-        bar.child(track).children(full).children(tick)
+        bar.child(track).children(cells).children(full).children(tick)
     });
     let space = track.is_none().then(spacer);
     let word = |it: String, font, color| text(it).font(font).color(color);

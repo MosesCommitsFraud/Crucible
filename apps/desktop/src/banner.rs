@@ -219,7 +219,7 @@ pub fn named(look: &Look, key: impl Into<String>, said: &str) -> El {
         .h(size::TARGET)
         .px(8.0)
         .center()
-        .radius(9.0)
+        .radius(size::CONTROL_RADIUS)
         .fill(t.foreground.alpha(0.06))
         .hover(t.foreground.alpha(0.08))
         .cursor(Cursor::Pointer)

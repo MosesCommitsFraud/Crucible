@@ -1,7 +1,7 @@
 //! What is said about a whole turn: how long it took and how it ended.
 
-use crucible_kit::{Look, button, clock, duration, shimmer, so_far};
-use crucible_proto::{COMPACTS_IDLE, Item, ItemKind, Time, Turn, TurnId, TurnState};
+use crucible_kit::{Dots, Look, button, clock, duration, shimmer, so_far};
+use crucible_proto::{COMPACTS_IDLE, Item, ItemId, ItemKind, Time, Turn, TurnId, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, col, el, icon, row, spacer, text};
 
@@ -16,11 +16,63 @@ impl<S: 'static> Rows<'_, S> {
     pub(crate) fn worked(&self, key: String, turn: TurnId) -> El {
         let open = self.chat.is_open(&key, false);
         let ended = self.turn(turn).and_then(|it| it.ended);
-        let line = self.disclosure(key, self.worked_for(turn), open);
+        let updates = self.updates(turn);
+        let more = match updates {
+            0 => String::new(),
+            1 => format!(" · {}", self.look.texts.one_update),
+            many => format!(" · {}", self.look.texts.many_updates.replace("{}", &many.to_string())),
+        };
+        let line = self.disclosure(key, self.worked_for(turn) + &more, open);
         match ended {
             Some(at) => line.help(clock(self.look.texts, at, self.now)),
             None => line,
         }
+    }
+
+    /// How often the agent said something in a turn before its answer.
+    fn updates(&self, turn: TurnId) -> usize {
+        let items: Vec<_> = self.chat.items().iter().filter(|it| it.turn == turn).collect();
+        let is_said = |it: &&&Item| matches!(it.kind, ItemKind::Text { .. });
+        let end = items.iter().rposition(|it| is_said(&it)).map_or(0, |it| it + 1);
+        let answer = items[..end].iter().rposition(|it| !is_said(&it)).unwrap_or(0);
+        items[..answer].iter().filter(is_said).count()
+    }
+
+    /// One thing the agent said on the way, by its first line and with the time.
+    pub(crate) fn update(&self, key: String, id: ItemId) -> El {
+        let Some(Item { kind: ItemKind::Text { text: said }, turn, .. }) = self.chat.item(id) else {
+            return col();
+        };
+        let (theme, write) = (&self.look.theme, self.access.write);
+        let open = self.chat.is_open(&key, false);
+        let first = said.lines().map(plain).find(|it| !it.is_empty()).unwrap_or_default();
+        let small = |it: String| text(it).font(font::even(font::SMALL)).color(theme.muted);
+        // Only what the agent did has a time of its own, so it is that of the step before it.
+        let before = self.chat.items().iter().take_while(|it| it.id != id).filter(|it| it.turn == *turn);
+        let when = before.filter_map(|it| it.ended.or(it.started)).last();
+        let when = when.or_else(|| self.turn(*turn).map(|it| it.started));
+        let when = when.map(|it| small(clock(self.look.texts, it, self.now)).key("when"));
+        let words = small(if open { String::new() } else { first.clone() }).key("words").truncate().shrink();
+        let chevron = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT };
+        row()
+            .key("update")
+            .w_full()
+            .h(size::TARGET)
+            .px(4.0)
+            .gap(8.0)
+            .center_y()
+            .radius(size::SMALL_ROW_RADIUS)
+            .hover_group()
+            .hover(theme.calm.rest)
+            .role("button")
+            .label(first)
+            .expanded(open)
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .children(when)
+            .child(words.group_color(theme.text))
+            .child(icon(chevron, 12.0).key("chevron").color(theme.muted).a11y_hidden())
+            .on_press(move |state: &mut S| write(state).toggle(&key, false))
     }
 
     /// A small quiet line that shows more once it is pressed.
@@ -36,7 +88,7 @@ impl<S: 'static> Rows<'_, S> {
             .center_y()
             .radius(size::SMALL_ROW_RADIUS)
             .hover_group()
-            .hover(theme.t.foreground.alpha(0.05))
+            .hover(theme.calm.rest)
             .role("button")
             .label(said)
             .expanded(open)
@@ -70,7 +122,7 @@ impl<S: 'static> Rows<'_, S> {
 
     pub(crate) fn working(&self) -> El {
         let words = shimmer(self.look, self.look.texts.thinking, font::CHAT);
-        let sign = icon(&icons::BRAIN, size::ICON).color(self.look.theme.muted.alpha(0.7)).a11y_hidden();
+        let sign = Dots::Think.live(size::ICON, self.look.theme.text);
         row().h(size::STEP).pl(6.0).gap(10.0).center_y().child(sign).child(words)
     }
 
@@ -208,4 +260,10 @@ fn across(sign: &'static Icon, said: String, ink: Color, edge: Color) -> El {
         .child(line("before"))
         .child(middle)
         .child(line("after"))
+}
+
+/// A line without the marks of Markdown.
+fn plain(line: &str) -> String {
+    let line = line.trim().trim_start_matches(['#', '>', '-', '*', ' ']);
+    line.chars().filter(|it| !"*`".contains(*it)).collect()
 }

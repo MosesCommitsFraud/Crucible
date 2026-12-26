@@ -62,7 +62,9 @@ tokens! {
         pub prose: Color,
         /// A file or a folder that is named in a text.
         pub mention: Color,
-        /// A skill that is named in a text.
+        /// A thread or a part of an answer that is named in a text.
+        pub talk: Color,
+        /// A skill, a model, a computer or a key that is named in a text.
         pub skill: Color,
         /// Where a message is written, which covers the window as much as the user wants.
         pub composer: Color,
@@ -127,6 +129,7 @@ struct Fixed {
     success: Rgb,
     success_foreground: Rgb,
     mention: Rgb,
+    talk: Rgb,
     skill: Rgb,
     question_foreground: Rgb,
     scrollbar: Color,
@@ -146,8 +149,9 @@ impl Fixed {
             info_foreground: pick(0x51a2ff, 0x1447e6),
             success: rgb(0x00bc7d),
             success_foreground: pick(0x00d492, 0x007a55),
-            mention: pick(0x0d9ab4, 0x006d80),
-            skill: pick(0xbf6ecc, 0x92439f),
+            mention: pick(0x12a4bf, 0x006679),
+            talk: pick(0xbdabfb, 0x6d3fd4),
+            skill: pick(0xf5b078, 0x9c4a0a),
             question_foreground: pick(0xa3b3ff, 0x4f39f6),
             scrollbar: bar(0.36, 0xd9d9d9),
             scrollbar_hover: bar(0.45, 0xbfbfbf),
@@ -212,6 +216,7 @@ impl Tokens {
             accent_foreground: of(Role::AccentSurfaceForeground),
             prose: of(Role::Text).alpha(0.9),
             mention: said(fixed.mention),
+            talk: said(fixed.talk),
             skill: said(fixed.skill),
             composer: of(Role::SurfaceRaised),
             composer_edge: edge,
@@ -308,6 +313,7 @@ impl Tokens {
             accent_foreground: foreground,
             prose: foreground.alpha(0.9),
             mention: fixed.mention.color(),
+            talk: fixed.talk.color(),
             skill: fixed.skill.color(),
             composer: raised,
             composer_edge: if dark { white.alpha(0.05) } else { Color::BLACK.alpha(0.08) },

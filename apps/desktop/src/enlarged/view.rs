@@ -11,6 +11,7 @@ use rune_kit::{Dialog, DialogMetrics};
 use super::{Enlarged, draw};
 use crate::afar::{Here, OPENED};
 use crate::app::App;
+use crate::point::{self, On};
 use crate::previews::{is_film, large};
 
 /// How much of the window stays visible around an image.
@@ -105,6 +106,14 @@ pub fn dialog(app: &App, look: &Look, (wide, high): (f32, f32), layer: &mut Vec<
         .on_close(App::close_enlarged)
         .on_key(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| {
             let drawn = natural.is_some_and(|it| draw::key(app, key, &theme, it, tx));
+            let points = natural.is_some()
+                && key.mods == rune::Mods::default()
+                && matches!(&key.key, Key::Text(it) if it.eq_ignore_ascii_case("p"))
+                && app.enlarged.as_ref().is_some_and(|it| it.drawing.is_none());
+            if points && !drawn {
+                app.toggle_pointing();
+                return true;
+            }
             drawn || app.enlarged.as_mut().is_some_and(|it| pressed(it, key, fitted, most))
         })
         .child(body)
@@ -167,6 +176,15 @@ fn picture(
             .size(fitted[0], fitted[1])
             .child(shown)
             .children(draw::over(app, look, natural, fitted));
+    }
+    // A box is drawn on all of it.
+    if app.points() {
+        let on = On::Picture(it.image().clone());
+        return el()
+            .key("image")
+            .size(fitted[0], fitted[1])
+            .child(framed(look, name, image, fitted))
+            .children(point::over(app, look, on, Some(natural), fitted));
     }
     let whole = fitted.map(|side| side * it.zoom);
     let seen = [whole[0].min(room[0]), whole[1].min(room[1])];
@@ -250,11 +268,19 @@ fn below(app: &App, look: &Look, it: &Enlarged, there: bool) -> El {
             .build(look, |app: &mut App, tx: &mut Tx| app.attach_enlarged(tx))
             .key("add-it")
     });
+    let points = (there && it.drawing.is_none()).then(|| {
+        point::button(app, look, Kind::Glass)
+            .size(Size::Micro)
+            .sign_size(12.0)
+            .build(look, App::toggle_pointing)
+            .key("point-at-it")
+    });
     row()
         .key("caption")
         .gap(6.0)
         .center_y()
         .child(text(said).key("name").font(font::SMALL).color(Color::WHITE.alpha(0.8)).truncate())
+        .children(points)
         .children(draws)
         .children(adds)
 }

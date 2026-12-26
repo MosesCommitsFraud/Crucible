@@ -75,6 +75,7 @@ pub fn composer(app: &App, look: &Look, (width, high): (f32, f32), layer: &mut V
     };
     let field = takes_threads(face(look, app.dropping || app.mentioning || app.list.naming)).key(FIELD);
     let field = field.children(waves.then(|| voice::wave(app, look))).child(inside);
+    let field = field.children((app.mentioning || app.list.naming).then(|| takes(look)));
     let room = pill::pill(app, look, FIELD, (wide, high), layer);
     let menu = menus::card(app, look, FIELD, wide).or_else(|| stash::card(app, look, FIELD, wide));
     // A menu stands on it, and both look like one.
@@ -88,13 +89,17 @@ pub fn composer(app: &App, look: &Look, (width, high): (f32, f32), layer: &mut V
     col()
         .key("composer")
         .w_full()
-        .accepts_payload(|app: &App, it: &DragPayload| it.is::<Dragged>() && app.question().is_none())
+        .accepts_payload(|app: &App, it: &DragPayload| {
+            it.is::<Dragged>() && app.question().is_none() || app.takes_carried(it)
+        })
         .on_payload_hover(|app: &mut App, hover: &PayloadHover, _| app.mentioning = hover.over())
         .on_payload_drop(|app: &mut App, it: &DragPayload, _: PointerEvent, tx: &mut Tx| {
             app.mentioning = false;
             if let Some(Dragged(path)) = it.downcast_ref() {
                 app.add_to_draft(&format!("{} ", chips::file(path)), tx);
                 app.save();
+            } else {
+                app.put_carried(it, tx);
             }
         })
         // The pill lies above everything. Its room is here, so that it covers nothing that is said.
@@ -153,6 +158,24 @@ pub fn face(look: &Look, takes_files: bool) -> El {
         .fill(look.theme.composer)
         .border(1.0, if takes_files { t.primary } else { t.composer_edge })
         .box_shadow(relief)
+}
+
+/// Lies over the field while something is held above it that it takes.
+fn takes(look: &Look) -> El {
+    let t = &look.theme.t;
+    let said = text(look.texts.drop_to_name).font(font::UI_MEDIUM).color(t.primary);
+    row()
+        .key("takes")
+        .role("status")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .center()
+        .radius(size::MESSAGE_RADIUS)
+        .fill(look.theme.composer.alpha(1.0))
+        .border(1.5, t.primary.alpha(0.7))
+        .border_dash(6.0, 4.0)
+        .child(said)
 }
 
 /// The hint has one line at most.

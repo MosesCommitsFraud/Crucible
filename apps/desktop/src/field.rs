@@ -44,7 +44,9 @@ pub fn plain(app: &App, edit: &TextEdit, name: &str, look: &Look) -> El {
     let t = &look.theme.t;
     let logos = chips::logos(app, edit);
     // Words on their way from the wave are not seen yet.
-    let spoken = (name == "main" && app.waves()).then(|| app.voice.wave.hides(edit, t.foreground));
+    let waves = name == "main" && app.waves();
+    let newest = waves.then(|| app.voice.wave.newest(edit)).flatten();
+    let spoken = waves.then(|| app.voice.wave.hides(edit, t.foreground));
     let spoken = spoken.unwrap_or_default();
     // Neither is the caret, which stands behind them.
     let behind = spoken.iter().any(|it| it.range().end == edit.focus);
@@ -57,8 +59,8 @@ pub fn plain(app: &App, edit: &TextEdit, name: &str, look: &Look) -> El {
         .color(t.foreground)
         .caret(caret, look.theme.kit.selection())
         .pill_style({
-            let pill = chips::look(look);
-            move |_| pill
+            let look = look.clone();
+            move |id| chips::look(id, &look)
         })
         .pill_image({
             let look = look.clone();
@@ -66,5 +68,5 @@ pub fn plain(app: &App, edit: &TextEdit, name: &str, look: &Look) -> El {
         })
         .pill_copy_text(|id| Some(id.to_owned()))
         .conceal([])
-        .text_highlights(crate::cite::comment::places(name, edit).chain(spoken))
+        .text_highlights(crate::cite::comment::places(name, edit).chain(newest).chain(spoken))
 }

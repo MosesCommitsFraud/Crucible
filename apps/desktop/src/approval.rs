@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, KeepsFocus, Kind, Look, Size, Texts};
 use crucible_proto::{Answer, Request, RequestId, RequestKind, ThreadId, ToolClass};
-use crucible_theme::{font, icons};
+use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, ScrollSpec, col, row, text};
 use rune_kit::{Menu, MenuItem, Placement};
 
@@ -136,7 +136,7 @@ fn choice(
         .w(0.0)
         .grow(1.0)
         .center()
-        .radius(10.0)
+        .radius(size::CONTROL_RADIUS)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(words)

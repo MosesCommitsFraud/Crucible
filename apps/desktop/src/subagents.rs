@@ -1,12 +1,13 @@
 //! Everyone who works for the open thread, in a tab beside it.
 
 use crucible_chat::Agent;
-use crucible_kit::{Button, Kind, Look, Size, Texts, duration, empty, so_far, spinner};
+use crucible_kit::{Button, Dots, Kind, Link, Look, Size, Texts, duration, empty, so_far, spinner};
 use crucible_proto::{Thread, ThreadId, Time, ToolState, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, ScrollSpec, Tx, col, el, icon, row, spacer, text};
 
 use crate::app::App;
+use crate::carry::{Carried, carries};
 use crate::emblem::agent as logo;
 use crate::overview::{Status, ago, status};
 use crate::picker::short_name;
@@ -186,13 +187,15 @@ fn short_state(at: At, took: Option<Time>, look: &Look) -> El {
         let said = text(so_far(texts, it)).key("took");
         said.font(font::even(font::TINY)).color(t.muted_foreground)
     });
-    let of = |glyph, ink, says: &'static str| icon(glyph, 12.0).color(ink).label(says);
+    let of = |dots: Dots, ink, says: &'static str| {
+        row().size(12.0, 12.0).role("img").label(says).child(dots.still(12.0, ink))
+    };
     let sign = match at {
-        At::Works => spinner(look, 12.0, t.muted_foreground).label(texts.agent_runs),
-        At::Asks(what) => of(&icons::MESSAGE_CIRCLE_QUESTION_MARK, t.warning_foreground, what),
-        At::Done => of(&icons::CHECK, t.muted_foreground, texts.agent_ran),
-        At::Failed => of(&icons::CIRCLE_ALERT, t.destructive, texts.failed),
-        At::Stopped => of(&icons::CIRCLE_ALERT, t.muted_foreground, texts.cancelled),
+        At::Works => spinner(look, 12.0, t.foreground).label(texts.agent_runs),
+        At::Asks(what) => of(Dots::Asks, t.warning_foreground, what),
+        At::Done => of(Dots::Done, t.muted_foreground, texts.agent_ran),
+        At::Failed => of(Dots::Failed, t.destructive, texts.failed),
+        At::Stopped => of(Dots::Stopped, t.muted_foreground, texts.cancelled),
     };
     row().key("state").gap(8.0).center_y().children(took).child(sign.key("at"))
 }
@@ -370,7 +373,7 @@ fn task(app: &App, thread: &Thread, at: At, deep: usize, look: &Look) -> El {
         .children(stop.map(|it| it.key("stop")))
         .child(main.key("main"));
     let face = face(account.map(|it| it.provider.as_str()), at, look);
-    line(face, title, trailing(at, took, look), below, deep, look)
+    let line = line(face, title, trailing(at, took, look), below, deep, look)
         .key(format!("task-{id}"))
         .hover_group()
         .hover(t.accent.alpha(t.accent.a * 0.6))
@@ -379,7 +382,8 @@ fn task(app: &App, thread: &Thread, at: At, deep: usize, look: &Look) -> El {
         .role("button")
         .label(texts.open_task.replacen("{}", title, 1))
         .on_press(move |app: &mut App, tx: &mut Tx| app.open_aside(id, tx.mods()))
-        .child(over)
+        .child(over);
+    carries(line, Carried::Link(Link::Thread(id.to_string())), look)
 }
 
 /// One that the agent keeps to itself. It has no thread, only what is known of its work.
@@ -387,7 +391,7 @@ fn helper(agent: &Agent<'_>, provider: Option<&str>, look: &Look) -> El {
     let (at, item) = (of_tool(agent.state), agent.item);
     let step = agent.step.map(|it| small(it.to_owned(), look).key("step").truncate().shrink());
     let face = face(provider, at, look);
-    line(face, agent.task, trailing(at, agent.took, look), step.into_iter().collect(), 0, look)
+    let line = line(face, agent.task, trailing(at, agent.took, look), step.into_iter().collect(), 0, look)
         .key(format!("agent-{}", agent.call))
         .hover(look.theme.t.accent.alpha(look.theme.t.accent.a * 0.6))
         .cursor(Cursor::Pointer)
@@ -395,5 +399,6 @@ fn helper(agent: &Agent<'_>, provider: Option<&str>, look: &Look) -> El {
         .role("button")
         .label(look.texts.open_task.replacen("{}", agent.task, 1))
         .help(agent.task.to_owned())
-        .on_press(move |app: &mut App| app.open_helper(item))
+        .on_press(move |app: &mut App| app.open_helper(item));
+    carries(line, Carried::Helper(item, agent.task.to_owned()), look)
 }

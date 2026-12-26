@@ -64,6 +64,8 @@ impl<S: 'static> Rows<'_, S> {
                 .border(1.0, edge.alpha(edge.a * 0.4))
                 .help(path.clone())
                 .label(name.replacen("{}", said, 1))
+                .drag_payload(files[at].clone())
+                .drag_threshold(6.0)
                 .on_press(move |state: &mut S| (access.enlarge_one_of)(state, all.to_vec(), at))
                 .on_secondary_press(move |state: &mut S, at: PointerPress, _: &mut Tx| {
                     (access.offer_picture)(state, &path, at);

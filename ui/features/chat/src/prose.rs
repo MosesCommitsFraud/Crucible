@@ -1,5 +1,6 @@
 //! Text with Markdown, as both sides write it.
 
+use crucible_kit::chip::Refers;
 use crucible_kit::{Button, Kind, Link, Look, Place, Size, chip, diagram, is_web};
 use crucible_theme::{Tokens, file_icon, font, icons, language_icon};
 use rune::{Color, Cursor, El, Icon, InlineBox, LinkPaint, Span, Tx, col, icon, row, spacer};
@@ -7,7 +8,7 @@ use rune_kit::markdown::{self, CodeFrame, DiagramFrame, Dialect, InlineBoxItem, 
 use rune_kit::{Case, Highlight, Markdown, MarkdownStyle};
 
 use crate::callout::{self, CALLOUT};
-use crate::named::{self, KEY, MACHINE, MODEL, NUMBER, SKILL, TABLE, Writer};
+use crate::named::{self, KEY, MACHINE, MODEL, NUMBER, QUOTE, SKILL, TABLE, Writer};
 use crate::run::command;
 use crate::table::longest_run;
 use crate::view::Rows;
@@ -63,6 +64,7 @@ impl<S: 'static> Chips<S> {
             Some(Link::Thread(_)) => &icons::MESSAGES_SQUARE,
             Some(Link::File(place)) if place.path.ends_with(['/', '\\']) => &icons::FOLDER,
             Some(Link::File(place)) => &file_icon(&place.path).icon,
+            None if url.starts_with(QUOTE) => &icons::QUOTE,
             None if url.starts_with(MACHINE) => &icons::SERVER,
             None if url.starts_with(KEY) => &icons::LOCK,
             None if url.starts_with(SKILL) => &icons::BOX,
@@ -74,8 +76,20 @@ impl<S: 'static> Chips<S> {
             }
         };
         let found = self.found.as_ref().is_some_and(|it| name.to_lowercase().contains(&it.to_lowercase()));
-        let (slot, face) = chip::chip(&self.look, sign, name, font::CHAT, self.wide, found);
+        let refers = match &link {
+            Some(Link::Thread(_)) => Refers::Talk,
+            None if url.starts_with(QUOTE) => Refers::Talk,
+            None if [MACHINE, KEY, SKILL, MODEL].iter().any(|it| url.starts_with(it)) => Refers::Tool,
+            _ => Refers::File,
+        };
+        let (slot, face) = chip::chip(&self.look, (refers, sign), name, font::CHAT, self.wide, found);
         let face = face.key(format!("named-{at}")).a11y_hidden();
+        if let Some(item) = url.strip_prefix(QUOTE).and_then(|it| it.parse().ok()) {
+            let show = self.access.show_answer;
+            let face = chip::leads(&self.look, refers, face)
+                .on_press(move |state: &mut S, tx: &mut Tx| show(state, item, tx));
+            return Some((slot, face));
+        }
         let Some(link) = link else {
             let detail =
                 url.strip_prefix(SKILL).and_then(|it| self.names.skills.iter().find(|own| own.0 == it));
@@ -89,7 +103,7 @@ impl<S: 'static> Chips<S> {
             ));
         };
         let (follow, offer, offered) = (self.access.follow, self.access.offer_link, link.clone());
-        let face = chip::leads(&self.look, face)
+        let face = chip::leads(&self.look, refers, face)
             .on_press(move |state: &mut S, tx: &mut Tx| follow(state, link.clone(), tx))
             .on_secondary_press(move |state: &mut S, at, _: &mut Tx| offer(state, offered.clone(), at));
         Some((slot, face))
@@ -174,6 +188,7 @@ impl<S: 'static> Written<S> {
         let theme = &self.look.theme;
         let (follow, offer, dark, t) = (self.access.follow, self.access.offer_link, theme.dark, theme.t);
         let hover = self.access.hover_link;
+        let talk = Refers::Talk.ink(&self.look);
         let writer = self
             .names
             .as_ref()
@@ -203,11 +218,11 @@ impl<S: 'static> Written<S> {
             .windowed(true)
             // Agents may quote anything, so nothing else opens.
             .link_targets(move |url| {
-                let named = [SKILL, KEY, MACHINE, MODEL].iter().any(|it| url.starts_with(it));
+                let named = [SKILL, KEY, MACHINE, MODEL, QUOTE].iter().any(|it| url.starts_with(it));
                 if named { mine } else { mentioned(url).is_some() }
             })
             .link_style(move |url| {
-                let ink = sign_ink(url, &t)?;
+                let ink = sign_ink(url, talk, &t)?;
                 let look = Span::default().color(ink).weight(500.0).underline(Color::TRANSPARENT);
                 Some((look, LinkPaint::new().color(ink)))
             })
@@ -220,7 +235,7 @@ impl<S: 'static> Written<S> {
                     return named.fold(InlineDecorations::new(), InlineDecorations::with_inline_box);
                 }
                 let signs = ctx.links().iter().filter_map(|(from, _, url)| {
-                    let ink = sign_ink(url, &t)?;
+                    let ink = sign_ink(url, talk, &t)?;
                     let sign = match mentioned(url) {
                         Some(Link::Thread(_)) => (&icons::MESSAGES_SQUARE, ink),
                         Some(Link::File(place)) if place.path.ends_with(['/', '\\']) => (&icons::FOLDER, ink),
@@ -428,16 +443,17 @@ fn table_key(id: &str, index: usize) -> String {
 }
 
 /// Files and threads that an agent names have a sign before their name and a colour of their own.
-fn sign_ink(url: &str, t: &Tokens) -> Option<Color> {
+fn sign_ink(url: &str, talk: Color, t: &Tokens) -> Option<Color> {
     match mentioned(url) {
-        Some(Link::File(_) | Link::Thread(_)) => Some(t.mention),
+        Some(Link::File(_)) => Some(t.mention),
+        Some(Link::Thread(_)) => Some(talk),
         Some(Link::Web(_) | Link::Number(_)) | None => None,
     }
 }
 
 /// Where a link of an agent leads.
 fn mentioned(url: &str) -> Option<Link> {
-    if [MACHINE, MODEL].iter().any(|it| url.starts_with(it)) {
+    if [MACHINE, MODEL, QUOTE].iter().any(|it| url.starts_with(it)) {
         return None;
     }
     if let Some(thread) = url.strip_prefix("thread:") {

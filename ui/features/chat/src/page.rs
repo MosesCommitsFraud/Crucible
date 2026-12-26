@@ -1,6 +1,6 @@
 //! Pages of HTML that the agent drew: charts, diagrams, mock-ups.
 
-use crucible_kit::{Button, Kind, Look, Size};
+use crucible_kit::{Button, Kind, Look, Size, mosaic};
 use crucible_proto::{HtmlPage, Item, ItemId, ItemKind};
 use crucible_theme::{font, icons};
 use rune::{El, Image, SurfaceFit, Tx, col, el, row, text};
@@ -44,7 +44,7 @@ pub fn page(look: &Look, page: &HtmlPage, shown: Page, wide: f32) -> El {
             place.children(parts)
         }
         // As high as it will be, more or less, so that little moves once it is there.
-        Page::Waiting => place.h(page.height as f32),
+        Page::Waiting => place.h(page.height as f32).clip_x().clip_y().child(mosaic(look)),
         Page::Failed => {
             let said = look.texts.page_unavailable.replacen("{}", &page.title, 1);
             let said = text(said).font(font::SMALL).color(look.theme.t.muted_foreground);

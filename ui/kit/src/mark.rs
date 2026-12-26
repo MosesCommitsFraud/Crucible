@@ -5,7 +5,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, El, Icon, LoopSpec, Shadow, TextStyle, col, el, icon, row, text};
 
 use crate::control::Tone;
-use crate::{Button, Kind, Look, Size};
+use crate::{Button, Dots, Kind, Look, Size};
 
 /// One key, or keys that are pressed together, each as a cap of its own.
 pub fn keycaps(look: &Look, keys: &[String]) -> El {
@@ -24,20 +24,17 @@ pub fn keycaps(look: &Look, keys: &[String]) -> El {
     row().gap(4.0).center_y().children(caps)
 }
 
-/// A ring that turns while something loads. It stands still under reduced motion.
+/// The nine dots through which light goes while something loads. They stand still under reduced motion.
 pub fn spinner(look: &Look, side: f32, color: Color) -> El {
-    icon(&icons::SPINNER, side)
-        .key("spinner")
-        .color(color)
-        .looping(LoopSpec::rotation(1.0))
-        .role("progressbar")
-        .label(look.texts.loading)
+    Dots::Busy.draw(side, color, true).key("spinner").role("progressbar").label(look.texts.loading)
 }
 
-/// Any sign, of which the ring for work under way turns as a [`spinner`] does. What it means is said beside it.
+/// Any sign. That for work under way is drawn as a [`spinner`] is. What it means is said beside it.
 pub fn glyph(sign: &'static Icon, side: f32, color: Color) -> El {
-    let shown = icon(sign, side).color(color).a11y_hidden();
-    if std::ptr::eq(sign, &icons::SPINNER) { shown.looping(LoopSpec::rotation(1.0)) } else { shown }
+    if std::ptr::eq(sign, &icons::SPINNER) {
+        return Dots::Busy.live(side, color);
+    }
+    icon(sign, side).color(color).a11y_hidden()
 }
 
 /// Stands in for a line or a card that is still to come.

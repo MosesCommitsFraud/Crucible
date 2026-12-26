@@ -105,6 +105,10 @@ pub const SCENES: &[Scene] = &[
         show(app, "Sync offline edits on reconnect");
         app.dropping = true;
     }),
+    ("harbor-naming", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.mentioning = true;
+    }),
     ("harbor-plan-save", |app| {
         show(app, "Cache search results");
         let id = app.asked().map(|it| it.id);
@@ -202,6 +206,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("harbor-goal", goal),
     ("harbor-page", |app| drop(page(app))),
+    ("harbor-page-coming", |app| drop(page_on_its_way(app))),
     ("harbor-page-full", |app| {
         let page = page(app);
         app.enlarged_page = Some(crate::html::Enlarged { page, zoom: 100 });
@@ -1829,7 +1834,8 @@ fn answered(app: &mut App, answer: String) {
 }
 
 /// A chart the agent drew above its answer.
-fn page(app: &mut App) -> HtmlPage {
+/// The page is there, but not its picture.
+fn page_on_its_way(app: &mut App) -> HtmlPage {
     let held = fill(app);
     let id = titled(app, "Fix the flaky checkout test").expect("it is one of the threads");
     let conversation = held.iter().find(|it| it.0 == id).map(|it| it.1.clone());
@@ -1840,6 +1846,11 @@ fn page(app: &mut App) -> HtmlPage {
     conversation.items.insert(conversation.items.len() - 1, drawn);
     app.open(id);
     app.hear(News::Conversation(id, conversation));
+    page
+}
+
+fn page(app: &mut App) -> HtmlPage {
+    let page = page_on_its_way(app);
     let (wide, high) = (1456, 480);
     let shade = |(x, y): (u32, u32)| {
         let (bar, inside) = (x / 182, (24..158).contains(&(x % 182)));

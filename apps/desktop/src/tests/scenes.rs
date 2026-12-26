@@ -205,7 +205,7 @@ fn room_around(name: &str, audit: &[A11yIssue], found: &mut Vec<String>) {
     // What is done with a model stands in its line, up to four signs beside each other, and the lines are higher.
     let models = ["model-up", "model-down", "model-edit", "model-remove"];
     // Alone beside the name of a large image, and the lower edge of an output, which the keyboard moves as well.
-    let captions = ["draw-on-it", "add-it", "height"];
+    let captions = ["draw-on-it", "add-it", "point-at-it", "height"];
     let spared =
         [&["comment", "way-0", "way-1", "hue", "reset", "turns", "used-1"][..], &time, &models, &captions]
             .concat();

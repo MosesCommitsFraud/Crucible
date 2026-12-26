@@ -40,11 +40,11 @@ fn a_past_step_leads_back() {
 }
 
 #[test]
-fn a_refresh_that_runs_shows_the_turning_ring() {
+fn a_refresh_that_runs_shows_the_moving_dots() {
     let mut window = Window::new(|app| *app = scene("harbor-pulls-page"));
     window.settle();
     let turns = |window: &Window| {
-        window.rt.elements().iter().any(|it| it.path.ends_with("/again/sign") && it.loop_phase.is_some())
+        window.rt.elements().iter().any(|it| it.path.contains("/again/sign/") && it.loop_phase.is_some())
     };
     assert!(!turns(&window));
     window.click("/again");

@@ -195,3 +195,40 @@ fn the_images_a_tool_gave_back_open() {
     window.settle();
     assert_eq!(window.rt.state.enlarged.as_ref().expect("it is shown").image().name, "image-1");
 }
+
+#[test]
+fn a_box_on_an_image_goes_into_the_message_with_what_is_said() {
+    let folder = tempfile::tempdir().unwrap();
+    let one = image(folder.path(), "one.png");
+    let mut window = Window::new(|app| *app = scene("harbor"));
+    window.rt.update(|app, _| {
+        app.rewrite("Look");
+        enlarge(app, &one);
+    });
+    window.settle();
+    window.press(Key::Text("p".into()));
+    window.settle();
+    assert!(window.rt.state.points());
+    // Only a press draws nothing.
+    pull(&mut window, "/point-ground", [0.5, 0.5], [0.5, 0.5]);
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/point-card")));
+    pull(&mut window, "/point-ground", [0.75, 0.5], [0.25, 0.25]);
+    assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/point-card")));
+    window.press(Key::Text("too dark".into()));
+    window.settle();
+    assert!(window.shows("too dark"));
+    assert_eq!(window.rt.state.written_text(), "Look");
+    window.press(Key::Enter);
+    window.settle();
+    let app = &window.rt.state;
+    let area = texts().point_pixels.replace("{x}", "100\u{2013}300").replace("{y}", "50\u{2013}100");
+    let area = area.replace("{size}", "400×200");
+    assert_eq!(app.written_text(), format!("Look\none.png ({area}): too dark\n"));
+    assert_eq!(app.attached[&app.open].files, [one]);
+    // One can go on pointing. Escape ends that first, and only then the image goes.
+    assert!(app.points());
+    window.press(Key::Escape);
+    assert!(!window.rt.state.points() && window.rt.state.enlarged.is_some());
+    window.press(Key::Escape);
+    assert!(window.rt.state.enlarged.is_none());
+}

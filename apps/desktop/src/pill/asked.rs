@@ -1,6 +1,6 @@
 //! What waits for a decision or an answer: of the open thread, or of one that works for it.
 
-use crucible_kit::{KeepsFocus, Look};
+use crucible_kit::{Dots, KeepsFocus, Look};
 use crucible_proto::{Request, RequestKind, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Tx, col, icon, row, spacer, text};
@@ -73,6 +73,11 @@ pub fn head(app: &App, look: &Look, asked: &Asked, open: bool) -> El {
         (false, false) => texts.show_request,
     };
     let glyph = if open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_UP };
+    let sign = match question {
+        true => Dots::Asks.still(14.0, t.warning_foreground),
+        false => icon(sign(asked.request), 14.0).color(t.warning_foreground).a11y_hidden(),
+    };
+    let sign = sign.key("sign");
     // While it is open, what steps through them says it.
     let count = (asked.count > 1 && (!open || from.is_none()))
         .then(|| quiet(format!("{}/{}", asked.at + 1, asked.count)).key("count"));
@@ -93,7 +98,7 @@ pub fn head(app: &App, look: &Look, asked: &Asked, open: bool) -> El {
         .focusable(true)
         .focus_ring(2.0, -2.0, look.focus)
         .keeps_focus()
-        .child(icon(sign(asked.request), 14.0).key("sign").color(t.warning_foreground).a11y_hidden())
+        .child(sign)
         .child(
             text(title.to_owned())
                 .key("title")

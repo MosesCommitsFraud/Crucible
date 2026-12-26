@@ -1,7 +1,7 @@
 //! Who gave the open thread its task and who works for it, and the team it leads.
 
 use crucible_chat::Agent;
-use crucible_kit::{Button, Kind, Look, Size, duration, so_far, working};
+use crucible_kit::{Button, Dots, Kind, Look, Size, duration, so_far, working};
 use crucible_proto::{Team, Thread, ThreadId, ToolState, TurnState};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Tx, col, icon, row, spacer, text};
@@ -9,6 +9,7 @@ use rune_kit::{Menu, MenuItem, Placement, Switch};
 
 use super::lines::{NOTE, Part, bare, faint, folds, line, name, pressed, section, sign, split, wide};
 use crate::app::App;
+use crate::carry::{Carried, carries};
 use crate::picker::effort_name;
 use crate::tabs::Tab;
 use crate::usage::model_name;
@@ -154,11 +155,11 @@ fn agent(agent: &Agent<'_>, look: &Look) -> El {
     let (mark, state) = match agent.state {
         ToolState::Running => (running(look), agent.step.unwrap_or(texts.todo_current)),
         ToolState::Failed => {
-            let sign = icon(&icons::ALERT_TRIANGLE, size::ICON).color(theme.error).a11y_hidden();
+            let sign = Dots::Failed.still(size::ICON, theme.error);
             (sign, texts.failed)
         }
-        ToolState::Cancelled => (sign(&icons::X, look), texts.cancelled),
-        ToolState::Done => (sign(&icons::CHECK, look), texts.todo_done),
+        ToolState::Cancelled => (Dots::Stopped.still(size::ICON, theme.t.muted_foreground), texts.cancelled),
+        ToolState::Done => (Dots::Done.still(size::ICON, theme.t.muted_foreground), texts.todo_done),
     };
     let small = |it: String| text(it).font(font::TINY).color(theme.t.muted_foreground);
     let lasted = if agent.state == ToolState::Running { so_far } else { duration };
@@ -168,10 +169,11 @@ fn agent(agent: &Agent<'_>, look: &Look) -> El {
     let with = [agent.model.map(str::to_owned), effort, agent.step.map(str::to_owned)];
     let with = with.into_iter().flatten().collect::<Vec<_>>().join(" · ");
     let line = two(mark, name(agent.task, look).shrink(), time, (!with.is_empty()).then_some(with), look);
-    pressed(line, format!("{}: {state}", agent.task), look)
+    let line = pressed(line, format!("{}: {state}", agent.task), look)
         .key(agent.call.to_owned())
         .on_press(move |app: &mut App| app.open_helper(item))
-        .help(agent.task.to_owned())
+        .help(agent.task.to_owned());
+    carries(line, Carried::Helper(item, agent.task.to_owned()), look)
 }
 
 /// A name with something at the end of its line, and below it what more there is to say.

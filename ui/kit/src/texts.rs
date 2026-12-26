@@ -1496,6 +1496,8 @@ texts! {
     web: "Web", "Web";
     failed: "Fehlgeschlagen", "Failed";
     worked: "Gearbeitet", "Worked";
+    one_update: "1 Zwischenstand", "1 update";
+    many_updates: "{} Zwischenstände", "{} updates";
     worked_for: "{} gearbeitet", "Worked for {}";
     working_for: "Arbeitet seit {}", "Working for {}";
     you_stopped: "Du hast diese Antwort gestoppt", "You stopped this response";
@@ -1649,6 +1651,7 @@ texts! {
     prompt_too_long_detail: "Höchstens {most} Zeichen", "At most {most} characters";
     long_paste: "Großer eingefügter Text als {} angehängt", "Large paste attached as {}";
     long_paste_detail: "Mit {keys} bleibt er Text", "{keys} keeps it as text";
+    drop_to_name: "Ablegen, um es in die Nachricht zu nehmen", "Drop to add to your message";
     drop_to_attach: "Dateien zum Anhängen ablegen", "Drop files to attach";
     branch_drifted: "Branch geändert von", "Branch changed from";
     branch_drifted_help: "Dieser Thread lief zuletzt auf {was}. Beim Senden geht es auf {now} weiter.", "This thread last ran on {was}. Sending will continue on {now}.";
@@ -1665,6 +1668,11 @@ texts! {
     reply_to_answer: "Auf diese Antwort antworten", "Reply to this response";
     replying_to: "Antwort auf", "Replying to";
     leave_reply: "Antwort abbrechen", "Cancel reply";
+    point_at: "Auf etwas zeigen (P)", "Point at something (P)";
+    point_stop: "Nicht mehr zeigen", "Stop pointing";
+    point_hint: "Zieh einen Rahmen und sag, was du meinst", "Draw a box and say what you mean";
+    point_pixels: "Bereich x {x}, y {y} von {size} Pixeln", "area x {x}, y {y} of {size} pixels";
+    point_share: "Bereich x {x} %, y {y} % der Seite", "area x {x}%, y {y}% of the page";
     draw_on_image: "Auf Bild zeichnen", "Draw on image";
     draw_on_named: "Auf {} zeichnen", "Draw on {}";
     leave_drawing: "Zeichnen abbrechen", "Cancel drawing";
@@ -3551,6 +3559,9 @@ texts! {
     voice_back: "Zurück zur Aufnahme", "Back to the recording";
     voice_for: "für {}", "for {}";
     voice_for_new: "für einen neuen Thread", "for a new thread";
+    voice_discard_ask: "Aufnahme verwerfen?", "Discard the recording?";
+    voice_discard: "Verwerfen", "Discard";
+    voice_go_on: "Weiter aufnehmen", "Keep recording";
     voice_transcribing: "Wird transkribiert…", "Transcribing…";
     voice_sends: "Wird transkribiert und dann gesendet…", "Transcribing, then sending…";
     voice_nothing: "Nichts gehört", "No speech heard";

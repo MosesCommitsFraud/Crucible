@@ -102,8 +102,11 @@ impl App {
         self.enlarged = Some(Enlarged::new(images, at, own));
     }
 
-    /// Escape leaves the drawing first.
+    /// Escape leaves the drawing or the pointing first.
     fn close_enlarged(&mut self) {
+        if self.stop_pointing() {
+            return;
+        }
         let Some(shown) = &mut self.enlarged else { return };
         match &mut shown.drawing {
             Some(drawing) => {

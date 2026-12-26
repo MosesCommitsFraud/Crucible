@@ -10,11 +10,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use crucible_kit::{Look, spinner, zoom_button, zoom_scale, zoom_strip};
+use crucible_kit::{Kind, Look, Size, spinner, zoom_button, zoom_scale, zoom_strip};
 use crucible_theme::{font, icons};
 use rune::{Color, El, GrowthSpec, Image, ImageCache, SurfaceFit, Tx, Waker, col, el, row, text};
 
 use crate::app::App;
+use crate::point::On;
 
 pub use system::DRAWS;
 
@@ -218,7 +219,7 @@ fn on(act: impl Fn(&mut Pdf, &mut Tx) + 'static) -> impl Fn(&mut App, &mut Tx) +
     }
 }
 
-pub fn view(pdf: &Pdf, look: &Look, room: f32) -> El {
+pub fn view(app: &App, pdf: &Pdf, path: &str, look: &Look, room: f32) -> El {
     let texts = look.texts;
     if pdf.failed {
         return super::unseen(look, &texts.save_to_open.replacen("{}", texts.pdf_unopened, 1));
@@ -237,7 +238,9 @@ pub fn view(pdf: &Pdf, look: &Look, room: f32) -> El {
     let step =
         move |by: f32| on(move |pdf, tx| pdf.zoom_to(Some((scale + by).clamp(RANGE.0, RANGE.1)), room, tx));
     let (smaller, larger) = (scale > RANGE.0, scale < RANGE.1);
+    let point = crate::point::button(app, look, Kind::Ghost).size(Size::Xs);
     let buttons = vec![
+        point.build(look, App::toggle_pointing).key("point"),
         zoom_button(
             look,
             "before",
@@ -272,7 +275,7 @@ pub fn view(pdf: &Pdf, look: &Look, room: f32) -> El {
     ];
     let t = &look.theme.t;
     let widest = sizes.iter().map(|it| it[0]).fold(0.0, f32::max) * scale;
-    let named_page = texts.pdf_page;
+    let (own, path) = (look.clone(), path.to_owned());
     let usual = sizes[0][1] * scale + GAP;
     let pages = col()
         .key("pages")
@@ -284,7 +287,7 @@ pub fn view(pdf: &Pdf, look: &Look, room: f32) -> El {
             count,
             usual,
             |_: &App, at| format!("page-{at}").into(),
-            move |app: &App, at| page(app, at, scale, named_page),
+            move |app: &App, at| page(app, at, scale, &path, &own),
         );
     let scrolls = col()
         .key(SCROLLS)
@@ -316,7 +319,7 @@ pub fn view(pdf: &Pdf, look: &Look, room: f32) -> El {
 }
 
 /// White until it is drawn.
-fn page(app: &App, at: usize, scale: f32, named: &str) -> El {
+fn page(app: &App, at: usize, scale: f32, path: &str, look: &Look) -> El {
     let shown = app.previews.shown.borrow();
     let Some(super::What::Pdf(pdf)) = shown.as_ref().map(|it| &it.what) else { return el() };
     let size = pdf.sizes.as_ref().and_then(|it| it.get(at)).copied().unwrap_or([1.0, 1.0]);
@@ -328,11 +331,13 @@ fn page(app: &App, at: usize, scale: f32, named: &str) -> El {
         .fill(Color::WHITE)
         .shadow(1.0, 2.0, Color::BLACK.alpha(0.05))
         .role("img")
-        .label(named.replacen("{}", &(at + 1).to_string(), 1));
+        .label(look.texts.pdf_page.replacen("{}", &(at + 1).to_string(), 1));
     let face = match pdf.pages.get(&at).filter(|it| it.is_ready()) {
         Some(image) => face.pixels_fit(image.pixels(), SurfaceFit::Fill),
         None => face,
     };
+    let on = On::Page(path.to_owned(), Some(at));
+    let face = face.children(crate::point::over(app, look, on, None, [wide, high]));
     row().w_full().h(high + GAP).px(GAP).pb(GAP).justify_center().child(face)
 }
 

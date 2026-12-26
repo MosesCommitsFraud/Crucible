@@ -74,9 +74,9 @@ fn what_is_sent_shows_the_quote_and_leads_back() {
         window.until(|app| app.chat.asked().len() == 2 && !app.chat.working());
         window.settle();
         assert!(window.shows("too short"));
-        window.rt.update(|_, tx| tx.scroll_into_view("quote-0"));
+        window.rt.update(|_, tx| tx.scroll_into_view("named-0"));
         window.settle();
-        window.click("/quote-0");
+        window.press_on("the quote", |it| it.path.contains("/bubble") && it.path.ends_with("/named-0"));
         window.settle();
         assert_eq!(window.rt.state.chat.sought(), Some(item));
 

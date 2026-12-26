@@ -298,6 +298,6 @@ pub fn preview(app: &App, look: &Look, path: &str, version: &str, room: f32) -> 
     Some(match &shown.as_ref()?.what {
         What::Clip(clip) => clip::view(clip, path, look, room),
         What::Font(font) => font::view(font, look),
-        What::Pdf(pdf) => pdf::view(pdf, look, room),
+        What::Pdf(pdf) => pdf::view(app, pdf, path, look, room),
     })
 }

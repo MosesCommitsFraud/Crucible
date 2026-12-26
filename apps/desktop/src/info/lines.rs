@@ -49,7 +49,7 @@ const SMALL: f32 = 26.0;
 
 /// What lies on a line under the pointer.
 pub fn faint(look: &Look) -> Color {
-    if look.theme.dark { Color::WHITE.alpha(0.08) } else { Color::BLACK.alpha(0.035) }
+    look.theme.calm.rest
 }
 
 pub fn ink(look: &Look) -> Color {

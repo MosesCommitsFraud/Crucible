@@ -24,9 +24,11 @@ const ROWS: f32 = 8.5;
 /// From the lower edge to the middle of the first row.
 const BELOW: f32 = 5.0;
 /// How much of half the width it takes.
-const WIDE: f32 = 0.92;
+const WIDE: f32 = 0.98;
 /// The share of that where most of it is.
-const HEAP: f32 = 0.40;
+const HEAP: f32 = 0.72;
+/// How round a square is, as those of the signs of work.
+const ROUND: f32 = 0.27;
 
 /// So many steps a second go outwards from its middle, and so many are on the way.
 const STEPS: f64 = 60.0;
@@ -102,6 +104,9 @@ pub struct Wave {
     /// The draft with these words.
     whole: String,
     count: u32,
+    /// The last word that was said, until it has been brought into sight.
+    newest: Option<Range<usize>>,
+    seeks: bool,
     /// Less motion is asked for.
     pub(crate) calm: Cell<bool>,
     /// Speaks by itself, to be looked at.
@@ -114,6 +119,7 @@ impl Wave {
         *self.picture.borrow_mut() = Picture::default();
         (self.spot, self.at, self.rest, self.level) = (Some(spot), None, 0.0, 0.0);
         self.words.clear();
+        (self.newest, self.seeks) = (None, false);
     }
 
     /// Whatever flies is of no use any more.
@@ -133,11 +139,15 @@ impl Wave {
             if same { self.words.retain(kept) } else { self.words.clear() }
         }
         self.whole.clone_from(&draft.text);
+        // Whoever has the caret elsewhere is busy there.
+        let follows = draft.anchor == draft.focus && draft.focus == range.end;
+        let said: Vec<Range<usize>> = words(&draft.text, range);
+        self.newest = said.last().filter(|_| follows).cloned();
+        self.seeks = self.newest.is_some();
         if self.calm.get() {
             return;
         }
         let there: Vec<&str> = before.split_whitespace().collect();
-        let said: Vec<Range<usize>> = words(&draft.text, range);
         let texts: Vec<&str> = said.iter().map(|it| &draft.text[it.clone()]).collect();
         let new = fresh(&there, &texts);
         let after = AFTER.min(LAST / new.len().max(1) as f64);
@@ -158,13 +168,18 @@ impl Wave {
     pub fn hides(&self, draft: &TextEdit, ink: Color) -> Vec<TextHighlight> {
         let now = self.picture.borrow().now;
         let words = self.words.iter().filter(|it| it.seen(now) < 1.0);
-        words
-            .filter_map(|it| {
-                let range = moved(&self.whole, &draft.text, &it.range)?;
-                let ink = ink.alpha(ink.a * it.seen(now));
-                Some(TextHighlight::new(range, Color::TRANSPARENT).color(ink).key(name(it.key)))
-            })
-            .collect()
+        let hidden = words.filter_map(|it| {
+            let range = moved(&self.whole, &draft.text, &it.range)?;
+            let ink = ink.alpha(ink.a * it.seen(now));
+            Some(TextHighlight::new(range, Color::TRANSPARENT).color(ink).key(name(it.key)))
+        });
+        hidden.collect()
+    }
+
+    /// Where the field has to be scrolled to.
+    pub fn newest(&self, draft: &TextEdit) -> Option<TextHighlight> {
+        let range = moved(&self.whole, &draft.text, self.newest.as_ref()?)?;
+        Some(TextHighlight::new(range, Color::TRANSPARENT).key(NEWEST))
     }
 
     /// One more frame. Whether the words have to be drawn again.
@@ -236,6 +251,7 @@ impl Wave {
 }
 
 const BOARD: &str = "voice-wave";
+const NEWEST: &str = "spoken-last";
 
 fn name(key: u32) -> String {
     format!("spoken-{key}")
@@ -258,14 +274,18 @@ impl Picture {
         let (middle, half) = (wide / 2.0, wide / 2.0 * WIDE);
         let mut dot = |[x, y]: [f32; 2], r: f32, share: f32| {
             let shape_now = std::mem::take(&mut shape);
-            shape = shape_now.rounded_rect([x - r, y - r, 2.0 * r, 2.0 * r], r, ink.alpha(ink.a * share));
+            shape = shape_now.rounded_rect(
+                [x - r, y - r, 2.0 * r, 2.0 * r],
+                2.0 * r * ROUND,
+                ink.alpha(ink.a * share),
+            );
         };
         let columns = (half / APART) as i32;
         for column in -columns..=columns {
             let x = column as f32 * APART;
             let u = x / half;
             let tall = self.high(u) * ROWS;
-            let edge = ((1.0 - u.abs()) / 0.3).clamp(0.0, 1.0) * self.risen;
+            let edge = ((1.0 - u.abs()) / 0.16).clamp(0.0, 1.0) * self.risen;
             // The lowest row is always there.
             for row in 0..=tall as i32 {
                 let top = if row == 0 { 1.0 } else { (tall - row as f32).clamp(0.0, 1.0) };
@@ -274,7 +294,7 @@ impl Picture {
                 let shine = 0.5 + 0.5 * (own * TAU + self.now as f32 * (0.8 + own)).sin();
                 let shine = shine * shine * shine * (tall / 2.0).clamp(0.15, 1.0);
                 let place = [middle + x, high - BELOW - row as f32 * APART];
-                dot(place, 0.6 + 0.9 * shine, edge * top * (0.22 + 0.68 * shine));
+                dot(place, 1.0 + 0.6 * shine, edge * top * (0.22 + 0.68 * shine));
             }
         }
         for it in &self.dots {
@@ -293,7 +313,7 @@ impl Picture {
                 back * back * from[k] + 2.0 * back * way * over[k] + way * way * it.to[k]
             };
             let shown = (t / 0.12).min(1.0) * (1.0 - gone);
-            dot([on(0), on(1)], 1.35 - 0.45 * way, 0.95 * shown);
+            dot([on(0), on(1)], 1.5 - 0.5 * way, 0.95 * shown);
         }
         shape
     }
@@ -368,6 +388,10 @@ impl App {
             level
         };
         let wave = &mut voice.wave;
+        if std::mem::take(&mut wave.seeks) {
+            // At once, or the dots would fly to where the word no longer is.
+            tx.scroll_center_unless_visible_in_instant("composer", NEWEST);
+        }
         let fading = wave.step(tx.clock(), level, busy);
         for key in wave.words.iter().filter(|it| !it.flying).map(|it| it.key).collect::<Vec<_>>() {
             tx.read_layout(BOARD, move |_: &mut App, board, tx| {

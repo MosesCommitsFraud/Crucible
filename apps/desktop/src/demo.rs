@@ -30,6 +30,7 @@ use crate::notices::{Told, Why};
 use crate::others::{Joining, Step};
 use crate::overview::{self, Grouping, Only};
 use crate::palette::View;
+use crate::point::{On, Pointing};
 use crate::preparing::Known;
 use crate::project::Listed;
 use crate::publish::{self, Publishing};
@@ -376,6 +377,14 @@ const OWN: &[Scene] = &[
         app.pictures.start(Arc::new(|| {}));
         let image = picture("Bildschirmfoto.png", (960, 600));
         let _ = app.pictures.enlarged(&image.path).map(|it| it.wait().is_ok());
+        app.enlarge(image);
+    }),
+    ("enlarged-pointing", |app| {
+        conversation(app, TurnState::Finished);
+        app.pictures.start(Arc::new(|| {}));
+        let image = picture("Bildschirmfoto.png", (960, 600));
+        let _ = app.pictures.enlarged(&image.path).map(|it| it.wait().is_ok());
+        app.pointing = Some(Pointing::begun(On::Picture(image.clone()), [960.0, 600.0]));
         app.enlarge(image);
     }),
     ("enlarged-drawing", |app| {

@@ -244,6 +244,21 @@ fn new_words_come_out_of_the_wave() {
 }
 
 #[test]
+fn the_newest_word_stays_in_sight() {
+    let (mut window, fake) = begin("harbor");
+    speak_up(&mut window, &fake);
+    let long = "One more word and then the next ".repeat(40);
+    for part in [200, 600, 900, long.len()] {
+        read(&mut window, &fake, (part, false), long[..part].trim());
+        window.settle();
+        let field = window.rect("the field", |it| it.path.ends_with("/input/scroll"));
+        let words = window.rect("the words", |it| it.path.ends_with("/input/scroll/input"));
+        let below = (words[1] + words[3]) - (field[1] + field[3]);
+        assert!(below < 2.0, "{below} of {part} letters are below");
+    }
+}
+
+#[test]
 fn the_wave_moves_without_the_rest_of_the_window() {
     let mut window = Window::new(|app| *app = scene("voice-recording"));
     window.settle();
@@ -274,6 +289,9 @@ fn it_is_one_step_to_undo_and_none_when_discarded() {
 
     speak_up(&mut window, &fake);
     read(&mut window, &fake, (20, false), "Not this");
+    assert_eq!(written(&window), "Mine Not this");
+    // It is a long one by the clock of the test, so it is asked first.
+    window.press(Key::Escape);
     assert_eq!(written(&window), "Mine Not this");
     window.press(Key::Escape);
     window.settle();
@@ -394,6 +412,25 @@ fn the_first_press_downloads_and_a_second_one_records() {
     // Nobody is recorded without a press.
     assert_eq!(fake.asked(), ["download 3", "download 4"]);
     speak_up(&mut window, &fake);
+}
+
+#[test]
+fn a_long_recording_is_not_thrown_away_without_a_question() {
+    let (mut window, fake) = begin("harbor");
+    speak_up(&mut window, &fake);
+    let Stage::Recording { since } = window.rt.state.voice.stage else { panic!("it records") };
+    NOW.set(since + 12_000);
+    window.rt.state.clock = || NOW.get();
+    window.press(Key::Escape);
+    window.settle();
+    assert!(window.shows(texts().voice_discard_ask) && fake.asked().is_empty());
+    window.click("/voice/acts/keep");
+    window.settle();
+    assert!(!window.shows(texts().voice_discard_ask) && fake.asked().is_empty());
+    window.press(Key::Escape);
+    window.press(Key::Escape);
+    window.settle();
+    assert_eq!(fake.asked(), ["discard"]);
 }
 
 #[test]

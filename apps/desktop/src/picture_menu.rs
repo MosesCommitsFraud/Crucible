@@ -1,6 +1,6 @@
 //! What can be done with an image, wherever it is shown.
 
-use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use crucible_kit::{Look, split_path};
 use crucible_proto::{Attachment, Reason};
@@ -11,6 +11,7 @@ use rune_kit::{MenuItem, context_menu};
 use crate::afar::{OPENED, joined};
 use crate::app::App;
 use crate::attach::can_show;
+use crate::outside::placed;
 use crate::reason::own;
 
 pub struct PictureMenu {
@@ -78,10 +79,15 @@ pub fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
 pub fn named_file(app: &App, root: &str, source: &str) -> Option<PathBuf> {
     let path = crucible_kit::Place::read(source)?.path;
     if app.elsewhere().is_none() {
-        return Some(Path::new(root).join(path.replace('/', MAIN_SEPARATOR_STR)));
+        return Some(whole(root, std::env::home_dir().as_deref(), &path).into());
     }
-    let path = joined(root, &path);
+    let path = whole(root, None, &path);
     app.whose_file(&path).map(|_| path.into())
+}
+
+/// Agents write whole paths in several ways, such as `/C:/a.png` or `/c/a.png`, and mean the same as in a link.
+fn whole(root: &str, home: Option<&Path>, path: &str) -> String {
+    joined(root, &placed(root, home, path))
 }
 
 /// The image that an answer names, in the folder `root`.
@@ -140,6 +146,20 @@ pub fn overlay(app: &App, look: &Look, layer: &mut Vec<El>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_is_found_however_its_path_is_written() {
+        let of = |path| whole("C:\\code\\app", Some(Path::new("C:\\Users\\me")), path);
+        for path in
+            ["C:/shots/a.png", "/C:/shots/a.png", "/c/shots/a.png", "C:\\shots\\a.png", "../../shots/a.png"]
+        {
+            assert_eq!(of(path), "C:\\shots\\a.png", "{path}");
+        }
+        assert_eq!(of("./out/a.png"), "C:\\code\\app\\out\\a.png");
+        assert_eq!(of("~/a.png"), "C:\\Users\\me\\a.png");
+        assert_eq!(whole("/code/app", None, "/shots/a.png"), "/shots/a.png");
+        assert_eq!(whole("/code/app", None, "out/a.png"), "/code/app/out/a.png");
+    }
 
     #[test]
     fn a_file_that_is_saved_over_itself_stays() {

@@ -190,7 +190,7 @@ pub fn describe(facts: &Facts, look: &Look) -> String {
         Status::Working(since) => (texts.works, since),
         Status::Idle(since) => (if unread { texts.unread } else { texts.rests }, since),
     };
-    match overview::span(since, now) {
+    match overview::span(since, now, texts) {
         Some(span) => format!("{said}, {span}"),
         None => said.to_owned(),
     }

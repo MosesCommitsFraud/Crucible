@@ -127,7 +127,7 @@ fn a_wide_window_shows_the_list_beside_the_page() {
     window.settle();
     window.rt.update(|app, _| app.toggle_settings());
     window.settle();
-    assert!(has(&window, "/body/list/scrolled") && has(&window, "/slot/about/title"));
+    assert!(has(&window, "/body/list/scrolled") && has(&window, "/slot/title"));
     // All of the list is in sight, and it takes the height there is.
     let last = window.rect("the last page", |it| it.path.ends_with("/pages/group-Program/Archive"));
     let end = last[1] + last[3];

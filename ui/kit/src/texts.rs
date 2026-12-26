@@ -1353,7 +1353,6 @@ texts! {
     last_run: "Letzte Ausführung", "Last run";
     cleared_counts: "{removed} entfernt, {kept} behalten", "{removed} removed, {kept} kept";
     nothing_to_clear: "Nichts musste bereinigt werden.", "Nothing needed cleanup.";
-    ago: "vor {}", "{} ago";
     days_less: "{} verringern", "Decrease {}";
     days_more: "{} erhöhen", "Increase {}";
     worktrees: "Worktrees", "Worktrees";
@@ -3687,12 +3686,11 @@ texts! {
     restore_settings_sure: "Standardeinstellungen wiederherstellen?", "Restore default settings?";
     restore_settings_why: "Dadurch wird zurückgesetzt: {}.", "This will reset: {}.";
     clear_search: "Suche leeren", "Clear search";
-    general_summary: "Mitteilungen, Seitenleiste und Sprache", "Notifications, sidebar and language";
     chat_summary: "Senden, Folgenachrichten", "Send shortcut, follow-ups";
     diffs_summary: "Anordnung, Farben", "Layout, colors";
     agents_summary: "Agenten, Konten, Modelle", "Agents, accounts, models";
     some_on: "{} von {} an", "{} of {} on";
-    threads_summary: "Modell, Rechte, Schlummern", "Model, permissions, snooze";
+    threads_summary: "Modell, Berechtigungen, Zurückstellen", "Model, permissions, snooze";
     browser_summary: "Profile, Zoom", "Profiles, zoom";
     machines_summary: "Server, VMs", "Servers, VMs";
     source_control_summary: "Pull Requests, Anmeldung", "Pull requests, sign-in";

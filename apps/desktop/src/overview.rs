@@ -532,12 +532,12 @@ pub fn lasting(since: Time, now: Time) -> String {
 }
 
 /// A span of time in its largest unit, or nothing while it is too short to matter.
-pub fn span(since: Time, now: Time) -> Option<String> {
+pub fn span(since: Time, now: Time, texts: &Texts) -> Option<String> {
     let seconds = now.saturating_sub(since) / 1000;
     Some(match seconds {
         0..60 => return None,
-        60..3600 => format!("{} min", seconds / 60),
-        3600..86_400 => format!("{} h", seconds / 3600),
-        _ => format!("{} d", seconds / 86_400),
+        60..3600 => format!("{}{}", seconds / 60, texts.minutes_short),
+        3600..86_400 => format!("{}{}", seconds / 3600, texts.hours_short),
+        _ => format!("{}{}", seconds / 86_400, texts.days_short),
     })
 }

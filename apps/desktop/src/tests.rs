@@ -1012,7 +1012,12 @@ fn the_machine_shows_its_graphics_cards_and_local_models() {
     let texts = texts();
     let window = Window::sized((1100.0, 1700.0), |app| *app = scene("local-models"));
     assert!(window.shows("NVIDIA GeForce RTX 4090") && window.shows("ollama.exe"));
-    assert!(window.shows(&texts.gpu_memory.replacen("{}", "7.2", 1).replacen("{}", "24.0", 1)));
+    let tenths = |it: &str| it.replace('.', texts.decimal_point);
+    assert!(window.shows(&texts.gpu_memory.replacen("{}", &tenths("7.2"), 1).replacen(
+        "{}",
+        &tenths("24.0"),
+        1
+    )));
     assert!(window.shows("qwen2.5-coder:7b") && window.shows(&format!("{} · 100% GPU", texts.model_loaded)));
     // llama-server is installed, in its version.
     let version = window.rt.elements().into_iter().any(|it| it.path.ends_with("llama-server/version"));
@@ -2110,12 +2115,12 @@ fn search_looks_at_title_project_and_branch() {
 
 #[test]
 fn times_are_shown_in_their_largest_unit() {
-    let span = |seconds: u64| overview::span(1000, 1000 + seconds * 1000);
+    let span = |seconds: u64| overview::span(1000, 1000 + seconds * 1000, &crucible_kit::GERMAN);
     assert_eq!(span(59), None);
-    assert_eq!(span(60).unwrap(), "1 min");
-    assert_eq!(span(7300).unwrap(), "2 h");
-    assert_eq!(span(200_000).unwrap(), "2 d");
-    assert_eq!(overview::span(5000, 0), None);
+    assert_eq!(span(60).unwrap(), "1 Min.");
+    assert_eq!(span(7300).unwrap(), "2 Std.");
+    assert_eq!(span(200_000).unwrap(), "2 T.");
+    assert_eq!(overview::span(5000, 0, &crucible_kit::GERMAN), None);
     // Where there is little room.
     let short = |seconds: u64| overview::short(1000, 1000 + seconds * 1000);
     assert_eq!((short(59), short(60), short(7300)), (None, Some("1m".into()), Some("2h".into())));
@@ -3411,7 +3416,11 @@ fn a_new_thread_can_work_in_a_worktree_of_its_own() {
         window.until(|app| {
             app.open.is_some() && app.thread().is_some_and(|it| it.unread || !it.title.is_empty())
         });
-        window.until(|app| !app.chat.working());
+        // It is there before its turn is, and its folder comes with that.
+        window.until(|app| {
+            let id = app.thread().unwrap().id;
+            app.state.turns.contains_key(&id) && app.state.active_turn(id).is_none()
+        });
         let thread = window.rt.state.thread().unwrap().clone();
         let branch = thread.branch.unwrap();
         assert_eq!(thread.base.as_deref(), Some("next"));

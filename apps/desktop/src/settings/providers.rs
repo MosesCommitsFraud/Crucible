@@ -12,7 +12,7 @@ mod setup;
 mod update;
 mod variables;
 
-use crucible_kit::{Button, Kind, Look, Size, spinner};
+use crucible_kit::{Look, spinner};
 use crucible_proto::{Account, ProjectId, Upkeep};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, ScrollSpec, TextStyle, Tx, col, el, icon, row, text};
@@ -21,7 +21,7 @@ use rune_kit::{ControlSize, Switch};
 pub use adding::dialogs;
 pub use quotas::Asked as AskedQuotas;
 
-use super::lines::{heading, held, line_with, put_back, rule};
+use super::lines::{held, line_with, put_back, rule};
 use super::seconds::Seconds;
 use super::{group, scope, setting};
 use crate::agents::{chosen, listed, same_login};
@@ -59,25 +59,8 @@ pub fn page(app: &App, look: &Look, room: f32, high: f32, layer: &mut Vec<El>) -
 }
 
 fn head(app: &App, look: &Look) -> El {
-    let texts = look.texts;
-    let title = heading(look, texts.providers);
-    let add = Button::sign(&icons::PLUS, texts.add_provider)
-        .kind(Kind::GhostMuted)
-        .size(Size::Xs)
-        .build(look, App::choose_provider)
-        .key("add");
-    let named = row().key("named").gap(4.0).center_y().child(title).child(held(look, add));
-    row()
-        .key("head")
-        .w_full()
-        .min_h(28.0)
-        .pl(16.0)
-        .pr(8.0)
-        .gap(8.0)
-        .center_y()
-        .child(named)
-        .child(rule(look))
-        .child(checked(app, look))
+    let head = row().key("head").w_full().min_h(28.0).px(8.0).gap(8.0).center_y();
+    head.child(checked(app, look)).child(rule(look))
 }
 
 /// When the programs were looked at last. A press does it again.

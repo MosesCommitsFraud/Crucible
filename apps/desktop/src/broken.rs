@@ -51,7 +51,7 @@ pub fn page(app: &App, look: &Look) -> El {
         button(look, label, main, restoring.is_none(), press).key("restore")
     };
     let backups = broken.backups.iter().enumerate().map(|(index, at)| {
-        let age = overview::span(*at, app.now);
+        let age = overview::span(*at, app.now, texts);
         let name = age.map_or(texts.backup_fresh.to_owned(), |it| format!("{} {it}", texts.backup_age));
         let choice = choice(Some(*at), texts.backup_restore, index == 0);
         settings::line(look, &name, None).key(format!("backup-{at}")).child(choice)

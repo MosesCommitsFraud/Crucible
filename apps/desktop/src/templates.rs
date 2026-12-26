@@ -117,8 +117,13 @@ fn team_name(team: Team, look: &Look) -> &'static str {
 
 pub fn page(app: &App, look: &Look) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
-    let head =
-        text(texts.team_templates_detail).key("head").font(font::UI).color(theme.muted).wrap().pb(12.0);
+    let head = text(texts.team_templates_detail)
+        .key("head")
+        .font(font::UI)
+        .color(theme.muted)
+        .wrap()
+        .px(16.0)
+        .pb(12.0);
     let place = |project: Option<ProjectId>| match project {
         None => texts.all_projects.to_owned(),
         Some(id) => app.state.projects.get(&id).map_or_else(|| id.to_string(), |it| it.name.clone()),

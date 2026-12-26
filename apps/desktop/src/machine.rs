@@ -208,7 +208,7 @@ pub fn busy(load: &Load, texts: &Texts) -> String {
             &bytes(load.disk_total, texts),
             1,
         ),
-        overview::span(0, load.up * 1000)
+        overview::span(0, load.up * 1000, texts)
             .map_or(texts.just_started.to_owned(), |it| texts.running_for.replacen("{}", &it, 1)),
     ];
     system.into_iter().chain(parts).collect::<Vec<_>>().join(" · ")
@@ -216,7 +216,7 @@ pub fn busy(load: &Load, texts: &Texts) -> String {
 
 /// Since when the daemon runs, in words.
 pub fn running(started: Time, now: Time, texts: &Texts) -> String {
-    match overview::span(started, now) {
+    match overview::span(started, now, texts) {
         Some(span) => texts.running_for.replacen("{}", &span, 1),
         None => texts.just_started.to_owned(),
     }

@@ -8,7 +8,7 @@ use rune_kit::TextInput;
 use super::{NAME, join, map, renew, row as line, shares};
 use crate::app::App;
 use crate::confirm::Confirm;
-use crate::settings::{card, headed, heading, rule};
+use crate::settings::{card, headed, rule};
 use crate::sheet::Sheet;
 
 /// `room` is how wide the page is.
@@ -41,7 +41,6 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
         .px(16.0)
         .gap(4.0)
         .center_y()
-        .child(heading(look, texts.environments))
         .child(views)
         .child(rule(look))
         .children(renew)

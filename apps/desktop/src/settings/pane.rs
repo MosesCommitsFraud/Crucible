@@ -250,10 +250,7 @@ fn shown(
     // Beside the list nothing else says which page this is.
     let name = split.then(|| {
         let title = text(page.name(texts)).key("title").font(font::PAGE).color(t.foreground);
-        let says = Some(summary::below_title(app, page, texts)).filter(|it| !it.is_empty());
-        let says = says.map(|it| text(it).key("says").font(font::UI).color(t.muted_foreground).truncate());
-        let about = col().key("about").min_w(0.0).shrink().gap(2.0);
-        let about = about.child(title.role("heading").truncate()).children(says);
+        let about = title.role("heading").truncate().shrink();
         let Some(above) = page.above() else { return about };
         let back = {
             let said = texts.back_to.replacen("{}", above.name(texts), 1);

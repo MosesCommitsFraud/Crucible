@@ -3,7 +3,7 @@
 use crucible_kit::{Button, Kind, Look, Size, Texts};
 use crucible_proto::machine::{AgentAccess, Machine, MachineAct, MachineNow, VmPower, VmRuns};
 use crucible_theme::{font, icons};
-use rune::{El, row, text};
+use rune::{El, row, spacer, text};
 use rune_kit::MenuItem;
 
 use super::overview::{More, overview};
@@ -15,20 +15,21 @@ use crate::others::Reach;
 use crate::settings::{card, headed, heading, rule};
 
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
-    let reached = app.homes().into_iter().filter(|it| app.reach_of(it) == Reach::Connected || it.is_none());
-    let mut all: Vec<El> = reached.map(|it| group(app, &it, look, layer)).collect();
+    let mut reached = app.homes();
+    reached.retain(|it| app.reach_of(it) == Reach::Connected || it.is_none());
+    let several = reached.len() > 1;
+    let mut all: Vec<El> = reached.iter().map(|it| group(app, it, several, look, layer)).collect();
     // What libvirt runs on the computers that are connected themselves.
     all.extend(crate::vms::groups(app, look, layer));
     all.push(crate::screen::group_of(app, look, layer));
     all
 }
 
-fn group(app: &App, home: &Home, look: &Look, layer: &mut Vec<El>) -> El {
+/// `several` says that other computers look after some too, so that each has to be named.
+fn group(app: &App, home: &Home, several: bool, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let title = match home {
-        None => texts.machines.to_owned(),
-        Some(_) => format!("{} · {}", texts.machines, app.name_of(home)),
-    };
+    // The page is named after them, so only which computer knows them is left to say.
+    let title = if several { vec![heading(look, app.name_of(home)), rule(look)] } else { vec![spacer()] };
     let of = home.clone();
     let add = Button::new(texts.host_add)
         .kind(Kind::Outline)
@@ -36,9 +37,8 @@ fn group(app: &App, home: &Home, look: &Look, layer: &mut Vec<El>) -> El {
         .glyph(&icons::PLUS)
         .build(look, move |app: &mut App| app.hosts.editing = Some(Draft::new(of.clone())))
         .key("add");
-    let title = heading(look, title);
     let head = row().key("head").w_full().min_h(28.0).px(16.0).gap(8.0).center_y();
-    let head = head.child(title).child(rule(look)).child(add);
+    let head = head.children(title).child(add);
     let known = app.hosts.known.get(home).map(Vec::as_slice).unwrap_or_default();
     let rows = if known.is_empty() {
         let none = text(texts.hosts_none).key("none").font(font::UI).color(t.muted_foreground);

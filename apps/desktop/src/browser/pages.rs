@@ -11,9 +11,10 @@ use crate::tabs::{Name, Tab};
 
 impl Browsing {
     /// Where a page is, and how it is looked at.
-    pub fn page_of(&self, id: &str) -> Option<(String, View)> {
+    /// A tab that nobody changed looks as is `usual`.
+    pub fn page_of(&self, id: &str, usual: View) -> Option<(String, View)> {
         let page = self.tabs.iter().find(|it| it.id == id)?;
-        Some((page.url.clone(), self.views.get(id).copied().unwrap_or_default()))
+        Some((page.url.clone(), self.views.get(id).copied().unwrap_or(usual)))
     }
 
     /// The title of a page, or else where it is from.
@@ -97,7 +98,7 @@ impl App {
 
     /// The same page once more.
     pub fn duplicate_page(&mut self, id: Name) {
-        if let Some((url, view)) = self.browser.page_of(id.text()) {
+        if let Some((url, view)) = self.browser.page_of(id.text(), self.settings.browsing.view()) {
             self.show_beside(self.page_tab());
             self.act_on_browser(BrowserAct::Open { url });
             self.browser.next = Some(view);

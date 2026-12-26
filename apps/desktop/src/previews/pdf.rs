@@ -6,7 +6,7 @@
 mod system;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -52,6 +52,8 @@ pub struct Pdf {
     cache: ImageCache,
     sizes: Option<Vec<[f32; 2]>>,
     failed: bool,
+    /// Pages that the system cannot draw.
+    refused: HashSet<usize>,
     pages: HashMap<usize, Image>,
     /// How wide each page was asked for last. Filled while drawing, since only then is known what is needed.
     asked: RefCell<HashMap<usize, u32>>,
@@ -75,12 +77,17 @@ impl Pdf {
                 waker();
             });
         });
+        Self::new(ask, heard, cache)
+    }
+
+    fn new(ask: Sender<(usize, u32)>, heard: Receiver<Heard>, cache: ImageCache) -> Self {
         Self {
             ask,
             heard,
             cache,
             sizes: None,
             failed: false,
+            refused: HashSet::new(),
             pages: HashMap::new(),
             asked: RefCell::default(),
             zoom: None,
@@ -92,22 +99,30 @@ impl Pdf {
     /// Whether something has arrived since.
     pub fn arrived(&mut self) -> bool {
         let mut new = false;
-        for heard in self.heard.try_iter() {
+        while let Ok(heard) = self.heard.try_recv() {
             new = true;
-            match heard {
-                Heard::Opened(sizes) => (self.failed, self.sizes) = (sizes.is_none(), sizes),
-                Heard::Page(at, Some(drawn)) => {
-                    let image = match drawn {
-                        Drawn::File(bytes) => self.cache.load(bytes),
-                        Drawn::Dots(width, height, dots) => self.cache.rgba(width, height, dots),
-                    };
-                    self.pages.insert(at, image);
-                }
-                Heard::Page(_, None) => self.failed = true,
-            }
+            self.hear(heard);
         }
         let ready = self.pages.values().filter(|it| it.is_ready()).count();
         new | (std::mem::replace(&mut self.ready, ready) != ready)
+    }
+
+    fn hear(&mut self, heard: Heard) {
+        match heard {
+            Heard::Opened(sizes) => (self.failed, self.sizes) = (sizes.is_none(), sizes),
+            Heard::Page(at, Some(drawn)) => {
+                let image = match drawn {
+                    Drawn::File(bytes) => self.cache.load(bytes),
+                    Drawn::Dots(width, height, dots) => self.cache.rgba(width, height, dots),
+                };
+                self.pages.insert(at, image);
+            }
+            Heard::Page(at, None) => {
+                self.refused.insert(at);
+                // The others are shown all the same.
+                self.failed = self.sizes.as_ref().is_none_or(|it| self.refused.len() >= it.len());
+            }
+        }
     }
 
     fn scale(&self, room: f32) -> f32 {
@@ -158,10 +173,12 @@ impl Pdf {
         }
     }
 
-    /// Lets the pages go that are far away.
-    fn thin(&mut self, here: usize) {
+    /// Lets the pages go that are far away from those in sight, from `first` to `last`.
+    fn thin(&mut self, first: usize, last: usize) {
+        let away = |it: &usize| first.saturating_sub(*it).max(it.saturating_sub(last));
         while self.pages.len() > KEPT {
-            let Some(far) = self.pages.keys().copied().max_by_key(|it| it.abs_diff(here)) else { return };
+            let far = self.pages.keys().copied().max_by_key(away).filter(|it| away(it) > 0);
+            let Some(far) = far else { return };
             self.pages.remove(&far);
             self.asked.get_mut().remove(&far);
         }
@@ -281,7 +298,9 @@ pub fn view(pdf: &Pdf, look: &Look, room: f32) -> El {
             let before = pdf.current(room);
             pdf.top = at.offset[1];
             let now = pdf.current(room);
-            pdf.thin(now);
+            let end = pdf.top + at.viewport[1];
+            let last = pdf.tops(room).iter().rposition(|it| *it < end).unwrap_or(now);
+            pdf.thin(now, last.max(now));
             if now == before {
                 tx.live_only();
             }
@@ -325,5 +344,40 @@ impl App {
             Some(super::What::Pdf(it)) => it.ready,
             _ => 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pdf(pages: usize) -> Pdf {
+        let (ask, _) = channel();
+        let (say, heard) = channel();
+        say.send(Heard::Opened(Some(vec![[100.0, 100.0]; pages]))).unwrap();
+        let mut pdf = Pdf::new(ask, heard, ImageCache::new(std::sync::Arc::new(|| {})));
+        assert!(pdf.arrived());
+        pdf
+    }
+
+    #[test]
+    fn a_page_that_cannot_be_drawn_leaves_the_others() {
+        let mut pdf = pdf(3);
+        pdf.hear(Heard::Page(1, None));
+        assert!(!pdf.failed);
+        pdf.hear(Heard::Page(0, None));
+        pdf.hear(Heard::Page(2, None));
+        assert!(pdf.failed, "nothing of it can be shown");
+    }
+
+    #[test]
+    fn pages_in_sight_are_not_let_go() {
+        let mut pdf = pdf(100);
+        for at in 0..KEPT + 8 {
+            pdf.hear(Heard::Page(at, Some(Drawn::Dots(1, 1, vec![0; 4]))));
+        }
+        pdf.thin(8, KEPT + 7);
+        assert!((8..KEPT + 8).all(|it| pdf.pages.contains_key(&it)));
+        assert_eq!(pdf.pages.len(), KEPT);
     }
 }

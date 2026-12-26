@@ -58,7 +58,7 @@ impl App {
         let shown = self.beside().then_some(self.panel.shown);
         let beside = match shown {
             Some(Tab::Page(name)) => {
-                let url = self.browser.page_of(name.text()).map(|it| it.0);
+                let url = self.browser.page_of(name.text(), self.settings.browsing.view()).map(|it| it.0);
                 url.filter(|it| it.contains("://")).map(|it| Reference::Words(Copies::PageLink, it))
             }
             Some(Tab::Pull(project, number)) => {

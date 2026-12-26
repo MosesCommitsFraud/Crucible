@@ -380,6 +380,32 @@ fn pull(window: &mut Window, edge: &str, (dx, dy): (f32, f32)) {
 }
 
 #[test]
+fn a_page_gets_a_size_of_its_own_as_large_as_it_was() {
+    let mut window = Window::sized((1440.0, 1200.0), |app| *app = scene("browser"));
+    window.settle();
+    let own = |window: &mut Window, zoom| {
+        window.rt.update(|app, _| app.view_browser(View { size: None, zoom, ..app.browser.view }));
+        window.settle();
+        window.rt.update(|app, _| app.toggle_devices());
+        sides(window)
+    };
+    let usual = own(&mut window, 100);
+    assert_eq!(own(&mut window, 200), usual, "its size is as it is seen, whatever the zoom");
+}
+
+#[test]
+fn a_duplicated_page_looks_like_the_first() {
+    let mut window = Window::new(|app| *app = scene("browser"));
+    window.settle();
+    window.rt.update(|app, _| {
+        app.settings.browsing.zoom = 125;
+        let shown = app.browser.shown.clone().unwrap();
+        let usual = app.settings.browsing.view();
+        assert_eq!(app.browser.page_of(&shown, usual).unwrap().1.zoom, 125);
+    });
+}
+
+#[test]
 fn a_page_is_dragged_larger_at_its_edges() {
     let mut window = phone();
     // It stays in the middle, so that both sides move.

@@ -83,14 +83,13 @@ impl App {
     fn attach_taken(&mut self, id: &str) {
         let here = self.browser.place.as_ref().is_some_and(|it| it.0.is_none());
         let thread = self.open;
-        let taken = {
+        let (taken, now) = {
             let mut live = lock(&self.browser.live);
             let Some(at) = live.taken.iter().position(|it| it.file.id == id) else { return };
             let taken = live.taken.remove(at);
-            if !taken.film && !here {
-                live.saving = Some(Saving::new(&taken.file.name, Goal::Message(thread, Vec::new())));
-            }
-            taken
+            let saving = || Saving::new(&taken.file.name, Goal::Message(thread, Vec::new()));
+            let now = if taken.film || here { None } else { live.keep(&taken.file.id, saving()) };
+            (taken, now)
         };
         if taken.film {
             // The agent works on the computer where the file is.
@@ -98,8 +97,8 @@ impl App {
             self.add(draft, Attachment { name: taken.file.name, path: taken.path, image: false });
         } else if here {
             self.attach_files(&[PathBuf::from(taken.path)]);
-        } else {
-            self.browser.send(&BrowserInput::Keep { id: taken.file.id });
+        } else if let Some(id) = now {
+            self.browser.send(&BrowserInput::Keep { id });
         }
     }
 

@@ -1,6 +1,7 @@
 """Plays `ssh` and `virsh` for machines.py. Nothing here reaches another computer. Each call is noted in the folder that
 STAND_IN_NOTED names, with what it was given to read. The file `plays` there changes what is played."""
 import base64
+import hashlib
 import json
 import os
 import sys
@@ -208,11 +209,33 @@ def screen(port):
                 send(it.upper())
 
 
+def next_of(all, name):
+    """The next of several answers, and the last one again and again."""
+    counted = os.path.join(NOTED, "count-" + name)
+    at = int(open(counted).read()) if os.path.exists(counted) else 0
+    with open(counted, "w") as file:
+        file.write(str(at + 1))
+    return all[min(at, len(all) - 1)] if all else ""
+
+
+def scp(arguments):
+    """Notes what is sent, and of a script also what is in it."""
+    files = arguments[arguments.index("--") + 1:-1]
+    note({"scp": arguments, "scripts": [hashlib.sha256(open(it, "rb").read()).hexdigest() for it in files if it.endswith(".ps1")], "there": [os.path.exists(it) for it in files]})
+    say("", *plays().get("scp", [0, ""]))
+
+
 def work(line, read):
     """What agents do there. The files have the same names on both systems."""
+    if "renew.ps1 " in line:
+        part = line.split("renew.ps1 ")[1]
+        note({"part": line})
+        say(next_of(plays().get("parts", {}).get(part, []), part.replace(" ", "")))
     windows = line.startswith("powershell")
     script = base64.b64decode(line.rsplit(" ", 1)[1]).decode("utf-16-le") if windows else line
     note({"script": script})
+    if "LastBootUpTime" in script:
+        say("up|%s\r\n" % next_of(plays().get("up", []), "up"))
     if "Rename-Computer" in script:
         say("crucible-going\r\n")
     if "COMPUTERNAME" in script:
@@ -259,7 +282,7 @@ def ssh(arguments):
     if "screenshot" in line:
         say(*{"plain": (b"P6\n# from QEMU\n4 2\n255\n" + bytes(range(24)),), "builder": (b"P6 4 2 255 cut",)}.get(next((it for it in ("plain", "builder", "gone") if it in line), ""), ("", 1, "error: Domain is off\n")))
     if "awk" in line and "ipv4" in line:
-        say({"plain": "192.168.122.7\n", "rob": "192.168.122.9\n"}.get(next((it for it in ("plain", "stuck", "rob") if it in line), ""), "192.168.122.5\n" if "win11" in line else ""))
+        say({"plain": "192.168.122.7\n", "rob": "192.168.122.9\n", "renewal": "192.168.122.11\n"}.get(next((it for it in ("plain", "stuck", "rob", "renewal") if it in line), ""), "192.168.122.5\n" if "win11" in line else ""))
     work(line, read.decode())
     if target.startswith("me@"):
         say(LINUX)
@@ -275,4 +298,6 @@ def ssh(arguments):
 if __name__ == "__main__":
     if sys.argv[1] == "-c":
         virsh(sys.argv[1:])
+    if sys.argv[1:3] == ["-p", "-q"]:
+        scp(sys.argv[1:])
     ssh(sys.argv[1:])

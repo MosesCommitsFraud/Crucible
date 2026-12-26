@@ -64,6 +64,26 @@ fn run(common: crucibled.common.Common, way: Way, line: str, input: str, seconds
     fail no_ssh("it could not be started")
 }
 
+/// Runs `program` with each of these lists of arguments at the same time, in this folder, and stops when the daemon does.
+fn run_long(common: crucibled.common.Common, program: str, calls: Vec<Vec<str>>, input: str, folder: str, seconds: u64) -> Vec<Said>
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let found = crucibled.programs.find(common.places, program) ?? fail crucibled.Refusal { kind: "not_found", message: "$program: program not found" }
+    let orders = calls.map { it => crucibled.win.Order {
+        line: std.sys.win_build_command_line(found, it), folder: folder.clone(), environment: common.places.with([]), input: crucibled.bytes_of(input),
+    } }
+    let limits = crucibled.win.Limits { milliseconds: seconds * 1000, bytes: LOOK_SIZE, each: true, cuts: true }
+    let ran = crucibled.win.listen(orders, limits, 1000) { _ => !common.is_over() } catch {
+        crucibled.win.Refused { what, code } => fail no_ssh("$what failed with $code"),
+    }
+    let all: Vec<Said> = []
+    for it in move ran {
+        let crucibled.win.Ran { code, out, errors, whole } = move it
+        let code: Option<i64> = if !whole && code == crucibled.win.TIMED_OUT { .None } else { .Some(signed(code)) }
+        all.push(Said { code, out, errors })
+    }
+    all
+}
+
 /// The command line of a connection to `host` and `port` as the machine sees them. No port is opened for it here.
 fn through(program: str, way: Way, host: str, port: u16) -> str { std.sys.win_build_command_line(program, way.call(["-W", "$host:$port"], .None)) }
 

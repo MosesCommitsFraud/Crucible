@@ -20,6 +20,7 @@ mod draft;
 mod editor;
 mod overview;
 mod page;
+mod templates;
 mod used;
 
 pub use aside::{changing, popover};

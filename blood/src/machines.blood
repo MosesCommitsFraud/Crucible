@@ -49,6 +49,12 @@ pub struct Machines {
     used: Vec<(Spot, u64)>,
     /// Those that are to be looked at now.
     due: Vec<Machine>,
+    /// The updates of templates.
+    renewing: Vec<Renewing>,
+    /// Those that are to begin now, by the ids of the machine and the template.
+    renews: Vec<(str, str)>,
+    /// The machines that were woken only for that.
+    woken: Vec<str>,
     /// How often the descriptions changed.
     changes: u64,
 }
@@ -68,7 +74,7 @@ pub fn Described.renew(mut d: Described, common: crucibled.common.Common) {
     }
 }
 
-priv fn Machines.of(all: Vec<Machine>) -> Machines { Machines { all: all.clone(), known: std.Map.new(), held: [], used: [], due: [], changes: 1 } }
+priv fn Machines.of(all: Vec<Machine>) -> Machines { Machines { all: all.clone(), known: std.Map.new(), held: [], used: [], due: [], renewing: [], renews: [], woken: [], changes: 1 } }
 
 pub fn open(folder: str) -> Machines needs { crucibled.win.Sys, std.sys.Fs } {
     let all: Vec<Machine> = if crucibled.private.read("$folder\\$FILE") is .Some(text) { try { std.json.decode<Vec<Machine>>(text)? } catch { std.json.Bad { .. } => [] } } else { [] }
@@ -135,6 +141,8 @@ priv fn Machines.shown(m: Machines, machine: Machine, now: u64) -> str {
         vms.sort_by_key { it => it.0.clone() }
         if vms.len() > 0 { fields.push(("vms_doing", crucibled.read.object(vms))) }
     }
+    let renewing = m.renewing_of(machine.id)
+    if renewing.len() > 0 { fields.push(("renewing", crucibled.read.object(renewing))) }
     let uses = m.uses(machine.id, now)
     if uses.len() > 0 { fields.push(("agent_uses", std.json.encode(uses))) }
     crucibled.read.object(fields)
@@ -166,7 +174,7 @@ priv fn Machines.drop(mut m: Machines, id: str) -> Option<crucibled.Refusal> {
 priv fn Machines.forget(mut m: Machines, id: str) { let _ = m.known.remove(id) }
 
 /// Changes them all or none. `how` says no with a refusal.
-priv fn change(common: crucibled.common.Common, how: |mut Machines| -> Option<crucibled.Refusal>) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
+fn change(common: crucibled.common.Common, how: |mut Machines| -> Option<crucibled.Refusal>) needs { crucibled.win.Sys, std.sys.Fs } fails { crucibled.Refusal } {
     let refused: Option<crucibled.Refusal> = common.machines.with { mut it =>
         let before = it.all.clone()
         let why = how(mut it)
@@ -233,6 +241,7 @@ pub fn look(common: crucibled.common.Common, machine: Machine) -> MachineSeen ne
     let seen = probe(common, machine, mut ports)
     let now = moment()
     common.machines.with { mut it => it.saw(machine, seen, ports, began, now) }
+    renew_due(common, machine, seen)
     seen
 }
 
@@ -295,7 +304,7 @@ pub fn act(common: crucibled.common.Common, id: str, act: MachineAct) needs { cr
         },
         .Vm { vm, act } => {
             let .Some(vm) = machine.vm(vm) else { fail crucibled.Refusal.because(.NoMachine) }
-            if (act == VmPower.Start || act == VmPower.Reboot) && machine.is_in_use(vm.domain) { fail crucibled.Refusal.because(.TemplateInUse) }
+            if (act == VmPower.Start || act == VmPower.Reboot) && (machine.is_in_use(vm.domain) || is_renewing(common, machine, vm.domain)) { fail crucibled.Refusal.because(.TemplateInUse) }
             match act {
                 .Start => begin(common, id, .Some(vm.id.clone()), .Starting),
                 // Without a way in, nobody can say when it is back.
@@ -313,6 +322,7 @@ pub fn act(common: crucibled.common.Common, id: str, act: MachineAct) needs { cr
         .Copy { template, name, memory, cpus } => { let _ = make_copy(common, id, Wanted { template: template.clone(), name: name.clone(), memory, cpus })? },
         .Resize { vm, memory, cpus } => resize_copy(common, id, vm, memory, cpus)?,
         .Delete { vm, unsaved } => delete_copy(common, id, vm, unsaved ?? false)?,
+        .Renew { template } => renew(common, id, template)?,
     }
 }
 
@@ -323,7 +333,7 @@ priv fn turn(common: crucibled.common.Common, machine: Machine, vm: MachineVm, a
 }
 
 /// Waits until the machine answers.
-priv fn wake(common: crucibled.common.Common, machine: Machine) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn wake(common: crucibled.common.Common, machine: Machine) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let .Some(way) = machine.wake.clone() else { fail crucibled.Refusal.because(.BadMachine) }
     begin(common, machine.id, .None, .Starting)
     call(way) catch {

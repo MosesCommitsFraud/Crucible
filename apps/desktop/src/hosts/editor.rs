@@ -368,6 +368,16 @@ impl Form<'_> {
             self.line("ways", ways),
             self.line("called", vec![called]),
             self.line("size", size),
+            self.switch(
+                "renews",
+                [texts.template_renews, texts.template_renews_why],
+                self.draft.templates[at].renews,
+                move |draft| {
+                    if let Some(it) = draft.templates.get_mut(at) {
+                        it.renews = !it.renews;
+                    }
+                },
+            ),
         ];
         col()
             .key(format!("template-{at}"))
@@ -402,6 +412,32 @@ impl Form<'_> {
         self.part("templates", texts.templates, rows)
     }
 
+    fn switch(
+        &self,
+        key: &'static str,
+        said: [&str; 2],
+        on: bool,
+        then: impl Fn(&mut Draft) + 'static,
+    ) -> El {
+        let [name, why] = said;
+        let switch = Switch::new(on)
+            .key("switch")
+            .label(name)
+            .hide_label()
+            .control_size(ControlSize::Regular)
+            .on_toggle(move |app: &mut App| {
+                if let Some(draft) = &mut app.hosts.editing {
+                    then(draft);
+                }
+            })
+            .build(&self.look.theme.kit)
+            .min_h(size::TARGET)
+            // Beside the name, although there is more to hit than is seen.
+            .my(-3.0);
+        let words = col().key("words").w(0.0).grow(1.0).child(self.words(name)).child(self.note(why));
+        row().key(key).w_full().items_start().gap(16.0).py(4.0).child(words).child(switch)
+    }
+
     fn agents(&self) -> El {
         let (texts, may) = (self.look.texts, self.draft.agents);
         let AgentAccess { see, run, power, control, copies, .. } = may;
@@ -432,22 +468,7 @@ impl Form<'_> {
             ),
         ];
         let rows = rows.map(|(key, name, why, on, then)| {
-            let switch = Switch::new(on)
-                .key("switch")
-                .label(name)
-                .hide_label()
-                .control_size(ControlSize::Regular)
-                .on_toggle(move |app: &mut App| {
-                    if let Some(draft) = &mut app.hosts.editing {
-                        draft.agents = then;
-                    }
-                })
-                .build(&self.look.theme.kit)
-                .min_h(size::TARGET)
-                // Beside the name, although there is more to hit than is seen.
-                .my(-3.0);
-            let words = col().key("words").w(0.0).grow(1.0).child(self.words(name)).child(self.note(why));
-            row().key(key).w_full().items_start().gap(16.0).py(4.0).child(words).child(switch)
+            self.switch(key, [name, why], on, move |draft| draft.agents = then)
         });
         let most = copies.then(|| {
             let (count, memory) = (AGENT_COPIES.to_string(), gigabytes(AGENT_MEMORY));

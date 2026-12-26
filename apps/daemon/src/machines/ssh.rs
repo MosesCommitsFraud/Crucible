@@ -1,5 +1,6 @@
 //! The user's own `ssh`, which does the talking with their settings and keys. Nothing here asks for a password.
 
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -30,8 +31,8 @@ impl Said {
 /// What `ssh` itself ends with when it could not reach or enter the machine.
 pub const NO_WAY: i32 = 255;
 
-fn command(arguments: &[String]) -> Command {
-    let mut command = Command::new("ssh");
+fn command(program: &str, arguments: &[String]) -> Command {
+    let mut command = Command::new(program);
     command.args(arguments).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     command.kill_on_drop(true);
     #[cfg(windows)]
@@ -47,8 +48,21 @@ pub async fn run(
     patience: Duration,
     most: usize,
 ) -> std::io::Result<Said> {
-    let child = command(&way.call(&[], Some(line))).spawn()?;
+    let child = command("ssh", &way.call(&[], Some(line))).spawn()?;
     Ok(said(child, input, patience, most).await)
+}
+
+/// Sends `files` of the folder `from` to the folder `to` there, with their times.
+pub async fn send(
+    way: &Way,
+    from: &Path,
+    files: &[&str],
+    to: &str,
+    patience: Duration,
+) -> std::io::Result<Said> {
+    // Named from their folder, or the colon of a drive would be taken for the name of a computer.
+    let child = command("scp", &way.send(files, to)).current_dir(from).spawn()?;
+    Ok(said(child, None, patience, 64 * 1024).await)
 }
 
 async fn said(mut child: Child, input: Option<&[u8]>, patience: Duration, most: usize) -> Said {
@@ -81,7 +95,7 @@ async fn take(from: Option<impl AsyncRead + Unpin>, to: &mut Vec<u8>, most: usiz
 
 /// A connection to `host` and `port` as the machine sees them. No port is opened for it here.
 pub fn through(way: &Way, host: &str, port: u16) -> std::io::Result<Child> {
-    command(&way.call(&["-W", &format!("{host}:{port}")], None)).spawn()
+    command("ssh", &way.call(&["-W", &format!("{host}:{port}")], None)).spawn()
 }
 
 #[cfg(test)]

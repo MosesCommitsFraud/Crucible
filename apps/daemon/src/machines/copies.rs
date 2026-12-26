@@ -102,9 +102,18 @@ fn entry(machine: &Machine, seen: &MachineSeen, wanted: &Wanted) -> Result<Machi
 
 /// Lets the machine do one of the things in the script.
 pub async fn order(machine: &Machine, vm: &MachineVm, what: &str) -> Result<(), Failure> {
+    order_within(machine, vm, what, MAKING).await
+}
+
+pub async fn order_within(
+    machine: &Machine,
+    vm: &MachineVm,
+    what: &str,
+    patience: Duration,
+) -> Result<(), Failure> {
     let script = ways::copies(machine, vm, what);
     let way = ways::machine(machine, 10);
-    let said = ssh::run(&way, "sh -s", Some(script.as_bytes()), MAKING, LOOK_SIZE).await;
+    let said = ssh::run(&way, "sh -s", Some(script.as_bytes()), patience, LOOK_SIZE).await;
     let said = said.map_err(|it| no_ssh(&it))?;
     let reason = match said.code {
         Some(0) => return Ok(()),
@@ -154,7 +163,7 @@ async fn work(machine: &Machine, vm: &MachineVm) -> Option<Vec<String>> {
 
 impl Machines {
     /// Changes what is written of a machine, all or nothing. What is known of it stays.
-    fn change<T>(
+    pub(super) fn change<T>(
         &self,
         id: &str,
         how: impl FnOnce(&mut Machine) -> Result<T, Failure>,
@@ -285,6 +294,8 @@ mod tests {
             names,
             memory: 8192,
             cpus: 4,
+            renews: false,
+            renewed: None,
         }
     }
 

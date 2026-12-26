@@ -360,6 +360,11 @@ pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, erra
         common.crew.first(.Afar)
         let _ = common.afar.send(crucibled.errands.Errand { client: 0, id: 0, call: "look_at_machine", payload: std.bytes.Bytes.new(), known: .Machine(it.clone()) })
     }
+    for (machine, template) in crucibled.machines.renews(common) {
+        h.away += 1
+        common.crew.first(.Afar)
+        let _ = common.afar.send(crucibled.errands.Errand { client: 0, id: 0, call: "renew_template", payload: std.bytes.Bytes.new(), known: .Renew { machine: machine.clone(), template: template.clone() } })
+    }
 }
 
 priv fn Hands.browse(mut h: Hands, move errand: crucibled.errands.Errand, common: crucibled.common.Common) needs { crucibled.win.Sys } {

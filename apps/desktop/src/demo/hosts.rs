@@ -39,6 +39,20 @@ pub const SCENES: &[Scene] = &[
         let failure = Failure { message: message.into(), ..Reason::WorkLeft.into() };
         app.hosts_said(None, Asked::Act("atlas/rob".into()), Err(failure));
     }),
+    ("hosts-updating", |app| {
+        let mut atlas = with_copies();
+        atlas.renewing.insert("bob".into(), RenewStep::System);
+        let mut home = asleep();
+        home.machine.templates = atlas.machine.templates.clone();
+        home.machine.templates[0].renewed =
+            Some(Renewed { at: NOW - 9 * 24 * 60 * 60 * 1000, ..Renewed::default() });
+        let mut other = home.machine.templates[0].clone();
+        (other.id, other.name) = ("eve".into(), "Eve".into());
+        let why = Some("rustc.exe: it does not start".into());
+        other.renewed = Some(Renewed { at: NOW - 2 * 60 * 60 * 1000, why, ..Renewed::default() });
+        home.machine.templates.push(other);
+        show(app, vec![atlas, home]);
+    }),
     ("hosts-templates", |app| {
         let atlas = with_copies();
         app.hosts.editing = Some(Draft::of(None, &atlas.machine));
@@ -156,6 +170,13 @@ fn with_copies() -> MachineNow {
         names: ["rob", "robin", "bobby", "robert"].map(str::to_owned).to_vec(),
         memory: 8192,
         cpus: 4,
+        renews: true,
+        renewed: Some(Renewed {
+            at: NOW - 3 * 24 * 60 * 60 * 1000,
+            news: vec!["Git 2.55.0 → 2.56.1".into(), "Claude Code 2.1.350 → 2.1.358".into()],
+            failed: vec!["CMake: could not load it".into()],
+            ..Renewed::default()
+        }),
     }];
     (now.machine.agents.see, now.machine.agents.copies) = (true, true);
     let copy = |id: &str, name: &str, by_agent, ready| MachineVm {

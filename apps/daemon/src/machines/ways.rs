@@ -21,6 +21,17 @@ impl Way {
         call.extend(command.map(str::to_owned));
         call
     }
+
+    /// All arguments after `scp` that send `files` of the current folder.
+    pub fn send(&self, files: &[&str], to: &str) -> Vec<String> {
+        // It writes the port in capitals, and in small letters that times are kept.
+        let own = self.options.iter().map(|it| if it == "-p" { "-P".to_owned() } else { it.clone() });
+        let mut call: Vec<String> = ["-p", "-q"].map(str::to_owned).into_iter().chain(own).collect();
+        call.push("--".into());
+        call.extend(files.iter().map(|it| (*it).to_owned()));
+        call.push(format!("{}:{to}", self.target));
+        call
+    }
 }
 
 fn common(patience: u32) -> Vec<String> {
@@ -340,6 +351,14 @@ mod tests {
         assert!(call.contains(&"BatchMode=yes".into()) && call.contains(&"RemoteCommand=none".into()));
         let through = machine(&server(), 5).call(&["-W", "127.0.0.1:5900"], None);
         assert_eq!(through[through.len() - 4..], ["-W", "127.0.0.1:5900", "--", "anna@server"]);
+    }
+
+    #[test]
+    fn files_go_the_same_way_with_the_port_as_scp_writes_it() {
+        let call = machine(&server(), 5).send(&["a.exe", "b.exe"], "C:/to/");
+        assert_eq!(call[..2], ["-p", "-q"]);
+        assert!(call.windows(2).any(|it| it == ["-P", "2222"]) && !call[2..].contains(&"-p".into()));
+        assert_eq!(call[call.len() - 4..], ["--", "a.exe", "b.exe", "anna@server:C:/to/"]);
     }
 
     #[test]

@@ -8,7 +8,7 @@ Package {
         symbols: [
             "CreateNamedPipeW",
             "GetSecurityInfo",
-            "GetFullPathNameW",
+            "GetFullPathNameW", "GetModuleFileNameW",
             "ConnectNamedPipe",
             "CreateIoCompletionPort",
             "GetQueuedCompletionStatusEx",

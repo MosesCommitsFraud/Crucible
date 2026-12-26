@@ -14,6 +14,6 @@ pub mod transport;
 pub mod wake;
 
 pub use client::{Client, ClientError, ScreenBytes, ScreenSink, Screening, Sink, Update, Watching};
-pub use launch::{built, launch, ours};
+pub use launch::{ORIGIN, built, launch, ours};
 pub use profile::Profile;
 pub use route::{Route, relay};

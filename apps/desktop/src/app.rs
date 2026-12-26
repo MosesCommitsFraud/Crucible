@@ -1427,6 +1427,9 @@ impl App {
         if let News::ToCopy(thread, conversation) = news {
             return self.copy_conversation(thread, &conversation, tx);
         }
+        if let News::Copied(copied) = news {
+            return crate::screen::put(copied, tx);
+        }
         self.hear(news);
         self.slide_rows(tx);
         self.keep_done((self.clock)(), tx);
@@ -1457,7 +1460,7 @@ impl App {
             News::Update(update) => self.update(*update),
             News::Conversation(thread, conversation) => self.loaded(thread, conversation),
             // Only a window can copy, see above.
-            News::ToCopy(..) => {}
+            News::ToCopy(..) | News::Copied(_) => {}
             News::Output(thread, item, output) => self.output_came(thread, item, &output),
             News::Accounts(accounts) => self.accounts_known(accounts),
             News::Other(address, update) => self.hear_other(&address, *update),

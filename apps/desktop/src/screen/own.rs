@@ -9,6 +9,7 @@ use crucible_kit::Look;
 use crucible_theme::{Tokens, icons, size};
 use rune::{App as Window, AppHandle, AppSpec, Cx, El, Pixels, Titlebar, Tx, WindowSpec, col, open_window};
 
+use super::remote::offer;
 use super::view::{Part, bar, ground, sign};
 use super::{Line, Live, Screen, Shown, Shows, lock};
 use crate::app::App;
@@ -155,7 +156,12 @@ fn view(own: &Own, cx: &mut Cx<Own>) -> El {
     let bar =
         bar::<Own>(&part, fill).h(high).pl(12.0 + taken.leading).pr(12.0 + taken.trailing).window_drag();
     let ground = ground::<Own>(&part, [wide, tall - high]);
-    col().key("window").w_full().h_full().fill(look.theme.t.background).child(bar).child(ground)
+    let window = col().key("window").w_full().h_full().fill(look.theme.t.background).child(bar).child(ground);
+    window.on_window_focus(|own: &mut Own, focused, tx| {
+        if focused {
+            offer(own, tx);
+        }
+    })
 }
 
 impl App {
@@ -297,6 +303,33 @@ mod tests {
         app.tell_own_screens();
         own.frame(1.0 / 60.0);
         assert_eq!(picture(&own), Some(4.0));
+    }
+
+    #[test]
+    fn what_was_copied_here_is_offered_there_and_the_other_way_round() {
+        let (app, mut own) = out();
+        let frame = |own: &mut Runtime<Own>| {
+            own.frame(1.0 / 60.0);
+            own.take_clipboard_read_requests().len()
+        };
+        let come_back = |own: &mut Runtime<Own>| {
+            own.window_focus(false);
+            frame(own);
+            own.window_focus(true);
+            frame(own)
+        };
+        assert_eq!(come_back(&mut own), 0, "a plain screen has no clipboard");
+        let live = &app.own_screens.all[0].live;
+        let login =
+            crucible_proto::machine::Desktop { user: "bob".into(), password: "word".into(), port: 3389 };
+        let start = crucible_client::ScreenBytes::Start;
+        super::super::remote::take(start, &login, live, &std::sync::Weak::new(), &(Arc::new(|_| {}) as _));
+        lock(live).is_remote = true;
+        assert_eq!(come_back(&mut own), 1);
+        assert_eq!(frame(&mut own), 0, "once is enough");
+        let copied = crucible_rdp::Copied { text: "from there".into(), png: None };
+        own.update(|_, tx| super::super::put(copied, tx));
+        assert_eq!(own.take_copy_request().as_deref(), Some("from there"));
     }
 
     #[test]

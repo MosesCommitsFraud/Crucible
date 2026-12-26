@@ -118,8 +118,10 @@ The window shows it over RDP where there is a server for it, and over VNC elsewh
    sends raw pixels, about 8 MB for each full picture at 1920 × 1080.
 6. A window of its own: the screen can be pulled out of Crucible and put on another monitor, one window for each VM, with full
    screen. Closing it does not end the VM.
+7. Text and pictures can be copied both ways. What was copied here is offered to the desktop once the user looks at it, and
+   only goes over when somebody pastes there. What is copied there comes at once. Copied files stay where they are.
 
-Still missing: copy and paste, sound, settings for both, the shortcuts that the system keeps for itself (such as those with the
+Still missing: sound, copying files, settings for both, the shortcuts that the system keeps for itself (such as those with the
 Windows key), and a window that remembers where it was.
 
 ## Settings of a machine

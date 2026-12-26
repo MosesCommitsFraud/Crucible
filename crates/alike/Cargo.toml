@@ -38,7 +38,7 @@ spin.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { workspace = true, features = ["Win32_Media_MediaFoundation", "Win32_NetworkManagement_Dns", "Win32_Security_Cryptography", "Win32_System_Time"] }
+windows = { workspace = true, features = ["Win32_Graphics_Gdi", "Win32_Media_MediaFoundation", "Win32_NetworkManagement_Dns", "Win32_Security_Cryptography", "Win32_System_Com_Marshal", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Time", "Win32_UI_WindowsAndMessaging"] }
 windows-core.workspace = true
 windows-sys = { workspace = true, features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_IO", "Win32_Devices_Communication", "Win32_Foundation", "Win32_Networking_WinSock", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI_Shell"] }
 

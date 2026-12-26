@@ -18,6 +18,7 @@ mod remote;
 mod view;
 
 pub use own::OwnScreens;
+pub use remote::{offer, put};
 pub use view::dialog;
 
 /// The picture of the screen, which gets the keys.
@@ -291,6 +292,7 @@ impl App {
                     cache.rgba_into(&pixels, width, height, rgba);
                     report(News::Drawn);
                 }
+                Then::Copied(copied) => report(News::Copied(copied)),
                 Then::Over => report(News::Drawn),
                 Then::Never => report(News::NoDesktop(home.clone(), shown.clone())),
             })

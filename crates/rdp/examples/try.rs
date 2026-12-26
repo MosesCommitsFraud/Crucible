@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use crucible_rdp::{Desktop, Login, Room, Seen};
+use crucible_rdp::{Copied, Desktop, Login, Room, Seen};
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -34,6 +34,10 @@ fn main() -> anyhow::Result<()> {
             last = Some((width, height, rgba));
             Some(at)
         }
+        Ok((at, Seen::Copied(copied))) => {
+            println!("copied there: {copied:?}");
+            Some(at)
+        }
         Ok((_, Seen::Ended(why))) => {
             println!("ended: {why:?}");
             None
@@ -42,6 +46,7 @@ fn main() -> anyhow::Result<()> {
     };
     let first = next(20_000);
     println!("first picture after {:?}", first.map(|it| it - start));
+    desktop.offer(Copied { text: "from here\n".into(), png: None });
     let settle = Instant::now();
     while settle.elapsed() < Duration::from_secs(8) {
         next(500);

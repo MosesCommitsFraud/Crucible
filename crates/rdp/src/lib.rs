@@ -14,6 +14,11 @@ use ironrdp_tls::CertificateValidation;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{mpsc, watch};
 
+pub use copied::Copied;
+use copied::{Ends, Shelf};
+
+mod copied;
+
 /// How many events may wait for whoever shows the desktop. Pictures do not count, only the newest is kept.
 const WAITING: usize = 256;
 /// What RDP allows for the edge of a desktop. The width is also even.
@@ -50,6 +55,8 @@ pub struct Room {
 pub enum Seen {
     /// All of it, four bytes for each pixel in red, green, blue and alpha.
     Picture { width: u32, height: u32, rgba: Vec<u8> },
+    /// Somebody copied this there.
+    Copied(Copied),
     /// It is over. Why, unless it was asked to end.
     Ended(Option<String>),
 }
@@ -68,6 +75,7 @@ pub struct Desktop {
     /// What is held down, so that it can be let go again.
     held: Mutex<Database>,
     room: watch::Sender<Room>,
+    shelf: Shelf,
 }
 
 impl Desktop {
@@ -87,18 +95,25 @@ impl Desktop {
         let (events, seen) = output_channel(WAITING);
         let client = RdpClient::new(config, events).with_desktop_updates();
         let input = client.input_sender();
+        let (shelf, (came, copied)) = (Shelf::default(), mpsc::unbounded_channel());
+        let ends = Ends { shelf: shelf.clone(), to: input.clone(), came };
+        let client = client.with_cliprdr_backend_factory(Box::new(ends));
         let (bytes, taken) = mpsc::unbounded_channel();
         let ((room, rooms), sizes) = (watch::channel(room), input.clone());
         let (began, first) = watch::channel(None);
         std::thread::Builder::new().name("rdp".into()).spawn(move || {
             runtime.block_on(async {
                 let run = async {
-                    tokio::join!(client.run(), carry(listener, taken, send), watch(seen, began, show));
+                    tokio::join!(
+                        client.run(),
+                        carry(listener, taken, send),
+                        watch(seen, copied, began, show)
+                    );
                 };
                 tokio::select! { () = run => {}, () = follow(rooms, first, &sizes) => {} }
             });
         })?;
-        Ok(Self { input, bytes, held: Mutex::new(Database::new()), room })
+        Ok(Self { input, bytes, held: Mutex::new(Database::new()), room, shelf })
     }
 
     /// What the other computer sent.
@@ -153,6 +168,11 @@ impl Desktop {
     pub fn release(&self) {
         let events = self.held.lock().unwrap_or_else(PoisonError::into_inner).release_all();
         self.post(RdpInputEvent::FastPath(events));
+    }
+
+    /// Offers there what is on the clipboard here. The same again does nothing.
+    pub fn offer(&self, copied: Copied) {
+        self.shelf.offer(copied, &self.input);
     }
 
     /// Makes the desktop fit in there, once that stays the same for a moment.
@@ -253,11 +273,20 @@ async fn carry(listener: TcpListener, mut taken: mpsc::UnboundedReceiver<Vec<u8>
 
 async fn watch(
     mut events: OutputEventReceiver,
+    mut copied: mpsc::UnboundedReceiver<Copied>,
     began: watch::Sender<Option<(u16, u16)>>,
     mut show: impl FnMut(Seen),
 ) {
     let mut canvas = Canvas::default();
-    while let Some(first) = events.recv().await {
+    loop {
+        let first = tokio::select! {
+            it = events.recv() => it,
+            Some(it) = copied.recv() => {
+                show(Seen::Copied(it));
+                continue;
+            }
+        };
+        let Some(first) = first else { break };
         let mut next = Some(first);
         // Everything that is there already becomes one picture.
         while let Some(event) = next {

@@ -282,6 +282,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
             app.focus(focused);
             if focused {
                 app.come_back(tx);
+                crate::screen::offer(app, tx);
             }
         })
         .on_paste_content(|app: &mut App, content, tx| app.paste_on(content, tx))

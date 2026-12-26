@@ -584,6 +584,7 @@ pub struct App {
     pub listed: Option<Listed>,
     pub pulls: Pulls,
     pub ahead: crate::ahead::Ahead,
+    pub forge_memory: crate::heard::Keeping,
     /// The pull request or issue whose number the pointer is on.
     pub peek: Option<crate::peek::Peek>,
     pub history: crate::history::History,
@@ -954,6 +955,7 @@ impl App {
             listed: None,
             pulls: Pulls::default(),
             ahead: crate::ahead::Ahead::default(),
+            forge_memory: crate::heard::Keeping::default(),
             peek: None,
             history: crate::history::History::default(),
             stand: crate::stand::Stand::default(),
@@ -1101,6 +1103,7 @@ impl App {
     pub fn remember(&mut self, folder: &Path) -> anyhow::Result<()> {
         let (memory, kept) = Memory::open(folder)?;
         self.afar.start(folder);
+        self.recall_heard(folder);
         let drafts = kept.drafts.into_iter().map(|(thread, text)| (Some(thread), text));
         for (thread, text) in drafts.chain([(None, kept.draft)]).filter(|it| !it.1.is_empty()) {
             let edit = self.editing(text);
@@ -1312,6 +1315,7 @@ impl App {
         let problem = self.problem.is_some();
         self.seek_in_pull(tx);
         self.keep_prefetch(now);
+        self.keep_heard(now);
         self.fetch_outputs();
         let forgot = self.forget_notice(now, tx)
             | self.keep_shifts(now, tx)
@@ -2351,6 +2355,7 @@ impl App {
         self.review.set_viewed(self.viewed.remove(&thread).unwrap_or_default());
         self.files.set_edits(self.edits.remove(&thread).unwrap_or_default());
         self.load();
+        self.recall_pull(thread);
         self.look_at_changes();
         self.take_panel_out();
         self.offer_beside();
@@ -2479,6 +2484,7 @@ impl App {
         self.look_at_folder();
         self.look_at_skills();
         self.look_at_pulls();
+        self.look_at_lists_first();
         self.look_at_names();
         self.look_at_releases();
         self.look_at_runs();

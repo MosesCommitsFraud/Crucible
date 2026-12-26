@@ -54,7 +54,7 @@ async fn ask(program: &str, arguments: &[&str], known: &[(&str, String)]) -> Opt
         .stdin(Stdio::null())
         .kill_on_drop(true);
     #[cfg(windows)]
-    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    command.creation_flags(crucible_forge::AT_ONCE);
     let output = tokio::time::timeout(PATIENCE, command.output()).await.ok()?.ok()?;
     let read = |it: &[u8]| String::from_utf8_lossy(it).trim().to_owned();
     Some(Said { fine: output.status.success(), out: read(&output.stdout), error: read(&output.stderr) })

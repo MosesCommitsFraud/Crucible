@@ -32,6 +32,8 @@ pub struct Around {
     pub environment: Vec<(str, str)> = [],
     /// In milliseconds. It may ask a server, which may be slow, but not this slow.
     pub patience: u64 = 20_000,
+    /// Goes before what agents build at the same time.
+    pub soon: bool = false,
 }
 
 /// `name` is one that `find` finds.
@@ -47,7 +49,7 @@ pub fn run_all(places: crucibled.agents.Places, name: str, arguments: Vec<str>, 
     let .Some(program) = find(places, name) else { fail Trouble { missing: true, why: "$name is not installed" } }
     let orders = inputs.map { it => crucibled.win.Order {
         line: std.sys.win_build_command_line(program, arguments), folder: around.folder.clone(),
-        environment: places.with(around.environment), input: crucibled.bytes_of(it),
+        environment: places.with(around.environment), input: crucibled.bytes_of(it), soon: around.soon,
     } }
     let ran = crucibled.win.run(orders, crucibled.win.Limits { milliseconds: around.patience, bytes: MOST }) catch {
         crucibled.win.Refused { what, code } => fail Trouble {

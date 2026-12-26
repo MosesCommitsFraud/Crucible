@@ -2,15 +2,16 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use crucible_forge::Forge;
-use crucible_proto::{Failure, Label, Pull, PullQuery, PullRole, PullWhich, ReviewWanted, is_me};
+use crucible_proto::{
+    Checks, Failure, Label, Pull, PullQuery, PullRole, PullWhich, Reason, ReviewWanted, is_me,
+};
 use serde_json::Value;
 use tokio::sync::Semaphore;
 
-use super::{FIELDS, ask, author, instant, read};
+use super::{ask, author, instant, read};
 
 /// How many are listed unless somebody asks for more, and the most there are to be had.
 const USUAL: u16 = 50;
@@ -29,34 +30,46 @@ pub async fn pulls(
     if let Some(it) = Forge::of(folder).await {
         return it.pulls(query, most).await;
     }
-    let search = search(query);
+    let held = PLACES.lock().unwrap_or_else(PoisonError::into_inner).get(folder).cloned();
+    let mut place = match held {
+        Some(it) => it,
+        None => Place::ask(folder).await?,
+    };
+    let mut page = page(folder, &place, query, most, None).await?;
+    let named = |page: &Value| page["repository"]["nameWithOwner"].as_str().map(str::to_owned);
+    // It was renamed, or the folder has another server by now.
+    if named(&page).is_some_and(|it| it != place.name) {
+        place = Place::ask(folder).await?;
+        page = self::page(folder, &place, query, most, None).await?;
+    }
+    let mut said = nodes(&page["all"]);
     // One more tells whether there are more.
-    let mut said = found(folder, &search, most + 1).await?;
+    while said.len() <= most
+        && let Some(after) = next(&page["all"])
+    {
+        let further = self::page(folder, &place, query, most + 1 - said.len(), Some(&after)).await?;
+        said.extend(nodes(&further["all"]));
+        page["all"] = further["all"].clone();
+    }
     let more = said.len() > most;
     said.truncate(most);
-    // Without it, nothing is said about whoever is signed in.
-    let viewer = viewer(folder).await.unwrap_or_default();
-    // The forge was asked for those only, and also knows who is in a team.
+    // Only the forge knows who is in a team. And what one wrote or is asked about shows even where the rest is more
+    // than the list takes.
+    let (theirs, own) = (nodes(&page["asked"]), nodes(&page["own"]));
     let all = query.role == Some(PullRole::Reviewer);
-    let mut asked: HashSet<u64> =
-        said.iter().filter(|it| all || asks(it, &viewer.login)).filter_map(number).collect();
-    // Only the forge knows who is in a team. And what one wrote or is asked about shows even where the rest is
-    // more than the list takes.
-    if (more || said.iter().any(asks_team)) && !all {
-        let theirs = found(folder, &format!("{search} review-requested:@me"), most).await.unwrap_or_default();
-        asked.extend(theirs.iter().filter_map(number));
-        add(&mut said, theirs);
-    }
-    if more && query.role != Some(PullRole::Author) && query.traits.author.is_none() {
-        add(&mut said, found(folder, &format!("{search} author:@me"), most).await.unwrap_or_default());
-    }
+    let asked: HashSet<u64> = theirs.iter().filter_map(number).collect();
+    add(&mut said, theirs);
+    add(&mut said, own);
+    let viewer = page["viewer"]["login"].as_str().unwrap_or_default();
+    let private = page["repository"]["isPrivate"].as_bool().unwrap_or(false);
     let pull = |it: &Value| {
         let mut pull = read(it)?;
+        pull.checks = counted(&it["statusCheckRollup"]["contexts"]);
         pull.created = it["createdAt"].as_str().and_then(instant).unwrap_or_default();
-        pull.labels = labels(&it["labels"]);
-        pull.mine = !viewer.login.is_empty() && author(it) == viewer.login;
-        pull.asked = asked.contains(&pull.number);
-        pull.private = viewer.private;
+        pull.labels = labels(&it["labels"]["nodes"]);
+        pull.mine = !viewer.is_empty() && author(it) == viewer;
+        pull.asked = all || asked.contains(&pull.number);
+        pull.private = private;
         Some(pull)
     };
     Ok((said.iter().filter_map(pull).collect(), more))
@@ -105,16 +118,82 @@ fn search(query: &PullQuery) -> String {
     said.join(" ")
 }
 
-async fn found(folder: &Path, search: &str, most: usize) -> Result<Vec<Value>, Failure> {
-    // Asking for both in one go would show only open ones where there are many.
-    let search = format!("{search} sort:updated-desc");
-    let (most, fields) = (most.to_string(), format!("{FIELDS},createdAt,labels,reviewRequests"));
-    let search = search.trim();
-    let all = ["pr", "list", "--state", "all", "--search", search, "--limit", &most, "--json", &fields];
-    Ok(match ask(folder, &all).await? {
-        Value::Array(said) => said,
-        _ => Vec::new(),
-    })
+/// What the list shows of each. Its checks are only counted, as there may be dozens of each.
+const FIELDS: &str = "fragment It on PullRequest { number title url state isDraft mergedAt closedAt createdAt \
+    updatedAt baseRefName headRefOid headRefName mergeable additions deletions reviewDecision author { login } \
+    labels(first: 50) { nodes { name color description } } statusCheckRollup { contexts(first: 1) { \
+    checkRunCountsByState { state count } statusContextCountsByState { state count } } } }";
+/// The forge gives no more in one go.
+const PAGE: usize = 100;
+
+/// All that the list needs in one question, or what comes after it.
+async fn page(
+    folder: &Path,
+    place: &Place,
+    query: &PullQuery,
+    most: usize,
+    after: Option<&str>,
+) -> Result<Value, Failure> {
+    let search = format!("repo:{} is:pr {}", place.name, search(query));
+    let first = format!("first={}", if after.is_some() { most } else { most + 1 }.min(PAGE));
+    let part = |name: &str, variable: &str, after: &str| {
+        format!(
+            "{name}: search(type: ISSUE, query: ${variable}, first: $first{after}) {{ nodes {{ ...It }} \
+             pageInfo {{ hasNextPage endCursor }} }} "
+        )
+    };
+    let mut given = String::from("$owner: String!, $name: String!, $first: Int!, $all: String!");
+    let mut asked = part("all", "all", if after.is_some() { ", after: $after" } else { "" });
+    let mut texts = vec![format!("all={search} sort:updated-desc")];
+    if let Some(after) = after {
+        given.push_str(", $after: String!");
+        texts.push(format!("after={after}"));
+    } else {
+        let mut also = |name: &str, whose: &str| {
+            given.push_str(&format!(", ${name}: String!"));
+            asked.push_str(&part(name, name, ""));
+            texts.push(format!("{name}={search} {whose} sort:updated-desc"));
+        };
+        if query.role != Some(PullRole::Reviewer) {
+            also("asked", "review-requested:@me");
+        }
+        if query.role != Some(PullRole::Author) && query.traits.author.is_none() {
+            also("own", "author:@me");
+        }
+    }
+    let query = format!("query=query({given}) {{ {ABOUT} {asked}}} {FIELDS}");
+    let mut arguments = place.arguments();
+    arguments.extend(["-F", &first]);
+    // Raw, since `gh` puts names of its own into what looks like a place for them.
+    arguments.extend(texts.iter().flat_map(|it| ["-f", it]));
+    arguments.extend(["-f", &query]);
+    let mut said = ask(folder, &arguments).await?;
+    Ok(said["data"].take())
+}
+
+fn nodes(found: &Value) -> Vec<Value> {
+    found["nodes"].as_array().cloned().unwrap_or_default()
+}
+
+fn next(found: &Value) -> Option<String> {
+    let page = &found["pageInfo"];
+    page["endCursor"].as_str().filter(|_| page["hasNextPage"] == true).map(str::to_owned)
+}
+
+/// How the checks of a commit stand, which the forge has counted.
+fn counted(contexts: &Value) -> Checks {
+    let mut checks = Checks::default();
+    for of in ["checkRunCountsByState", "statusContextCountsByState"] {
+        for it in contexts[of].as_array().map_or(&[][..], Vec::as_slice) {
+            let count = it["count"].as_u64().and_then(|it| u32::try_from(it).ok()).unwrap_or_default();
+            match it["state"].as_str().unwrap_or_default() {
+                "SUCCESS" | "NEUTRAL" | "SKIPPED" => checks.passed += count,
+                "PENDING" | "EXPECTED" | "QUEUED" | "IN_PROGRESS" | "WAITING" => checks.pending += count,
+                _ => checks.failed += count,
+            }
+        }
+    }
+    checks
 }
 
 fn number(said: &Value) -> Option<u64> {
@@ -124,18 +203,6 @@ fn number(said: &Value) -> Option<u64> {
 fn add(said: &mut Vec<Value>, more: Vec<Value>) {
     let known: HashSet<_> = said.iter().filter_map(number).collect();
     said.extend(more.into_iter().filter(|it| number(it).is_some_and(|it| !known.contains(&it))));
-}
-
-fn requests(said: &Value) -> &[Value] {
-    said["reviewRequests"].as_array().map_or(&[], Vec::as_slice)
-}
-
-fn asks(said: &Value, login: &str) -> bool {
-    !login.is_empty() && requests(said).iter().any(|it| it["login"].as_str() == Some(login))
-}
-
-fn asks_team(said: &Value) -> bool {
-    requests(said).iter().any(|it| it["login"].is_null())
 }
 
 pub fn labels(said: &Value) -> Vec<Label> {
@@ -149,34 +216,47 @@ pub fn labels(said: &Value) -> Vec<Label> {
     said.as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(label).collect()
 }
 
-/// Whoever is signed in, and whether everybody may see the repository.
-#[derive(Clone, Default)]
-struct Viewer {
-    login: String,
-    private: bool,
+const ABOUT: &str = "viewer { login } repository(owner: $owner, name: $name) { nameWithOwner isPrivate }";
+
+/// A repository as the forge calls it. Each list says whether that still holds.
+#[derive(Clone)]
+struct Place {
+    name: String,
+    /// `gh` asks its usual server otherwise.
+    host: Option<String>,
 }
 
-/// Neither changes often, and lists are asked for again and again.
-const HOLDS: Duration = Duration::from_secs(10 * 60);
-const VIEWER: &str = "query=query($owner: String!, $name: String!) { viewer { login } \
-    repository(owner: $owner, name: $name) { isPrivate } }";
+static PLACES: LazyLock<Mutex<HashMap<PathBuf, Place>>> = LazyLock::new(Mutex::default);
 
-async fn viewer(folder: &Path) -> Option<Viewer> {
-    static KNOWN: Mutex<Option<HashMap<PathBuf, (Instant, Viewer)>>> = Mutex::new(None);
-    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((at, viewer)) = known().as_ref().and_then(|it| it.get(folder))
-        && at.elapsed() < HOLDS
-    {
-        return Some(viewer.clone());
+impl Place {
+    async fn ask(folder: &Path) -> Result<Self, Failure> {
+        let address = crucible_git::origin(folder).await.ok().flatten();
+        let host = address.and_then(|it| own_server(crucible_forge::Remote::read(&it)?.name()));
+        let mut place = Self { name: String::new(), host };
+        let query = format!("query=query($owner: String!, $name: String!) {{ {ABOUT} }}");
+        let mut arguments = place.arguments();
+        arguments.extend(["-f", &query]);
+        let said = ask(folder, &arguments).await?;
+        let name = said["data"]["repository"]["nameWithOwner"].as_str();
+        place.name = name.ok_or_else(|| Failure::from(Reason::Unknown))?.to_owned();
+        let mut places = PLACES.lock().unwrap_or_else(PoisonError::into_inner);
+        places.insert(folder.to_owned(), place.clone());
+        Ok(place)
     }
-    let asked = ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", VIEWER];
-    let said = ask(folder, &asked).await.ok()?;
-    let viewer = Viewer {
-        login: said["data"]["viewer"]["login"].as_str()?.to_owned(),
-        private: said["data"]["repository"]["isPrivate"].as_bool().unwrap_or(false),
-    };
-    known().get_or_insert_default().insert(folder.to_owned(), (Instant::now(), viewer.clone()));
-    Some(viewer)
+
+    fn arguments(&self) -> Vec<&str> {
+        let mut all = vec!["api", "graphql"];
+        all.extend(self.host.iter().flat_map(|it| ["--hostname", it]));
+        all.extend(["-F", "owner={owner}", "-F", "name={repo}"]);
+        all
+    }
+}
+
+/// The server of a company. Names without a dot, and such as `github.com-work`, stand for another one in the settings
+/// of SSH.
+fn own_server(host: &str) -> Option<String> {
+    let usual = host.starts_with("github.com") || host == "ssh.github.com" || !host.contains('.');
+    (!usual).then(|| host.to_owned())
 }
 
 #[cfg(test)]
@@ -186,13 +266,41 @@ mod tests {
 
     use super::*;
 
+    #[tokio::test]
+    #[ignore = "needs an installed and signed in gh, and asks GitHub"]
+    async fn the_installed_gh_lists_the_pull_requests_of_this_repository() {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for (most, name) in [(50, "first"), (50, "again"), (120, "in two pages")] {
+            let began = std::time::Instant::now();
+            let (found, more) = pulls(here, &PullQuery::ended(), Some(most)).await.unwrap();
+            println!("{name}: {} in {} ms", found.len(), began.elapsed().as_millis());
+            assert!(more && found.len() >= usize::from(most));
+            assert!(found.iter().any(|it| it.checks.passed > 0) && found.iter().all(|it| it.created > 0));
+            let numbers: HashSet<_> = found.iter().map(|it| it.number).collect();
+            assert_eq!(numbers.len(), found.len());
+        }
+    }
+
     #[test]
-    fn who_is_asked_for_a_review_is_told_from_teams() {
-        let said = json!({ "reviewRequests": [{ "__typename": "User", "login": "ana" }] });
-        assert!(asks(&said, "ana") && !asks(&said, "bob") && !asks(&said, "") && !asks_team(&said));
-        let said = json!({ "reviewRequests": [{ "__typename": "Team", "name": "core", "slug": "o/core" }] });
-        assert!(asks_team(&said) && !asks(&said, "core"));
-        assert!(!asks_team(&json!({})));
+    fn checks_are_counted_by_how_they_stand() {
+        let some = |state: &str, count: u32| json!({ "state": state, "count": count });
+        let said = json!({
+            "checkRunCountsByState": [
+                some("SUCCESS", 40), some("SKIPPED", 2), some("FAILURE", 1), some("TIMED_OUT", 1), some("QUEUED", 3),
+                some("WAITING", 1), some("CANCELLED", 0),
+            ],
+            "statusContextCountsByState": [some("SUCCESS", 1), some("EXPECTED", 1), some("ERROR", 1)],
+        });
+        assert_eq!(counted(&said), Checks { passed: 43, failed: 3, pending: 5 });
+        assert_eq!(counted(&Value::Null), Checks::default());
+    }
+
+    #[test]
+    fn only_the_server_of_a_company_is_named() {
+        for usual in ["github.com", "ssh.github.com", "github.com-work", "work"] {
+            assert_eq!(own_server(usual), None);
+        }
+        assert_eq!(own_server("git.example.org").as_deref(), Some("git.example.org"));
     }
 
     #[test]

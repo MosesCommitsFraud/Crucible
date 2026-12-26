@@ -83,6 +83,18 @@ def only(it):
     return {name: it[name] for name in after("--json").split(",") if name in it}
 
 
+def searched(name):
+    """The pull requests that a search finds, in pages of two."""
+    search, first = next(it for it in args if it.startswith(name + "=")), int(next(it[6:] for it in args if it.startswith("first=")))
+    found = [10] if "review-requested" in search else [9] if "author:@me" in search else [7, 8, 9]
+    start = 2 if "after=two" in args else 0
+    end = start + min(first, 2)
+    counts = {"checkRunCountsByState": [{"state": "SUCCESS", "count": 2}, {"state": "FAILURE", "count": 1}, {"state": "CANCELLED", "count": 1}, {"state": "IN_PROGRESS", "count": 1}],
+              "statusContextCountsByState": [{"state": "PENDING", "count": 1}]}
+    nodes = [{**PULLS[it], "labels": {"nodes": PULLS[it]["labels"]}, "statusCheckRollup": {"contexts": counts}} for it in found[start:end]]
+    return {"nodes": nodes, "pageInfo": {"hasNextPage": end < len(found), "endCursor": "two"}}
+
+
 def graph():
     query, number = next(it for it in args if it.startswith("query=")), int(next((it[7:] for it in args if it.startswith("number=")), 0))
     if "mutation" in query:
@@ -116,8 +128,9 @@ def graph():
                 {**when, "__typename": "CrossReferencedEvent", "source": {**linked, "number": 42, "url": "https://github.com/o/r/pull/42", "state": "OPEN", "isDraft": True}}, {"__typename": "LockedEvent"}, {**when, "__typename": "ClosedEvent"}]}}}}}
     if "pinnedIssues" in query:
         return {"data": {"repository": {"pinnedIssues": {"nodes": [{"issue": {"number": 4}}]}}}}
-    if "isPrivate" in query:
-        return {"data": {"viewer": {"login": "ana"}, "repository": {"isPrivate": True}}}
+    if "nameWithOwner isPrivate" in query:
+        about = {"viewer": {"login": "ana"}, "repository": {"nameWithOwner": "o/r", "isPrivate": True}}
+        return {"data": {**about, **{name: searched(name) for name in ("all", "asked", "own") if name + ": search(" in query}}}
     commit = {"oid": "c0ffee", "messageHeadline": "One", "author": {"name": "Ana", "user": by("ana")}, "committedDate": "2026-12-20T09:00:00Z", "additions": 1, "deletions": 0}
     return {"data": {"viewer": {"login": "ana"}, "repository": {"viewerPermission": "WRITE", "pullRequest": {
         "changedFiles": 3, "locked": False, "viewerCanUpdate": True, "viewerDidAuthor": number == 10, "viewerCanClose": True, "viewerCanReopen": True, "viewerCanDeleteHeadRef": True, "isCrossRepository": number in (8, 10), "maintainerCanModify": True,

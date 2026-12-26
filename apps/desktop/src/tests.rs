@@ -6789,18 +6789,25 @@ fn the_pull_request_of_the_open_thread_says_its_state_and_checks() {
         format!("#42, {}, {}, {}", texts.pull_open, (texts.checks_failed)(1), (texts.checks_passed)(3));
     assert!(label.contains(&said), "{label}");
     assert!(window.rt.elements().iter().any(|it| it.path.ends_with("/state/own-checks-trigger/checks")));
-    // What is said about another thread, and what was said once another one is open, is not shown.
+    // What is said about another thread is not shown.
     let open = window.rt.state.open.unwrap();
     let other = *window.rt.state.state.threads.keys().find(|it| **it != open).unwrap();
     let merged = window.rt.state.pull.clone().map(|(_, it)| Pull { state: PullState::Merged, ..it });
     window.rt.update(|app, _| app.pulled(other, merged.clone(), false));
     window.frame();
     assert!(pull(&window).and_then(|it| it.label).is_some_and(|it| it.contains(texts.pull_open)));
+    // Once that one is open, its own shows at once as it was last seen, also while the forge cannot be asked.
+    let is_merged = |window: &Window| {
+        pull(window).and_then(|it| it.label).is_some_and(|it| it.contains(texts.pull_merged))
+    };
     window.rt.update(|app, _| app.open(other));
     window.frame();
-    assert!(pull(&window).is_none());
-    // Without one there is nothing.
+    assert!(is_merged(&window));
     window.rt.update(|app, _| app.pulled(other, None, false));
+    window.frame();
+    assert!(is_merged(&window));
+    // Without one there is nothing.
+    window.rt.update(|app, _| app.pulled(other, None, true));
     window.frame();
     assert!(pull(&window).is_none());
 }

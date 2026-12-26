@@ -64,7 +64,7 @@ class Daemon(turns["Daemon"]):
             # The same whatever the order of the fields is.
             if it.get("input", "").startswith("{"):
                 it["input"] = json.loads(it["input"])
-            it["args"] = [arg[:60] if isinstance(arg, str) and arg.startswith("query=") else arg for arg in it["args"]]
+            it["args"] = [arg[:60] if isinstance(arg, str) and arg.startswith("query=") and "fragment It" not in arg else arg for arg in it["args"]]
         found = [json.dumps(it, sort_keys=True, ensure_ascii=False) for it in found]
         # Whose token cannot be had is asked again for each step by one of them.
         return sorted({it for it in found if '"gone"' in it}) + sorted(it for it in found if '"gone"' not in it)

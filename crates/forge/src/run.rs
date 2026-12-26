@@ -11,6 +11,11 @@ use tokio::process::Command;
 /// It asks a server, which may be slow, but not this slow.
 const PATIENCE: Duration = Duration::from_secs(20);
 
+/// `CREATE_NO_WINDOW` and `ABOVE_NORMAL_PRIORITY_CLASS`. Somebody waits for the answer, and the program does little but
+/// wait for a server. While agents build something, it would take several times as long to start.
+#[cfg(windows)]
+pub const AT_ONCE: u32 = 0x0800_0000 | 0x0000_8000;
+
 pub struct Said {
     pub fine: bool,
     pub out: String,
@@ -40,7 +45,7 @@ pub async fn run_for(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
-    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    command.creation_flags(AT_ONCE);
     let name = Path::new(command.as_std().get_program()).to_string_lossy().into_owned();
     let failed = |error: std::io::Error| match error.kind() {
         // A folder that is gone is told in the same way.

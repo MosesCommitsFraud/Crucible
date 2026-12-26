@@ -9,8 +9,8 @@ pub enum Kind { GitHub, GitLab, Azure }
 pub struct Memory {
     /// Tokens that `gh` handed out, by host and account.
     pub handed: std.Map<str, (u64, str)>,
-    /// Who is signed in on GitHub and whether the repository is private, by folder.
-    pub viewers: std.Map<str, (u64, str, bool)>,
+    /// The server of a company if it is on one, and what GitHub calls the repository, by folder.
+    pub places: std.Map<str, (str, str)>,
     /// How branches are guarded, by folder and branch.
     pub guards: std.Map<str, (u64, Option<Guard>)>,
     /// Whether hosts whose names say nothing are of GitLab.
@@ -22,7 +22,7 @@ pub struct Memory {
 }
 
 pub fn Memory.new() -> Memory {
-    Memory { handed: std.Map.new(), viewers: std.Map.new(), guards: std.Map.new(), kinds: std.Map.new(), names: std.Map.new(), azure: .None }
+    Memory { handed: std.Map.new(), places: std.Map.new(), guards: std.Map.new(), kinds: std.Map.new(), names: std.Map.new(), azure: .None }
 }
 
 /// A window may ask for all its projects in one go. Each answer costs a process and the patience of the server.
@@ -154,7 +154,7 @@ pub fn start(common: crucibled.common.Common, all: Vec<Start>, patience: u64) ->
         }
         missing.push(false)
         orders.push(crucibled.win.Order {
-            line: crucibled.speech.line(program, it.arguments), folder: it.folder.clone(), environment: common.places.with(it.environment), input: crucibled.bytes_of(it.input),
+            line: crucibled.speech.line(program, it.arguments), folder: it.folder.clone(), environment: common.places.with(it.environment), input: crucibled.bytes_of(it.input), soon: true,
         })
     }
     let failed = ""

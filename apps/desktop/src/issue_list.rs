@@ -6,12 +6,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crucible_kit::Look;
-use crucible_proto::{Failure, Issue, IssueQuery, IssueRole, ProjectId, PullOptions, Reason, Time, is_me};
+use crucible_proto::{
+    Failure, Issue, IssueQuery, IssueRole, ProjectId, PullOptions, PullQuery, Reason, Time, is_me,
+};
 use rune::{TextEdit, Tx};
 use rune_kit::MenuState;
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
+use crate::heard::{ANSWERS, LINES};
 use crate::link::{IssuesAsked, IssuesFound};
 use crate::overview;
 use crate::tabs::Tab;
@@ -197,6 +200,30 @@ struct Shown<'a> {
 }
 
 impl IssueList {
+    /// What the next window goes on with: the last answers of each project, but none to what was searched for.
+    pub fn kept(&self) -> Vec<(ProjectId, IssueQuery, Vec<Issue>, bool)> {
+        let of = |(project, answers): (&ProjectId, &Vec<Answer>)| {
+            let whole = answers.iter().rev().filter(|it| it.query.words.is_empty());
+            let known = whole.filter_map(|it| Some((*project, it.query.clone(), it.found.as_ref()?)));
+            let cut = |(project, query, found): (_, _, &IssuesFound)| {
+                let some: Vec<_> = found.issues.iter().take(LINES).cloned().collect();
+                let more = found.more || found.issues.len() > LINES;
+                (project, query, some, more)
+            };
+            known.take(ANSWERS).map(cut).collect::<Vec<_>>()
+        };
+        self.answers.iter().flat_map(of).collect()
+    }
+
+    pub fn recall(&mut self, kept: Vec<(ProjectId, IssueQuery, Vec<Issue>, bool)>) {
+        // The newest stands last.
+        for (project, query, issues, more) in kept.into_iter().rev() {
+            let found = Some(IssuesFound { issues, more });
+            let answer = Answer { query, most: 0, found, failed: None, asking: false, wants: 0 };
+            self.answers.entry(project).or_default().push(answer);
+        }
+    }
+
     fn is_held(&self) -> bool {
         #[cfg(test)]
         return self.held;
@@ -310,6 +337,18 @@ impl App {
         overview::projects(self).into_iter().map(|it| it.id).filter(|it| !hidden.contains(it))
     }
 
+    /// Asks for the open pull requests and issues of the project in sight if nothing was ever heard of them, so that
+    /// the pages do not begin empty.
+    pub fn look_at_lists_first(&mut self) {
+        let Some(project) = self.project().filter(|_| self.link.is_some()) else { return };
+        if !self.pull_list.knows(project) {
+            self.ask_for_pulls(project, &PullQuery::open(), STEP);
+        }
+        if !self.issue_list.answers.contains_key(&project) {
+            self.ask_for_issues(project, &Wanted::default().query(), STEP);
+        }
+    }
+
     /// Asks for what is in sight.
     pub fn look_at_issues(&mut self) {
         if self.board != Some(Board::Issues) {
@@ -354,8 +393,12 @@ impl App {
         (answer.asking, answer.most) = (false, asked.most);
         let wants = std::mem::take(&mut answer.wants);
         let more = wants > asked.most && found.is_ok();
+        let mut new = false;
         match found {
-            Ok(found) => (answer.found, answer.failed) = (Some(found), None),
+            Ok(found) => {
+                (answer.found, answer.failed) = (Some(found), None);
+                new = true;
+            }
             Err(failure) => answer.failed = Some(failure),
         }
         answers.push(answer);
@@ -363,6 +406,9 @@ impl App {
             && let Some(at) = answers.iter().position(|it| !it.asking)
         {
             answers.remove(at);
+        }
+        if new {
+            self.heard_something();
         }
         if more {
             self.ask_for_issues(project, &asked.query, wants);

@@ -1,7 +1,7 @@
 //! The pull request of the thread's branch in the card: how its checks went, and what to do next with it.
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{Check, Checks, Command, ProjectId, Pull, PullDetail, PullState};
+use crucible_proto::{Check, Checks, Command, LinkKey, ProjectId, Pull, PullDetail, PullState};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, Icon, ScrollSpec, Tx, col, icon, row, spacer, text};
 use rune_kit::{Placement, Popover};
@@ -71,7 +71,8 @@ impl App {
             return;
         }
         if before.is_none() {
-            *own = Own::default();
+            let of = LinkKey { project, issue: false, number: pull.number };
+            *own = Own { detail: self.ahead.pull(of).cloned(), ..Own::default() };
         }
         if let Some(link) = &self.link {
             link.pull_detail(project, pull.number);

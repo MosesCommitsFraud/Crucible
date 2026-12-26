@@ -60,7 +60,7 @@ priv const ARGUMENTS: Vec<str> = ["--disable", "--config", "-"]
 
 /// It says itself that it took too long, if it can.
 priv fn around(places: crucibled.agents.Places, asked: Asked) -> crucibled.programs.Around {
-    crucibled.programs.Around { folder: places.home.clone(), input: config(asked, asked.url), patience: asked.patience * 1000 + 1000 }
+    crucibled.programs.Around { folder: places.home.clone(), input: config(asked, asked.url), patience: asked.patience * 1000 + 1000, soon: true }
 }
 
 priv fn follow(places: crucibled.agents.Places, asked: Asked, first: Answer) -> Answer

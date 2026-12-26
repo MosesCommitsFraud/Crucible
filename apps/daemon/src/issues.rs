@@ -35,13 +35,13 @@ pub async fn list(
     // One more tells whether there are more.
     let (search, limit) = (search(query), (most + 1).to_string());
     let all = ["issue", "list", "--state", "all", "--search", &search, "--limit", &limit, "--json", FIELDS];
-    let said = ask(folder, &all).await?;
+    // Pinned ones are worth knowing, but not worth failing the list for.
+    let (said, pinned) = tokio::join!(ask(folder, &all), pinned(folder));
+    let (said, pinned) = (said?, pinned.unwrap_or_default());
     let mut issues: Vec<Issue> =
         said.as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(read).collect();
     let more = issues.len() > most;
     issues.truncate(most);
-    // Pinned ones are worth knowing, but not worth failing the list for.
-    let pinned = pinned(folder).await.unwrap_or_default();
     for issue in &mut issues {
         issue.pinned = pinned.contains(&issue.number);
     }

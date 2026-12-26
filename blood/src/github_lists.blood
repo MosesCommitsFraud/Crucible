@@ -4,38 +4,39 @@ namespace crucibled.github
 /// Those that fit, what changed last first, and whether there are more.
 pub fn pulls(common: crucibled.common.Common, repo: crucibled.forge.Repo, query: crucibled.forge.PullQuery, most: u64) -> (Vec<crucibled.forge.Pull>, bool)
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
-    let search = pull_search(query)
-    let held = viewer_held(common, repo)
-    // One more tells whether there are more. Without who is signed in, nothing is said about them.
-    let first = [found(search, most + 1)].to_vec()
-    if held is .None { first.push(of(["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-f", VIEWER.clone()])) }
-    let ran = gh(common, repo, first)
-    let said = listed(json(ran[0])?)
-    let viewer = held ?? (viewer_told(common, repo, ran) ?? Viewer { login: "", private: false })
+    let held = common.forge.with { mut it => it.places.get_cloned(repo.about.folder) }
+    let place = if held is .Some(it) { it } else { place(common, repo)? }
+    let first = page(common, repo, place, query, most, .None)?
+    // It was renamed, or the folder has another server by now.
+    if crucibled.read.some(first, "data.repository.nameWithOwner") is .Some(name) && name != place.1 {
+        place = crucibled.github.place(common, repo)?
+        first = page(common, repo, place, query, most, .None)?
+    }
+    let said = nodes(first, "all")
+    let after = next(first)
+    // One more tells whether there are more.
+    while said.len() <= most {
+        let .Some(it) = after else { break }
+        let further = page(common, repo, place, query, most + 1 - said.len(), .Some(it))?
+        said.append_move(nodes(further, "all"))
+        after = next(further)
+    }
     let more = said.len() > most
     said.truncate(most)
-    let asked: Vec<u64> = []
-    // The server was asked for those only, and also knows who is in a team.
-    let all = query.role == Option.Some(crucibled.forge.PullRole.Reviewer)
-    for it in said { if (all || asks(it, viewer.login)) && crucibled.read.number(it, "number") is .Some(number) { asked.push(number) } }
     // Only the server knows who is in a team. And what one wrote or is asked about shows even where the rest is more than
     // the list takes.
-    let teams = (said.find_index { it => asks_team(it) }) is .Some(_)
-    let reviews = (more || teams) && !all
-    let writes = more && query.role != Option.Some(crucibled.forge.PullRole.Author) && query.traits.author is .None
-    let next: Vec<Asked> = []
-    if reviews { next.push(found("$search review-requested:@me", most)) }
-    if writes { next.push(found("$search author:@me", most)) }
-    let ran = gh(common, repo, next)
-    for i in 0..ran.len() {
-        let theirs = listed(maybe(ran[i]) ?? std.json.Value.Null)
-        if reviews && i == 0 { for it in theirs { if crucibled.read.number(it, "number") is .Some(number) { asked.push(number) } } }
-        add(mut said, theirs)
-    }
+    let theirs = nodes(first, "asked")
+    let asked: Vec<u64> = []
+    for it in theirs { if crucibled.read.number(it, "number") is .Some(number) { asked.push(number) } }
+    add(mut said, theirs)
+    add(mut said, nodes(first, "own"))
+    let all = query.role == Option.Some(crucibled.forge.PullRole.Reviewer)
+    let viewer = crucibled.read.text(first, "data.viewer.login")
+    let private = crucibled.read.is_true(first, "data.repository.isPrivate")
     let pulls: Vec<crucibled.forge.Pull> = []
     for it in said { if read(it) is .Some(pull) { pulls.push(crucibled.forge.Pull {
-        created: crucibled.read.at_time(it, "createdAt") ?? 0, labels: labels(it, "labels"), mine: viewer.login != "" && author(it) == viewer.login,
-        asked: asked.contains(pull.number), private: viewer.private, ..pull.clone(),
+        checks: counted(it), created: crucibled.read.at_time(it, "createdAt") ?? 0, labels: labels(it, "labels.nodes"), mine: viewer != "" && author(it) == viewer,
+        asked: all || asked.contains(pull.number), private, ..pull.clone(),
     }) } }
     (pulls, more)
 }
@@ -61,9 +62,60 @@ fn pull_search(query: crucibled.forge.PullQuery) -> str {
     std.text.join(said.filter { it => it != "" }, " ")
 }
 
-/// Asking for both in one go would show only open ones where there are many.
-priv fn found(search: str, most: u64) -> Asked {
-    of(["pr", "list", "--state", "all", "--search", std.text.trim("$search sort:updated-desc"), "--limit", "$most", "--json", "$FIELDS,createdAt,labels,reviewRequests"])
+/// What the list shows of each. Its checks are only counted, as there may be dozens of each.
+priv const SHOWN: str = "fragment It on PullRequest { number title url state isDraft mergedAt closedAt createdAt updatedAt baseRefName headRefOid headRefName mergeable additions deletions reviewDecision author { login } labels(first: 50) { nodes { name color description } } statusCheckRollup { contexts(first: 1) { checkRunCountsByState { state count } statusContextCountsByState { state count } } } }"
+/// The server gives no more in one go.
+priv const PAGE: u64 = 100
+
+/// All that the list needs in one question, or what comes after it.
+priv fn page(common: crucibled.common.Common, repo: crucibled.forge.Repo, place: (str, str), query: crucibled.forge.PullQuery, most: u64, after: Option<str>) -> std.json.Value
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let search = "repo:${place.1} is:pr ${pull_search(query)}"
+    let given = "$$owner: String!, $$name: String!, $$first: Int!, $$all: String!"
+    let asked = part("all", if after is .Some(_) { ", after: $$after" } else { "" })
+    let texts = ["all=$search sort:updated-desc"].to_vec()
+    if after is .Some(it) {
+        given.push(", $$after: String!")
+        texts.push("after=$it")
+    } else {
+        let also: Vec<(str, str)> = []
+        if query.role != Option.Some(crucibled.forge.PullRole.Reviewer) { also.push(("asked", "review-requested:@me")) }
+        if query.role != Option.Some(crucibled.forge.PullRole.Author) && query.traits.author is .None { also.push(("own", "author:@me")) }
+        for (name, whose) in also {
+            given.push(", $$$name: String!")
+            asked.push(part(name, ""))
+            texts.push("$name=$search $whose sort:updated-desc")
+        }
+    }
+    let first = std.num.min(if after is .Some(_) { most } else { most + 1 }, PAGE)
+    let arguments = asking(place.0)
+    arguments.append_move(["-F", "first=$first"])
+    // Raw, since `gh` puts names of its own into what looks like a place for them.
+    for it in texts { arguments.append_move(["-f", it.clone()]) }
+    arguments.append_move(["-f", "query=query($given) { $WHERE $asked} $SHOWN"])
+    ask(common, repo, arguments)?
+}
+
+priv fn part(name: str, after: str) -> str { "$name: search(type: ISSUE, query: $$$name, first: $$first$after) { nodes { ...It } pageInfo { hasNextPage endCursor } } " }
+
+priv fn nodes(said: std.json.Value, name: str) -> Vec<std.json.Value> { crucibled.read.all(said, "data.$name.nodes") { it => Option.Some(it.clone()) } }
+
+priv fn next(said: std.json.Value) -> Option<str> { if crucibled.read.is_true(said, "data.all.pageInfo.hasNextPage") { crucibled.read.some(said, "data.all.pageInfo.endCursor") } else { .None } }
+
+/// How the checks of a pull request stand, which the server has counted.
+fn counted(said: std.json.Value) -> crucibled.forge.Checks {
+    let all = crucibled.forge.Checks {}
+    for of in ["checkRunCountsByState", "statusContextCountsByState"] {
+        crucibled.read.each(said, "statusCheckRollup.contexts.$of") { it =>
+            let count = (crucibled.read.number(it, "count") ?? 0).to_u32()
+            match crucibled.read.text(it, "state") {
+                "SUCCESS" | "NEUTRAL" | "SKIPPED" => all.passed += count,
+                "PENDING" | "EXPECTED" | "QUEUED" | "IN_PROGRESS" | "WAITING" => all.pending += count,
+                _ => all.failed += count,
+            }
+        }
+    }
+    all
 }
 
 priv fn listed(said: std.json.Value) -> Vec<std.json.Value> { crucibled.read.all(said, "") { it => Option.Some(it.clone()) } }
@@ -74,31 +126,30 @@ fn add(mut said: Vec<std.json.Value>, more: Vec<std.json.Value>) {
     for it in more { if crucibled.read.number(it, "number") is .Some(number) && !known.contains(number) { said.push(it.clone()) } }
 }
 
-fn asks(said: std.json.Value, login: str) -> bool { login != "" && crucibled.read.names(said, "reviewRequests", "login").contains(login) }
+priv const WHERE: str = r"viewer { login } repository(owner: $owner, name: $name) { nameWithOwner isPrivate }"
 
-/// A team has no login.
-fn asks_team(said: std.json.Value) -> bool { crucibled.read.count(said, "reviewRequests") > crucibled.read.names(said, "reviewRequests", "login").len() }
-
-/// Whoever is signed in, and whether everybody may see the repository.
-priv struct Viewer { login: str, private: bool }
-
-/// Neither changes often, and lists are asked for again and again.
-priv const HOLDS: u64 = 600_000
-
-priv fn viewer_held(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> Option<Viewer> needs { std.sys.Clock } {
-    let now = crucibled.engine.now()
-    let held = common.forge.with { mut it => it.viewers.get_cloned(repo.about.folder) }
-    if held is .Some((at, login, private)) && now < at + HOLDS { .Some(Viewer { login: login.clone(), private }) } else { .None }
+/// The server of a company if it is on one, and what GitHub calls the repository. Each list says whether that still holds.
+priv fn place(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> (str, str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let host = if repo.place is .Some(it) { own_server(it.name()) } else { "" }
+    let arguments = asking(host)
+    arguments.append_move(["-f", "query=query($$owner: String!, $$name: String!) { $WHERE }"])
+    let said = ask(common, repo, arguments)?
+    let name = crucibled.read.some(said, "data.repository.nameWithOwner") ?? fail crucibled.read.strange()
+    common.forge.with { mut it => it.places.insert(repo.about.folder.clone(), (host.clone(), name.clone())) }
+    (host, name)
 }
 
-priv fn viewer_told(common: crucibled.common.Common, repo: crucibled.forge.Repo, ran: Vec<crucibled.forge.Ran>) -> Option<Viewer> needs { std.sys.Clock } {
-    if ran.len() < 2 { return .None }
-    let .Some(said) = maybe(ran[1]) else { return .None }
-    let .Some(login) = crucibled.read.some(said, "data.viewer.login") else { return .None }
-    let private = crucibled.read.is_true(said, "data.repository.isPrivate")
-    common.forge.with { mut it => it.viewers.insert(repo.about.folder.clone(), (crucibled.engine.now(), login.clone(), private)) }
-    .Some(Viewer { login, private })
+/// `gh` asks its usual server unless one is named.
+priv fn asking(host: str) -> Vec<str> {
+    let all: Vec<str> = ["api", "graphql"]
+    if host != "" { all.append_move(["--hostname", host.clone()]) }
+    all.append_move(["-F", "owner={owner}", "-F", "name={repo}"])
+    all
 }
+
+/// The server of a company, or nothing. Names without a dot, and such as `github.com-work`, stand for another one in the
+/// settings of SSH.
+fn own_server(host: str) -> str { if std.text.starts_with(host, "github.com") || host == "ssh.github.com" || !std.text.contains(host, ".") { "" } else { host.clone() } }
 
 /// Longer ones are read on the server.
 priv const LONGEST: u64 = 65_536
@@ -219,11 +270,15 @@ pub fn act_on_run(common: crucibled.common.Common, repo: crucibled.forge.Repo, r
 /// Nothing if it cannot be read.
 fn json_of(text: str) -> std.json.Value { std.json.Value.parse(text) catch { std.json.Bad { .. } => std.json.Value.Null } }
 
-test "who is asked for a review is told from teams" {
-    let said = json_of("{\"reviewRequests\":[{\"__typename\":\"User\",\"login\":\"ana\"}]}")
-    assert asks(said, "ana") && !asks(said, "bob") && !asks(said, "") && !asks_team(said)
-    let said = json_of("{\"reviewRequests\":[{\"__typename\":\"Team\",\"name\":\"core\",\"slug\":\"o/core\"}]}")
-    assert asks_team(said) && !asks(said, "core") && !asks_team(json_of("{}"))
+test "checks are counted by how they stand" {
+    let runs = "{\"state\":\"SUCCESS\",\"count\":40},{\"state\":\"SKIPPED\",\"count\":2},{\"state\":\"FAILURE\",\"count\":1},{\"state\":\"TIMED_OUT\",\"count\":1},{\"state\":\"QUEUED\",\"count\":3},{\"state\":\"WAITING\",\"count\":1}"
+    let all = counted(json_of("{\"statusCheckRollup\":{\"contexts\":{\"checkRunCountsByState\":[$runs],\"statusContextCountsByState\":[{\"state\":\"ERROR\",\"count\":1},{\"state\":\"EXPECTED\",\"count\":1}]}}}"))
+    assert all.passed == 42 && all.failed == 3 && all.pending == 5 && counted(json_of("{}")).passed == 0
+}
+
+test "only the server of a company is named" {
+    for usual in ["github.com", "ssh.github.com", "github.com-work", "work"] { assert own_server(usual) == "" }
+    assert own_server("git.example.org") == "git.example.org"
 }
 
 test "the search for pull requests is written for GitHub" {

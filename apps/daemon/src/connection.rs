@@ -752,6 +752,17 @@ async fn read(
                 asking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
+            Call::MergeQueue { project } => {
+                let engine = engine.clone();
+                asking.spawn(answer(message.id, &outgoing, async move { engine.merge_queue(project).await }));
+                continue;
+            }
+            Call::ActOnQueue { project, act } => {
+                let engine = engine.clone();
+                let change = async move { engine.act_on_queue(project, act).await };
+                asking.spawn(answer(message.id, &outgoing, change));
+                continue;
+            }
             Call::Discuss { project, discussion, act } => {
                 let engine = engine.clone();
                 let send = async move { engine.discuss(project, discussion, act).await };

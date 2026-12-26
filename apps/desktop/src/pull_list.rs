@@ -323,7 +323,7 @@ impl App {
     }
 
     /// The projects whose pull requests are in sight.
-    fn pull_places(&self) -> impl Iterator<Item = ProjectId> + '_ {
+    pub fn pull_places(&self) -> impl Iterator<Item = ProjectId> + '_ {
         let wanted = &self.pull_list.wanted;
         let on = |it: ProjectId| match (&wanted.machine, self.machine_of(Thing::Project(it))) {
             (Machine::Any, _) | (Machine::Here, None) => true,
@@ -478,6 +478,10 @@ impl App {
         self.pulls_for(&self.pull_list.wanted, self.pull_places(), self.pull_list.more)
     }
 
+    pub fn pull_entry<'a>(&self, project: ProjectId, pull: &'a Pull) -> Entry<'a> {
+        Entry { project, pull, queued: self.merges.goes_on((project, pull.number)) }
+    }
+
     /// The same of these projects, after more were asked for so many times.
     fn pulls_for(&self, wanted: &Wanted, projects: impl Iterator<Item = ProjectId>, times: u16) -> Shown<'_> {
         let list = &self.pull_list;
@@ -501,7 +505,7 @@ impl App {
             let found = with_words.as_ref().and_then(|search| answers.iter().find(|it| it.query == *search));
             let theirs = found.and_then(|it| it.found.as_ref()).map_or(&[][..], |it| &it.pulls);
             let both = theirs.iter().filter(fits).chain(known);
-            entries.extend(both.map(|pull| Entry { project, pull }));
+            entries.extend(both.map(|pull| self.pull_entry(project, pull)));
             for it in exact.into_iter().chain(found) {
                 asking |= it.asking && (it.found.is_none() || times > 0 && it.most < STEP * (times + 1));
                 // A project without a forge has none, which is no failure.

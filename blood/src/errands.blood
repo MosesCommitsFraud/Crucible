@@ -10,6 +10,8 @@ pub enum Known {
     Server(crucibled.servers.Wanted),
     /// Threads whose pull requests are looked at.
     Looks(Vec<crucibled.watch.Look>),
+    /// The project whose merge queue goes on.
+    Queue { project: str, about: crucibled.forge.About },
     Secrets(Vec<crucibled.agents.SecretReference>),
     /// What is being said, the latest first, with its place.
     Fresh(Vec<(i64, crucibled.model.Item)>),
@@ -163,6 +165,11 @@ pub fn Errand.read(all: Vec<crucibled.agents.SecretReference>) -> Errand {
 /// Asks about the pull requests of these threads, one after the other.
 pub fn Errand.look(all: Vec<crucibled.watch.Look>) -> Errand {
     Errand { client: 0, id: 0, call: "look_at_pulls", payload: std.bytes.Bytes.new(), known: .Looks(all.clone()) }
+}
+
+/// Does what is next in the merge queue of a project.
+pub fn Errand.queue(project: str, about: crucibled.forge.About) -> Errand {
+    Errand { client: 0, id: 0, call: "step_queue", payload: std.bytes.Bytes.new(), known: .Queue { project: project.clone(), about: about.clone() } }
 }
 
 /// Has the sign-ins to these MCP servers made new, which end soon.
@@ -327,6 +334,7 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
             crucibled.local.say(common, e.id, mut out)?
         },
         "open_pull" => if e.known is .Server(wanted) { crucibled.servers.open_pull(common, wanted, asked, e.id, mut out)? },
+        "step_queue" => if e.known is .Queue { project, about } { crucibled.queue.step(common, project, about) },
         "look_at_pulls" => if e.known is .Looks(all) && all.len() > 0 {
             return .Looked { thread: all[0].thread.clone(), seen: all[0].seen(common), rest: all[1..all.len()].to_vec() }
         },

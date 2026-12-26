@@ -92,6 +92,7 @@ mod marks;
 mod mcp;
 mod memory;
 mod menus;
+mod merge_queue;
 mod modes;
 mod moving;
 mod next;

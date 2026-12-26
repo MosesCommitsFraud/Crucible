@@ -500,6 +500,15 @@ pub enum Call {
         head: String,
         act: MergeAct,
     },
+    /// The pull requests of the project that are merged one after another. Answered with [`Reply::MergeQueue`].
+    MergeQueue {
+        project: ProjectId,
+    },
+    /// Changes that. Answered with [`Reply::MergeQueue`], as it is then.
+    ActOnQueue {
+        project: ProjectId,
+        act: crate::queue::QueueAct,
+    },
     /// Answers a discussion on lines of a pull request, or settles or reopens it. Answered with [`Reply::Done`].
     Discuss {
         project: ProjectId,
@@ -1496,6 +1505,7 @@ pub enum Reply {
         branch: String,
     },
     PullOptions(PullOptions),
+    MergeQueue(crate::queue::MergeQueue),
     Suggested(Suggested),
     /// The end of it, where the failure is.
     CheckLog {
@@ -2262,6 +2272,11 @@ mod tests {
                 number: 7,
                 head: String::new(),
                 act: MergeAct::Update,
+            },
+            Call::MergeQueue { project: ProjectId::new() },
+            Call::ActOnQueue {
+                project: ProjectId::new(),
+                act: crate::QueueAct::Retry { number: 7, head: "c0ffee".into() },
             },
             Call::History { project: ProjectId::new(), file: None },
             Call::Graph { project: ProjectId::new(), most: None, lines: false },

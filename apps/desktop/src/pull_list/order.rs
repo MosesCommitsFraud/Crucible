@@ -98,6 +98,14 @@ impl Sort {
 pub struct Entry<'a> {
     pub project: ProjectId,
     pub pull: &'a Pull,
+    /// It is merged by itself, once those before it are.
+    pub queued: bool,
+}
+
+impl Entry<'_> {
+    pub fn need(&self) -> Option<Need> {
+        Need::of(self.pull).filter(|_| !self.queued)
+    }
 }
 
 /// Why the entries of a group are in it.
@@ -342,8 +350,8 @@ pub fn grouped<'a>(entries: Vec<Entry<'a>>, part: Part, sort: Sort, words: &str)
         return some(vec![Group { kind: Kind::Only, entries }]);
     }
     let (mut needs, mut entries): (Vec<_>, Vec<_>) =
-        entries.into_iter().partition(|it| !found && Need::of(it.pull).is_some());
-    needs.sort_by_key(|it| Need::of(it.pull));
+        entries.into_iter().partition(|it| !found && it.need().is_some());
+    needs.sort_by_key(Entry::need);
     let alone = needs.is_empty();
     let needs = Group { kind: Kind::Needs, entries: needs };
     if part != Part::All {
@@ -381,7 +389,7 @@ mod tests {
 
     fn numbers(pulls: &[Pull], part: Part, sort: Sort, words: &str) -> Vec<(Kind, Vec<u64>)> {
         let project = ProjectId::new();
-        let entries = pulls.iter().map(|pull| Entry { project, pull }).collect();
+        let entries = pulls.iter().map(|pull| Entry { project, pull, queued: false }).collect();
         let groups = grouped(entries, part, sort, words);
         groups.into_iter().map(|it| (it.kind, it.entries.iter().map(|it| it.pull.number).collect())).collect()
     }

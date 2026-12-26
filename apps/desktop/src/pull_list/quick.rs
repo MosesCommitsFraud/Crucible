@@ -15,6 +15,8 @@ pub type Of = (ProjectId, u64);
 pub enum Deed {
     Close,
     Merge,
+    /// Puts it into the queue, or goes on with it there.
+    Queue,
     Ready,
     Reopen,
 }
@@ -23,7 +25,7 @@ impl Deed {
     /// What can be done with one as it stands.
     pub fn all(state: PullState) -> &'static [Self] {
         match state {
-            PullState::Open => &[Self::Close, Self::Merge],
+            PullState::Open => &[Self::Close, Self::Queue, Self::Merge],
             PullState::Draft => &[Self::Close, Self::Ready],
             PullState::Closed => &[Self::Reopen],
             PullState::Merged => &[],
@@ -51,7 +53,7 @@ pub struct Quick {
     /// Shift is held, so every line offers what can be done with it at once.
     pub held: bool,
     doing: Vec<(Of, Deed)>,
-    /// Those whose merge was sent, which the next answer about them does not send again.
+    /// Those whose merge or place in the queue was sent, which the next answer about them does not send again.
     merging: Vec<Of>,
     pub peek: Option<Peek>,
     pub pointed: Option<(Place, Of)>,
@@ -69,6 +71,10 @@ impl Quick {
 
     pub fn merges(&self, of: Of) -> bool {
         self.doing.contains(&(of, Deed::Merge)) && !self.merging.contains(&of)
+    }
+
+    fn queues(&self, of: Of) -> bool {
+        self.doing.contains(&(of, Deed::Queue)) && !self.merging.contains(&of)
     }
 
     pub fn kinds(&self, of: Of) -> Option<Option<Kinds>> {
@@ -94,7 +100,7 @@ impl App {
             Deed::Reopen => link.act_on_page(of.0, of.1, PullAct::Reopen { body }),
             Deed::Ready => link.act_on_page(of.0, of.1, PullAct::Ready),
             // Only its page tells how it may be merged.
-            Deed::Merge => link.pull_detail(of.0, of.1),
+            Deed::Merge | Deed::Queue => link.pull_detail(of.0, of.1),
         }
         quick.doing.push((of, deed));
     }
@@ -103,6 +109,16 @@ impl App {
     pub fn quick_detail_known(&mut self, of: Of, result: &Result<PullDetail, Failure>) {
         if let Some(peek) = self.pull_list.quick.peek.as_mut().filter(|it| it.of == of) {
             peek.detail = Some(result.clone());
+        }
+        if self.pull_list.quick.queues(of) {
+            let queued = result.as_ref().map_err(Clone::clone).and_then(|it| self.enqueue(of, it, None));
+            match queued {
+                Ok(()) => self.pull_list.quick.merging.push(of),
+                Err(failure) => {
+                    self.pull_list.quick.done(of);
+                    self.problem = Some(failure);
+                }
+            }
         }
         if self.pull_list.quick.merges(of) {
             let merged = result.as_ref().map_err(Clone::clone).and_then(|it| self.merge_quickly(of, it));
@@ -128,6 +144,11 @@ impl App {
             link.merge_on_page(of.0, of.1, head, MergeAct::Merge { how, delete: false });
         }
         Ok(())
+    }
+
+    /// The queue has answered.
+    pub fn queued_quickly(&mut self, of: Of) {
+        self.pull_list.quick.done(of);
     }
 
     /// `state` is what it came to. The page hears of it by itself.

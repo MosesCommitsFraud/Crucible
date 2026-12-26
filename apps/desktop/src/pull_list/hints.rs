@@ -75,11 +75,14 @@ pub fn deeds(app: &App, of: Of, pull: &Pull, look: &Look) -> Option<El> {
     }
     // A button that cannot be pressed would let go of the pointer that goes over the lines.
     let holds = quick.sweep.as_ref().is_some_and(|it| it.from == of);
-    let buttons = all.iter().map(|deed| {
+    let queued = app.merges.waiting(of).is_some();
+    let all = all.iter().filter(|it| !queued || **it != Deed::Queue);
+    let buttons = all.map(|deed| {
         let deed = *deed;
         let (name, why, glyph) = match deed {
             Deed::Close => (texts.close, texts.close_at_once, &icons::GIT_PULL_REQUEST_CLOSED),
             Deed::Merge => (texts.merge, texts.merge_at_once, &icons::GIT_MERGE),
+            Deed::Queue => (texts.queue_short, texts.queue_add, &icons::LIST_END),
             Deed::Ready => (texts.pull_ready, texts.ready_at_once, &icons::GIT_PULL_REQUEST_ARROW),
             Deed::Reopen => (texts.reopen, texts.reopen_at_once, &icons::GIT_PULL_REQUEST_ARROW),
         };

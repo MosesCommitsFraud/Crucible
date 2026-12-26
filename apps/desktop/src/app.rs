@@ -598,6 +598,7 @@ pub struct App {
     /// A page in place of the chat.
     pub board: Option<crate::way::Board>,
     pub pull_list: crate::pull_list::PullList,
+    pub merges: crate::merge_queue::Merges,
     pub runs: crate::runs::Runs,
     pub sync: crate::sync::Sync,
     pub issues: crate::issues::Issues,
@@ -969,6 +970,7 @@ impl App {
             settled: Default::default(),
             board: None,
             pull_list: Default::default(),
+            merges: Default::default(),
             runs: crate::runs::Runs::default(),
             sync: crate::sync::Sync::default(),
             issues: crate::issues::Issues::default(),
@@ -1380,6 +1382,7 @@ impl App {
         }
         self.keep_inbox(now);
         self.keep_pulls(now, tx);
+        self.keep_queues(now, tx);
         self.keep_issues(now, tx);
         self.keep_ahead(now, tx);
         self.keep_peek(now, tx);
@@ -1625,6 +1628,9 @@ impl App {
             }
             News::PullActed(project, number, act, done) => self.pull_acted(project, number, &act, done),
             News::PullTaken(project, number, taken) => self.pull_taken(project, number, taken),
+            News::MergeQueue(project, turn, act, found) => {
+                self.queue_known(project, turn, act.as_ref(), found);
+            }
             News::Graph(project, lines, found) => self.graph_known(project, lines, found),
             News::History(project, file, found) => self.history_known(project, file.as_deref(), found),
             News::Steps(project, found) => self.steps_known(project, found),

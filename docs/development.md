@@ -25,7 +25,7 @@ Set the environment variable `CRUCIBLE_DATA` to use another data folder. That wa
 | `blood/` | the second version of the daemon, see [Blood](blood.md) |
 | `xtask/` | checks, pictures and packages |
 | `tools/` | tool versions and small scripts |
-| `design/` | logo, icons and earlier designs |
+| `design/` | logo and icons |
 
 ## Before a pull request
 

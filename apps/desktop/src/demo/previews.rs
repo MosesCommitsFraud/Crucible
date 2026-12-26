@@ -59,8 +59,9 @@ pub fn afar(app: &mut App) {
     let thread = app.open.expect("just opened");
     app.others.homes.put(Thing::Thread(thread), &"anna@server".into());
     app.state.threads.get_mut(&thread).expect("it is open").workdir = "/srv/code/api".into();
-    let folder = tempfile::tempdir().expect("there is room for a folder").keep();
-    app.afar.start(&folder);
+    // Nothing is written there unless something is fetched.
+    let own = format!("crucible-demo-afar-{:?}", std::thread::current().id());
+    app.afar.start(&std::env::temp_dir().join(own));
 }
 
 /// Opens a file of that thread, and says how it is on its way.

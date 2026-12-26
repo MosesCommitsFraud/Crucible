@@ -1231,6 +1231,26 @@ fn the_lines_of_a_file_say_which_commit_wrote_them() {
     assert_eq!(window.rt.state.history.viewing.as_deref(), Some(demo::HISTORY[2].0));
     window.rt.update(|app, _| app.history.viewing = None);
     window.settle();
+    // So does one that is older than all that the list goes back to.
+    let old = crucible_proto::Blamed {
+        commit: "0".repeat(40),
+        title: "Begin it all".into(),
+        author: "Anna".into(),
+        at: 0,
+        first: 1,
+        lines: vec!["// the first line".into()],
+    };
+    window.rt.update(|app, _| app.blame_known(project, "tests/log.rs", Ok((vec![old], false))));
+    window.settle();
+    window.click_text("Begin it all");
+    window.settle();
+    assert!(window.rt.elements().iter().any(|it| it.path.contains("/commit-page/")));
+    // Once something changed, who wrote what is asked for anew.
+    window.rt.update(|app, _| app.went_back(project, Ok(())));
+    window.settle();
+    assert!(window.rt.state.history.blaming && !window.shows("// the first line"));
+    window.rt.update(|app, _| app.history.viewing = None);
+    window.settle();
     window.click_text(texts.commits);
     window.settle();
     assert!(!window.rt.state.history.blaming && window.shows(demo::HISTORY[0].1));
@@ -7618,4 +7638,57 @@ fn any_turn_or_commit_is_chosen_and_changes_are_compared_to_any_branch() {
     window.settle();
     assert_eq!(window.rt.state.against().map(String::as_str), Some("next"));
     assert!(!window.shows(texts.base_remote));
+}
+
+#[test]
+fn starting_a_server_of_models_pulls_none() {
+    let mut window = Window::sized((1280.0, 2000.0), |app| {
+        *app = scene("local-models");
+        app.machine.local.as_mut().unwrap().as_mut().unwrap().pulling = None;
+        app.machine.acting = Some("llama-server".into());
+    });
+    window.settle();
+    assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/pull/controls/pulling")));
+}
+
+#[test]
+fn a_measuring_of_the_storage_that_failed_ends_and_can_begin_again() {
+    let mut window = Window::sized((1280.0, 2000.0), |app| {
+        *app = scene("storage-space");
+        app.storage = crate::storage::Storage::default();
+    });
+    window.settle();
+    assert!(window.shows(texts().measuring));
+    window
+        .rt
+        .update(|app, _| app.storage_measured(Err(Failure::new(FailureKind::Conflict, "no such drive"))));
+    window.settle();
+    assert!(!window.shows(texts().measuring) && window.shows(texts().measure));
+}
+
+#[test]
+fn a_jump_to_the_tools_of_crucible_unfolds_nothing_of_the_storage() {
+    let mut app = scene("settings");
+    app.folds.space = false;
+    app.unfold_setting("own-tools");
+    assert!(!app.folds.space);
+    app.unfold_setting("own");
+    assert!(app.folds.space);
+}
+
+#[test]
+fn a_server_that_was_just_added_waits_for_a_check_that_knows_it() {
+    use crucible_proto::{McpSign, McpState};
+    let mut app = scene("agents");
+    let which = ("fresh".to_owned(), None);
+    let states = |names: &[&str]| {
+        let state = |name: &&str| McpState { name: (*name).into(), project: None, sign: McpSign::Out };
+        Ok(Reply::McpStates { states: names.iter().map(state).collect() })
+    };
+    app.set_up.signs.checking = true;
+    app.set_up.signs.next = Some(which.clone());
+    app.mcp_signs_said(1, states(&["old"]));
+    assert_eq!(app.set_up.signs.next, Some(which), "the check began before it was there");
+    app.mcp_signs_said(2, states(&["old", "fresh"]));
+    assert_eq!(app.set_up.signs.next, None);
 }

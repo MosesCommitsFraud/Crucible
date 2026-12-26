@@ -57,8 +57,11 @@ impl App {
         }
     }
 
-    pub fn services_known(&mut self, answer: Result<Vec<SignedIn>, Failure>) {
-        let sent = std::mem::take(&mut self.services.busy);
+    /// `sent` says whether it is the answer to something that was changed.
+    pub fn services_known(&mut self, sent: bool, answer: Result<Vec<SignedIn>, Failure>) {
+        if sent {
+            self.services.busy = false;
+        }
         match answer {
             Ok(list) => {
                 self.services.list = Some(list);
@@ -68,7 +71,8 @@ impl App {
                     self.ask_forges();
                 }
             }
-            Err(failure) => self.services.wrong = sent.then_some(failure),
+            Err(failure) if sent => self.services.wrong = Some(failure),
+            Err(_) => {}
         }
     }
 

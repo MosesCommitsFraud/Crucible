@@ -374,10 +374,13 @@ impl App {
             }
             Err(fault) => {
                 let Some((search, port)) = self.searching() else { return };
-                search.fault = Some(fault);
                 if search.is_empty() {
                     search.clear();
-                } else if search.due.is_none() {
+                    search.fault = Some(fault);
+                    return;
+                }
+                search.fault = Some(fault);
+                if search.due.is_none() {
                     search.settle(port);
                 }
             }

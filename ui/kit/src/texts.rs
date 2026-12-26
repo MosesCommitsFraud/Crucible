@@ -1115,6 +1115,7 @@ texts! {
     team_template_none: "Noch keine eigene Vorlage.", "No template of your own yet.";
     team_template_new: "Neue Vorlage", "New template";
     team_template_name: "Name", "Name";
+    team_template_example: "Sorgfältig", "Thorough";
     team_template_base: "Grundlage", "Based on";
     team_template_base_detail: "Wie der Thread sein Team führt.", "How the thread leads its team.";
     kind_search: "Suche", "Search";

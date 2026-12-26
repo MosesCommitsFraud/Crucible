@@ -120,6 +120,7 @@ fn groups(app: &App, look: &Look) -> Vec<El> {
                 .machine
                 .acting
                 .as_deref()
+                .filter(|it| *it != "llama-server")
                 .filter(|it| listed.as_ref().is_ok_and(|listed| !listed.contains(it)));
             let field = TextInput::new(&app.machine.pull)
                 .label(texts.model_pull)

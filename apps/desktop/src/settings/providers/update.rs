@@ -93,7 +93,7 @@ pub fn sign(app: &App, account: &Account, list: bool, look: &Look, layer: &mut V
             let words = text(texts.update_by_hand).font(font::TINY_MEDIUM).color(t.muted_foreground);
             row().key("or").w_full().gap(8.0).center_y().child(rule()).child(words).child(rule())
         });
-        let line = line.map(|it| command(it, name, look));
+        let line = line.map(|it| command(it, &account.name, look));
         popover =
             popover.child(col().w_full().gap(12.0).child(about).children(act).children(or).children(line));
     }

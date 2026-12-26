@@ -1,6 +1,8 @@
 //! The other repositories of a project that goes to another computer: where each of them comes to lie there, and the
 //! list in which the user leaves some of them here.
 
+use std::collections::HashSet;
+
 use crucible_kit::Look;
 use crucible_proto::{Cloning, Failure, FolderState, ProjectFolder, ProjectId, Reason};
 use crucible_theme::{font, size};
@@ -73,7 +75,16 @@ impl App {
             let address = address.map(|it| placing.way.and_then(|way| over(&it, way)).unwrap_or(it));
             Further { path: it.path.clone(), name: it.name.clone(), address, folder }
         };
-        all.map(place).collect()
+        let mut taken = HashSet::from([whole.to_lowercase()]);
+        let apart = |mut it: Further| {
+            let (folder, mut next) = (it.folder.clone(), 2);
+            while !taken.insert(it.folder.to_lowercase()) {
+                it.folder = format!("{folder}-{next}");
+                next += 1;
+            }
+            it
+        };
+        all.map(place).map(apart).collect()
     }
 
     /// What is cloned besides the project itself.
@@ -175,6 +186,26 @@ fn line(it: &Further, on: bool, below: bool, look: &Look) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_repositories_with_the_same_name_get_a_folder_each() {
+        let mut app = App::new();
+        (crate::demo::SCENES.iter().find(|it| it.0 == "place-menu").unwrap().1)(&mut app);
+        let project = app.project().unwrap();
+        app.ask_to_place(project, &mut rune::Tx::default());
+        let folder = |path: &str| ProjectFolder {
+            path: path.into(),
+            name: "docs".into(),
+            found: false,
+            state: FolderState::Git,
+            address: Some(format!("https://github.com{path}.git")),
+        };
+        let placing = app.placing.as_mut().unwrap();
+        placing.folder = rune::TextEdit::new("~/app");
+        placing.more = Some(vec![folder("/a/docs"), folder("/b/docs"), folder("/c/app")]);
+        let folders: Vec<_> = app.further().into_iter().map(|it| it.folder).collect();
+        assert_eq!(folders, ["~/docs", "~/docs-2", "~/app-2"]);
+    }
 
     #[test]
     fn a_folder_next_to_another_one_is_written_like_it() {

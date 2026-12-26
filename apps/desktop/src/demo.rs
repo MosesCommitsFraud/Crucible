@@ -1382,6 +1382,13 @@ const OWN: &[Scene] = &[
         app.folds.space = true;
         build_folders(app);
     }),
+    ("storage-failed", |app| {
+        overview(app);
+        app.page = Some(Page::Storage);
+        app.folds.space = true;
+        app.storage_measured(Err(Reason::NoAnswer.into()));
+        app.problem = None;
+    }),
     ("source-control", |app| {
         overview(app);
         let status = Status {
@@ -1397,24 +1404,27 @@ const OWN: &[Scene] = &[
             held: 0,
         };
         app.hear(News::Machine(Ok(status)));
-        app.hear(News::Services(Ok(Vec::new())));
+        app.hear(News::Services(false, Ok(Vec::new())));
         servers(app, false);
         app.page = Some(Page::SourceControl);
     }),
     ("servers", |app| {
         overview(app);
         servers(app, true);
-        app.hear(News::Services(Ok(vec![signed_in("git.harbor.dev", "anna", None)])));
+        app.hear(News::Services(false, Ok(vec![signed_in("git.harbor.dev", "anna", None)])));
         app.page = Some(Page::SourceControl);
     }),
     ("servers-secrets", |app| {
         overview(app);
         servers(app, true);
         app.secrets.stores = Some(providers::two_stores());
-        app.hear(News::Services(Ok(vec![
-            signed_in("github.com", "Anna Berg", Some("op://Private/GitHub/token")),
-            signed_in("git.harbor.dev", "anna", None),
-        ])));
+        app.hear(News::Services(
+            false,
+            Ok(vec![
+                signed_in("github.com", "Anna Berg", Some("op://Private/GitHub/token")),
+                signed_in("git.harbor.dev", "anna", None),
+            ]),
+        ));
         app.forges.open.insert("github".to_owned());
         app.page = Some(Page::SourceControl);
     }),
@@ -2425,7 +2435,7 @@ fn limited(app: &mut App, resumes: bool) {
     let thread = app.open.expect("a thread is open");
     let limit = Limit {
         window: "five_hour".into(),
-        lasts: Some(300),
+        lasts: Some(300 * MINUTE),
         used: Some(1.0),
         resets: Some(NOW + 170 * MINUTE),
         warned: false,

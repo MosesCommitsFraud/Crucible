@@ -164,7 +164,7 @@ pub fn page(app: &App, look: &Look) -> Vec<El> {
         };
     let name = TextInput::new(&app.templates.name)
         .label(texts.team_template_name)
-        .placeholder("Sorgfältig")
+        .placeholder(texts.team_template_example)
         .width(Some(320.0))
         .on_edit(|app: &mut App| &mut app.templates.name)
         .on_submit(|app: &mut App, _| app.save_template())

@@ -40,6 +40,18 @@ fn a_project_gets_another_name_and_picture() {
         let icon = crucible_proto::ProjectIcon::Icon { name: "anchor".into(), color: "teal".into() };
         window.until(|app| known(app).icon.as_ref() == Some(&icon));
         assert!(window.rt.state.picturing.is_none());
+        // The keyboard is where another emoji is put in.
+        let emoji = |it: &str| crucible_proto::ProjectIcon::Emoji { emoji: it.into() };
+        window.rt.update(|app, _| {
+            app.run(crucible_proto::Command::SetIcon { project, icon: Some(emoji("🚀")) });
+        });
+        window.until(|app| known(app).icon == Some(emoji("🚀")));
+        window.click("/choose-icon");
+        window.settle();
+        window.press(Key::Text("🐳".into()));
+        window.settle();
+        window.click("/save");
+        window.until(|app| known(app).icon == Some(emoji("🐳")));
         window.settle();
         window.click("/icon/about/named/reset");
         window.until(|app| known(app).icon.is_none());

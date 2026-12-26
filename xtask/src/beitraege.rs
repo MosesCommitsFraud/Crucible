@@ -10,7 +10,7 @@ use crate::{output, report, root};
 const AGENTS: [&str; 8] =
     ["claude", "anthropic", "codex", "openai", "opencode", "copilot", "cursoragent", "gemini"];
 /// Placeholder names that may follow a home folder in examples and tests.
-const PLACEHOLDERS: [&str; 5] = ["me", "you", "user", "name", "runner"];
+const PLACEHOLDERS: [&str; 8] = ["me", "you", "user", "name", "runner", "a", "ada", "bob"];
 
 pub fn run(range: Option<&str>) -> Result<()> {
     let root = root();
@@ -52,6 +52,8 @@ fn credits_agent(message: &str) -> bool {
 }
 
 fn personal_path(line: &str) -> bool {
+    // Within quotes each backslash stands there twice.
+    let line = line.replace("\\\\", "\\");
     ["/Users/", "/home/", "\\Users\\"].iter().any(|home| {
         line.match_indices(home).any(|(at, _)| {
             let name: String = line[at + home.len()..]
@@ -80,6 +82,9 @@ mod tests {
         let path = |name: &str| format!("cd {}{name}/code", "/Users/");
         assert!(personal_path(&path("someone")));
         assert!(!personal_path(&path("me")));
+        // As it is written within quotes.
+        let quoted = |name: &str| format!("\"C:{0}Users{0}{name}{0}code\"", "\\".repeat(2));
+        assert!(personal_path(&quoted("someone")) && !personal_path(&quoted("me")));
         assert!(!personal_path("GET /users/someone"));
     }
 }

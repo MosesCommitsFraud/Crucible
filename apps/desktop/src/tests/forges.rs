@@ -34,7 +34,10 @@ fn a_token_that_is_not_taken_stays_and_says_why() {
     window.rt.update(|app, _| {
         app.services.form_mut().token = rune::TextEdit::new(" t0k ");
         app.services.busy = true;
-        app.hear(News::Services(Err(Reason::BadToken.into())));
+        // Another answer, to what the page asked for, says nothing about it.
+        app.hear(News::Services(false, Ok(Vec::new())));
+        assert!(app.services.busy && app.services.form().token.text == " t0k ");
+        app.hear(News::Services(true, Err(Reason::BadToken.into())));
     });
     window.settle();
     assert!(window.shows(texts.because_bad_token));
@@ -42,7 +45,7 @@ fn a_token_that_is_not_taken_stays_and_says_why() {
     let signed = SignedIn { host: "github.com".into(), name: "Anna".into(), token_from: None };
     window.rt.update(|app, _| {
         app.services.busy = true;
-        app.hear(News::Services(Ok(vec![signed])));
+        app.hear(News::Services(true, Ok(vec![signed])));
     });
     window.settle();
     assert!(window.rt.state.services.wrong.is_none() && !window.shows(texts.because_bad_token));

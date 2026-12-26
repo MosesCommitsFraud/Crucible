@@ -122,10 +122,13 @@ impl App {
         let Some(folder) = self.own_folder() else { return };
         match program {
             Program::Known(kind) => {
-                let _ = match self.editors.iter().find(|it| it.kind == *kind) {
+                let opened = match self.editors.iter().find(|it| it.kind == *kind) {
                     Some(it) => tx.open_paths_with(&it.path, [folder]),
                     None => tx.open_path(folder),
                 };
+                if let Err(error) = opened {
+                    self.problem = Some(crate::reason::own(&error.to_string()));
+                }
             }
             Program::Own(own) => {
                 if let Err(error) = run(&own.command, &folder) {

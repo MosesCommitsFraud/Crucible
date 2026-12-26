@@ -63,7 +63,9 @@ pub struct Settled {
     menus: [MenuState; 4],
     /// How many times more were asked for.
     more: usize,
-    asked: bool,
+    pub(crate) asked: bool,
+    /// The search under way goes by filters of before.
+    outdated: bool,
     /// Where these words were said.
     found: Option<(String, Said)>,
 }
@@ -136,6 +138,7 @@ impl App {
     fn limit_settled(&mut self, change: impl FnOnce(&mut Settled)) {
         change(&mut self.settled);
         (self.settled.more, self.settled.found) = (0, None);
+        self.settled.outdated = self.settled.asked;
         self.search_settled();
     }
 
@@ -154,14 +157,15 @@ impl App {
     }
 
     pub fn settled_found(&mut self, words: String, said: Said) {
-        (self.settled.asked, self.settled.found) = (false, Some((words, said)));
+        let outdated = std::mem::take(&mut self.settled.outdated);
+        (self.settled.asked, self.settled.found) = (false, (!outdated).then_some((words, said)));
         // The user may have typed on.
         self.search_settled();
     }
 
     /// The answer will not come any more.
     pub fn settled_lost(&mut self) {
-        self.settled.asked = false;
+        (self.settled.asked, self.settled.outdated) = (false, false);
         self.search_settled();
     }
 

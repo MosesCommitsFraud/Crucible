@@ -256,7 +256,7 @@ fn the_shown_tab_stays_in_view_also_when_its_title_grows() {
         let Tab::Terminal(shown) = window.rt.state.panel.shown else { panic!("no terminal") };
         let close = format!("/tab-{shown}/ends");
         let [x, _, width, _] = window.rect("its button", |it| it.path.ends_with(&close));
-        let [left, _, room, _] = window.rect("the tabs", |it| it.path.ends_with("/tabs/list"));
+        let [left, _, room, _] = window.rect("the tabs", |it| it.path.ends_with("/tabs/open-tabs"));
         assert!(left <= x && x + width <= left + room, "{x} is not in {left} and {room}");
     };
     in_view(&mut window);

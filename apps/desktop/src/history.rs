@@ -165,6 +165,13 @@ impl App {
         }
     }
 
+    /// Who wrote what may be different too.
+    fn look_at_history_again(&mut self) {
+        self.look_at_history();
+        self.history.blame = None;
+        self.blame_file(self.history.blaming);
+    }
+
     pub fn history_project(&self) -> Option<ProjectId> {
         self.history.of
     }
@@ -214,7 +221,7 @@ impl App {
         }
         if self.history.of == Some(project) {
             (self.history.asking, self.history.viewing) = (false, None);
-            self.look_at_history();
+            self.look_at_history_again();
         }
         self.look_at_sync();
     }
@@ -294,7 +301,7 @@ pub fn list(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let again =
         icon_button(look, &icons::REFRESH, texts.look_again).key("again").on_press(|app: &mut App| {
             app.history.asking = false;
-            app.look_at_history();
+            app.look_at_history_again();
         });
     let field = TextInput::new(&app.history.search)
         .plain()
@@ -567,6 +574,17 @@ fn line(app: &App, commit: &Logged, graph: Option<(&Lanes, usize)>, look: &Look)
         .children(overview::span(commit.at, app.now).map(|it| small(it).key("when")))
 }
 
+/// The list goes back only so far, but the lines of a file name every commit.
+fn found(history: &History, id: &str) -> Option<Logged> {
+    let listed = history.known.iter().flatten().flatten().find(|it| it.id == id).cloned();
+    listed.or_else(|| {
+        let (chunks, _) = history.blame.as_ref()?.as_ref().ok()?;
+        let it = chunks.iter().find(|it| it.commit == id)?;
+        let (title, author) = (it.title.clone(), it.author.clone());
+        Some(Logged { id: id.to_owned(), title, author, at: it.at, refs: Vec::new(), parents: Vec::new() })
+    })
+}
+
 /// The page of a commit, with what it changed.
 pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let id = app
@@ -574,7 +592,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
         .viewing
         .as_deref()
         .filter(|_| app.open.is_none() && app.listed == Some(Listed::History))?;
-    let commit = app.history.known.as_ref()?.as_ref().ok()?.iter().find(|it| it.id == id)?;
+    let commit = &found(&app.history, id)?;
     let (theme, texts) = (&look.theme, look.texts);
     let back = row()
         .key("back")

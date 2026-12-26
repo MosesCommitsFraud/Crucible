@@ -323,7 +323,7 @@ impl App {
         self.folds.composer |= line.starts_with("composer/rows/more/");
         self.folds.creation |= line.starts_with("creation/rows/more/");
         self.folds.clearing |= line.starts_with("clearing/rows/more/");
-        self.folds.space |= ["warnings/", "own"].iter().any(|it| line.starts_with(it));
+        self.folds.space |= line.starts_with("warnings/") || line == "own";
         self.folds.browser |= line.starts_with("browsing/rows/more/");
         // What is searched for there is mostly behind the line.
         let server = line.strip_prefix("hosts/rows/");

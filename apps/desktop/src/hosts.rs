@@ -169,14 +169,14 @@ impl App {
                     self.hosts.editing = None;
                 }
             }
-            Ok(Reply::MachineSeen(seen)) => self.tested(Tested::Seen(seen)),
+            Ok(Reply::MachineSeen(seen)) => self.tested(false, Tested::Seen(seen)),
             Ok(_) => {}
             Err(failure) => match asked {
                 // An older daemon does not know what that is.
                 Asked::Look => {
                     self.hosts.known.entry(home).or_default();
                 }
-                Asked::Save | Asked::Test => self.tested(Tested::Failed(failure)),
+                Asked::Save | Asked::Test => self.tested(asked == Asked::Save, Tested::Failed(failure)),
                 Asked::Act(place) if self.copy_stays(&home, &place, &failure) => {}
                 Asked::Act(place) if self.asks_to_share(&home, &place, act, &failure) => {}
                 Asked::Act(place) => self.problem = Some(self.told_who_needs(&home, &place, failure)),

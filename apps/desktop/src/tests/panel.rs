@@ -114,7 +114,7 @@ fn every_thread_has_a_panel_of_its_own_that_comes_back() {
 #[test]
 fn tabs_close_with_the_middle_button_and_from_their_menu() {
     let mut window = with_tabs();
-    window.click_secondary("/list/files-tab");
+    window.click_secondary("/open-tabs/files-tab");
     window.click("/rows/close-right");
     window.settle();
     assert!(
@@ -122,17 +122,17 @@ fn tabs_close_with_the_middle_button_and_from_their_menu() {
         "the menu is gone"
     );
     assert_eq!(tabs(&window), [Tab::Changes, Tab::Files]);
-    window.click_secondary("/list/changes-tab");
+    window.click_secondary("/open-tabs/changes-tab");
     window.click("/rows/close-others");
     window.settle();
     assert_eq!((tabs(&window), window.rt.state.panel.shown), (&[Tab::Changes][..], Tab::Changes));
-    window.click_secondary("/list/changes-tab");
+    window.click_secondary("/open-tabs/changes-tab");
     window.click("/rows/close-all");
     window.settle();
     assert!(tabs(&window).is_empty() && !window.rt.state.panel.open);
 
     let mut window = with_tabs();
-    let [x, y, wide, high] = window.rect("a tab", |it| it.path.ends_with("/list/browser-tab"));
+    let [x, y, wide, high] = window.rect("a tab", |it| it.path.ends_with("/open-tabs/browser-tab"));
     window.rt.button_down(x + wide / 2.0, y + high / 2.0, rune::PointerButton::Middle);
     window.rt.button_up(x + wide / 2.0, y + high / 2.0, rune::PointerButton::Middle);
     window.settle();
@@ -142,10 +142,10 @@ fn tabs_close_with_the_middle_button_and_from_their_menu() {
 #[test]
 fn tabs_chosen_together_close_together() {
     let mut window = with_tabs();
-    window.click_holding("/list/browser-tab", Mods::SHIFT);
+    window.click_holding("/open-tabs/browser-tab", Mods::SHIFT);
     window.settle();
     assert_eq!(window.rt.state.panel.shown, Tab::Files, "another one is not shown for it");
-    window.click_secondary("/list/browser-tab");
+    window.click_secondary("/open-tabs/browser-tab");
     assert!(window.shows(texts().close_picked));
     window.press(Key::Escape);
     window.settle();
@@ -156,11 +156,11 @@ fn tabs_chosen_together_close_together() {
 #[test]
 fn tabs_are_dragged_into_another_order() {
     let mut window = with_tabs();
-    window.drag("/list/browser-tab", "/list/changes-tab", 0.5);
+    window.drag("/open-tabs/browser-tab", "/open-tabs/changes-tab", 0.5);
     // Its middle is not passed yet.
     assert_eq!(tabs(&window), [Tab::Changes, Tab::Browser, Tab::Files]);
-    window.hold("/list/browser-tab");
-    let [x, y, wide, high] = window.rect("the last", |it| it.path.ends_with("/list/files-tab"));
+    window.hold("/open-tabs/browser-tab");
+    let [x, y, wide, high] = window.rect("the last", |it| it.path.ends_with("/open-tabs/files-tab"));
     window.rt.pointer_move(x + wide - 2.0, y + high / 2.0);
     window.frame();
     window.frame();
@@ -176,7 +176,7 @@ fn the_panel_takes_the_place_of_the_chat_and_gives_it_back() {
     assert!(there(&window, "/composer-field"));
     window.click("/panels/maximize");
     window.settle();
-    assert!(!there(&window, "/composer-field") && there(&window, "/list/files-tab"));
+    assert!(!there(&window, "/composer-field") && there(&window, "/open-tabs/files-tab"));
     window.click("/panels/maximize");
     window.settle();
     assert!(there(&window, "/composer-field"));
@@ -208,6 +208,20 @@ fn the_edge_of_the_panel_makes_it_wider() {
 }
 
 #[test]
+fn the_arrows_beside_many_tabs_scroll_them() {
+    let mut window = Window::sized((1000.0, 700.0), |app| *app = scene("terminal-tabs"));
+    window.settle();
+    let first = |window: &Window| {
+        let tab = |it: &rune::ElementInfo| it.role == "tab" && it.path.contains("/tabs/");
+        window.rt.elements().iter().find(|it| tab(it)).unwrap().rect[0]
+    };
+    let before = first(&window);
+    window.click("/arrows/right");
+    window.settle();
+    assert!(first(&window) < before);
+}
+
+#[test]
 fn many_terminals_end_together_after_one_question() {
     let mut window = Window::new(|app| {
         *app = scene("terminal-tabs");
@@ -218,7 +232,7 @@ fn many_terminals_end_together_after_one_question() {
     let of = |it: &Tab| if let Tab::Terminal(id) = it { *id } else { panic!("no terminal") };
     let ids: Vec<_> = all.iter().map(of).collect();
     let first = ids[0];
-    window.click_secondary(&format!("/list/tab-{first}"));
+    window.click_secondary(&format!("/open-tabs/tab-{first}"));
     window.click("/rows/close-all");
     window.settle();
     assert_eq!(window.rt.state.doubt, Some(Doubt::Terminals(ids, all.clone())));

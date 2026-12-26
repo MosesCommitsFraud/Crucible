@@ -47,16 +47,16 @@ fn every_file_has_a_tab_and_the_first_takes_the_place_of_the_list() {
     open(&mut window, "src/queue.ts");
     open(&mut window, "src/sync.ts");
     assert_eq!(panel(&window).tabs, [file("src/queue.ts"), file("src/sync.ts")]);
-    window.click("/list/file-src:queue.ts");
+    window.click("/open-tabs/file-src:queue.ts");
     window.settle();
     assert_eq!(window.rt.state.files.opened(), Some("src/queue.ts"));
     // A folder on the way takes the place of its file.
     window.rt.update(|app, tx| app.go_to_folder("src", tx));
     window.settle();
     assert_eq!(panel(&window).tabs, [file("src/"), file("src/sync.ts")]);
-    window.click("/list/file-src:sync.ts");
+    window.click("/open-tabs/file-src:sync.ts");
     window.settle();
-    window.click("/list/file-src:");
+    window.click("/open-tabs/file-src:");
     window.settle();
     eprintln!(
         "DBG {:?} {:?}",
@@ -65,7 +65,7 @@ fn every_file_has_a_tab_and_the_first_takes_the_place_of_the_list() {
             .rt
             .elements()
             .iter()
-            .filter(|it| it.path.contains("/list/file-src:"))
+            .filter(|it| it.path.contains("/open-tabs/file-src:"))
             .map(|it| (it.path.clone(), it.rect))
             .collect::<Vec<_>>()
     );
@@ -104,13 +104,13 @@ fn every_page_of_the_browser_has_a_tab() {
         (&[page("1"), page("3")][..], page("3"))
     );
 
-    window.click("/list/page-3/ends/close");
+    window.click("/open-tabs/page-3/ends/close");
     window.settle();
     assert_eq!(panel(&window).tabs, [page("1")]);
     // The browser names it until it is closed.
     window.rt.update(|app, _| app.browsed(None, Ok((["1", "3"].map(told).to_vec(), None))));
     assert_eq!(panel(&window).tabs, [page("1")]);
-    window.click("/list/page-1/ends/close");
+    window.click("/open-tabs/page-1/ends/close");
     window.settle();
     assert!(!panel(&window).open && window.rt.state.float().is_none());
 }
@@ -128,7 +128,7 @@ fn a_page_that_closes_leads_back_to_the_one_that_opened_it() {
         window.settle();
         assert_eq!(panel(&window).shown, page("2"));
         if by_user {
-            window.click("/list/page-2/ends/close");
+            window.click("/open-tabs/page-2/ends/close");
         } else {
             let left = vec![told("1"), told("3")];
             window.rt.update(move |app, _| {

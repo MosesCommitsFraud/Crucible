@@ -126,7 +126,9 @@ fn field(
 fn offered(joining: &Joining, look: &Look) -> Option<El> {
     let t = &look.theme.t;
     let said = joining.said.text.trim().to_lowercase();
-    if !matches!(joining.step, Step::Asking | Step::Wrong) || joining.names.contains(&said) {
+    if !matches!(joining.step, Step::Asking | Step::Wrong)
+        || joining.names.iter().any(|it| it.to_lowercase() == said)
+    {
         return None;
     }
     let fit: Vec<_> =

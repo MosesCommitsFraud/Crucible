@@ -124,7 +124,11 @@ impl App {
     pub fn pick_icon(&mut self, tx: &mut Tx) {
         let Some(project) = self.scope().and_then(|it| self.state.projects.get(&it)) else { return };
         let picturing = Picturing::new(project.id, &project.name, project.icon.as_ref());
-        let first = if picturing.way == Way::Letters { "picture-letters" } else { "picture-search" };
+        let first = match picturing.way {
+            Way::Icon => "picture-search",
+            Way::Letters => "picture-letters",
+            Way::Emoji => "picture-other",
+        };
         self.picturing = Some(picturing);
         tx.focus_when_shown(first, false);
     }

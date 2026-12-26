@@ -313,6 +313,7 @@ impl App {
             && let Some((_, search)) = palette.way.pop()
         {
             palette.search = search;
+            palette.adding.back();
             palette.line = palette.first_line();
         }
         self.look_in_folder();

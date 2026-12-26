@@ -78,13 +78,13 @@ fn matching<'a>(
     }
     let query = Query::new(search);
     let fit = |it: &Thread, query: &Query| {
-        let machine = app.machine_of(Thing::Thread(it.id)).unwrap_or_default();
+        let machine = app.place_of(Thing::Thread(it.id)).unwrap_or_default();
         let branch = it.branch.as_deref().unwrap_or_default();
         let fields = [
             Field { inside: true, ..Field::new(&it.title, 1.0) },
             Field::new(name, 0.5),
             Field { inside: true, ..Field::new(branch, 0.5) },
-            Field::new(machine, 0.5),
+            Field::new(&machine, 0.5),
         ];
         query.fit(&fields).map(|it| it.class)
     };
@@ -105,7 +105,7 @@ pub fn page(app: &App, look: &Look, high: f32, layer: &mut Vec<El>) -> Vec<El> {
         page.push(nothing(look).min_h((high - AROUND).max(0.0)));
         return page;
     }
-    let machine = |it: &Thread| app.machine_of(Thing::Thread(it.id));
+    let machine = |it: &Thread| app.place_of(Thing::Thread(it.id));
     let first = machine(groups[0].1[0]);
     let several = groups.iter().flat_map(|it| &it.1).any(|it| machine(it) != first);
     page.push(col().key("searched").w_full().pb(32.0).child(search(app, look)));
@@ -130,8 +130,8 @@ pub fn page(app: &App, look: &Look, high: f32, layer: &mut Vec<El>) -> Vec<El> {
             break;
         }
         let rows = threads[..shown].iter().map(|it| {
-            let place = several.then(|| machine(it).unwrap_or(texts.this_machine));
-            entry(app, it, place, look)
+            let place = several.then(|| machine(it).unwrap_or_else(|| texts.this_machine.to_owned()));
+            entry(app, it, place.as_deref(), look)
         });
         let project = project.and_then(|it| app.state.projects.get(&it));
         let name = project.map_or(texts.without_project, |it| it.name.as_str()).to_owned();

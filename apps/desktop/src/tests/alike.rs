@@ -340,3 +340,15 @@ fn a_thread_that_works_on_a_lost_computer_says_so() {
     window.settle();
     assert!(!says(&window, texts().host_offline));
 }
+
+#[test]
+fn another_computer_has_its_own_name_in_the_palette() {
+    let (mut app, here, there) = ready();
+    let server = app.machine_of(Thing::Project(there)).unwrap().to_owned();
+    app.change_own(&Some(server.as_str().into()), |it| it.name = Some("Workshop".into()));
+    let mut window = Window::sized((1280.0, 800.0), move |it| *it = app);
+    window.rt.update(|app, tx| app.open_palette(None, tx));
+    window.settle();
+    assert_ne!(here, there);
+    assert!(window.shows("Workshop") && !window.shows(&server));
+}

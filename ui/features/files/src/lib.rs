@@ -133,6 +133,12 @@ impl Text {
     fn changed(&self) -> bool {
         self.saved.as_ref() != Some(&self.edit.text)
     }
+
+    /// Another one whenever the words are others. A text that was read anew counts its revisions from the
+    /// beginning, so they alone do not tell.
+    fn mark(&self) -> String {
+        format!("{}-{}", self.version, self.edit.content_revision())
+    }
 }
 
 impl Browser {
@@ -363,6 +369,19 @@ mod tests {
 
     fn text(text: &str, version: &str) -> Result<Content, Failure> {
         Ok(Content::Text { text: text.into(), version: version.into() })
+    }
+
+    #[test]
+    fn a_table_that_was_changed_on_disk_shows_the_new_one() {
+        let mut browser = opened("a\n1");
+        let shown = |browser: &Browser| {
+            let page = &browser.texts["a"];
+            browser.table.of("a", &page.mark(), &page.edit.text, ',')
+        };
+        let first = shown(&browser);
+        assert!(std::rc::Rc::ptr_eq(&first, &shown(&browser)));
+        browser.read("a", text("a\n2", "2"));
+        assert_eq!(*shown(&browser), *table::Kept::default().of("a", "", "a\n2", ','));
     }
 
     fn opened(words: &str) -> Browser {

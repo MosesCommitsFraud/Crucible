@@ -124,12 +124,14 @@ fn by_imports(files: &[FileDiff], paths: &[&str], sorted: Vec<usize>) -> Vec<usi
 
 /// What a line names after `from`, `import` or `require(`.
 fn imports(line: &str) -> impl Iterator<Item = &str> {
-    ["from", "import", "require"].into_iter().filter_map(move |word| {
-        let at = line.find(word)?;
-        if line[..at].ends_with(|it: char| it.is_alphanumeric() || it == '_') {
+    let words = ["from", "import", "require"].into_iter();
+    words.flat_map(move |word| line.match_indices(word)).filter_map(move |(at, word)| {
+        let within = |it: char| it.is_alphanumeric() || it == '_';
+        let rest = &line[at + word.len()..];
+        if line[..at].ends_with(within) || rest.starts_with(within) {
             return None;
         }
-        let rest = line[at + word.len()..].trim_start().trim_start_matches('(').trim_start();
+        let rest = rest.trim_start().trim_start_matches('(').trim_start();
         let quote = rest.chars().next().filter(|it| matches!(it, '"' | '\''))?;
         let name = rest[1..].split(quote).next()?.split('?').next()?;
         (!name.is_empty()).then_some(name)
@@ -178,7 +180,16 @@ pub(crate) fn first_places<'a>(paths: impl Iterator<Item = &'a str>) -> HashMap<
 mod tests {
     use rune_kit::diff::parse_folded;
 
-    use super::order;
+    use super::{imports, order};
+
+    #[test]
+    fn a_name_that_holds_the_word_hides_no_import() {
+        let named = |line| imports(line).collect::<Vec<_>>();
+        assert_eq!(named("import { fromRow } from './row';"), ["./row"]);
+        assert_eq!(named("const important = require('./tide')"), ["./tide"]);
+        assert_eq!(named("import './one';"), ["./one"]);
+        assert!(named("let from = 'here';").is_empty());
+    }
 
     #[test]
     fn what_others_build_on_comes_first() {

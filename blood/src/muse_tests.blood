@@ -215,14 +215,17 @@ priv fn far() -> Vec<crucibled.speech.Server> { [crucibled.speech.Server { name:
 
 test "a session begins with its settings" {
     let t = Talk.new(crucibled.speech.Spec { servers: far(), ..spec(.Automatic) })
-    t.sends("early")
+    t.sends("/tidy the attic")
     assert t.answers("initialize", GREETING) == ""
     let start = t.find("session/start")
     assert crucibled.wire.deep(start, "params.permissionProfile") == ":auto-review" && crucibled.wire.deep(start, "params.approvalMode") == "promptUnmatched"
     assert crucibled.wire.deep(start, "params.config.mcpServers.far.transport") == "streamableHttp" && crucibled.wire.deep(start, "params.modelId") == "spark"
     let _ = t.answers("session/start", t.session("spark"))
+    // Whether it begins with a skill is only known with the skills.
+    assert t.find("turn/start") == ""
+    let _ = t.answers("skill/list", "{\"skills\":[{\"selector\":\"tidy\"}]}")
     let turn = t.asked("turn/start")
-    assert crucibled.wire.deep(turn, "params.input.0.text") == "early" && crucibled.wire.deep(turn, "params.reasoningEffort") == "high"
+    assert crucibled.wire.deep(turn, "params.input.0.selector") == "tidy" && crucibled.wire.deep(turn, "params.input.0.arguments") == "the attic" && crucibled.wire.deep(turn, "params.reasoningEffort") == "high"
 
     // An older one takes no servers, and nothing would say so.
     let t = Talk.new(crucibled.speech.Spec { servers: far(), ..spec(.Supervised) })
@@ -386,6 +389,7 @@ test "a stop does not wait forever" {
     assert t.said.len() == said
     let _ = t.answers("initialize", GREETING)
     let _ = t.answers("session/start", t.session("spark"))
+    let _ = t.answers("skill/list", "{\"skills\":[]}")
     assert crucibled.wire.ended(t.heard)[0].how is .Stopped && t.find("turn/start") == ""
 }
 

@@ -66,15 +66,15 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
     if branches {
         arguments.push("--fork-session".into());
     }
-    if spec.off.iter().any(|it| !it.starts_with(crucible_agent::PLUGIN)) {
+    if spec.off.iter().any(|it| crucible_agent::plugin_off(it).is_none()) {
         // A rule with only the server's name stands for all of its tools. A skill is denied under any of its names.
         let tools: Vec<_> = spec
             .off
             .iter()
-            .filter(|it| !it.starts_with(crucible_agent::PLUGIN))
+            .filter(|it| crucible_agent::plugin_off(it).is_none())
             .map(|it| match it.strip_prefix(crucible_agent::SKILL) {
                 Some(skill) => format!("Skill(skill:{skill})"),
-                None => format!("mcp__{it}"),
+                None => format!("mcp__{}", crate::translate::in_tools(it)),
             })
             .collect();
         add_more(&mut arguments, "--disallowedTools", &tools.join(","));
@@ -83,7 +83,7 @@ pub fn arguments(spec: &SessionSpec) -> Vec<String> {
     let plugins: serde_json::Map<String, serde_json::Value> = spec
         .off
         .iter()
-        .filter_map(|it| it.strip_prefix(crucible_agent::PLUGIN))
+        .filter_map(|it| crucible_agent::plugin_off(it))
         .map(|it| (it.to_owned(), false.into()))
         .collect();
     let mut settings = serde_json::Map::new();
@@ -258,6 +258,11 @@ mod tests {
         assert_eq!(config["mcpServers"]["signed"]["headers"]["Authorization"], "Bearer t0");
         let off = arguments(&SessionSpec { off: vec!["docs".into(), "tracker".into()], ..spec(None) });
         assert!(has(&off, &["--disallowedTools", "mcp__docs,mcp__tracker"]));
+        // Those of the account and of a plugin are called differently in the names of tools.
+        let off = vec!["claude.ai Google Drive".into(), "plugin:slack:slack".into(), "plugin:a@b".into()];
+        let off = arguments(&SessionSpec { off, ..spec(None) });
+        assert!(has(&off, &["--disallowedTools", "mcp__claude_ai_Google_Drive,mcp__plugin_slack_slack"]));
+        assert!(off.iter().any(|it| it.contains(r#""enabledPlugins":{"a@b":false}"#)), "{off:?}");
         let skill = arguments(&SessionSpec { off: vec!["docs".into(), "skill:deploy".into()], ..spec(None) });
         assert!(has(&skill, &["--disallowedTools", "mcp__docs,Skill(skill:deploy)"]));
         let plugin = arguments(&SessionSpec { off: vec!["plugin:notes@market".into()], ..spec(None) });

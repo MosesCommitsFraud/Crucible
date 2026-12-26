@@ -225,11 +225,15 @@ impl Browsers {
     }
 
     async fn tidy(&self, now: Instant, today: SystemTime) {
+        // Nothing is asked of one that only records, but the video would be gone.
+        let filmed: Vec<_> =
+            self.films.lock().await.iter().filter(|it| !it.is_over()).map(|it| it.place).collect();
         let idle: Vec<_> = self
             .used_at()
             .iter()
             .filter(|(_, (at, watched))| *watched == 0 && now.saturating_duration_since(*at) >= IDLE)
             .map(|(place, _)| *place)
+            .filter(|it| !filmed.contains(it))
             .collect();
         for place in idle {
             let stopped = self.running.lock().await.remove(&place);

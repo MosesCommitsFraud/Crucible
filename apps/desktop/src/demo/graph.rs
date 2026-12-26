@@ -9,7 +9,7 @@ use crate::graph::Found;
 use crate::link::PullsFound;
 use crate::project::Listed;
 
-pub const SCENES: &[Scene] = &[("harbor-branches", branches)];
+pub const SCENES: &[Scene] = &[("harbor-graph", branches)];
 
 /// Id, title, author, hours ago, the branches and tags at it, and what it follows on. The newest first.
 const COMMITS: [(&str, &str, &str, u64, &str, &str); 17] = [

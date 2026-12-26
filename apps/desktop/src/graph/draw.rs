@@ -6,9 +6,9 @@ use rune::{Color, El, LineCap, Path, Shape, canvas_with, icon};
 
 use crate::history::SIGN;
 
-use super::layout::{Dot, Piece};
+use super::layout::{Dot, Layout, Piece};
 
-/// The colours of the branches, from the names of `crucible_theme::HUES`, one after another by their lane. Red, green
+/// The colours of the branches, from the names of `crucible_theme::HUES`, one after another by their tone. Red, green
 /// and amber mean how something went, so they are not among them.
 const INKS: [&str; 6] = ["cyan", "pink", "indigo", "teal", "fuchsia", "sky"];
 
@@ -20,9 +20,9 @@ const DOT: f32 = 4.0;
 /// The line of what came in as one commit, which Git knows nothing of.
 const FAINT: f32 = 0.45;
 
-/// The colour of what is in a lane. The usual branch is in the first and stays quiet.
-pub fn ink(lane: usize, look: &Look) -> Color {
-    match lane.checked_sub(1) {
+/// The colour of a line. The usual branch has the first tone and stays quiet.
+pub fn ink(tone: usize, look: &Look) -> Color {
+    match tone.checked_sub(1) {
         Some(at) => look.theme.hue(INKS[at % INKS.len()]),
         None => look.theme.muted,
     }
@@ -64,9 +64,16 @@ pub fn doing(it: Doing, look: &Look) -> El {
 }
 
 /// The part of all lines that is in one row, with its commit.
-pub fn row(pieces: Vec<Piece>, dot: Dot, it: Node, lanes: usize, look: &Look) -> El {
-    let inks: Vec<Color> = (0..lanes).map(|it| ink(it, look)).collect();
-    // A line keeps the colour of its own lane where it turns into another.
+pub fn row(pieces: Vec<Piece>, dot: Dot, it: Node, layout: &Layout, look: &Look) -> El {
+    let of = |line: usize| ink(layout.lines[line].tone, look);
+    // A line keeps its own colour where it turns into another.
+    let colored = |piece: Piece| match piece {
+        Piece::Up { line, .. } | Piece::Down { line, .. } | Piece::Leaves { line, .. } => (piece, of(line)),
+        Piece::Joins { line, squashed: false, .. } => (piece, of(line)),
+        Piece::Joins { line, .. } | Piece::Faint { line, .. } => (piece, faint(of(line))),
+    };
+    let pieces: Vec<(Piece, Color)> = pieces.into_iter().map(colored).collect();
+    let (own, lanes) = (of(dot.line), layout.lanes);
     let x = |lane: usize| (lane as f32 + 0.5) * LANE;
     canvas_with(move |[_, tall], _| {
         let middle = tall / 2.0;
@@ -76,20 +83,17 @@ pub fn row(pieces: Vec<Piece>, dot: Dot, it: Node, lanes: usize, look: &Look) ->
                 .line_to([x(lane), if up { middle } else { tall }])
         };
         let mut shape = Shape::new();
-        for piece in &pieces {
-            let (path, color) = match *piece {
-                Piece::Up { lane, .. } => (straight(lane, true), inks[lane]),
-                Piece::Down { lane, .. } => (straight(lane, false), inks[lane]),
-                Piece::Faint { lane, up, .. } => (straight(lane, up), faint(inks[lane])),
-                Piece::Leaves { from, to, .. } => (turn(x(from), x(to), middle, 0.0), inks[to]),
-                Piece::Joins { from, to, squashed, .. } => {
-                    let color = if squashed { faint(inks[from]) } else { inks[from] };
-                    (turn(x(to), x(from), middle, tall), color)
-                }
+        for (piece, color) in &pieces {
+            let path = match *piece {
+                Piece::Up { lane, .. } => straight(lane, true),
+                Piece::Down { lane, .. } => straight(lane, false),
+                Piece::Faint { lane, up, .. } => straight(lane, up),
+                Piece::Leaves { from, to, .. } => turn(x(from), x(to), middle, 0.0),
+                Piece::Joins { from, to, .. } => turn(x(to), x(from), middle, tall),
             };
-            shape = shape.stroke_path(&path, LINE, LineCap::Butt, color);
+            shape = shape.stroke_path(&path, LINE, LineCap::Butt, *color);
         }
-        node(shape, it, [x(dot.lane), middle], inks[dot.lane])
+        node(shape, it, [x(dot.lane), middle], own)
     })
     .key("graph")
     .size(lanes as f32 * LANE, ROW)

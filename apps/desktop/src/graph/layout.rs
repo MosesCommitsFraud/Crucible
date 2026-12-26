@@ -35,6 +35,8 @@ pub struct Line {
     /// Which of the branches it is. `None` for one that was merged and is gone.
     pub branch: Option<usize>,
     pub lane: usize,
+    /// Lines that are beside each other or touch have different ones. The usual branch has 0, and only it.
+    pub tone: usize,
     /// The rows of its newest and its oldest commit.
     pub first: usize,
     pub last: usize,
@@ -175,6 +177,7 @@ impl Layout {
         let left: Vec<Option<usize>> = drafts.iter().map(left).collect();
         let mut taken: Vec<Vec<usize>> = Vec::new();
         let mut lane_of: Vec<Option<usize>> = vec![None; drafts.len()];
+        let mut tones = vec![0; drafts.len()];
         for it in turns {
             let span = spans[it];
             let usual = drafts[it].branch.is_some_and(|it| branches[it].usual);
@@ -190,6 +193,12 @@ impl Layout {
                 continue;
             }
             taken.resize_with(taken.len().max(lane + 1), Vec::new);
+            if !usual {
+                let touches = |other: &usize| span.top <= spans[*other].end && spans[*other].top <= span.end;
+                let near: Vec<usize> =
+                    taken.iter().flatten().filter(|it| touches(it)).map(|it| tones[*it]).collect();
+                tones[it] = (1..).find(|it| !near.contains(it)).unwrap_or(1);
+            }
             taken[lane].push(it);
             lane_of[it] = Some(lane);
         }
@@ -217,7 +226,8 @@ impl Layout {
                 let from = parent.and_then(|it| seen[place(it)?]);
                 let open = parent.is_some() && from.is_none();
                 let branch = drafts[draft].branch;
-                Some((line, Line { branch, lane: first.lane, first: first.row, last: last.row, from, open }))
+                let (lane, tone) = (first.lane, tones[draft]);
+                Some((line, Line { branch, lane, tone, first: first.row, last: last.row, from, open }))
             })
             .collect();
         lines.sort_by_key(|it| it.0);
@@ -358,6 +368,9 @@ mod tests {
         assert_eq!(it.joins, [Join { of: it.dots[2], into: it.dots[1], squashed: false }]);
         let line = it.dots[2].line;
         assert_eq!(it.lines[line].branch, None);
+        // They follow on each other in one lane, and are still told apart.
+        assert_eq!((it.lines[line].tone, it.lines[it.dots[0].line].tone), (2, 1));
+        assert_eq!(it.lines[it.dots[1].line].tone, 0);
         let pieces = it.pieces();
         assert!(pieces[1].contains(&Piece::Joins { from: 1, to: 0, line, squashed: false }));
         assert!(pieces[2].contains(&Piece::Up { lane: 1, line }));

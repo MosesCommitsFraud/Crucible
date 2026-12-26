@@ -210,8 +210,8 @@ pub fn list(app: &App, look: &Look) -> Vec<El> {
         } else {
             Node::Commit
         };
-        let graph = draw::row(pieces, *dot, node, layout.lanes, look);
-        line(app, commit, of(commit), Some((graph, dot.lane)), look)
+        let graph = draw::row(pieces, *dot, node, &layout, look);
+        line(app, commit, of(commit), Some((graph, layout.lines[dot.line].tone)), look)
     });
     let left_out = layout.left_out.len() + stands.iter().filter(|it| it.hidden).count();
     let left_out = (left_out > 0).then(|| hint(&(texts.branches_left_out)(left_out), look));
@@ -242,6 +242,7 @@ fn line(app: &App, commit: &Logged, tips: &[&Standing], graph: Option<(El, usize
     let second = row()
         .key("second")
         .w_full()
+        .h(size::TARGET)
         .gap(10.0)
         .center_y()
         .child(small(about).key("about").truncate().shrink())
@@ -262,7 +263,7 @@ fn line(app: &App, commit: &Logged, tips: &[&Standing], graph: Option<(El, usize
         .focusable(true)
         .on_press(move |app: &mut App| app.view_commit(id.clone()))
         .children(graph.map(|it| it.0))
-        .child(col().key("words").grow(1.0).min_w(0.0).gap(2.0).child(first).child(second))
+        .child(col().key("words").grow(1.0).min_w(0.0).child(first).child(second))
 }
 
 /// How a branch stands to the usual one, its pull request and the threads that work on it.
@@ -276,6 +277,7 @@ fn stands(app: &App, it: &Standing, look: &Look) -> Vec<El> {
         let number = pull.number;
         let badge = row()
             .key(key("pull"))
+            .h(size::TARGET)
             .gap(4.0)
             .center_y()
             .radius(size::SMALL_RADIUS)
@@ -314,6 +316,7 @@ fn worker(app: &App, thread: &Thread, look: &Look) -> El {
     let doing = if app.state.active_turn(id).is_some() { Doing::Working } else { Doing::Resting };
     row()
         .key(format!("thread-{id}"))
+        .h(size::TARGET)
         .gap(4.0)
         .min_w(0.0)
         .max_w(200.0)

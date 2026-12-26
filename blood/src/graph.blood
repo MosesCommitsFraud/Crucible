@@ -48,7 +48,7 @@ pub struct Branched {
 /// At most `most` commits of all branches, and the branches, with their `lines` if that is asked for, which takes
 /// longer than all the rest. A repository without commits has none.
 pub fn look(folder: str, most: Option<u64>, lines: bool) -> Graph needs { crucibled.git.Git } fails { crucibled.Refusal } {
-    let most = std.num.min(std.num.max(most ?? USUAL, 1), MOST)
+    let limit = std.num.min(std.num.max(most ?? USUAL, 1), MOST)
     let ran = crucibled.git.all(folder, [
         ["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(symref)%09%(objectname)%09%(committerdate:unix)%09%(HEAD)", "refs/heads", "refs/remotes"],
         ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
@@ -59,14 +59,14 @@ pub fn look(folder: str, most: Option<u64>, lines: bool) -> Graph needs { crucib
     if tips.len() == 0 { return Graph { commits: [], more: false, branches: [] } }
     tips.push("--")
     // Far more are counted than shown, and Git is quicker if it need not say much about them.
-    let shown = crucibled.past.log("--max-count=${most + 1}")
+    let shown = crucibled.past.log("--max-count=${limit + 1}")
     shown.append_cloned(tips)
     let counted: Vec<str> = ["rev-list", "--parents", "--max-count=$READ"]
     counted.append_cloned(tips)
     let ran = crucibled.git.all(folder, [shown, counted])?
     let commits = crucibled.past.logged(ran[0].whole_text()?)
-    let more = commits.len() > most
-    commits.truncate(most)
+    let more = commits.len() > limit
+    commits.truncate(limit)
     count_all(Walk.read(ran[1].text()?), mut branches)
     // One of a server that adds nothing is over, or was never begun.
     let branches = branches.filter { it => !it.server || it.usual || it.ahead != Option.Some(0u64) }

@@ -5,7 +5,7 @@ use crate::graph::Found;
 use crate::way::Board;
 
 fn shown() -> Window {
-    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("harbor-branches"));
+    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("harbor-graph"));
     window.settle();
     window
 }

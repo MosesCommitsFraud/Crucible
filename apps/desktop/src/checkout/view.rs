@@ -92,7 +92,8 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
 fn buttons(open: &Checkout, look: &Look) -> Vec<El> {
     let texts = look.texts;
     let ready = open.doing.is_none() && matches!(open.known(texts), Known::There(_));
-    let words = |apart: bool, usual, busy| if open.doing == Some(apart) { busy } else { usual };
+    let words =
+        |apart: bool, usual, busy| if open.doing.is_some_and(|it| it.0 == apart) { busy } else { usual };
     let button = |said, kind, on| Button::new(said).kind(kind).size(Size::Sm).enabled(on);
     let here = words(false, texts.on_this_machine, texts.checkout_here_begins);
     let tree = words(true, texts.checkout_tree, texts.checkout_tree_begins);

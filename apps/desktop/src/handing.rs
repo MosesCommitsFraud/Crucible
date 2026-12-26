@@ -211,7 +211,8 @@ impl App {
         let (from, to) = (handing.from.clone(), handing.to.clone().unwrap_or_default());
         let (thread, id) = (handing.thread, handing.id);
         let next = match (&handing.step, answer) {
-            (Step::Packing, Ok(Reply::Parcel(parcel))) => {
+            // One that was packed for a handover the user ended may still come.
+            (Step::Packing, Ok(Reply::Parcel(parcel))) if parcel.handover == id => {
                 let story = Box::new(TextEdit::new(parcel.story.clone()));
                 Step::Checking { parcel, story }
             }

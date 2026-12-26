@@ -22,6 +22,15 @@ pub(crate) enum Offered {
     Line { row: DiffRowMeta, at: LineRef },
 }
 
+impl Offered {
+    pub(crate) fn file(&self) -> usize {
+        match self {
+            Self::File(file) => *file,
+            Self::Line { row, .. } => row.file,
+        }
+    }
+}
+
 impl Review {
     /// Lines are copied from the side the pointer was last on. Whether that is another one now.
     pub(crate) fn copy_from(&mut self, side: Side) -> bool {

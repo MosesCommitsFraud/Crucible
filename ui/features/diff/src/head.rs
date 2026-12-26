@@ -257,10 +257,7 @@ pub(crate) fn menu<S: 'static>(
 ) {
     let (texts, write) = (look.texts, access.write);
     let Some((offered, press)) = &review.offered else { return };
-    let file = match offered {
-        Offered::File(file) => *file,
-        Offered::Line { row, .. } => row.file,
-    };
+    let file = offered.file();
     let Some(it) = review.diff.files().get(file) else { return };
     let close = move |state: &mut S| write(state).offered = None;
     let mut menu = context_menu("diff-menu", el(), Some(*press)).label(texts.more).on_close(close);

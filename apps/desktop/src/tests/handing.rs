@@ -1,5 +1,7 @@
 //! A thread goes to another computer when its turn ends.
 
+use crucible_proto::{Blob, Extras, HandoverId, Parcel, Reply};
+
 use super::{Window, scene, texts};
 use crate::handing::Step;
 use crate::link::News;
@@ -67,4 +69,41 @@ fn a_project_that_is_not_there_can_be_brought_first() {
     let placing = window.rt.state.placing.as_ref().expect("asked first");
     assert_eq!(placing.project, project);
     assert_eq!(placing.to.as_deref(), Some("anna@server"));
+}
+
+#[test]
+fn what_was_packed_for_a_handover_that_was_ended_is_not_taken_for_the_next() {
+    let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("hand-over-later"));
+    window.settle();
+    window.click("/act");
+    window.settle();
+    over(&mut window);
+    let handing = window.rt.state.handing.as_ref().unwrap();
+    let thread = handing.thread;
+    let parcel = |handover| {
+        Reply::Parcel(Box::new(Parcel {
+            handover,
+            thread,
+            title: "Other".into(),
+            remote: None,
+            branch: None,
+            from: None,
+            base: String::new(),
+            head: String::new(),
+            bundle: Blob(Vec::new()),
+            patch: Blob(Vec::new()),
+            commits: 0,
+            files: Vec::new(),
+            sum: String::new(),
+            story: String::new(),
+            model: None,
+            effort: None,
+            extras: Extras::default(),
+        }))
+    };
+    let (other, own) = (parcel(HandoverId::new()), parcel(handing.id));
+    window.rt.update(|app, _| app.handed(Ok(other)));
+    assert!(matches!(window.rt.state.handing.as_ref().unwrap().step, Step::Packing));
+    window.rt.update(|app, _| app.handed(Ok(own)));
+    assert!(matches!(window.rt.state.handing.as_ref().unwrap().step, Step::Checking { .. }));
 }

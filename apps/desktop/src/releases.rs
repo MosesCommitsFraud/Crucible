@@ -44,6 +44,8 @@ pub struct Form {
     pub target: TextEdit,
     pub draft: bool,
     pub prerelease: bool,
+    /// The forge writes notes for it.
+    pub generating: bool,
 }
 
 impl Form {
@@ -145,6 +147,7 @@ impl App {
                 target: TextEdit::default(),
                 draft: release.draft,
                 prerelease: release.prerelease,
+                generating: false,
             },
             None => Form { open: true, ..Form::default() },
         };
@@ -179,7 +182,7 @@ impl App {
             && !tag.is_empty()
             && self.releases_reach_forge()
         {
-            self.releases.busy = true;
+            (self.releases.busy, self.releases.form.generating) = (true, true);
             link.release_notes(project, tag, target);
         }
     }
@@ -189,6 +192,10 @@ impl App {
             return;
         }
         self.releases.busy = false;
+        // The form may be closed by now, or be for another release.
+        if !std::mem::take(&mut self.releases.form.generating) || !self.releases.form.open {
+            return;
+        }
         match found {
             Ok((name, body)) => {
                 let form = &mut self.releases.form;
@@ -393,6 +400,7 @@ fn shown_release(app: &App, look: &Look) -> Option<El> {
         .child(text(name.clone()).key("name").font(font::QUESTION).color(theme.text).shrink())
         .children(badges(release, look));
     let detail = releases.detail.as_ref().filter(|it| &it.0 == tag).map(|it| &it.1);
+    let known = detail.is_some_and(Result::is_ok);
     let mut about = vec![release.tag.clone()];
     about.extend(
         detail.and_then(|it| it.as_ref().ok()).map(|it| it.author.clone()).filter(|it| !it.is_empty()),
@@ -413,7 +421,8 @@ fn shown_release(app: &App, look: &Look) -> Option<El> {
         .child(text(about.join(" · ")).key("about").font(font::SMALL).color(theme.muted))
         .child(spacer())
         .children(browse)
-        .child(button(look, texts.edit, false, !releases.busy, App::write_release).key("edit"))
+        // Without its notes the form would save it with none.
+        .child(button(look, texts.edit, false, !releases.busy && known, App::write_release).key("edit"))
         .child(button(look, delete, releases.deleting, !releases.busy, App::delete_release).key("delete"));
     let body = match detail {
         None => placeholder(look, texts.releases_loading),

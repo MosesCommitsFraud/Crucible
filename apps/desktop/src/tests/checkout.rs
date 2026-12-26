@@ -80,3 +80,26 @@ fn one_of_another_repository_is_not_taken_for_it() {
     window.settle();
     assert!(window.shows(&said) && window.rt.state.checkout.is_some());
 }
+
+#[test]
+fn a_number_typed_while_the_branch_comes_does_not_lock_the_dialog() {
+    let mut window = searched("#41");
+    window.press(Key::Enter);
+    window.settle();
+    window.rt.update(|app, _| crate::demo::pulls::tell(app, 41));
+    window.settle();
+    window.click("/buttons/tree");
+    window.settle();
+    window.click("/checkout-reference");
+    window.settle();
+    window.command('a');
+    window.press(Key::Text("#42".into()));
+    window.rt.update(|app, tx| {
+        app.keep_checkout(u64::MAX, tx);
+        taken(app, Err(Reason::NoCommit.into()));
+    });
+    window.settle();
+    window.click("/buttons/cancel");
+    window.settle();
+    assert!(window.rt.state.checkout.is_none());
+}

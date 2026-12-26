@@ -6,7 +6,7 @@ Crucible is a desktop app for coding agents: a window and a daemon in Rust, and 
 
 - While you work: `cargo test -p <package> --locked <name of a test>`. Tests of the window lie in the package `crucible-desktop`, those of the daemon in `crucibled`.
 - Once before a pull request: `git add` what is new, `cargo fmt --all`, then `cargo xtask check`. It looks at the format, Clippy, all tests, dependencies and contributions, and shows only what is wrong. `--fast` leaves the tests out, `-p <package>` runs those of one package.
-- All tests take several minutes. Start what is long once, in the background, and end your turn: you are woken when it is over. No `sleep`, no loop, no `echo waiting`. Everything that was said is in the folder `check` in Cargo's target folder.
+- All tests take several minutes. Start what is long once, in the background. If you are woken when it is over, end your turn, else wait for it with one command. No `sleep`, no loop, no `echo waiting`. Everything that was said is in the folder `check` in Cargo's target folder.
 - A test that fails while the computer is busy may only have run out of time. Run it alone before you look for a mistake.
 - Every worktree needs a build folder of its own. Two in one break each other's builds. `CARGO_TARGET_DIR` may be set already: give each its own.
 

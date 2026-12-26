@@ -36,7 +36,7 @@ AGENTS = ["antigravity", "fx", "grok", "kiro", "mine"]
 NAMES = ["boundary", "state", "commands", "agent", "codex", "opencode", "muse", "pi", "follows", *("acp-" + it for it in AGENTS),
          "choices", "words", "guides", "local", "accounts", "starting", "quotas", "installs", "running", "files", "trees", "turns", "branches",
          "moving", "terminals", "declared", "forge", "gitlab", "azure", "forging", "watch", "usage", "documents", "bygone",
-         "storage", "attach", "tools", "mcp", "together", "browser", "machines", "machine_tools", "broken"]
+         "storage", "attach", "tools", "mcp", "together", "browser", "machines", "machine_tools", "machine_updates", "broken"]
 
 
 def stand(name):

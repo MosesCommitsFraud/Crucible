@@ -115,6 +115,7 @@ pub struct TemplateDraft {
     fields: [TextEdit; 7],
     /// What has no field.
     guest: Guest,
+    pub renews: bool,
 }
 
 /// What came of trying it, or of saving it.
@@ -287,6 +288,7 @@ impl TemplateDraft {
             guest: Guest { windows: true, ..Guest::default() },
             memory: 8192,
             cpus: 4,
+            renews: true,
             ..Template::default()
         };
         Self::of(&fresh)
@@ -305,6 +307,7 @@ impl TemplateDraft {
                 edit(Some(&it.cpus.to_string())),
             ],
             guest: it.guest.clone(),
+            renews: it.renews,
         }
     }
 
@@ -323,6 +326,9 @@ impl TemplateDraft {
             names,
             memory: megabytes(&of(TemplateField::Memory).unwrap_or_default()).ok_or(Wrong::Size)?,
             cpus,
+            renews: self.renews,
+            // The daemon keeps what it knows.
+            renewed: None,
         })
     }
 }
@@ -543,6 +549,8 @@ mod tests {
                 names: vec!["rob".into(), "robin".into()],
                 memory: 6144,
                 cpus: 6,
+                renews: false,
+                renewed: None,
             }],
             keeps: Some(4096),
             agents: crucible_proto::machine::AgentAccess {

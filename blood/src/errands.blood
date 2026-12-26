@@ -37,6 +37,8 @@ pub enum Known {
     Bygone(crucibled.bygone.Asked),
     Files(Vec<crucibled.model.Attachment>),
     Machine(crucibled.machines.Machine),
+    /// A template of a machine that is to be updated.
+    Renew { machine: str, template: str },
     /// A screen that a window wants to see: of a machine, or else of a virtual machine here.
     Screen { number: u64, vm: str, spot: Option<crucibled.machines.Spot> },
     /// The MCP servers that are set up.
@@ -51,7 +53,7 @@ pub enum Known {
 /// Whether another computer may hold it up for minutes.
 pub fn Errand.is_afar(e: Errand) -> bool {
     match e.known {
-        .Screen { .. } | .Machine(_) => true,
+        .Screen { .. } | .Machine(_) | .Renew { .. } => true,
         .Tool { name, .. } => crucibled.own_machines.is_one(name),
         _ => crucibled.machines.is_afar(e.call),
     }
@@ -327,7 +329,7 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "look_at_pulls" => if e.known is .Looks(all) && all.len() > 0 {
             return .Looked { thread: all[0].thread.clone(), seen: all[0].seen(common), rest: all[1..all.len()].to_vec() }
         },
-        "vms" | "vm_act" | "try_machine" | "machine_act" | "power" | "look_at_machine" | "watch_screen" | "watch_machine_screen" => return crucibled.machines.answer(common, e, asked, mut out)?,
+        "vms" | "vm_act" | "try_machine" | "machine_act" | "power" | "look_at_machine" | "renew_template" | "watch_screen" | "watch_machine_screen" => return crucibled.machines.answer(common, e, asked, mut out)?,
         "answer_secret" => crucibled.messages.said(mut out, e.id, "accepted", [("seq", "${crucibled.own.answer_secret(common, asked)?}")])?,
         "use_tool" => { if e.known is .Tool { thread, name, given, extra } { crucibled.own.errand(common, thread, name, given, extra, e.id, mut out)? } },
         "last_storage" => crucibled.storage.said(common, mut out, e.id)?,

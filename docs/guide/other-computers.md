@@ -48,3 +48,20 @@ A template is a VM with Windows and everything you need installed. Crucible make
 - Before deleting, Crucible looks for Git work that was not pushed and asks again if there is any.
 - Crucible only deletes VMs that were made from a template. The template itself stays off while there are any.
 - Agents may create and delete VMs if you allow it, up to a number and size that you set. They only change those that an agent made, and you are asked before one is deleted.
+
+### Keeping templates up to date
+
+**Update** beside a template brings Windows, Git, GitHub CLI, CMake, Node.js, the C++ build tools, Rust, Claude Code, Codex
+and Crucible up to date. What is not installed there stays away. Crucible itself comes from this computer, in the same
+build, or from the newest release if this computer has no Windows.
+
+- All of it happens in a copy. The copy has to start every program and build a small one with Rust. Only then the template
+  takes over its disk. If anything fails, the template stays as it was, and the page says why.
+- Copies that exist stay as they are. Those that run get Crucible and the agents too, unless somebody works in them.
+- If the machine is off, **Update** wakes it and turns it off again afterwards. It stays on if the update failed, a VM runs
+  there or somebody is signed in.
+- **Update by itself** does this every week, and a day after this computer got a new Crucible. It never wakes the machine,
+  and it waits while a VM runs.
+
+An update needs as much memory as a VM from that template, and for a while the room of its disk once more. It takes a few
+minutes, or up to an hour or two if Windows has large updates.

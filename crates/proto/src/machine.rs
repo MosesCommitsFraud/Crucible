@@ -69,6 +69,33 @@ pub struct Template {
     pub memory: u32,
     #[serde(default = "copy_cpus")]
     pub cpus: u32,
+    /// Whether it is updated by itself while its machine is on and has nothing else to do.
+    #[serde(default = "yes")]
+    pub renews: bool,
+    /// How its last update went.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renewed: Option<Renewed>,
+}
+
+/// How an update of a template went. A failed one left it as it was.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Renewed {
+    pub at: Time,
+    /// Why nothing came of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// What is new in it, and what could not be updated.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub news: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<String>,
+    /// From when the Crucible is that it got from this computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built: Option<Time>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn copy_memory() -> u32 {
@@ -351,6 +378,11 @@ impl Machine {
                 None => self.vms.push(old.clone()),
             }
         }
+        // Only the daemon knows how an update went.
+        for it in &mut self.templates {
+            let old = before.and_then(|before| before.templates.iter().find(|old| old.id == it.id));
+            it.renewed = old.and_then(|it| it.renewed.clone());
+        }
         self
     }
 }
@@ -479,9 +511,32 @@ pub struct MachineNow {
     /// By the id of the virtual machine.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub vms_doing: BTreeMap<String, Doing>,
+    /// How far the updates of its templates are, by the id of the template.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub renewing: BTreeMap<String, RenewStep>,
     /// The screens an agent uses right now: of these virtual machines, `None` for the machine's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent_uses: Vec<Option<String>>,
+}
+
+/// What an update of a template does right now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenewStep {
+    /// Another template of the machine comes first.
+    Waiting,
+    Waking,
+    /// A copy is made that gets the updates.
+    Copying,
+    /// The updates of the system, which may take an hour.
+    System,
+    Checking,
+    /// The template takes over what the copy has.
+    Keeping,
+    /// The copies that run get Crucible and the agents.
+    Copies,
+    #[serde(other)]
+    Programs,
 }
 
 /// Something that was started and is not done yet.
@@ -658,6 +713,11 @@ pub enum MachineAct {
         vm: String,
         #[serde(default)]
         unsaved: bool,
+    },
+    /// Starts to update a template and does not wait for the end. A machine that is off is woken for it and turned off
+    /// again. The template only changes once everything works in a copy of it.
+    Renew {
+        template: String,
     },
 }
 

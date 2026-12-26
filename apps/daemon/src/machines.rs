@@ -2,7 +2,7 @@
 //! machines and screens. Nothing is asked of a machine that the user did not describe, and nothing is started there
 //! unless the user presses for it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{Ipv4Addr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use crucible_client::Profile;
 use crucible_proto::machine::{
     Answers, BROADCAST, Doing, FoundScreen, Machine, MachineAct, MachineNow, MachineSeen, MachineVm,
-    Password, ScreenWay, VNC_PORT, VmPower, VmRuns, VmSeen, WAKE_PORT, WakeWay, mac,
+    Password, RenewStep, ScreenWay, VNC_PORT, VmPower, VmRuns, VmSeen, WAKE_PORT, WakeWay, mac,
 };
 use crucible_proto::{Failure, FailureKind, Reason};
 use tokio::process::Child;
@@ -24,6 +24,7 @@ mod doing;
 mod input;
 mod note;
 mod remote;
+mod renew;
 mod seen;
 mod sight;
 mod ssh;
@@ -74,6 +75,10 @@ struct Inner {
     held: HashMap<Spot, usize>,
     /// When agents last did something on a screen.
     used: BTreeMap<Spot, Instant>,
+    /// The updates of templates, by the ids of the machine and the template.
+    renewing: BTreeMap<(String, String), RenewStep>,
+    /// The machines that were woken only for that.
+    woken: HashSet<String>,
 }
 
 /// The user has the mouse and keyboard of a screen until this is dropped.
@@ -235,6 +240,8 @@ impl Machines {
             machine.vms.iter().find(|it| it.id == *id).is_some_and(|vm| begun.vm_goes_on(vm, &seen, began))
         });
         known.seen = Some(seen.clone());
+        drop(inner);
+        self.renew_due(&machine, &seen);
         seen
     }
 
@@ -277,7 +284,7 @@ impl Machines {
             MachineAct::Vm { vm, act } => {
                 let vm = machine.vms.iter().find(|it| it.id == vm).ok_or(Reason::NoMachine)?;
                 let goes_up = matches!(act, VmPower::Start | VmPower::Reboot);
-                if goes_up && machine.is_in_use(&vm.domain) {
+                if goes_up && (machine.is_in_use(&vm.domain) || self.is_renewing(&machine, &vm.domain)) {
                     return Err(Reason::TemplateInUse.into());
                 }
                 let what = match act {
@@ -304,6 +311,7 @@ impl Machines {
             }
             MachineAct::Resize { vm, memory, cpus } => self.resize(id, &vm, memory, cpus).await?,
             MachineAct::Delete { vm, unsaved } => self.delete(id, &vm, unsaved).await?,
+            MachineAct::Renew { template } => self.renew(id, &template)?,
         }
         Ok(())
     }
@@ -427,6 +435,12 @@ impl Inner {
                 seen: known.and_then(|it| it.seen.clone()),
                 doing: known.and_then(|it| still(it.begun.as_ref()?)),
                 vms_doing: vms.filter_map(|(id, it)| Some((id.clone(), still(it)?))).collect(),
+                renewing: self
+                    .renewing
+                    .iter()
+                    .filter(|it| it.0.0 == machine.id)
+                    .map(|it| (it.0.1.clone(), *it.1))
+                    .collect(),
                 agent_uses: self
                     .used
                     .iter()

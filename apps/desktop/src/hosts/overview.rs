@@ -24,10 +24,10 @@ pub struct More {
 }
 
 /// The machine, or one of its virtual ones, that something is about.
-struct This<'a> {
-    app: &'a App,
-    home: &'a Home,
-    now: &'a MachineNow,
+pub struct This<'a> {
+    pub app: &'a App,
+    pub home: &'a Home,
+    pub now: &'a MachineNow,
 }
 
 fn named(state: State, texts: &Texts) -> &'static str {
@@ -92,16 +92,16 @@ fn vm_state(runs: VmRuns, doing: Option<Doing>, look: &Look) -> El {
     status(mark, said, runs == VmRuns::Crashed, look)
 }
 
-fn small(words: &str) -> Button<'_> {
+pub fn small(words: &str) -> Button<'_> {
     Button::new(words).kind(Kind::Outline).size(Size::Xs)
 }
 
 impl This<'_> {
-    fn id(&self) -> &str {
+    pub fn id(&self) -> &str {
         &self.now.machine.id
     }
 
-    fn act(&self, act: MachineAct) -> impl Fn(&mut App) + 'static {
+    pub fn act(&self, act: MachineAct) -> impl Fn(&mut App) + 'static {
         let (home, id) = (self.home.clone(), self.id().to_owned());
         move |app: &mut App| app.act_on_host(home.clone(), &id, act.clone())
     }
@@ -196,7 +196,7 @@ pub fn overview(
             || small(texts.wake_machine).enabled(free).build(look, this.act(MachineAct::Wake)).key("wake");
         machine.wake.is_some().then(wake)
     };
-    let makes = more.is_some() && online && !machine.templates.is_empty();
+    let makes = more.is_some() && !machine.templates.is_empty();
     let (about, buttons, items) = match more {
         Some(More { about, buttons, items }) => (Some(about), buttons, items),
         None => (None, Vec::new(), Vec::new()),
@@ -243,18 +243,8 @@ pub fn overview(
         text(said).key("system").font(font::SMALL).color(t.muted_foreground).truncate()
     });
     let templates = makes.then(|| {
-        let all = machine.templates.iter().map(|it| {
-            let (of, id, template) = (home.clone(), machine.id.clone(), it.id.clone());
-            small(&texts.copy_new.replacen("{}", &it.name, 1))
-                .glyph(&icons::PLUS)
-                .enabled(free)
-                .build(look, move |app: &mut App| {
-                    let machine = app.host(&of, &id).map(|it| it.machine.clone());
-                    app.hosts.making = machine.and_then(|it| Making::new(of.clone(), &it, &template));
-                })
-                .key(format!("copy-{}", it.id))
-        });
-        row().key("templates").w_full().gap(8.0).flex_wrap().children(all.collect::<Vec<_>>())
+        let all = machine.templates.iter().map(|it| super::templates::line(&this, it, online, free, look));
+        col().key("templates").w_full().pt(4.0).gap(12.0).children(all.collect::<Vec<_>>())
     });
     let vms = (!machine.vms.is_empty()).then(|| {
         let list = machine.vms.iter().map(|vm| {

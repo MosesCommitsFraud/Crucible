@@ -75,8 +75,79 @@ resize() {
   rm -f "$xml"
   [ $code -eq 0 ] || exit 1
 }
-delete() {
+# The disks that templates had before their updates go once no virtual machine needs them any more.
+replaced="$HOME/.local/share/crucible/replaced-disks"
+sweep() {
+  [ -s "$replaced" ] || return 0
+  used=$(v list --all --name | sed '/^$/d' | while IFS= read -r it; do disks "$it"; done) || return 0
+  cp "$replaced" "$replaced.old" && while IFS= read -r old; do
+    if pool=$(v vol-pool "$old" 2>/dev/null); then
+      pool=$(printf '%s\n' "$pool" | sed '/^$/d')
+      on=$(v vol-list "$pool" | awk 'NR > 2 && NF {sub(/^ */, ""); sub(/  +.*/, ""); print}' | while IFS= read -r it; do
+        v vol-dumpxml --pool "$pool" "$it" 2>/dev/null | sed -n '/<backingStore>/,$s|.*<path>\(.*\)</path>.*|\1|p'; done)
+      printf '%s\n%s\n' "$used" "$on" | grep -qxF -- "$old" && { printf '%s\n' "$old"; continue; }
+      v vol-delete "$old" >/dev/null 2>&1 || printf '%s\n' "$old"
+    fi
+  done <"$replaced.old" >"$replaced"
+  rm -f "$replaced.old"
+}
+# Gives the template a new disk that holds what its updated copy has, and deletes the copy.
+adopt() {
+  mine
+  is_off "$name" || fail 64 "$name has to be off"
+  is_off "$template" || fail 62 "$template has to be there and off"
+  from=$(disks "$name"); base=$(disks "$template")
+  [ -n "$from" ] && [ -n "$base" ] && [ "$(printf '%s\n%s\n' "$from" "$base" | wc -l)" -eq 2 ] || fail 1 "$template needs exactly one disk"
+  pool=$(v vol-pool "$from" | sed '/^$/d'); new="$template-$(date +%s).qcow2"
+  need=$(printf '%s\n%s\n' "$from" "$base" | while IFS= read -r it; do v vol-info --bytes "$it"; done | awk '/^Allocation:/{all += $2} END{printf "%.0f", all}')
+  room=$(v pool-info --bytes "$pool" | awk '/^Available:/{print $2}')
+  [ "$room" -gt "$need" ] || fail 66 "the disk has no room for a new version of $template"
+  size=$(v vol-info --bytes "$from" | awk '/^Capacity:/{print $2}')
+  xml=$(mktemp) || exit 1
+  printf '<volume><name>%s</name><capacity>%s</capacity><target><format type="qcow2"/></target></volume>' "$new" "$size" >"$xml"
+  drop() { rm -f "$xml"; v vol-delete --pool "$pool" "$new" >/dev/null 2>&1; }
+  trap 'drop; exit 1' HUP INT TERM
+  v vol-create-from "$pool" "$xml" "$from" >/dev/null || { drop; exit 1; }
+  # Making it took a while. Nobody may change the template between here and the end.
   alone
+  { is_off "$template" && [ "$(disks "$template")" = "$base" ]; } || { drop; fail 62 "$template was changed meanwhile"; }
+  disk=$(v vol-path --pool "$pool" "$new" | sed '/^$/d')
+  v dumpxml --inactive "$template" | python3 -c '
+import sys, xml.etree.ElementTree as tree
+root = tree.fromstring(sys.stdin.buffer.read())
+for it in root.find("devices").findall("disk"):
+    if it.get("device", "disk") != "disk": continue
+    for old in it.findall("backingStore"): it.remove(old)
+    source = it.find("source"); source.attrib.clear(); it.set("type", "file"); source.set("file", sys.argv[1])
+    it.find("driver").set("type", "qcow2")
+sys.stdout.buffer.write(tree.tostring(root))' "$disk" >"$xml" && v define "$xml" >/dev/null || { drop; exit 1; }
+  rm -f "$xml"; trap - HUP INT TERM
+  mkdir -p "${replaced%/*}" && printf '%s\n' "$base" >>"$replaced"
+  (remove) || exit 1
+  rm -f "$beat"
+}
+# An update works in a copy of its own. It is one that nobody goes on with once it has not said anything for long.
+beat="$HOME/.cache/crucible-renewal-$template"
+beat() { touch "$beat"; }
+renewal() {
+  alone
+  [ -z "$(find "$beat" -mmin -45 2>/dev/null)" ] || fail 67 "$template is being updated already"
+  beat && (remove) || exit 1
+  exec 9>&-; (make) || { code=$?; rm -f "$beat"; exit $code; }
+}
+abandon() { alone; (remove) || exit 1; rm -f "$beat"; }
+until_off() {
+  i=0
+  until is_off "$name"; do [ $i -lt 360 ] || fail 1 "$name does not shut down"; sleep 5; i=$((i + 1)); done
+}
+# Whether nobody needs the machine: no virtual machine runs, no daemon, and nobody has been signed in from afar for a while.
+idle() {
+  [ -z "$(v list --name | sed '/^$/d')" ] && ! pgrep -x crucibled >/dev/null || fail 68 "it is in use"
+  ps -eo etimes=,args= | awk '$1 > 90 && $2 ~ /^sshd(-session)?:$/ && $3 ~ /@/ {found = 1} END{exit !found}' && fail 68 "somebody is signed in"
+  return 0
+}
+delete() { alone; remove; }
+remove() {
   all=$(v list --all --name) || exit 1
   printf '%s\n' "$all" | grep -qxF -- "$name" || exit 0
   mine
@@ -88,4 +159,5 @@ delete() {
     # Only what is made on top of another disk. The one of a template never is.
     case "$(v vol-dumpxml "$disk" 2>/dev/null)" in *"<backingStore>"*) v vol-delete "$disk" >/dev/null;; esac
   done
+  sweep
 }

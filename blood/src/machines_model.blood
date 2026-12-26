@@ -53,6 +53,42 @@ pub struct Template {
     /// What a copy gets if nothing else is said: memory in MB, and processors.
     pub memory: u32 = 8192,
     pub cpus: u32 = 4,
+    /// Whether it is updated by itself while its machine is on and has nothing else to do.
+    pub renews: bool = true,
+    /// How its last update went.
+    @std.Json(omit_empty: true) pub renewed: Option<Renewed> = Option.None,
+}
+
+/// How an update of a template went. A failed one left it as it was.
+@derive(std.Json, std.Eq)
+pub struct Renewed {
+    pub at: u64,
+    /// Why nothing came of it.
+    @std.Json(omit_empty: true) pub why: Option<str> = Option.None,
+    /// What is new in it, and what could not be updated.
+    @std.Json(omit_empty: true) pub news: Vec<str> = [],
+    @std.Json(omit_empty: true) pub failed: Vec<str> = [],
+    /// From when the Crucible is that it got from this computer.
+    @std.Json(omit_empty: true) pub built: Option<u64> = Option.None,
+}
+
+/// What an update of a template does right now.
+@derive(std.Json, std.Eq, Copy)
+@std.Json(rename_all: "snake_case")
+pub enum RenewStep {
+    /// Another template of the machine comes first.
+    Waiting,
+    Waking,
+    /// A copy is made that gets the updates.
+    Copying,
+    /// The updates of the system, which may take an hour.
+    System,
+    Checking,
+    /// The template takes over what the copy has.
+    Keeping,
+    /// The copies that run get Crucible and the agents.
+    Copies,
+    Programs,
 }
 
 /// How a virtual machine came from a template.
@@ -303,7 +339,10 @@ fn Machine.forgets(m: Machine, store: str) -> Machine { m.passwords() { _, it =>
 /// are deleted.
 fn Machine.unveiled(m: Machine, before: Option<Machine>) -> Machine {
     let new = m.with_passwords(before)
-    let .Some(old) = before else { return new }
+    let .Some(old) = before else {
+        for it in mut new.templates { it.renewed = .None }
+        return new
+    }
     for it in old.vms {
         if it.copy is .None { continue }
         if (new.vms.find_index { one => one.id == it.id }) is .Some(at) {
@@ -311,6 +350,8 @@ fn Machine.unveiled(m: Machine, before: Option<Machine>) -> Machine {
             new.vms[at].copy = it.copy.clone()
         } else { new.vms.push(it.clone()) }
     }
+    // Only the daemon knows how an update went.
+    for it in mut new.templates { it.renewed = if old.template(it.id) is .Some(was) { was.renewed.clone() } else { .None } }
     new
 }
 
@@ -556,6 +597,9 @@ pub enum MachineAct {
     /// Deletes a copy with its disk. It stays if there is work in it that was not pushed, or if nobody can look, unless
     /// `unsaved` says that this may go too.
     Delete { vm: str, unsaved: Option<bool> },
+    /// Starts to update a template and does not wait for the end. A machine that is off is woken for it and turned off again.
+    /// The template only changes once everything works in a copy of it.
+    Renew { template: str },
 }
 
 @derive(std.Json, std.Eq, Copy)

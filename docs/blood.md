@@ -41,6 +41,7 @@ Both daemons get the same tasks, in real repositories and with real shells, and 
 | `usage.py`, `documents.py`, `bygone.py`, `storage.py`, `attach.py` | Usage, search and export, old conversations, storage, attachments | 94, 174, 430, 109 and 35 |
 | `tools.py`, `mcp.py`, `together.py` | Tools for agents, MCP servers, tasks and teams | 66, 192 and 199 |
 | `browser.py`, `machines.py`, `machine_tools.py` | Browser, machines, and both in the hands of agents | 346, 241 and 453 |
+| `machine_updates.py` | Updates of the templates for virtual machines | 27 |
 | `broken.py` | A damaged database and its backups | 35 |
 
 What is different from Rust and can stay that way:

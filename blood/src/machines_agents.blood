@@ -363,7 +363,7 @@ test "only what the user allows is done" {
     for tool in [LOOK_AT, RUN, READ, WRITE, SHOT, USE] { assert refused(all, tool, "Atlas") == "not_allowed" }
     // One without any access is not even known.
     assert refused(all, WAKE, "own") == "invalid" && refused(all, WAKE, " ATLAS ") == ""
-    let machines = Machines { all, known: std.Map.new(), held: [], used: [], due: [], changes: 0 }
+    let machines = Machines { all, known: std.Map.new(), held: [], used: [], due: [], renewing: [], renews: [], woken: [], changes: 0 }
     let told = machines.told(0)
     assert std.text.contains(told, "Atlas (atlas). You may: turn it on and off.") && !std.text.contains(told, "Own") && !std.text.contains(told, "State")
 }

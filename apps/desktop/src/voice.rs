@@ -17,9 +17,10 @@ use serde::{Deserialize, Serialize};
 mod draw;
 mod live;
 mod meter;
+mod wave;
 mod works;
 
-pub use draw::{BARS, button, far_pill, pill, why, wide};
+pub use draw::{BARS, button, far_pill, pill, wave, why, wide};
 pub use live::Reach;
 pub use works::Real;
 
@@ -165,6 +166,7 @@ pub struct Voice {
     /// How high the line was, from 0 to 1, the latest last.
     pub levels: VecDeque<f32>,
     meter: meter::Meter,
+    pub wave: wave::Wave,
     works: Option<Arc<dyn Works>>,
     /// What came from an earlier one does not count any more.
     number: u64,
@@ -353,6 +355,7 @@ impl App {
         (self.voice.spot, self.voice.recorded) = (Some(self.voice_spot()), None);
         self.voice.live = live::Live::default();
         self.voice.levels.clear();
+        self.voice.wave.begin(self.voice_spot());
         self.voice.meter = meter::Meter::default();
         works.record(number, self.voice.wanted.microphone.clone());
         // While something is said.
@@ -390,6 +393,7 @@ impl App {
             let mut live = std::mem::take(&mut self.voice.live);
             self.in_spot(spot, |draft| live.take_out(draft));
             self.voice.live = live;
+            self.voice.wave.drop_words();
         }
         self.voice.drop_all();
         self.tidy(spot);
@@ -509,14 +513,16 @@ impl App {
         };
         let now = (self.clock)();
         let mut live = std::mem::take(&mut self.voice.live);
+        let mut wave = std::mem::take(&mut self.voice.wave);
         self.in_spot(self.voice.spot, |draft| {
             // Nothing moves under somebody who puts a letter together. The next reading brings it.
             if !live.follow(draft) || draft.is_composing() {
                 live.later(now);
             } else if let Some((said, to)) = live.read(text.trim(), now) {
-                live.put(draft, &said, to);
+                put(&mut live, &mut wave, draft, &said, to);
             }
         });
+        self.voice.wave = wave;
         // Also when the draft is gone.
         live.forget();
         self.voice.live = live;
@@ -542,7 +548,9 @@ impl App {
         }
         if !text.is_empty() {
             let said = live.with_head(text);
-            let there = self.in_spot(spot, |draft| live.put(draft, &said, 0)).is_some();
+            let mut wave = std::mem::take(&mut self.voice.wave);
+            let there = self.in_spot(spot, |draft| put(&mut live, &mut wave, draft, &said, 0)).is_some();
+            self.voice.wave = wave;
             if !there {
                 // What it was for is gone. The words are not.
                 let all = live.all(text);
@@ -595,6 +603,15 @@ impl App {
     }
 }
 
+/// Puts the words into the draft, and lets those that are new come out of the wave.
+fn put(live: &mut live::Live, wave: &mut wave::Wave, draft: &mut TextEdit, said: &str, to: usize) {
+    let before = live.words().map(|it| it.0.to_owned()).unwrap_or_default();
+    live.put(draft, said, to);
+    if let Some((_, range)) = live.words() {
+        wave.say(&before, draft, range);
+    }
+}
+
 /// What is said with a space before and after it, where the text around it needs one.
 fn spaced(before: &str, said: &str, after: &str) -> String {
     let opens =
@@ -607,8 +624,21 @@ fn spaced(before: &str, said: &str, after: &str) -> String {
 /// Something to show, as if a dictation had got there.
 #[cfg(any(test, debug_assertions))]
 pub fn still(app: &mut App, stage: Stage) {
-    app.voice.spot = Some(app.voice_spot());
+    let spot = app.voice_spot();
+    app.voice.spot = Some(spot);
     app.voice.stage = stage;
+    if app.voice.busy() {
+        app.voice.wave.begin(spot);
+        app.voice.wave.plays = true;
+    }
+}
+
+/// The same with words that were just understood.
+#[cfg(any(test, debug_assertions))]
+pub fn still_words(app: &mut App, words: &str) {
+    let mut wave = std::mem::take(&mut app.voice.wave);
+    put(&mut live::Live::default(), &mut wave, app.draft_mut(), words, 0);
+    app.voice.wave = wave;
 }
 
 #[cfg(test)]

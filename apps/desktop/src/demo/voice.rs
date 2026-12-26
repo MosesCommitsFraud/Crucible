@@ -8,7 +8,7 @@ use crucible_voice::microphone::Trouble;
 use super::{Scene, harbor};
 use crate::app::App;
 use crate::settings::Page;
-use crate::voice::{BARS, Failure, Hitch, Reach, Seen, Stage, Works, still};
+use crate::voice::{BARS, Failure, Hitch, Reach, Seen, Stage, Works, still, still_words};
 
 /// Does nothing of what it is asked for.
 struct Still;
@@ -45,6 +45,10 @@ pub const SCENES: &[Scene] = &[
     ("voice-checking", |app| begun(app, Stage::Checking)),
     ("voice-starting", |app| begun(app, Stage::Starting)),
     ("voice-recording", recording),
+    ("voice-words", |app| {
+        recording(app);
+        still_words(app, "and tell me which of the tests are slow, then we look at the first one together");
+    }),
     ("voice-recording-elsewhere", |app| {
         recording(app);
         app.open(named(app, "Rewrite the quickstart"));

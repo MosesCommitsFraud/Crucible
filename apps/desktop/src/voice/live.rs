@@ -166,6 +166,11 @@ impl Live {
         self.place = Some(Place { whole: draft.text.clone(), range, to });
     }
 
+    /// The words in the draft, where they stand.
+    pub fn words(&self) -> Option<(&str, Range<usize>)> {
+        self.place.as_ref().map(|it| (&it.whole[it.range.clone()], it.range.clone()))
+    }
+
     /// Takes the words out again, unless the user has made them theirs.
     pub fn take_out(&mut self, draft: &mut TextEdit) {
         if self.follow(draft)
@@ -178,7 +183,7 @@ impl Live {
 }
 
 /// Where `range` of `old` is in `new`. `None` when something in it or right behind it is different.
-fn moved(old: &str, new: &str, range: &Range<usize>) -> Option<Range<usize>> {
+pub(super) fn moved(old: &str, new: &str, range: &Range<usize>) -> Option<Range<usize>> {
     if old == new {
         return Some(range.clone());
     }

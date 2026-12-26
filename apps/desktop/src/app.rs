@@ -1328,6 +1328,7 @@ impl App {
             | self.keep_typed(tx)
             | self.keep_previews(tx)
             | self.keep_voice(now, tx)
+            | self.keep_wave(tx)
             | self.keep_done(now, tx)
             | self.keep_stash(now, tx)
             | self.keep_everything(now, tx);

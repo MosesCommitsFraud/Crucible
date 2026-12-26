@@ -195,6 +195,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         if hides { panes.opacity(0.0) } else { panes }
     });
     let calm = cx.is_reduced_motion();
+    app.voice.wave.calm.set(calm);
     let pane = settings::pane(app, &look, (room, cx.window_size().1), (lights, buttons), calm, &mut layer);
     let card = card.children(pane);
     app.talks.set(app.talks.get() && stands != tabs::Place::Alone && app.breakage.is_none());

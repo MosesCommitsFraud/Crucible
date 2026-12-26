@@ -8,9 +8,7 @@ use rune_kit::headless::Dialog;
 use super::{Tab, page, strip};
 use crate::app::App;
 use crate::terminals::{self, Spot};
-use crate::{
-    aside, browser, context, files, header, issue_list, issue_page, links, pull_list, pull_page, sidebar,
-};
+use crate::{aside, browser, context, files, issue_list, issue_page, links, pull_list, pull_page, sidebar};
 
 const WIDE: f32 = 540.0;
 /// Neither the chat nor the panel gets narrower.
@@ -90,7 +88,7 @@ pub fn width(place: Place, room: f32) -> f32 {
 }
 
 /// The tabs, and below them what the shown one holds. `lights` and `buttons` is what the window's own buttons take.
-fn content(app: &App, look: &Look, lights: f32, buttons: f32, end: Option<El>, layer: &mut Vec<El>) -> El {
+fn content(app: &App, look: &Look, lights: f32, buttons: f32, layer: &mut Vec<El>) -> El {
     let shown = match app.panel.shown {
         Tab::New => page::page(app, look, layer),
         Tab::Changes => {
@@ -115,7 +113,7 @@ fn content(app: &App, look: &Look, lights: f32, buttons: f32, end: Option<El>, l
         }
         Tab::Issue(..) => issue_page::page(app, look, app.panel_width() - 1.0, layer),
     };
-    let tabs = strip::strip(app, look, lights, buttons, end, layer);
+    let tabs = strip::strip(app, look, lights, buttons, layer);
     col().key("beside").w_full().h_full().min_w(0.0).child(tabs).child(shown)
 }
 
@@ -130,7 +128,7 @@ pub fn body(
 ) -> Option<El> {
     let t = &look.theme.t;
     let panel = |lights, layer: &mut Vec<El>| {
-        let content = content(app, look, lights, buttons, None, layer);
+        let content = content(app, look, lights, buttons, layer);
         let named = col().key("panel").h_full().role("region").label(look.texts.workspace_panel);
         look.theme.beside.under(named).child(content)
     };
@@ -172,8 +170,7 @@ pub fn sheet(app: &App, look: &Look, place: Place, bar: f32, layer: &mut Vec<El>
     let Place::Over(wide) = place else { return };
     let t = &look.theme.t;
     let mut above = Vec::new();
-    let details = header::details(app, look, &mut above);
-    let content = content(app, look, 0.0, 0.0, Some(details), &mut above);
+    let content = content(app, look, 0.0, 0.0, &mut above);
     let line = el().key("line").absolute(0.0, 0.0).w(1.0).h_full().fill(t.border);
     let surface = col().w(wide).h_full().pl(1.0).fill(t.popover).child(content).child(line);
     Dialog::new("panel-sheet")

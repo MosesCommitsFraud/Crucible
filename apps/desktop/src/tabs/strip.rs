@@ -24,8 +24,8 @@ const SIGN: f32 = 12.0;
 /// Where the row fades out while more of it is hidden there.
 const FADE: f32 = 24.0;
 
-/// `lights` and `buttons` is what the window's own buttons take beside it, and `end` what else stands at its end.
-pub fn strip(app: &App, look: &Look, lights: f32, buttons: f32, end: Option<El>, layer: &mut Vec<El>) -> El {
+/// `lights` and `buttons` is what the window's own buttons take beside it.
+pub fn strip(app: &App, look: &Look, lights: f32, buttons: f32, layer: &mut Vec<El>) -> El {
     menu(app, look, layer);
     let bare = app.panel.maximized && !sidebar::shown(app);
     let start = if bare { sidebar::signs(app, lights) } else { 8.0 };
@@ -71,7 +71,6 @@ pub fn strip(app: &App, look: &Look, lights: f32, buttons: f32, end: Option<El>,
                 .gap(4.0)
                 .center_y()
                 .child(full)
-                .children(end)
                 .child(header::details(app, look, layer))
                 .children(header::panels(app, look)),
         )

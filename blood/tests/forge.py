@@ -215,6 +215,7 @@ def others(d):
     ask("run_detail", project=P, run=1)
     for act in ("RerunFailed", "Rerun", "Cancel"):
         ask("act_on_run", project=P, run=1, act=act)
+    ask("github_year")
     ask("inbox")
     ask("inbox", all=True, participating=True)
     for act in ("read", "done", "unsubscribe"):
@@ -356,6 +357,7 @@ def without(d):
         d.ask(call, "gh", project=P, **more)
     d.ask("pull", "gh", thread=T)
     d.ask("inbox", "gh")
+    d.ask("github_year", "gh")
 
 
 def main():

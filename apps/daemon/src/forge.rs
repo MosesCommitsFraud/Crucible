@@ -14,8 +14,8 @@ use anyhow::{Context, Result, bail, ensure};
 use crucible_forge::{Forge, Made};
 use crucible_proto::{
     Changes, Check, CheckEnd, CheckState, Checks, Discussing, Discussion, Dropped, Failure, FailureKind,
-    Guard, LineRemark, MergeAct, MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit, PullFacet,
-    PullOptions, PullState, Reason, Remark, Reviewed, Time, Verdict,
+    GithubYear, Guard, LineRemark, MergeAct, MergeBox, MergeState, Merging, Pull, PullDetail, PullEdit,
+    PullFacet, PullOptions, PullState, Reason, Remark, Reviewed, Time, Verdict,
 };
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
@@ -695,6 +695,28 @@ pub async fn account() -> Option<String> {
     (said.status.success() && !name.is_empty()).then_some(name)
 }
 
+/// What somebody did during the last year, by weeks.
+const YEAR: &str = "query=query{viewer{login contributionsCollection{contributionCalendar{totalContributions weeks{contributionDays{date contributionCount}}}}}}";
+
+/// What whoever is signed in did during the last year.
+pub async fn year() -> Result<GithubYear, Failure> {
+    let said = ask(&std::env::temp_dir(), &["api", "graphql", "-f", YEAR]).await?;
+    read_year(&said).ok_or_else(|| Reason::Unknown.into())
+}
+
+fn read_year(said: &Value) -> Option<GithubYear> {
+    let viewer = &said["data"]["viewer"];
+    let calendar = &viewer["contributionsCollection"]["contributionCalendar"];
+    let weeks = calendar["weeks"].as_array()?;
+    let days: Vec<_> = weeks.iter().filter_map(|it| it["contributionDays"].as_array()).flatten().collect();
+    Some(GithubYear {
+        login: viewer["login"].as_str()?.to_owned(),
+        total: calendar["totalContributions"].as_u64().unwrap_or_default(),
+        first: days.first()?["date"].as_str()?.to_owned(),
+        days: days.iter().map(|it| it["contributionCount"].as_u64().unwrap_or_default()).collect(),
+    })
+}
+
 /// Makes a repository, such as `owner/name`, on GitHub.
 pub async fn make(name: &str, private: bool) -> Result<Made, Failure> {
     let folder = std::env::temp_dir();
@@ -1021,6 +1043,24 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_year_is_read_day_by_day() {
+        let said = json!({ "data": { "viewer": { "login": "ana", "contributionsCollection": { "contributionCalendar": {
+            "totalContributions": 15,
+            "weeks": [
+                { "contributionDays": [
+                    { "date": "2025-12-21", "contributionCount": 0 },
+                    { "date": "2025-12-22", "contributionCount": 3 },
+                ] },
+                { "contributionDays": [{ "date": "2025-12-23", "contributionCount": 12 }] },
+            ],
+        } } } } });
+        let year = read_year(&said).unwrap();
+        assert_eq!((&*year.login, &*year.first, year.total), ("ana", "2025-12-21", 15));
+        assert_eq!(year.days, [0, 3, 12]);
+        assert_eq!(read_year(&json!({ "data": { "viewer": null } })), None);
+    }
 
     #[test]
     fn a_pull_request_is_read_with_how_its_checks_went() {

@@ -248,7 +248,10 @@ impl App {
                 self.ask_secret_stores();
                 self.ask_quotas();
             }
-            Page::Usage => self.ask_spent(),
+            Page::Usage => {
+                self.ask_spent();
+                self.ask_year(false);
+            }
             // It says what reads from each account.
             Page::Secrets => {
                 self.ask_secret_stores();

@@ -3002,6 +3002,10 @@ texts! {
     usage_by_project: "Nutzung nach Projekt", "Usage by project";
     usage_by_thread: "Nutzung nach Thread", "Usage by thread";
     usage_period: "Zeitraum der Nutzung", "Usage period";
+    github_year: "Jahr auf GitHub", "Year on GitHub";
+    contributions: "{n} Beiträge", "{n} contributions";
+    one_contribution: "1 Beitrag", "1 contribution";
+    open_profile: "Profil auf GitHub öffnen", "Open the profile on GitHub";
     own_days: "Eigener Zeitraum", "Custom range";
     pick_days: "Wähle den ersten und den letzten Tag.", "Pick the first and the last day.";
     show_days: "Anzeigen", "Show";

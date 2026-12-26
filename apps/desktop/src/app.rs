@@ -1592,6 +1592,7 @@ impl App {
             News::Outgoing(thread, asked, found) => self.outgoing_answered(thread, asked, found),
             News::Committed(thread, found) => self.committed(thread, found),
             News::CaughtUp(thread, result) => self.caught_up(thread, result),
+            News::GithubYear(found) => self.year_known(found),
             News::ForgeHosts(found) => self.forge_hosts_known(found),
             News::Published(thread, result) => self.published(thread, result),
             News::Hosted(kind, result) => self.project_hosted(kind, result),

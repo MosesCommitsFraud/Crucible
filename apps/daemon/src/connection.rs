@@ -493,6 +493,11 @@ async fn read(
                 asking.spawn(answer(message.id, &outgoing, async move { engine.forge_hosts().await }));
                 continue;
             }
+            Call::GithubYear => {
+                let engine = engine.clone();
+                asking.spawn(answer(message.id, &outgoing, async move { engine.github_year().await }));
+                continue;
+            }
             Call::Publish { thread, publish } => {
                 let engine = engine.clone();
                 later(message.id, &outgoing, async move { engine.publish(thread, publish).await });

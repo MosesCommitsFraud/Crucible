@@ -14,8 +14,8 @@ use crucible_proto::message::Status;
 use crucible_proto::{
     Account, AcpListed, AgentSessions, Attachment, Blob, Call, Changes, Cloning, Command, Compared, Content,
     Conversation, Cookies, Discussing, Elsewhere, Failure, FailureKind, Files, Folder, ForgeHost, Found,
-    GuideNow, Issue, IssueAct, IssueDetail, IssueQuery, IssueTemplate, Kept, KnownProject, LineRemark,
-    Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program,
+    GithubYear, GuideNow, Issue, IssueAct, IssueDetail, IssueQuery, IssueTemplate, Kept, KnownProject,
+    LineRemark, Listening, Logged, Measured, MergeAct, Merging, Named, Notice, NoticeAct, Outgoing, Program,
     ProjectAction, ProjectFolder, ProjectId, Publish, Published, Pull, PullAct, PullArtifacts, PullDetail,
     PullEdit, PullOptions, PullQuery, PullWhich, Reason, Release, ReleaseDetail, ReleaseDraft, Reply,
     Repository, RequestId, Run, RunAct, RunDetail, Said, SecretReference, SecretStore, SecretStoreChange,
@@ -209,6 +209,7 @@ pub enum News {
     /// How many commits came, and how the branch stands now.
     CaughtUp(ThreadId, Result<(usize, Option<Outgoing>), Failure>),
     ForgeHosts(Result<Vec<ForgeHost>, Failure>),
+    GithubYear(Result<GithubYear, Failure>),
     Published(ThreadId, Result<Published, Failure>),
     /// What came of putting a new project on this kind of server.
     Hosted(crucible_proto::HostKind, Result<Published, Failure>),
@@ -517,6 +518,7 @@ enum Wish {
     About(Spot, Ask),
     /// On the computer of this thread, or on this one.
     ForgeHosts(Option<ThreadId>),
+    GithubYear,
     PublishProject(ProjectId, Publish),
     Storage,
     /// Since then.
@@ -1536,6 +1538,11 @@ impl Link {
         self.wish(Wish::ForgeHosts(thread));
     }
 
+    /// That of whoever is signed in on this computer. Answered with [`News::GithubYear`].
+    pub fn github_year(&self) {
+        self.wish(Wish::GithubYear);
+    }
+
     /// Answered with [`News::Published`].
     pub fn publish(&self, at: impl Into<Spot>, publish: Publish) {
         self.about(at, Ask::Publish(publish));
@@ -2474,6 +2481,16 @@ async fn serve(
                     tokio::spawn(async move {
                         report(News::ForgeHosts(match client.call(Call::ForgeHosts).await {
                             Ok(Reply::ForgeHosts { hosts }) => Ok(hosts),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            Err(error) => Err(error.into()),
+                        }));
+                    });
+                }
+                Some(Wish::GithubYear) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        report(News::GithubYear(match client.call(Call::GithubYear).await {
+                            Ok(Reply::GithubYear { year }) => Ok(year),
                             Ok(_) => Err(Reason::Unknown.into()),
                             Err(error) => Err(error.into()),
                         }));

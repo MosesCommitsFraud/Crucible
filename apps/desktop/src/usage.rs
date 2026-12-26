@@ -16,6 +16,7 @@ mod quotas;
 mod range;
 pub mod reported;
 mod sums;
+mod year;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -117,6 +118,8 @@ pub struct Shown {
     pub hidden: BTreeSet<String>,
     /// The windows that stay in sight below the one of their agent that runs out first.
     pub windows: BTreeSet<String>,
+    /// The year on GitHub is left out.
+    pub without_year: bool,
 }
 
 /// A computer, by its address if it is not this one.
@@ -175,6 +178,8 @@ pub struct Spending {
     /// Whether days are being chosen, and the calendar for that. It still hears the pointer while it goes away.
     pub choosing: bool,
     calendar: Option<DatePickerState>,
+    /// What the user did on GitHub.
+    year: year::Year,
     menus: BTreeMap<&'static str, MenuState>,
     /// The person asked to add up again, and the answers are not there yet.
     refreshing: bool,
@@ -266,6 +271,7 @@ impl App {
             link.accounts(Call::CheckLimits);
         }
         self.ask_spent();
+        self.ask_year(true);
         self.spending.refreshing = self.spending.busy();
     }
 
@@ -397,7 +403,11 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
     }
     let edge = look.theme.t.foreground.alpha(0.08);
     let spend = col().key("spend").w_full().mt(12.0).pt(16.0).border_sides([1.0, 0.0, 0.0, 0.0], edge);
-    vec![limits::section(app, look, layer), spend.child(spent(app, look, room, layer))]
+    let year = year::section(app, look, room);
+    let year = year.map(|it| it.mt(16.0).pt(16.0).border_sides([1.0, 0.0, 0.0, 0.0], edge));
+    let mut page = vec![limits::section(app, look, layer), spend.child(spent(app, look, room, layer))];
+    page.extend(year);
+    page
 }
 
 fn note(said: String, look: &Look) -> El {

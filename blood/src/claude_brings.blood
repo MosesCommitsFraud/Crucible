@@ -37,6 +37,23 @@ fn tell_apart(commands: Vec<crucibled.model.Skill>, skills: Vec<str>) -> Vec<cru
     all
 }
 
+/// A server as Claude Code calls it in the names of its tools: `claude.ai Google Drive` is `claude_ai_Google_Drive`.
+fn in_tools(server: str) -> str {
+    let name = std.bytes.Bytes.new()
+    for it in std.text.chars(server) {
+        let code: u32 = it
+        name.push_byte(if code < 0x80 && (std.text.is_ascii_alnum(code.to_u8()) || code == 0x2D) { code.to_u8() } else { '_' })
+    }
+    let name = name.into_str_lossy()
+    if !std.text.starts_with(server, "claude.ai ") { return name }
+    // Only for those of the account it leaves out what is there twice.
+    std.text.join(std.text.split(name, "_").filter { it => it != "" }, "_")
+}
+
+test "tools have the plain name of their server" {
+    assert in_tools("claude.ai Google Drive (new)") == "claude_ai_Google_Drive_new" && in_tools("my.notes_x-1") == "my_notes_x-1" && in_tools("plugin:slack:slack") == "plugin_slack_slack"
+}
+
 /// The MCP servers that the first line of a turn names, with the tools that belong to each.
 fn servers(init: std.json.DocNode) -> Vec<crucibled.model.McpServer> {
     let all: Vec<crucibled.model.McpServer> = []
@@ -50,7 +67,7 @@ fn servers(init: std.json.DocNode) -> Vec<crucibled.model.McpServer> {
         let state: crucibled.model.ServerState = match crucibled.speech.text(it, "status") {
             "connected" => .Ready, "pending" => .Starting, "needs-auth" => .SignIn, "failed" => .Failed, "disabled" => .Off, _ => .Unknown,
         }
-        let prefix = "mcp__${name}__"
+        let prefix = "mcp__${in_tools(name)}__"
         let own: Vec<str> = []
         for tool in tools { if std.text.starts_with(tool, prefix) { own.push(tool[prefix.len()..tool.len()].clone()) } }
         let problem: Option<str> = .None

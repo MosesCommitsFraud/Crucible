@@ -204,7 +204,7 @@ fn job_at(url: str, host: str) -> Option<(str, str)> {
 fn traced(line: str) -> Option<str> {
     let line = line.clone()
     // Since GitLab 17.1, `2026-12-20T09:03:12.250000Z 01O ` stands before each, or `01O+` if it goes on.
-    if crucibled.git.cut(line, " ") is .Some((time, rest)) && std.text.ends_with(time, "Z") && std.text.contains(time, "T") { line = if rest.len() >= 4 { rest[4..rest.len()].clone() } else { "" } }
+    if crucibled.git.cut(line, " ") is .Some((time, rest)) && std.text.ends_with(time, "Z") && std.text.contains(time, "T") { line = if rest.len() >= 4 && rest.is_char_boundary(4) { rest[4..rest.len()].clone() } else { "" } }
     if !std.text.contains(line, "section_start:") && !std.text.contains(line, "section_end:") { return .Some(line) }
     let shown = if crucibled.last_cut(line, "\r") is .Some((_, after)) { after } else { line.clone() }
     let bare = shown.clone()
@@ -223,4 +223,6 @@ test "a log is read without times and folds" {
         if traced(it) is .Some(line) { all.push(line) }
     }
     assert crucibled.read.log(std.text.join(all, "\n")) == "Preparing\n$$ make\nerror: no"
+    // The time of a program, and no mark of GitLab.
+    assert traced("2026-12-20T09:03:12Z abcü") == Option.Some("")
 }

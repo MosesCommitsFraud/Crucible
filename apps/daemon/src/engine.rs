@@ -4890,10 +4890,14 @@ impl Worker {
             attachments: Vec::new(),
             delivery: crucible_proto::Delivery::Queue,
         };
-        self.run(CommandId::new(), send)?;
-        self.advisors.insert(from, (advisor, asked + 1));
+        // If it does not start, its turn is over within this call.
         let (answer, waiting) = oneshot::channel();
         self.advice.insert(advisor, answer);
+        if let Err(failure) = self.run(CommandId::new(), send) {
+            self.advice.remove(&advisor);
+            return Err(failure);
+        }
+        self.advisors.insert(from, (advisor, asked + 1));
         Ok(waiting)
     }
 

@@ -296,7 +296,7 @@ fn a_session_begins_with_its_settings() {
     };
     given.servers = vec![server.clone()];
     let mut talk = Talk::new(given);
-    talk.sends("early");
+    talk.sends("/tidy the attic");
     assert_eq!(talk.greeted(), None);
     let start = talk.said.iter().find(|it| it["method"] == "session/start").unwrap()["params"].clone();
     assert_eq!(
@@ -307,11 +307,12 @@ fn a_session_begins_with_its_settings() {
     assert_eq!(start["modelId"], "spark");
     let session = talk.session();
     talk.answers("session/start", session);
+    // Whether it begins with a skill is only known with the skills.
+    assert!(!talk.said.iter().any(|it| it["method"] == "turn/start"));
+    talk.answers("skill/list", json!({ "skills": [{ "selector": "tidy", "displayName": "Tidy" }] }));
     let turn = talk.asked("turn/start");
-    assert_eq!(
-        (&turn["params"]["input"][0]["text"], &turn["params"]["reasoningEffort"]),
-        (&json!("early"), &json!("high"))
-    );
+    let skill = json!({ "type": "skill", "selector": "tidy", "arguments": "the attic" });
+    assert_eq!((&turn["params"]["input"][0], &turn["params"]["reasoningEffort"]), (&skill, &json!("high")));
 
     // An older one takes no servers, and nothing would say so.
     let mut talk = Talk::new(SessionSpec { servers: vec![server.clone()], ..spec(Mode::Supervised) });
@@ -340,6 +341,7 @@ fn a_session_goes_on_with_todays_settings() {
     talk.hears(&json!({ "id": 4, "result": {} }));
     assert_eq!(talk.asked("session/setApprovalMode")["params"]["mode"], "allowAll");
     talk.hears(&json!({ "id": 3, "result": {} }));
+    talk.answers("skill/list", json!({ "skills": [] }));
     let turn = talk.begins();
     talk.tells(
         "session/tokenUsage",
@@ -524,6 +526,7 @@ fn a_stop_does_not_wait_forever() {
     talk.greeted();
     let session = talk.session();
     talk.answers("session/start", session);
+    talk.answers("skill/list", json!({ "skills": [] }));
     assert_eq!(*talk.ended()[0].0, Ended::Stopped);
     assert!(!talk.said.iter().any(|it| it["method"] == "turn/start"));
 }

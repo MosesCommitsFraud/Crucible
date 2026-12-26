@@ -78,17 +78,15 @@ impl App {
         found: Result<Option<Tracking>, Failure>,
         synced: bool,
     ) {
-        if self.sync.of != Some(project) {
-            return;
-        }
-        if synced {
+        let here = self.sync.of == Some(project);
+        if synced && here {
             self.sync.busy = false;
         }
         match found {
-            Ok(tracking) => self.sync.tracking = tracking,
-            // Only a sync that was asked for says why it failed.
+            Ok(tracking) if here => self.sync.tracking = tracking,
+            // Only a sync that was asked for says why it failed, whatever is in sight by then.
             Err(failure) if synced => self.problem = Some(failure),
-            Err(_) => {}
+            _ => {}
         }
     }
 

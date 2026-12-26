@@ -84,7 +84,12 @@ pub const PLUGIN: &str = "plugin:";
 
 /// The name of an MCP server that is switched off, and not a skill or plugin.
 pub fn server_off(name: &str) -> bool {
-    !name.starts_with(SKILL) && !name.starts_with(PLUGIN)
+    !name.starts_with(SKILL) && plugin_off(name).is_none()
+}
+
+/// The id of a plugin that is switched off. Claude Code calls a server that a plugin brings `plugin:<plugin>:<server>`.
+pub fn plugin_off(name: &str) -> Option<&str> {
+    name.strip_prefix(PLUGIN).filter(|it| !it.contains(':'))
 }
 
 /// Crucible's own MCP server: the program that serves it, and the token that ties it to one thread.

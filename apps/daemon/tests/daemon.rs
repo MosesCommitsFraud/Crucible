@@ -3965,3 +3965,137 @@ async fn a_tool_allowed_for_good_in_a_project_is_not_asked_about_again() {
     app.turn(TurnState::Waiting).await;
     daemon.stop().await;
 }
+
+#[tokio::test]
+async fn files_are_put_back_while_something_else_waits_for_a_server() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    let daemon = Daemon::start(&profile);
+    let mut app = App::open(&profile).await;
+    let tree = on_a_branch(&mut app, &root).await;
+    let thread = app.thread;
+    app.send("say done").await;
+    app.turn(TurnState::Finished).await;
+    std::fs::write(tree.join("mine"), "").unwrap();
+    // It takes the connection and says nothing.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let service = Generator {
+        id: "silent".into(),
+        kind: GeneratorKind::OpenAi,
+        name: "Silent".into(),
+        url: format!("http://{}/v1", silent.local_addr().unwrap()),
+        key: "k".into(),
+        key_from: None,
+        has_key: true,
+        off: false,
+        models: Vec::new(),
+    };
+    let asking = app.client.call(Call::KeepGenerator { generator: service });
+    tokio::pin!(asking);
+    let asked = tokio::select! {
+        kept = &mut asking => panic!("{kept:?}"),
+        asked = soon(silent.accept()) => asked.unwrap(),
+    };
+    let discard =
+        Call::Discard { thread, since: None, paths: vec!["mine".into()], section: None, against: None };
+    let discarded = tokio::select! {
+        kept = &mut asking => panic!("{kept:?}"),
+        discarded = tokio::time::timeout(Duration::from_secs(10), app.client.call(discard)) => discarded,
+    };
+    assert!(matches!(discarded, Ok(Ok(Reply::Restored { .. }))), "{discarded:?}");
+    assert!(!tree.join("mine").exists());
+    drop(asked);
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_switch_of_the_branch_goes_on_when_the_window_is_closed() {
+    let (dir, profile) = profile();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "--quiet", "--initial-branch", "main"]);
+    git(&root, &["commit", "--quiet", "--allow-empty", "--message", "first"]);
+    git(&root, &["switch", "--quiet", "--create", "other"]);
+    std::fs::write(root.join(".gitattributes"), "slow filter=slow\n").unwrap();
+    std::fs::write(root.join("slow"), "all of it").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--quiet", "--message", "second"]);
+    git(&root, &["switch", "--quiet", "main"]);
+    let begun = dir.path().join("begun");
+    let said = begun.to_string_lossy().replace('\\', "/");
+    git(&root, &["config", "filter.slow.smudge", &format!(": > '{said}'; sleep 1; cat")]);
+    let daemon = Daemon::start(&profile);
+    let project = ProjectId::new();
+    {
+        let (client, _updates) = Client::start(&profile, "test");
+        let root = root.to_string_lossy().into_owned();
+        soon(client.run(Command::AddProject { id: project, name: "p".into(), root })).await.unwrap();
+        let switching = client.call(Call::Switch { project, branch: "other".into(), create: false });
+        let waits = async {
+            while !begun.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::select! {
+            switched = switching => panic!("{switched:?}"),
+            () = soon(waits) => {}
+        }
+    }
+    soon(async {
+        while std::fs::read_to_string(root.join("slow")).unwrap_or_default() != "all of it"
+            || root.join(".git/index.lock").exists()
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert_eq!(git(&root, &["branch", "--show-current"]).trim(), "other");
+    daemon.stop().await;
+}
+
+/// One whose program does not start.
+struct Unstartable;
+
+impl Provider for Unstartable {
+    fn account(&self) -> crucible_proto::Account {
+        let name = "broken".to_owned();
+        crucible_proto::Account { id: name.clone(), provider: name, ..Scripted.account() }
+    }
+
+    fn open(
+        &self,
+        _spec: &crucible_agent::SessionSpec,
+        _events: crucible_agent::Events,
+    ) -> anyhow::Result<Box<dyn crucible_agent::Session>> {
+        anyhow::bail!("it does not start")
+    }
+}
+
+#[tokio::test]
+async fn an_advisor_that_does_not_start_says_so_and_can_be_asked_again() {
+    let (_dir, profile) = profile();
+    let providers: [(String, Arc<dyn Provider>); 2] =
+        [("scripted".into(), Arc::new(Scripted)), ("broken".into(), Arc::new(Unstartable))];
+    let home = Home::claim(profile.clone()).unwrap().with_own_tools(std::env::current_exe().unwrap());
+    let task = tokio::spawn(async move { serve(home, Providers::from(providers)).await.unwrap() });
+    let daemon = Daemon { profile: profile.clone(), task };
+    let mut app = App::open(&profile).await;
+    app.send("crucible").await;
+    app.turn(TurnState::Finished).await;
+    let token = app.token().await;
+    let advised = Call::Advised { thread: app.thread, on: true };
+    soon(app.client.call(advised)).await.unwrap();
+    for _ in 0..2 {
+        let ask = Call::UseTool {
+            token: token.clone(),
+            name: "advisor_ask".into(),
+            arguments: serde_json::json!({ "question": "which way?", "account": "broken" }),
+        };
+        let Reply::Used { text, .. } = soon(app.client.call(ask)).await.unwrap() else { panic!() };
+        assert!(!text.contains("still answers"), "{text}");
+    }
+    daemon.stop().await;
+}

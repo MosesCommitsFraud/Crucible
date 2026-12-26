@@ -201,15 +201,14 @@ fn input(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
         .child(auto_grow(input, LINES.0, LINES.1))
         .on_key_preview(move |app: &mut App, key: &KeyEvent, tx: &mut Tx| {
             let takes = key.key == Key::Tab && !key.mods.shift && app.take_next_step(texts);
-            // The field would take the keys that decide a permission for its own, so they are asked first.
-            let decides = app.decides().is_some() && app.shortcut_key(key, tx);
             // The same for those that lead from message to message. It would move the caret with them.
             let between = key.mods.alt && matches!(key.key, Key::Up | Key::Down);
             // With this one it would only lose the keyboard.
             let stops = key.key == Key::Escape;
             // The menu with the infos lies above, but leaves the keyboard here.
             (stops && std::mem::take(&mut app.info))
-                || decides
+                // The field would take the keys that decide a permission for its own, so they are asked first.
+                || (app.decides().is_some() && app.shortcut_key(key, tx))
                 || app.held_key(key)
                 || takes
                 || app.menu_key(key, texts, tx)

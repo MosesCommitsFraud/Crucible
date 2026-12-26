@@ -7,6 +7,7 @@ use std::process::Stdio;
 use anyhow::{Context, Result, bail};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
+use super::running::MOST_SAID;
 use super::{git, run, text};
 
 /// A line with what was looked for.
@@ -90,7 +91,7 @@ async fn look(
         .args(bare.iter().flat_map(|it| ["-c".to_owned(), format!("color.grep.{it}=")]));
     command
         .args(["grep", if inside { "--untracked" } else { "--no-index" }])
-        .args(["--line-number", "--null", "-I", "--color=always"])
+        .args(["--line-number", "--no-column", "--null", "-I", "--color=always"])
         .arg(if how.pattern { kind } else { "--fixed-strings" })
         .args((!how.case).then_some("--ignore-case"))
         .args(how.whole.then_some("--word-regexp"))
@@ -99,6 +100,14 @@ async fn look(
         .stderr(Stdio::piped());
     let mut running = command.spawn().context("could not run git")?;
     let mut output = BufReader::new(running.stdout.take().context("git has no output")?);
+    let mut errors = running.stderr.take().context("git has no output")?;
+    // Git waits once nobody reads what it complains about, and it does so for each place that it cannot read.
+    let complaints = tokio::spawn(async move {
+        let mut said = Vec::new();
+        let _ = (&mut errors).take(MOST_SAID).read_to_end(&mut said).await;
+        let _ = tokio::io::copy(&mut errors, &mut tokio::io::sink()).await;
+        said
+    });
     let (mut lines, mut more): (Vec<Line>, _) = (Vec::new(), false);
     let mut same = 0;
     loop {
@@ -124,10 +133,7 @@ async fn look(
         let (text, marks) = unpainted(&plain(&line));
         lines.push(Line { path, number, text, marks });
     }
-    let mut said = Vec::new();
-    if let Some(mut errors) = running.stderr.take() {
-        errors.read_to_end(&mut said).await?;
-    }
+    let said = complaints.await?;
     // 1 means that nothing was found.
     match running.wait().await?.code() {
         Some(0 | 1) => Ok(Some((lines, more))),

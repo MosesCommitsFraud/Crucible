@@ -78,6 +78,24 @@ fn a_question_is_asked_beside_the_conversation() {
 }
 
 #[test]
+fn two_side_chats_begun_at_once_are_both_asked() {
+    with_daemon(|profile| {
+        let folder = tempfile::tempdir().unwrap();
+        let mut window = Window::in_project(profile, folder.path());
+        window.send("say here");
+        window.until(|app| app.thread().is_some() && !app.chat.working() && app.chat.answer().is_some());
+        window.rt.update(|app, _| {
+            app.ask_aside("say one");
+            app.ask_aside("say two");
+        });
+        window.until(|app| {
+            let asked = app.state.threads.values().filter(|it| it.side.is_some() && !it.title.is_empty());
+            asked.count() == 2
+        });
+    });
+}
+
+#[test]
 fn a_subagent_opens_where_the_settings_say() {
     let task = |app: &App| app.tasks.iter().find(|it| Some(*it.1) == app.open).map(|it| *it.0).unwrap();
     for (beside, primary, in_panel) in [
@@ -102,6 +120,23 @@ fn a_subagent_opens_where_the_settings_say() {
             assert_eq!(app.open, Some(child));
         }
     }
+}
+
+#[test]
+fn the_tab_beside_is_read_again_after_a_lost_connection() {
+    let mut window = Window::new(|app| *app = scene("harbor-side-asked"));
+    window.settle();
+    window.rt.update(|app, _| {
+        let side = app.aside().unwrap().id;
+        assert!(!app.aside_waits_for(side));
+        // Nothing was missed, so what is there stays.
+        app.resumed(None);
+        assert!(!app.aside_waits_for(side));
+        app.refreshed(Some(&"anna@server".into()));
+        assert!(!app.aside_waits_for(side));
+        app.refreshed(None);
+        assert!(app.aside_waits_for(side));
+    });
 }
 
 #[test]

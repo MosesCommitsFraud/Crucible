@@ -1778,6 +1778,27 @@ fn a_goal_is_kept_and_a_message_about_it_stops_who_cannot_hear_it_meanwhile() {
     assert!(matches!(stopped.effects[..], [Effect::Interrupt { .. }]));
     let ended = world.report(ProviderEvent::TurnEnded { how: Ended::Stopped, usage: None });
     assert!(matches!(&ended.effects[..], [Effect::Deliver { text, .. }] if text == "/goal clear"));
+    // Also before what the agent has not read yet, which comes after that.
+    world.steer = true;
+    let turn = world.record().queue[0].turn;
+    world.run(Command::Unqueue { thread: world.thread, turn });
+    world.report(ProviderEvent::Working);
+    let steer = Command::Send {
+        thread: world.thread,
+        text: "and the tests".into(),
+        attachments: Vec::new(),
+        delivery: Delivery::Steer,
+    };
+    let steered = world.run(steer);
+    assert!(matches!(steered.effects[..], [Effect::Steer { .. }]), "{steered:?}");
+    world.send("/goal clear");
+    let ended = world.report(ProviderEvent::TurnEnded { how: Ended::Stopped, usage: None });
+    assert!(
+        matches!(&ended.effects[..], [Effect::Deliver { text, .. }] if text == "/goal clear"),
+        "{ended:?}"
+    );
+    assert_eq!(world.record().queue[0].text, "and the tests");
+    world.steer = false;
     let pause = Command::Send {
         thread: world.thread,
         text: "/goal pause".into(),

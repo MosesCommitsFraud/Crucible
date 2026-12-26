@@ -140,7 +140,7 @@ priv fn looked(folder: str, words: str, how: Strictly, kind: str) -> crucibled.w
     }
     let arguments: Vec<str> = ["-c", PAINT]
     for it in ["filename", "lineNumber", "separator", "context", "selected", "function", "column"] { arguments.append_move(["-c", "color.grep.$it="]) }
-    arguments.append_move(["grep", if crucibled.git.in_repository(folder) { "--untracked" } else { "--no-index" }, "--line-number", "--null", "-I", "--color=always"])
+    arguments.append_move(["grep", if crucibled.git.in_repository(folder) { "--untracked" } else { "--no-index" }, "--line-number", "--no-column", "--null", "-I", "--color=always"])
     // One more, to know that there are more.
     arguments.append_move(["--max-count=${EACH + 1}", if how.pattern { kind.clone() } else { "--fixed-strings" }])
     if !how.case { arguments.push("--ignore-case") }
@@ -394,7 +394,7 @@ priv fn goes_in(path: str) -> bool {
 /// Why a path that does not go in is refused. Only what is really gone is said to be.
 priv fn stray(path: str) -> crucibled.Refusal {
     let parts = std.text.split(std.text.replace(path, "\\", "/"), "/")
-    let drive = path.len() > 1 && path[1..2] == ":"
+    let drive = path.len() > 1 && path.byte(1) == ':'
     let out = parts[0] == "" || parts[0] == "." || drive || parts.contains("..")
     crucibled.Refusal.because(if path == "" { .NoFile } else if out { .OutsideProject } else { .NoFile })
 }
@@ -432,5 +432,15 @@ priv fn place_of(folder: str, path: str) -> str needs { std.sys.Fs } fails { cru
 }
 
 pub fn is_below(folder: str, path: str) -> bool {
-    path.len() > folder.len() + 1 && std.text.lower(path[0..folder.len()]) == std.text.lower(folder) && (path[folder.len()..folder.len() + 1] == "/" || path[folder.len()..folder.len() + 1] == "\\")
+    // The root of a drive ends with one already.
+    let from = if std.text.ends_with(folder, "/") || std.text.ends_with(folder, "\\") { folder.len() } else { folder.len() + 1 }
+    path.len() > from && (path.byte(from - 1) == '/' || path.byte(from - 1) == '\\') && path.is_char_boundary(folder.len()) && std.text.lower(path[0..folder.len()]) == std.text.lower(folder)
+}
+
+test "a path is below a folder whatever letters it has" {
+    assert is_below("C:\\work\\app", "c:\\Work\\App\\ü.txt") && is_below("/srv/ä", "/srv/ä/ö")
+    for it in ["C:\\work\\appü\\x.html", "C:\\work\\apü\\x.html", "C:\\work\\app", "C:\\work\\app\\", "C:\\work\\apps\\x"] { assert !is_below("C:\\work\\app", it) }
+    // A drive may be a project as a whole.
+    assert is_below("D:\\", "D:\\a.txt") && is_below("/", "/a") && !is_below("D:\\", "D:\\") && !is_below("D:\\", "E:\\a.txt")
+    assert stray("ü/../x").reason == Option.Some("outside_project")
 }

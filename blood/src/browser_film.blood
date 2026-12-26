@@ -72,7 +72,8 @@ fn Flow.make_film(mut f: Flow, b: Browsers, tab: Way, videos: crucibled.overview
                 full = !failed && crucibled.read.at(parsed(text), "result.value") is .Some(it) && it.as_bool() == Option.Some(false)
             },
             .Some(.Finish { reach, to }) => finish = .Some((reach, to)),
-            .Some(.Left) => {
+            // Also if the browser is gone, since nobody ends it then.
+            .Some(.Left) | .Some(.Gone { .. }) => {
                 f.forget(b, studio.hand)
                 return f.dispose(b, conn, studio.context)
             },

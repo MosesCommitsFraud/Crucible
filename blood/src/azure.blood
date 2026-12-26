@@ -48,7 +48,7 @@ fn decoded(said: str) -> Option<str> {
     let at = 0u64
     while at < said.len() {
         if said.byte(at) == '%' {
-            if at + 3 > said.len() { return .None }
+            if at + 3 > said.len() || !said.is_char_boundary(at + 3) { return .None }
             let it = std.num.parse_i64_radix(said[at + 1..at + 3].clone(), 16) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
             if it < 0 { return .None }
             all.push_byte(it.to_u8())
@@ -209,6 +209,7 @@ fn object(fields: Vec<(str, str)>) -> str { crucibled.read.object(fields) }
 fn is_false(v: std.json.Value, path: str) -> bool { crucibled.read.at(v, path) is .Some(it) && it.as_bool() == Option.Some(false) }
 
 test "all addresses of a repository lead to it" {
+    assert decoded("a%aé") is .None && decoded("a%C3%A9") == Option.Some("aé")
     for (address, project, repository) in [
         ("https://work@dev.azure.com/work/My%20Project/_git/app", "My Project", "app"),
         ("https://dev.azure.com/work/_git/app", "app", "app"),

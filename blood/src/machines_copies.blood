@@ -564,7 +564,7 @@ fn balance_due(common: crucibled.common.Common, machine: Machine, seen: MachineS
         if m.renewing.any({ it => it.machine == machine.id }) { return false }
         let due = false
         m.change(machine.id) { mut known =>
-            let lately = known.balanced is .Some(it) && now - it < BALANCING
+            let lately = known.balanced is .Some(it) && now.saturating_sub(it) < BALANCING
             due = !lately && known.begun is .None && known.vms.len() == 0
             if due { known.balanced = .Some(now) }
         }

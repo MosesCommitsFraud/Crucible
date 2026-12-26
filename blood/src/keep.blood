@@ -112,12 +112,19 @@ pub fn replace(folder: str, before: str, name: str) needs { crucibled.git.Git, c
     scratch.add_whole()?
     // Git would replace ignored files without a word, and no checkpoint has them.
     let added = scratch.run(["diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", before.clone(), name.clone(), "--"])?
-    for path in crucibled.git.names(added.whole_text()?) {
-        let there = try { let _ = std.sys.Fs.lstat(std.path.join(folder, path))?; true } catch { std.sys.IoError { .. } => false }
-        if there { fail crucibled.git.trouble("$path is ignored now and would be replaced") }
+    let there = crucibled.git.names(added.whole_text()?).filter { path => is_there(std.path.join(folder, path)) }
+    if there.len() > 0 {
+        let gone = crucibled.git.names(scratch.run(["diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", before.clone(), name.clone(), "--"])?.whole_text()?)
+        for path in there {
+            // Windows finds a file that only its case tells apart, and that one is known.
+            let same = gone.find_index { it => std.text.lower(it) == std.text.lower(path) }
+            if same is .None { fail crucibled.git.trouble("$path is ignored now and would be replaced") }
+        }
     }
     scratch.run(["read-tree", "-m", "-u", before.clone(), name.clone()])?.done()?
 }
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { try { let _ = std.sys.Fs.lstat(path)?; true } catch { std.sys.IoError { .. } => false } }
 
 /// Lines in a row that differ, as a patch shows them.
 @derive(std.Json, std.Eq, std.Show)

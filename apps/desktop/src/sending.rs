@@ -39,11 +39,11 @@ pub enum Enter {
 }
 
 impl App {
-    /// Whether Enter alone begins a new line in what is written.
-    fn needs_control(&self) -> bool {
+    /// Whether Enter alone begins a new line in what is `written`.
+    fn needs_control(&self, written: &str) -> bool {
         match self.settings.sends {
             Sends::Enter => false,
-            Sends::EnterInOneLine => self.draft().text.contains('\n'),
+            Sends::EnterInOneLine => written.contains('\n'),
             Sends::WithControl => true,
         }
     }
@@ -55,7 +55,7 @@ impl App {
 
     /// The same for the thread in the tab beside the chat.
     pub fn steers_aside(&self) -> bool {
-        let account = self.aside().and_then(|thread| self.accounts.iter().find(|it| it.id == thread.account));
+        let account = self.aside().and_then(|it| self.account_of(it));
         account.is_some_and(|it| it.capabilities.steer)
     }
 
@@ -80,7 +80,7 @@ impl App {
         if mods.alt {
             return None;
         }
-        let needs = self.needs_control();
+        let needs = self.needs_control(&self.draft().text);
         if !(mods.ctrl || mods.cmd) {
             // What was chosen as an answer needs no words.
             return (needs && !mods.shift && !self.draft().text.is_empty()).then_some(Enter::Line);
@@ -96,7 +96,8 @@ impl App {
 
     /// The same in the field of the thread beside the chat, where Enter alone is left to the field.
     pub fn enter_aside(&mut self, key: &KeyEvent) -> bool {
-        let (mods, needs) = (key.mods, self.needs_control());
+        let beside = self.aside().and_then(|it| self.drafts.get(&Some(it.id)));
+        let (mods, needs) = (key.mods, self.needs_control(beside.map_or("", |it| &it.text)));
         if key.key != Key::Enter || mods.alt || (!mods.primary() && (mods.shift || !needs)) {
             return false;
         }
@@ -146,7 +147,7 @@ impl App {
     pub fn sends_with(&self, key: &KeyEvent, tx: &Tx) -> Option<Shortcut> {
         let control = (key.mods.ctrl || key.mods.cmd) && !key.mods.alt;
         let mut asked = key.clone();
-        let shifted = self.needs_control() && control;
+        let shifted = self.needs_control(&self.draft().text) && control;
         asked.mods.shift &= !shifted;
         let all = [Shortcut::SendOther, Shortcut::SendBehind, Shortcut::SendAndNew, Shortcut::SendAndNext];
         let mut all = all.into_iter().filter(|_| !shifted || key.mods.shift);

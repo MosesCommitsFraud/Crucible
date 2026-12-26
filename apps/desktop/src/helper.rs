@@ -7,7 +7,6 @@ use crucible_theme::{font, icons, size};
 use rune::{El, col, icon, row, spacer, text};
 
 use crate::app::App;
-use crate::subagents::account_of;
 use crate::tabs::Tab;
 use crate::view::CHAT;
 use crate::{emblem, sidebar};
@@ -72,7 +71,7 @@ pub fn pane(app: &App, item: ItemId, look: &Look) -> El {
 /// Stands where one would write, for it takes no messages.
 fn bar(app: &App, agent: &Agent<'_>, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
-    let account = app.thread().and_then(|it| account_of(app, it));
+    let account = app.thread().and_then(|it| app.account_of(it));
     let state = match agent.state {
         ToolState::Running => texts.says_working,
         ToolState::Failed => texts.failed,

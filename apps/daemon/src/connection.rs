@@ -105,8 +105,10 @@ async fn read(
     let mut holds: BTreeMap<u32, crate::machines::Held> = BTreeMap::new();
     // Ends with this function, and all of them with it.
     let mut showing = JoinSet::new();
-    // What only looks at a folder and is still at it.
+    // What only looks at a folder and is still at it, and what changes one.
     let mut looking = JoinSet::new();
+    // What waits for somebody else: a forge, a model, a machine or the user.
+    let mut asking = JoinSet::new();
     loop {
         let forwarded = async {
             match &mut forwarding {
@@ -126,6 +128,7 @@ async fn read(
         };
         while showing.try_join_next().is_some() {}
         while looking.try_join_next().is_some() {}
+        while asking.try_join_next().is_some() {}
         if let Some(screen) = screens.get(&frame.channel.0) {
             let _ = screen.send(frame.payload);
             continue;
@@ -444,17 +447,15 @@ async fn read(
             }
             Call::InitRepository { project } => {
                 let engine = engine.clone();
-                looking.spawn(answer(
-                    message.id,
-                    &outgoing,
-                    async move { engine.init_repository(project).await },
-                ));
+                looking.spawn(whole(answer(message.id, &outgoing, async move {
+                    engine.init_repository(project).await
+                })));
                 continue;
             }
             Call::Switch { project, branch, create } => {
                 let engine = engine.clone();
                 let switch = async move { engine.switch(project, &branch, create).await };
-                looking.spawn(answer(message.id, &outgoing, switch));
+                looking.spawn(whole(answer(message.id, &outgoing, switch)));
                 continue;
             }
             Call::Changes { thread, span, ignore_space, against } => {
@@ -483,12 +484,13 @@ async fn read(
             Call::Outgoing { thread, fetch } => {
                 let engine = engine.clone();
                 let look = async move { engine.outgoing(thread, fetch).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                let set = if fetch { &mut asking } else { &mut looking };
+                set.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::ForgeHosts => {
                 let engine = engine.clone();
-                looking.spawn(answer(message.id, &outgoing, async move { engine.forge_hosts().await }));
+                asking.spawn(answer(message.id, &outgoing, async move { engine.forge_hosts().await }));
                 continue;
             }
             Call::Publish { thread, publish } => {
@@ -508,18 +510,19 @@ async fn read(
             }
             Call::Pull { thread } => {
                 let engine = engine.clone();
-                looking.spawn(answer(message.id, &outgoing, async move { engine.pull(thread).await }));
+                asking.spawn(answer(message.id, &outgoing, async move { engine.pull(thread).await }));
                 continue;
             }
             Call::Pulls { project, ended, search, most } => {
                 let engine = engine.clone();
                 let look = async move { engine.pulls(project, ended, search, most).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::Tracking { project, fetch } => {
                 let engine = engine.clone();
-                looking.spawn(answer(
+                let set = if fetch { &mut asking } else { &mut looking };
+                set.spawn(answer(
                     message.id,
                     &outgoing,
                     async move { engine.tracking(project, fetch).await },
@@ -528,97 +531,101 @@ async fn read(
             }
             Call::Sync { project } => {
                 let engine = engine.clone();
-                looking.spawn(answer(message.id, &outgoing, async move { engine.sync(project).await }));
+                looking.spawn(whole(answer(
+                    message.id,
+                    &outgoing,
+                    async move { engine.sync(project).await },
+                )));
                 continue;
             }
             Call::Inbox { all, participating } => {
                 let engine = engine.clone();
                 let look = async move { engine.inbox(all, participating).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::ActOnNotice { notice, act } => {
                 let engine = engine.clone();
                 let look = async move { engine.act_on_notice(notice, act).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::Issues { project, closed, search, query, most } => {
                 let engine = engine.clone();
                 let query = query.map_or_else(|| IssueQuery::plain(closed, &search), |it| *it);
                 let look = async move { engine.issues(project, query, most).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::IssueDetail { project, number } => {
                 let engine = engine.clone();
                 let look = async move { engine.issue_detail(project, number).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::IssueTemplates { project } => {
                 let engine = engine.clone();
                 let look = async move { engine.issue_templates(project).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::CreateIssue { project, title, body, labels, assignees } => {
                 let engine = engine.clone();
                 let made = IssueTemplate { title, body, labels, assignees, ..IssueTemplate::default() };
                 let look = async move { engine.create_issue(project, made).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::ActOnIssue { project, number, act } => {
                 let engine = engine.clone();
                 let look = async move { engine.act_on_issue(project, number, act).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::Runs { project } => {
                 let engine = engine.clone();
-                looking.spawn(answer(message.id, &outgoing, async move { engine.runs(project).await }));
+                asking.spawn(answer(message.id, &outgoing, async move { engine.runs(project).await }));
                 continue;
             }
             Call::RunDetail { project, run } => {
                 let engine = engine.clone();
                 let look = async move { engine.run_detail(project, run).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::ActOnRun { project, run, act } => {
                 let engine = engine.clone();
                 let send = async move { engine.act_on_run(project, run, act).await };
-                looking.spawn(answer(message.id, &outgoing, send));
+                asking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
             Call::Releases { project } => {
                 let engine = engine.clone();
-                looking.spawn(answer(message.id, &outgoing, async move { engine.releases(project).await }));
+                asking.spawn(answer(message.id, &outgoing, async move { engine.releases(project).await }));
                 continue;
             }
             Call::ReleaseDetail { project, tag } => {
                 let engine = engine.clone();
                 let look = async move { engine.release_detail(project, tag).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::SaveRelease { project, was, release } => {
                 let engine = engine.clone();
                 let look = async move { engine.save_release(project, was, release).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::DeleteRelease { project, tag } => {
                 let engine = engine.clone();
                 let look = async move { engine.delete_release(project, tag).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::ReleaseNotes { project, tag, target } => {
                 let engine = engine.clone();
                 let look = async move { engine.release_notes(project, tag, target).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::Names { project } => {
@@ -638,37 +645,37 @@ async fn read(
             Call::FileAt { project, commit, path, pull } => {
                 let engine = engine.clone();
                 let look = async move { engine.file_at(project, commit, path, pull).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::PullDetail { project, number } => {
                 let engine = engine.clone();
                 let look = async move { engine.pull_detail(project, number).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::PullDiff { project, number, commit } => {
                 let engine = engine.clone();
                 let look = async move { engine.pull_diff(project, number, commit).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::WriteGuide { project, number } => {
                 let engine = engine.clone();
                 let begin = async move { engine.write_guide(project, number).await };
-                looking.spawn(answer(message.id, &outgoing, begin));
+                asking.spawn(answer(message.id, &outgoing, begin));
                 continue;
             }
             Call::ActOnPull { project, number, act } => {
                 let engine = engine.clone();
                 let send = async move { engine.act_on_pull(project, number, act).await };
-                looking.spawn(answer(message.id, &outgoing, send));
+                asking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
             Call::TakePull { project, number, switch } => {
                 let engine = engine.clone();
                 let take = async move { engine.take_pull(project, number, switch).await };
-                looking.spawn(answer(message.id, &outgoing, take));
+                looking.spawn(whole(answer(message.id, &outgoing, take)));
                 continue;
             }
             Call::Blame { project, file } => {
@@ -704,18 +711,18 @@ async fn read(
                 let engine = engine.clone();
                 let send =
                     async move { engine.review_pull(project, number, head, verdict, body, remarks).await };
-                looking.spawn(answer(message.id, &outgoing, send));
+                asking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
             Call::Suggest { project, what, words } => {
                 let engine = engine.clone();
                 let send = async move { engine.suggest(project, what, words).await };
-                looking.spawn(answer(message.id, &outgoing, send));
+                asking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
             Call::PullOptions { project } => {
                 let engine = engine.clone();
-                looking.spawn(answer(
+                asking.spawn(answer(
                     message.id,
                     &outgoing,
                     async move { engine.pull_options(project).await },
@@ -725,31 +732,31 @@ async fn read(
             Call::EditPull { project, number, edit } => {
                 let engine = engine.clone();
                 let send = async move { engine.edit_pull(project, number, edit).await };
-                looking.spawn(answer(message.id, &outgoing, send));
+                asking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
             Call::MergeOnPage { project, number, head, act } => {
                 let engine = engine.clone();
                 let send = async move { engine.merge_on_page(project, number, head, act).await };
-                looking.spawn(answer(message.id, &outgoing, send));
+                asking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
             Call::Discuss { project, discussion, act } => {
                 let engine = engine.clone();
                 let send = async move { engine.discuss(project, discussion, act).await };
-                looking.spawn(answer(message.id, &outgoing, send));
+                asking.spawn(answer(message.id, &outgoing, send));
                 continue;
             }
             Call::CheckLog { project, url } => {
                 let engine = engine.clone();
                 let look = async move { engine.check_log(project, url).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::PullArtifacts { project, number, head, page } => {
                 let engine = engine.clone();
                 let look = async move { engine.pull_artifacts(project, number, &head, page).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::RemoveWorktree { thread, discard } => {
@@ -842,7 +849,7 @@ async fn read(
             Call::TakeOver { parcel, project, account, from, story } => {
                 let engine = engine.clone();
                 let work = async move { engine.take_over(*parcel, project, account, from, story).await };
-                looking.spawn(answer(message.id, &outgoing, work));
+                asking.spawn(answer(message.id, &outgoing, work));
                 continue;
             }
             Call::TasksAtOnce { most } => engine.tasks_at_once(most).await,
@@ -855,12 +862,12 @@ async fn read(
             Call::KeepGenerator { generator } => {
                 let engine = engine.clone();
                 let look = async move { engine.keep_generator(generator).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::LookAtGenerator { generator: id } => {
                 let engine = engine.clone();
-                looking.spawn(answer(
+                asking.spawn(answer(
                     message.id,
                     &outgoing,
                     async move { engine.look_at_generator(&id).await },
@@ -870,7 +877,7 @@ async fn read(
             Call::TryGenerator { generator: id, model } => {
                 let engine = engine.clone();
                 let look = async move { engine.try_generator(&id, &model).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::SwitchGenerator { generator: id, on } => {
@@ -881,28 +888,24 @@ async fn read(
             }
             Call::WriteTitle { thread } => {
                 let engine = engine.clone();
-                looking.spawn(answer(message.id, &outgoing, async move { engine.write_title(thread).await }));
+                asking.spawn(answer(message.id, &outgoing, async move { engine.write_title(thread).await }));
                 continue;
             }
             Call::SecretStores { change } => engine.secret_stores(change).await,
             Call::CheckSecret { secret } => {
                 let engine = engine.clone();
                 // Somebody may have to unlock it first.
-                looking.spawn(answer(
-                    message.id,
-                    &outgoing,
-                    async move { engine.check_secret(secret).await },
-                ));
+                asking.spawn(answer(message.id, &outgoing, async move { engine.check_secret(secret).await }));
                 continue;
             }
             Call::KeepKey { key, from } => {
                 let engine = engine.clone();
-                looking.spawn(answer(message.id, &outgoing, async move { engine.keep_key(key, from).await }));
+                asking.spawn(answer(message.id, &outgoing, async move { engine.keep_key(key, from).await }));
                 continue;
             }
             Call::AnswerSecret { thread, request, values, from } => {
                 let engine = engine.clone();
-                looking.spawn(answer(message.id, &outgoing, async move {
+                asking.spawn(answer(message.id, &outgoing, async move {
                     engine.answer_secret(thread, request, values, from).await
                 }));
                 continue;
@@ -912,37 +915,37 @@ async fn read(
                 let engine = engine.clone();
                 // It asks the server first.
                 let look = async move { engine.sign_in_to(key).await };
-                looking.spawn(answer(message.id, &outgoing, look));
+                asking.spawn(answer(message.id, &outgoing, look));
                 continue;
             }
             Call::SignOutOf { host } => engine.services(Some(crate::services::Change::Forget(host))).await,
             Call::McpSetups => engine.mcp_setups(None).await,
             Call::McpStates { fresh } => {
                 let engine = engine.clone();
-                looking.spawn(answer(message.id, &outgoing, async move { engine.mcp_states(fresh).await }));
+                asking.spawn(answer(message.id, &outgoing, async move { engine.mcp_states(fresh).await }));
                 continue;
             }
             Call::McpSignIn { name, project } => {
                 let engine = engine.clone();
                 let page = async move { engine.mcp_sign_in(&name, project).await };
-                looking.spawn(answer(message.id, &outgoing, page));
+                asking.spawn(answer(message.id, &outgoing, page));
                 continue;
             }
             Call::McpSignedIn { name, project, address } => {
                 let engine = engine.clone();
                 let done = async move { engine.mcp_signed_in(&name, project, &address).await };
-                looking.spawn(answer(message.id, &outgoing, done));
+                asking.spawn(answer(message.id, &outgoing, done));
                 continue;
             }
             Call::McpSignOut { name, project } => {
                 let engine = engine.clone();
                 let done = async move { engine.mcp_sign_out(&name, project).await };
-                looking.spawn(answer(message.id, &outgoing, done));
+                asking.spawn(answer(message.id, &outgoing, done));
                 continue;
             }
             Call::McpFound => {
                 let engine = engine.clone();
-                looking.spawn(answer(message.id, &outgoing, async move { engine.mcp_found().await }));
+                asking.spawn(answer(message.id, &outgoing, async move { engine.mcp_found().await }));
                 continue;
             }
             Call::SetUpMcp { server } => {
@@ -965,7 +968,7 @@ async fn read(
             }
             Call::AccountTasksAtOnce { account, most } => engine.account_tasks(Some((account, most))).await,
             Call::Power { restart } => {
-                looking.spawn(answer(message.id, &outgoing, async move {
+                asking.spawn(answer(message.id, &outgoing, async move {
                     match crate::power::now(restart).await {
                         Ok(()) => Ok(Reply::Done),
                         Err(said) => Err(Failure::new(FailureKind::NotAllowed, said)),
@@ -975,18 +978,17 @@ async fn read(
             }
             Call::Load => {
                 let data = profile.data().to_owned();
-                looking.spawn(answer(message.id, &outgoing, async move {
+                asking.spawn(answer(message.id, &outgoing, async move {
                     Ok(Reply::Load(crate::load::now(&data).await))
                 }));
                 continue;
             }
             Call::Vms => {
-                looking
-                    .spawn(answer(message.id, &outgoing, async { Ok(Reply::Vms(crate::vm::all().await)) }));
+                asking.spawn(answer(message.id, &outgoing, async { Ok(Reply::Vms(crate::vm::all().await)) }));
                 continue;
             }
             Call::VmAct { vm, act } => {
-                looking.spawn(answer(message.id, &outgoing, async move {
+                asking.spawn(answer(message.id, &outgoing, async move {
                     crate::vm::act(&vm, &act).await.map_err(|it| Failure::new(FailureKind::Conflict, it))?;
                     Ok(Reply::Vms(crate::vm::all().await))
                 }));
@@ -996,16 +998,16 @@ async fn read(
             Call::RevokeTools { leaves } => engine.revoke_tools(leaves).await,
             Call::SwitchToolGroup { group, on } => engine.tool_groups(Some((group, on))).await,
             Call::LocalModel { model, act } => {
-                looking.spawn(answer(message.id, &outgoing, async move {
+                later(message.id, &outgoing, async move {
                     crate::local::act(&model, act)
                         .await
                         .map_err(|it| Failure::new(FailureKind::Conflict, it))?;
                     Ok(Reply::Local(crate::local::all().await))
-                }));
+                });
                 continue;
             }
             Call::Llama { start } => {
-                looking.spawn(answer(message.id, &outgoing, async move {
+                asking.spawn(answer(message.id, &outgoing, async move {
                     let done = match start {
                         Some(start) if start.free_gpu && start.gpu_layers > 0 => {
                             match crate::local::unload_all().await {
@@ -1024,7 +1026,7 @@ async fn read(
                 continue;
             }
             Call::Local => {
-                looking.spawn(answer(message.id, &outgoing, async {
+                asking.spawn(answer(message.id, &outgoing, async {
                     Ok(Reply::Local(crate::local::all().await))
                 }));
                 continue;
@@ -1043,7 +1045,7 @@ async fn read(
                     || crate::own::waits(&name) =>
             {
                 let engine = engine.clone();
-                looking.spawn(answer(message.id, &outgoing, async move {
+                asking.spawn(answer(message.id, &outgoing, async move {
                     engine.use_tool(token, name, arguments).await
                 }));
                 continue;
@@ -1093,7 +1095,7 @@ async fn read(
             Call::Underway { thread } => Ok(engine.underway(thread)),
             Call::Installs { fresh } => {
                 let (engine, installs) = (engine.clone(), installs.clone());
-                looking.spawn(answer(
+                asking.spawn(answer(
                     message.id,
                     &outgoing,
                     async move { installs.list(&engine, fresh).await },
@@ -1130,7 +1132,7 @@ async fn read(
                 let (input, taken) = mpsc::unbounded_channel();
                 screens.insert(channel, input);
                 let outgoing_ = outgoing.downgrade();
-                looking.spawn(answer(message.id, &outgoing, async move {
+                asking.spawn(answer(message.id, &outgoing, async move {
                     let address =
                         crate::vm::screen(&vm).await.map_err(|it| Failure::new(FailureKind::NotFound, it))?;
                     let stream = tokio::net::TcpStream::connect(address).await.map_err(|it| {
@@ -1154,7 +1156,7 @@ async fn read(
                 screens.insert(channel, input);
                 spots.insert(channel, (machine.clone(), vm.clone()));
                 let (machines, outgoing_) = (machines.clone(), outgoing.downgrade());
-                looking.spawn(answer(message.id, &outgoing, async move {
+                asking.spawn(answer(message.id, &outgoing, async move {
                     let mut screen = machines.screen(&machine, vm.as_deref()).await?;
                     let (from, to) = (screen.stdout.take(), screen.stdin.take());
                     let (from, to) = from.zip(to).ok_or(Reason::NoMachineScreen)?;
@@ -1175,7 +1177,7 @@ async fn read(
             }
             Call::TryMachine { machine } => {
                 let machines = machines.clone();
-                looking.spawn(answer(message.id, &outgoing, async move {
+                asking.spawn(answer(message.id, &outgoing, async move {
                     Ok(Reply::MachineSeen(Box::new(machines.try_out(*machine).await?)))
                 }));
                 continue;
@@ -1190,14 +1192,14 @@ async fn read(
             }
             Call::ClearProfile { profile } => {
                 let browsers = browsers.clone();
-                looking.spawn(answer(message.id, &outgoing, async move {
+                asking.spawn(answer(message.id, &outgoing, async move {
                     browsers.clear(profile).await.map(|()| Reply::Done)
                 }));
                 continue;
             }
             Call::Browse { project, thread, profile, act } => {
                 let (browsers, engine) = (browsers.clone(), engine.clone());
-                looking.spawn(answer(message.id, &outgoing, async move {
+                asking.spawn(answer(message.id, &outgoing, async move {
                     browsers.act(engine.browser_place(project, thread, profile).await, act).await
                 }));
                 continue;
@@ -1214,7 +1216,7 @@ async fn read(
                 screens.insert(channel, input);
                 let (browsers, engine, outgoing_) = (browsers.clone(), engine.clone(), outgoing.downgrade());
                 let watched = crate::browser::Watched { tab, channel, width, height, scale, answers };
-                looking.spawn(answer(message.id, &outgoing, async move {
+                asking.spawn(answer(message.id, &outgoing, async move {
                     let place = engine.browser_place(project, thread, profile).await;
                     browsers.watch(place, watched, taken, outgoing_).await.map(|()| Reply::Done)
                 }));
@@ -1296,6 +1298,11 @@ fn later(
     work: impl Future<Output = Result<Reply, Failure>> + Send + 'static,
 ) {
     tokio::spawn(answer(id, outgoing, work));
+}
+
+/// Finishes the work also if nobody waits for it any more. Git leaves a folder half changed if it is ended.
+async fn whole(work: impl Future<Output = ()> + Send + 'static) {
+    let _ = tokio::spawn(work).await;
 }
 
 /// Does the work and sends what came of it, if the client is still there.

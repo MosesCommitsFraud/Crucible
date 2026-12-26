@@ -33,8 +33,8 @@ pub async fn uncommitted_summary(folder: &Path, paths: Option<&[String]>) -> Res
         done(output)?;
         anyhow::Ok(said)
     };
-    let files = read(&["diff", "--cached", "--no-color", "--name-status", "HEAD"]).await?;
-    let patch = read(&[&PATCH[..], &["--cached", "HEAD"]].concat()).await?;
+    let files = read(&["diff", "--cached", "--no-color", "--name-status"]).await?;
+    let patch = read(&[&PATCH[..], &["--cached"]].concat()).await?;
     Ok(Summary { commits: String::new(), files, patch })
 }
 
@@ -86,6 +86,16 @@ mod tests {
         let one = uncommitted_summary(dir.path(), Some(&["grün".to_owned()])).await.unwrap();
         assert_eq!(one.files, "A\tgrün");
         assert_eq!(say(dir.path(), &["status", "--porcelain"]).await, before);
+    }
+
+    #[tokio::test]
+    async fn the_first_commit_of_all_has_a_summary_too() {
+        let dir = tempfile::tempdir().unwrap();
+        say(dir.path(), &["init", "--quiet"]).await;
+        std::fs::write(dir.path().join("new"), "one").unwrap();
+        let found = uncommitted_summary(dir.path(), None).await.unwrap();
+        assert_eq!(found.files, "A\tnew");
+        assert!(found.patch.contains("+one"), "{}", found.patch);
     }
 
     #[tokio::test]

@@ -781,6 +781,8 @@ pub fn Agents.answer(mut a: Agents, asked: crucibled.messages.Asked, mut port: c
             }
             a.forget_probe(it.id)
             a.go_ask(it.id, crucibled.speech.LEAVING, it.found.clone(), mut port, now)
+            // It may not even start.
+            if !a.probes.any({ one => one.account == it.id && one.stage == crucibled.speech.LEAVING }) { a.release(it.kind) }
             .Accounts { after: .Some(it.id.clone()), all: false }
         },
         "remove_account" => {
@@ -790,8 +792,10 @@ pub fn Agents.answer(mut a: Agents, asked: crucibled.messages.Asked, mut port: c
             engine.state.threads.for_each { key, kept => if kept.it.account == id { if kept.it.state == .Archived { archived.push(key.clone()) } else { used = true } } }
             if used { fail crucibled.Refusal.because(.AccountUsed) }
             for thread in archived { a.close(thread) }
-            engine.trash.push(a.accounts.remove(id)?)
+            // While it is known of which agent it is.
+            let _ = a.accounts.at(id)?
             a.forget_probe(id)
+            engine.trash.push(a.accounts.remove(id)?)
             .Accounts { after: .None, all: false }
         },
         "upkeep" | "set_upkeep" => {
@@ -871,9 +875,10 @@ pub fn Agents.refused(mut a: Agents, id: str) -> Option<str> {
 priv fn Agents.forget_probe(mut a: Agents, account: str) needs { crucibled.win.Sys } {
     while (a.probes.find_index { it => it.account == account }) is .Some(at) {
         let probe = a.probes.swap_remove(at) catch { std.NotFound { .. } => return }
-        let Probe { process, serving, .. } = move probe
+        let Probe { process, serving, stage, .. } = move probe
         a.leave_alone(process)
         a.parting.append_move(serving.leave())
+        if stage == crucibled.speech.LEAVING { a.release(a.kind_of(account).0) }
     }
     a.later = (move std.mem.take(mut a.later)).filter { it => !(it is .Ask { account: waits, .. } && waits == account) }
 }

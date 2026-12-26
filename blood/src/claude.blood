@@ -37,11 +37,11 @@ pub fn arguments(s: crucibled.speech.Spec) -> Vec<str> {
     // A rule with only the server's name stands for all of its tools. A skill is denied under any of its names.
     let (denied, plugins): (Vec<str>, Vec<str>) = ([], [])
     for it in s.off {
-        if std.text.starts_with(it, crucibled.speech.PLUGIN) {
+        if crucibled.speech.is_plugin(it) {
             plugins.push("${std.json.encode(it[crucibled.speech.PLUGIN.len()..it.len()])}:false")
         } else if std.text.starts_with(it, crucibled.speech.SKILL) {
             denied.push("Skill(skill:${it[crucibled.speech.SKILL.len()..it.len()]})")
-        } else { denied.push("mcp__$it") }
+        } else { denied.push("mcp__${in_tools(it)}") }
     }
     if denied.len() > 0 { all.append_move(["--disallowedTools", std.text.join(denied, ",")]) }
     // Settings given here come before the user's own files, for this session alone.

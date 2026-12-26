@@ -515,3 +515,16 @@ fn the_card_beside_a_row_says_what_is_the_matter_with_its_thread() {
     assert!(line(&window, "failed") && !line(&window, "drifted"));
     assert!(window.shows(&(texts().terminals_run)(2)));
 }
+
+#[test]
+fn what_was_to_be_deleted_goes_although_another_window_was_faster() {
+    let mut window = Window::new(|app| *app = scene("harbor"));
+    window.rt.update(|app, _| {
+        let all: Vec<_> = app.state.threads.keys().copied().take(2).collect();
+        app.deleting = Some(Deleting::Trees(all.clone().into()));
+        app.thread_is_gone(all[0]);
+        assert_eq!(app.deleting, Some(Deleting::Trees([all[1]].into())));
+        app.thread_is_gone(all[1]);
+        assert!(app.deleting.is_none());
+    });
+}

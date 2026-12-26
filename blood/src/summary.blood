@@ -44,8 +44,8 @@ pub fn uncommitted(folder: str, paths: Option<Vec<str>>) -> Summary needs { cruc
     let scratch = crucibled.scratch.Scratch.new(folder, true, "")?
     defer crucibled.scratch.Scratch.close(move scratch)
     if paths is .Some(some) { add_some(scratch, some)? } else { scratch.add()? }
-    let files = said(scratch.run(arguments([], ["diff", "--cached", "--no-color", "--name-status", "HEAD"]))?)?
-    Summary { files, patch: said(scratch.run(arguments(PATCH, ["--cached", "HEAD"]))?)? }
+    let files = said(scratch.run(arguments([], ["diff", "--cached", "--no-color", "--name-status"]))?)?
+    Summary { files, patch: said(scratch.run(arguments(PATCH, ["--cached"]))?)? }
 }
 
 /// What the checked-out branch has that the branch `onto` of the server `remote` does not.

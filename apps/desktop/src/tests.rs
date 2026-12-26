@@ -666,6 +666,10 @@ fn a_permission_is_asked_for_and_answered() {
         window.press(Key::Text("x".into()));
         assert!(window.rt.state.decides().is_none());
         window.press(Key::Backspace);
+        // With the infos above the chat this key only closes them, and does not stop the agent.
+        window.rt.state.info = true;
+        window.press(Key::Escape);
+        assert!(!window.rt.state.info);
         window.rt.key(KeyEvent { key: Key::Enter, mods: mods(false) });
         window.until(|app| app.state.requests.is_empty() && !app.chat.working());
         assert_eq!((ended(&window), window.rt.state.problem.clone()), (Some(ToolState::Done), None));
@@ -4328,6 +4332,23 @@ fn a_project_on_another_computer_works_in_the_same_window() {
             assert!(window.shows("server"));
             assert!(app.state.projects.values().all(|it| it.name == "api"));
             assert_eq!(app.problem, None);
+
+            // Whether it may ask an advisor is decided there, and how much is done by itself on both.
+            window.until(|app| app.advised.is_some());
+            window.settle();
+            window.rt.update(|app, _| app.advise(thread, false));
+            let mut far = Window::connected(there);
+            far.rt.update(|app, _| app.open(thread));
+            far.until(|app| app.advised.as_ref().is_some_and(|it| !it.contains(&thread)));
+            let saver = ChoresWay::Saver.chores();
+            window.rt.update(|app, _| app.page = Some(Page::Threads));
+            window.settle();
+            window.choose("chores", 2);
+            window.until(|app| {
+                app.state.terms.chores == saver && app.others.all[0].terms.unwrap().chores == saver
+            });
+            window.rt.update(|app, _| app.page = None);
+            window.settle();
 
             // A terminal opens there, and files are read there.
             window.command('j');

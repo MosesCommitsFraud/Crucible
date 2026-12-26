@@ -468,7 +468,8 @@ priv fn Terminals.over(mut t: Terminals, at: u64, now: u64) needs { crucibled.wi
     t.open[at].rests = .None
     t.open[at].ended = true
     if t.open[at].code != Option.Some(0) && now < t.open[at].started + SOON { return }
-    let _ = t.open.remove(at) catch { std.NotFound { .. } => return }
+    // It must not come back with the next daemon either.
+    t.remove(at)
 }
 
 /// Ends what runs in it.

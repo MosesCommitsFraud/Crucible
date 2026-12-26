@@ -77,7 +77,7 @@ impl Pasted {
         self.waiting.entry(draft).or_default().push(key);
     }
 
-    fn of(&self, draft: Option<ThreadId>) -> &[PastedKey] {
+    pub fn of(&self, draft: Option<ThreadId>) -> &[PastedKey] {
         self.waiting.get(&draft).map(Vec::as_slice).unwrap_or_default()
     }
 
@@ -92,6 +92,13 @@ impl Pasted {
         self.waiting.retain(|_, it| !it.is_empty());
         self.card.take_if(|it| it.number == number);
         Some(key)
+    }
+
+    /// They belong to what was written with them, which goes into the field or out of it.
+    pub fn shift(&mut self, from: Option<ThreadId>, to: Option<ThreadId>) {
+        if let Some(keys) = self.waiting.remove(&from) {
+            self.waiting.entry(to).or_default().extend(keys);
+        }
     }
 
     pub fn forget(&mut self, draft: Option<ThreadId>) {
@@ -220,18 +227,31 @@ impl App {
             return;
         }
         let (draft, place) = (self.open, self.project().map(Thing::Project));
+        // As with an image, another one may be written by the time it is kept.
+        let name = self.open.or(Some(self.writing_id()));
         let Some(link) = &self.link else { return };
         for key in self.pasted.waiting.get_mut(&draft).into_iter().flatten().filter(|it| !it.saving) {
             key.saving = true;
             let from = key.from.clone();
             let value = if from.is_some() { String::new() } else { key.value.clone() };
-            link.keep_key(draft, key.number, Call::KeepKey { key: value, from }, place);
+            link.keep_key(name, key.number, Call::KeepKey { key: value, from }, place);
         }
     }
 
     pub fn key_kept(&mut self, draft: Option<ThreadId>, number: u64, answer: Result<String, Failure>) {
+        let draft = match self.attached_as(draft) {
+            Ok(draft) => draft,
+            Err(other) => Some(other.id),
+        };
         let Some(key) = self.pasted.find(draft, number) else { return };
         key.saving = false;
+        // Only what is read from elsewhere fails for a reason that the user can do something about.
+        let read = key.from.is_some();
+        let unsent = draft.filter(|it| !self.state.threads.contains_key(it));
+        // Of one that was discarded it waits on, in case that is taken back.
+        if unsent.is_some_and(|it| self.unsent_words(it).is_none()) {
+            return;
+        }
         match answer {
             Ok(file) => {
                 let Some(key) = self.pasted.take(draft, number) else { return };
@@ -241,11 +261,17 @@ impl App {
                     field_chips::put(edit, at..at, &written);
                     edit.insert(" ");
                 };
+                if let Some(words) = unsent.and_then(|it| self.unsent_key_kept(it)) {
+                    let mut edit = TextEdit::new(std::mem::take(words));
+                    edit.set_caret(edit.text.len());
+                    apart(&mut edit);
+                    put(&mut edit);
+                    words.clone_from(&edit.text);
+                    return self.save();
+                }
                 if key.here { self.put_apart(draft, put) } else { self.put_at_end(draft, put) }
             }
             Err(failure) => {
-                // Only what is read from elsewhere fails for a reason that the user can do something about.
-                let read = key.from.is_some();
                 let texts = self.texts(self.language.as_deref());
                 let about = read.then(|| reason::said(&failure, texts));
                 self.say(texts.keys_not_kept.to_owned(), about, Tone::Warning);
@@ -262,16 +288,21 @@ impl App {
     /// With a space before it if none is there.
     fn put_apart(&mut self, draft: Option<ThreadId>, put: impl FnOnce(&mut TextEdit)) {
         let edit = self.any_draft(draft);
-        let at = edit.range().1;
-        edit.set_caret(at);
-        let before = edit.text[..at].chars().next_back();
-        if before.is_some_and(|it| !it.is_whitespace()) {
-            edit.insert(" ");
-        }
+        apart(edit);
         put(edit);
     }
 
     fn any_draft(&mut self, draft: Option<ThreadId>) -> &mut TextEdit {
         self.drafts.entry(draft).or_insert_with(|| TextEdit::new(""))
+    }
+}
+
+/// Puts a space before the caret if nothing is there that sets off what comes.
+fn apart(edit: &mut TextEdit) {
+    let at = edit.range().1;
+    edit.set_caret(at);
+    let before = edit.text[..at].chars().next_back();
+    if before.is_some_and(|it| !it.is_whitespace()) {
+        edit.insert(" ");
     }
 }

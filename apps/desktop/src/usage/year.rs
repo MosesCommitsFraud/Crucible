@@ -46,7 +46,7 @@ impl Known {
         let mut parts = year.first.splitn(3, '-');
         let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
         let date = DateValue::new(y.parse().ok()?, m.parse().ok()?, d.parse().ok()?)?;
-        let first = i64::from(DateValue::new(1970, 1, 1)?.days_until(date));
+        let first = DateValue::new(1970, 1, 1)?.days_until(date);
         // By rank, so that a single wild day does not make all others pale.
         let mut busy: Vec<_> = year.days.iter().copied().filter(|it| *it > 0).collect();
         busy.sort_unstable();

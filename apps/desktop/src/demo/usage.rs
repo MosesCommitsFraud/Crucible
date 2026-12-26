@@ -119,7 +119,7 @@ pub fn year() -> GithubYear {
             let noise = day.wrapping_mul(2_654_435_761) % 97;
             let busy = [2, 5, 9, 14, 6, 1, 0, 4, 11][(day / 17 % 9) as usize];
             // The first day is a Sunday.
-            if day % 7 % 6 == 0 { noise % 4 / 3 * 2 } else { noise * busy / 60 }
+            if (day % 7).is_multiple_of(6) { noise % 4 / 3 * 2 } else { noise * busy / 60 }
         })
         .collect();
     GithubYear { login: "ada".into(), total: days.iter().sum(), first: "2025-12-21".into(), days }

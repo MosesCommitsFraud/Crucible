@@ -10,6 +10,14 @@ use crate::usage::Measure;
 
 pub const SCENES: &[Scene] = &[
     ("harbor-usage-cost", |app| used(app, Measure::Cost)),
+    ("harbor-usage-days", |app| {
+        used(app, Measure::Cost);
+        app.choose_days();
+    }),
+    ("harbor-usage-none", |app| {
+        used(app, Measure::Cost);
+        app.show_days([18_000, 18_002]);
+    }),
     ("harbor-usage-tokens", |app| used(app, Measure::Tokens)),
     ("harbor-usage-limits", limits),
     ("harbor-usage-prices", prices),

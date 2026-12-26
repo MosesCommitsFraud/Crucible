@@ -5,7 +5,7 @@ use crucible_theme::{font, icons, size};
 use rune::{Color, El, icon, row, spacer, text};
 use rune_kit::{Menu, MenuCheckPlacement, MenuItem, MenuState, Placement};
 
-use super::figures::Slots;
+use super::figures::{Slots, named_days};
 use super::overview::{provider_name, providers};
 use super::{Computer, Period};
 use crate::app::App;
@@ -23,8 +23,9 @@ pub fn header(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
     let slash =
         |key: &str| text("/").key(key.to_owned()).font(font::UI).color(t.muted_foreground).a11y_hidden();
     let name = text(texts.usage).key("name").font(font::UI_MEDIUM).color(t.muted_foreground);
-    let days = (room >= ROOMY).then(|| {
-        let words = Slots::of(shown.period, app.counted_at()).whole(texts);
+    // Days of the user's own stand on the button already.
+    let days = (room >= ROOMY && shown.days.is_none()).then(|| {
+        let words = Slots::shown(shown, app.counted_at()).whole(texts);
         text(words).key("days").font(font::SMALL).color(t.muted_foreground).truncate()
     });
     let refreshing = app.spending.refreshing;
@@ -56,19 +57,24 @@ pub fn header(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
 /// The period, with the keys that lead to each.
 fn periods(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let texts = look.texts;
-    let shown = app.spending.shown.period;
+    let own = app.spending.shown.days;
+    let shown = own.is_none().then_some(app.spending.shown.period);
     let keys = [Shortcut::UsageDay, Shortcut::UsageWeek, Shortcut::UsageMonth, Shortcut::UsageQuarter];
-    let face = Button::new(shown.name(texts)).kind(Kind::Ghost).size(Size::Compact);
+    let said = own.map(|it| named_days(it, texts));
+    let said = said.unwrap_or_else(|| app.spending.shown.period.name(texts).to_owned());
+    let face = Button::new(&said).kind(Kind::Ghost).size(Size::Compact);
     let face = face.after(&icons::CHEVRON_DOWN).face(look).key("period");
     let menu = menu(app, "period", texts.usage_period, face).placement(Placement::BottomEnd);
     let menu = Period::ALL.into_iter().zip(keys).enumerate().fold(menu, |menu, (at, (it, keys))| {
-        let item = MenuItem::new(it.name(texts)).key(at.to_string()).radio(it == shown);
+        let item = MenuItem::new(it.name(texts)).key(at.to_string()).radio(Some(it) == shown);
         let item = match app.shortcuts.said(keys, texts) {
             Some(keys) => item.shortcut(keys),
             None => item,
         };
         menu.item(item.on_select(move |app: &mut App| app.show_period(it)))
     });
+    let days = MenuItem::new(texts.own_days).key("own").radio(own.is_some());
+    let menu = menu.separator().item(days.on_select(App::choose_days));
     menu.build(&look.theme.kit, layer)
 }
 

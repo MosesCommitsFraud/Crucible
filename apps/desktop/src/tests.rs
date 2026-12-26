@@ -721,6 +721,20 @@ fn the_list_hides_and_its_button_stays() {
 }
 
 #[test]
+fn a_hidden_list_says_how_many_threads_wait() {
+    let mut window = Window::new(|app| *app = scene("harbor"));
+    window.settle();
+    let count = |window: &Window| {
+        let elements = window.rt.elements();
+        elements.iter().any(|it| !it.exiting && it.path.ends_with("/toggle-place/count"))
+    };
+    assert!(!count(&window), "the list says it itself");
+    window.rt.update(|app, _| app.toggle_sidebar());
+    window.settle();
+    assert!(count(&window) && window.names(&(texts().threads_want_you)(5)));
+}
+
+#[test]
 fn the_list_is_limited_to_projects_that_are_chosen() {
     // Without the bar of the projects, which does this otherwise.
     let mut window = Window::new(|app| {

@@ -1,12 +1,13 @@
 //! Pages of HTML as a browser shows them. The daemon draws them, and the thread's own browser shows them alive.
 
 use crucible_chat::Page;
-use crucible_kit::{Look, spinner, split_path};
+use crucible_kit::{Kind, Look, Size, spinner, split_path};
 use crucible_proto::HtmlPage;
 use crucible_theme::font;
-use rune::{Color, El, ScrollSpec, Tx, col, text};
+use rune::{Color, El, ScrollSpec, Tx, col, el, row, text};
 
 use crate::app::App;
+use crate::point::{self, On};
 
 pub fn is_page(path: &str) -> bool {
     let end = path.rsplit_once('.').map(|it| it.1.to_ascii_lowercase());
@@ -38,9 +39,20 @@ pub fn view(app: &App, look: &Look, path: &str, version: &str, room: f32) -> El 
             let said = text(look.texts.page_unloaded).font(font::SMALL).color(t.destructive).wrap();
             all.center().px(24.0).role("alert").child(said)
         }
-        shown => all
-            .fill(Color::WHITE)
-            .scroll(ScrollSpec::default())
-            .child(crucible_chat::page(look, &page, shown, room)),
+        shown => {
+            let high = match &shown {
+                Page::Drawn { width, height, .. } => height * room / width.max(1.0),
+                _ => 0.0,
+            };
+            let on = On::Page(path.to_owned(), None);
+            let over = point::over(app, look, on, None, [room, high]);
+            let shown = el().w_full().child(crucible_chat::page(look, &page, shown, room)).children(over);
+            let sheet = col().key("sheet").w_full().h_full().scroll(ScrollSpec::default()).child(shown);
+            let button = point::button(app, look, Kind::Outline).size(Size::Sm);
+            let button = button.build(look, App::toggle_pointing).key("point");
+            all.fill(Color::WHITE)
+                .child(sheet)
+                .child(row().key("signs").absolute(room - 44.0, 12.0).child(button))
+        }
     }
 }

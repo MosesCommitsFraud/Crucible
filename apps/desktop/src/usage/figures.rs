@@ -4,7 +4,8 @@ use crucible_kit::Texts;
 use crucible_proto::Time;
 use rune::LocalTime;
 
-use super::{DAY, HOUR, MINUTE, Period};
+use super::range::Days;
+use super::{DAY, HOUR, MINUTE, Period, Shown};
 
 /// Dollars, as the language writes them.
 pub fn money(value: f64, texts: &Texts) -> String {
@@ -87,6 +88,8 @@ pub struct Slots {
     pub count: usize,
     /// When the first hour begins, or the number of the first day.
     first: i64,
+    /// The hours are those of one day, and not the last ones.
+    one_day: bool,
     now: Time,
     zone: fn(i64) -> LocalTime,
 }
@@ -94,6 +97,39 @@ pub struct Slots {
 impl Slots {
     pub fn of(period: Period, now: Time) -> Self {
         Self::in_zone(period, now, LocalTime::at)
+    }
+
+    /// The days of the user's own, or else the period.
+    pub fn shown(shown: &Shown, now: Time) -> Self {
+        shown.days.map_or_else(|| Self::of(shown.period, now), |it| Self::between(it, now, LocalTime::at))
+    }
+
+    /// One day alone goes through its hours.
+    pub fn between([from, to]: Days, now: Time, zone: fn(i64) -> LocalTime) -> Self {
+        if from < to {
+            return Self {
+                hours: false,
+                count: (to + 1 - from) as usize,
+                first: from,
+                one_day: false,
+                now,
+                zone,
+            };
+        }
+        let midnight = from * DAY as i64;
+        // The clock may be another one there than at the first guess.
+        let moved = |at: i64| midnight - i64::from(zone(at).offset) * 1000;
+        Self { hours: true, count: 24, first: moved(moved(midnight)), one_day: true, now, zone }
+    }
+
+    /// The first and the last day.
+    pub fn days(&self) -> Days {
+        if self.hours {
+            let last = if self.one_day { self.begin(0) } else { self.now };
+            [day(self.begin(0), self.zone), day(last, self.zone)]
+        } else {
+            [self.first, self.first + self.count as i64 - 1]
+        }
     }
 
     pub fn in_zone(period: Period, now: Time, zone: fn(i64) -> LocalTime) -> Self {
@@ -104,12 +140,12 @@ impl Slots {
             Period::Quarter => (false, 90),
         };
         let first = if hours { (now - now % MINUTE) as i64 - DAY as i64 } else { day(now, zone) + 1 - count };
-        Self { hours, count: count as usize, first, now, zone }
+        Self { hours, count: count as usize, first, one_day: false, now, zone }
     }
 
     /// Which of them something was in.
     pub fn place(&self, at: Time) -> Option<usize> {
-        if at > self.now {
+        if at > self.now || self.one_day && day(at, self.zone) != self.days()[0] {
             return None;
         }
         let slot = if self.hours {
@@ -123,11 +159,7 @@ impl Slots {
     }
 
     pub fn name(&self, slot: usize, texts: &Texts) -> String {
-        if self.hours {
-            self.hour(self.begin(slot), texts)
-        } else {
-            self.date(self.first + slot as i64, texts)
-        }
+        if self.hours { self.hour(self.begin(slot), texts) } else { date(self.first + slot as i64, texts) }
     }
 
     /// The same where it stands alone, so an hour says whether it was today.
@@ -136,6 +168,9 @@ impl Slots {
             return self.name(slot, texts);
         }
         let begin = self.begin(slot);
+        if self.one_day {
+            return format!("{}, {}", date(self.days()[0], texts), self.hour(begin, texts));
+        }
         let words = if day(begin, self.zone) == day(self.now, self.zone) {
             texts.hour_today
         } else {
@@ -146,15 +181,11 @@ impl Slots {
 
     /// From when to when all of them are.
     pub fn whole(&self, texts: &Texts) -> String {
-        let end = |time: Time| {
-            let time_ = (self.zone)(time as i64);
-            format!("{}, {}", self.date(day(time, self.zone), texts), clock(time_.hour, texts))
-        };
-        let (from, to) = if self.hours {
-            (end(self.begin(0)), end(self.now))
-        } else {
-            (self.name(0, texts), self.name(self.count - 1, texts))
-        };
+        if !self.hours || self.one_day {
+            return named_days(self.days(), texts);
+        }
+        let end = |time: Time| format!("{}, {}", date(day(time, self.zone), texts), self.hour(time, texts));
+        let (from, to) = (end(self.begin(0)), end(self.now));
         texts.from_to.replacen("{}", &from, 1).replacen("{}", &to, 1)
     }
 
@@ -165,12 +196,20 @@ impl Slots {
     fn hour(&self, at: Time, texts: &Texts) -> String {
         clock((self.zone)(at as i64).hour, texts)
     }
+}
 
-    fn date(&self, day: i64, texts: &Texts) -> String {
-        let date = LocalTime::at_offset(day * DAY as i64, 0);
-        let month = texts.months_short.split(' ').nth(date.month as usize - 1).unwrap_or_default();
-        texts.day_and_month.replace("{d}", &date.day.to_string()).replace("{m}", month)
+fn date(day: i64, texts: &Texts) -> String {
+    let date = LocalTime::at_offset(day * DAY as i64, 0);
+    let month = texts.months_short.split(' ').nth(date.month as usize - 1).unwrap_or_default();
+    texts.day_and_month.replace("{d}", &date.day.to_string()).replace("{m}", month)
+}
+
+/// From the first to the last day.
+pub fn named_days([from, to]: Days, texts: &Texts) -> String {
+    if from == to {
+        return date(from, texts);
     }
+    texts.from_to.replacen("{}", &date(from, texts), 1).replacen("{}", &date(to, texts), 1)
 }
 
 /// An hour, as the language names it.
@@ -185,7 +224,7 @@ fn clock(hour: u32, texts: &Texts) -> String {
 }
 
 /// Days since 1970 on this clock.
-fn day(at: Time, zone: fn(i64) -> LocalTime) -> i64 {
+pub fn day(at: Time, zone: fn(i64) -> LocalTime) -> i64 {
     (at as i64 / 1000 + i64::from(zone(at as i64).offset)).div_euclid(24 * 3600)
 }
 
@@ -224,6 +263,24 @@ mod tests {
         assert_eq!(span(5 * MINUTE, &ENGLISH), "5m");
         assert_eq!(span(2 * HOUR, &GERMAN), "2 Std.");
         assert_eq!(span(4 * DAY, &GERMAN), "4 T.");
+    }
+
+    #[test]
+    fn days_of_ones_own_are_all_there_and_one_goes_by_its_hours() {
+        // The first of March 2026, nine o'clock in the morning.
+        let now = 1_772_355_600_000;
+        let zone = |it| LocalTime::at_offset(it, 3600);
+        let today = day(now, zone);
+        let some = Slots::between([today - 20, today - 18], now, zone);
+        assert_eq!((some.count, some.hours, some.days()), (3, false, [today - 20, today - 18]));
+        assert_eq!(some.whole(&ENGLISH), "Feb 9 to Feb 11");
+        assert_eq!((some.place(now - 18 * DAY), some.place(now - 17 * DAY)), (Some(2), None));
+        let one = Slots::between([today - 1, today - 1], now, zone);
+        assert_eq!((one.count, one.hours, one.days()), (24, true, [today - 1, today - 1]));
+        assert_eq!((one.whole(&GERMAN), one.name(0, &GERMAN)), ("28. Feb.".into(), "00:00".into()));
+        assert_eq!(one.whole_name(10, &ENGLISH), "Feb 28, 10 AM");
+        // Ten o'clock on this clock.
+        assert_eq!((one.place(now - DAY), one.place(now)), (Some(10), None));
     }
 
     #[test]

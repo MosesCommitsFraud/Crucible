@@ -1,15 +1,19 @@
 //! The top of the sidebar: the way back and on again, and what is done with the list as a whole.
 
 use crucible_kit::{Button, Kind, Look};
+use crucible_proto::Thread;
 use crucible_theme::{font, icons, size};
-use rune::{El, PointerPress, Tx, icon, row, text};
+use rune::{Color, El, PointerPress, Tx, icon, row, text};
 
-use super::{edge, rail, scope};
+use super::{edge, rail, scope, state};
 use crate::app::App;
+use crate::overview::{self, Shelf, Wants};
 
 const SIDE: f32 = 28.0;
 /// What stays free at the right.
 const END: f32 = 8.0;
+/// How high the number at the button is.
+const COUNT: f32 = 14.0;
 
 /// Where the button that hides the sidebar stands, right of the lights of macOS. It is
 /// measured from the end of the bar with the projects.
@@ -90,8 +94,34 @@ pub fn place(app: &App, look: &Look) -> Option<El> {
 pub fn toggle(app: &App, look: &Look, lights: f32) -> El {
     let glyph = if super::shown(app) { &icons::PANEL_LEFT_CLOSE } else { &icons::PANEL_LEFT };
     let button = Button::sign(glyph, look.texts.toggle_sidebar).kind(Kind::Ghost).sign_size(14.0);
+    let waiting = if super::shown(app) { Vec::new() } else { waiting(app) };
+    let badge = state::dot(app, &waiting, look).map(|it| count(waiting.len(), it.0, look));
+    let said = (!waiting.is_empty()).then(|| (look.texts.threads_want_you)(waiting.len()));
     row()
         .key("toggle-place")
         .absolute(rail::width(app) + start(app, lights), (look.bar - SIDE) / 2.0)
         .child(button.build(look, App::toggle_sidebar).key("toggle"))
+        .children(badge.zip(said).map(|(badge, said)| badge.role("status").label(said)))
+}
+
+/// The threads that need the user or have news for them, which nobody sees while the list is hidden.
+fn waiting(app: &App) -> Vec<&Thread> {
+    let all = overview::threads(app, Shelf::Active).into_iter();
+    all.filter(|it| Some(it.id) != app.open && overview::wants(app, it) != Wants::Nothing).collect()
+}
+
+/// How many there are, at the corner of the button.
+fn count(many: usize, color: Color, look: &Look) -> El {
+    let said = if many > 9 { "9+".to_owned() } else { many.to_string() };
+    let ink = look.theme.t.background.alpha(1.0);
+    row()
+        .key("count")
+        .absolute(SIDE - 11.0, -2.0)
+        .min_w(COUNT)
+        .h(COUNT)
+        .px(3.0)
+        .center()
+        .radius(COUNT / 2.0)
+        .fill(color)
+        .child(text(said).font(font::even(font::TINY_MEDIUM.lh(COUNT))).color(ink).a11y_hidden())
 }

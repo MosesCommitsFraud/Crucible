@@ -13,6 +13,7 @@ mod model;
 mod overview;
 mod prices;
 mod quotas;
+mod range;
 pub mod reported;
 mod sums;
 
@@ -21,9 +22,9 @@ use std::sync::Arc;
 
 use crucible_kit::{Look, Texts, skeleton};
 use crucible_proto::{Account, Call, Elsewhere, Failure, QuotaSource, Records, Spent, SpentTurn, Time};
-use crucible_theme::{font, size};
+use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, row, text};
-use rune_kit::MenuState;
+use rune_kit::{DatePickerState, MenuState};
 use serde::{Deserialize, Serialize};
 
 pub use asking::access;
@@ -43,7 +44,8 @@ use crate::reason;
 const MINUTE: Time = 60_000;
 const HOUR: Time = 60 * MINUTE;
 pub const DAY: Time = 24 * HOUR;
-/// How far back the daemon is asked. Every period is a part of that, so choosing another one needs no question.
+/// How far back the daemon is asked. Every period is a part of that, so choosing another one needs no question. Only
+/// days of the user's own may be older.
 const KNOWN: Time = 91 * DAY;
 /// How often the window asks without the page being open, so that the list can say what a day cost.
 const RECALL: Time = 5 * MINUTE;
@@ -109,6 +111,8 @@ pub enum Cause {
 pub struct Shown {
     pub measure: Measure,
     pub period: Period,
+    /// The first and the last day in place of the period, counted since 1970.
+    pub days: Option<range::Days>,
     /// The kinds of agents that are left out.
     pub hidden: BTreeSet<String>,
     /// The windows that stay in sight below the one of their agent that runs out first.
@@ -168,6 +172,9 @@ pub struct Spending {
     pub agent: Option<String>,
     /// The reset credits of accounts.
     pub credits: credits::Credits,
+    /// Whether days are being chosen, and the calendar for that. It still hears the pointer while it goes away.
+    pub choosing: bool,
+    calendar: Option<DatePickerState>,
     menus: BTreeMap<&'static str, MenuState>,
     /// The person asked to add up again, and the answers are not there yet.
     refreshing: bool,
@@ -222,8 +229,16 @@ impl App {
         }
     }
 
+    /// How far back everything has to be known.
+    fn since(&self) -> Time {
+        let usual = (self.clock)().saturating_sub(KNOWN);
+        // A day more, as the day begins at another time elsewhere.
+        let own = self.spending.shown.days.map(|it| (it[0] - 1).max(0) as Time * DAY);
+        own.map_or(usual, |it| it.min(usual))
+    }
+
     pub fn ask_spent_of(&mut self, home: Option<&str>) {
-        let since = (self.clock)().saturating_sub(KNOWN);
+        let since = self.since();
         let Some(link) = &self.link else { return };
         let counted = self.spending.of(home);
         if !std::mem::replace(&mut counted.asking, true) {
@@ -256,7 +271,7 @@ impl App {
 
     /// Allows or forbids to read the records of an account.
     pub fn allow_records(&mut self, home: Option<&str>, account: &str, allowed: bool) {
-        let since = (self.clock)().saturating_sub(KNOWN);
+        let since = self.since();
         if let Some(link) = &self.link {
             self.spending.of(home).reading = true;
             link.elsewhere(home, since, Some((account.to_owned(), allowed)));
@@ -321,7 +336,7 @@ impl App {
     }
 
     pub fn show_period(&mut self, period: Period) {
-        self.spending.shown.period = period;
+        (self.spending.shown.period, self.spending.shown.days) = (period, None);
         self.spending.pointed = None;
     }
 
@@ -376,6 +391,7 @@ impl App {
 /// The limits, and below them what was used. `room` is how wide it is.
 pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Vec<El> {
     prices::dialog(app, look, layer);
+    range::dialog(app, look, layer);
     if app.shown_places().next().is_none() {
         return vec![note(look.texts.usage_no_place.into(), look)];
     }
@@ -411,9 +427,13 @@ fn spent(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> El {
         };
     }
     let measure = app.spending.shown.measure;
-    let slots = Slots::of(app.spending.shown.period, app.counted_at());
+    let slots = Slots::shown(&app.spending.shown, app.counted_at());
     let used = app.used(&slots);
     model::dialog(app, &used, &slots, measure, look, layer);
+    if used.is_empty() {
+        // Once, instead of a chart and a table that both have nothing in them.
+        return crucible_kit::empty(look, &icons::USAGE, texts.no_activity, "", None);
+    }
     let messages = places.iter().filter_map(|it| it.counted?.unread.as_ref()).map(|it| {
         let words = text(reason::said(it, texts)).font(font::LINE).color(look.theme.t.muted_foreground);
         words.wrap().w_full()

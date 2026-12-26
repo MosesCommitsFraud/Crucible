@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crucible_kit::Look;
+use crucible_kit::{Link, Look};
 use crucible_proto::{CheckState, LinkKey, Pull, PullState, Reviewed, Time};
 use crucible_theme::{font, icons, size};
 use rune::{Color, Cursor, El, GrowthSpec, Icon, Span, TextStyle, Tx, col, el, icon, rich, row, text};
@@ -13,6 +13,7 @@ use super::need::{self, Need};
 use super::order::{self, ELSEWHERE, Entry, Kind, outcome, prefix};
 use super::quick::{Of, Place};
 use crate::app::App;
+use crate::carry::{Carried, carries};
 use crate::others::Thing;
 use crate::overview;
 use crate::pull::signs;
@@ -321,14 +322,23 @@ pub fn line(app: &App, entry: &Entry, shows: Shows, look: &Look) -> El {
         Some(reason) => format!("{said}, {reason}"),
         None => said,
     };
-    shell(LinkKey { project, issue: false, number }, said, shown, look)
+    let line = shell(LinkKey { project, issue: false, number }, said, shown, look)
         .hover_group()
         .child(state(pull, look))
         .child(title)
         .child(about)
         .children(hints::deeds(app, of, pull, look))
         .children(button)
-        .on_press(move |app: &mut App| app.visit_pull(project, number))
+        .on_press(move |app: &mut App| app.visit_pull(project, number));
+    offered(line, app, &pull.url, look)
+}
+
+/// Beside a chat, a line can be dragged into its message.
+pub fn offered(line: El, app: &App, url: &str, look: &Look) -> El {
+    if app.board.is_none() {
+        return line;
+    }
+    carries(line, Carried::Link(Link::Web(url.to_owned())), look)
 }
 
 /// Where it is, once there are several places, and on which machine.

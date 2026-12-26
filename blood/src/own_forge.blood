@@ -389,7 +389,7 @@ fn forged(common: crucibled.common.Common, thread: str, project: str, name: str,
         let (found, more) = common.lists.with_permit(1) { crucibled.servers.pulls(common, repo, query, given.limit())? }
         return "${pulls_told(found)}${more_told(found.len(), more)}"
     }
-    if name == "read_check_log" { return crucibled.servers.log(common, repo, std.text.trim(given.said("url") ?? fail crucibled.invalid("give the url")))? }
+    if name == "read_check_log" { return crucibled.servers.log(common, repo, std.text.trim(given.said("url") ?? fail crucibled.invalid("give the url")), true)? }
     if name == "create_issue" {
         let it = crucibled.forge.IssueTemplate { title: given.text("title") ?? "", body: given.text("body") ?? "", labels: given.names("labels"), assignees: given.names("assignees") }
         return "Issue #${crucibled.servers.create_issue(common, repo, it)?} is open."

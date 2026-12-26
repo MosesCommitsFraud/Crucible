@@ -276,41 +276,96 @@ pub fn diff(common: crucibled.common.Common, repo: crucibled.forge.Repo, number:
     crucibled.forge.bounded(said.out, crucibled.forge.LARGEST_PATCH)
 }
 
-/// The failed steps of a job of GitHub Actions, or all of it if none failed.
-pub fn log(common: crucibled.common.Common, repo: crucibled.forge.Repo, url: str) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+/// What `gh` calls the step of a line where it cannot tell which one it is. It then takes every line for one of a step that failed.
+const NO_STEP: str = "UNKNOWN STEP"
+
+/// The failed steps of a job of GitHub Actions, or all of it if none failed. An `agent` pays for every line, so it does not get
+/// the tests that passed.
+pub fn log(common: crucibled.common.Common, repo: crucibled.forge.Repo, url: str, agent: bool) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let .Some(job) = job(url) else { fail crucibled.Refusal.because(.NoLog) }
-    let all = ""
-    for which in ["--log-failed", "--log"] {
-        let ran = gh(common, repo, [of(["run", "view", "--job", job.clone(), which.clone()])])
-        let said = heard(ran[0])?
-        if !said.fine { fail refusal(said.errors) }
-        all = said.out.clone()
-        if std.text.trim(all) != "" { break }
+    let said = job_said(common, repo, ["run", "view", "--job", job.clone(), "--log-failed"])?
+    // Other jobs of the run are not done yet. This one may be, and its own log is there then.
+    if !said.fine && std.text.contains(said.errors, "still in progress") {
+        let path = "repos/{owner}/{repo}/actions/jobs/$job/logs"
+        // Newer versions refuse to print colours without it, and older ones do not know it.
+        let whole = job_said(common, repo, ["api", "--allow-escape-sequences", path.clone()])?
+        if !whole.fine && std.text.contains(whole.errors, "unknown flag") { whole = job_said(common, repo, ["api", path.clone()])? }
+        if !whole.fine { fail refusal(said.errors) }
+        return crucibled.read.last_lines(readable(whole.out, .Bare, agent))
     }
-    readable(all)
+    if !said.fine { fail refusal(said.errors) }
+    if std.text.trim(said.out) != "" { return crucibled.read.last_lines(readable(said.out, .Failed, agent)) }
+    let all = job_said(common, repo, ["run", "view", "--job", job.clone(), "--log"])?
+    if !all.fine { fail refusal(all.errors) }
+    crucibled.read.last_lines(readable(all.out, .All, agent))
 }
 
+priv fn job_said(common: crucibled.common.Common, repo: crucibled.forge.Repo, arguments: Vec<str>) -> crucibled.programs.Said needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let ran = gh(common, repo, [of(arguments)])
+    heard(ran[0])?
+}
+
+/// Where the lines of a log come from.
+@derive(std.Eq, Copy)
+enum Lines {
+    /// With the names of job and step, only of steps that failed.
+    Failed,
+    /// The same of all steps.
+    All,
+    /// Without names, of a whole job.
+    Bare,
+}
+
+priv fn unmarked(said: str) -> str { if std.text.starts_with(said, "\u{feff}") { said[3..said.len()].clone() } else { said.clone() } }
+
 /// Each line without the name of its job, its time and colours, as it is read. A step is named once, above its lines.
-fn readable(said: str) -> str {
+fn readable(said: str, from: Lines, agent: bool) -> Vec<str> {
     let current = ""
     let lines: Vec<str> = []
+    let unknown = from == .Bare
     for line in std.text.lines(said) {
-        let (step, rest) = ("", line.clone())
-        if crucibled.git.cut(line, "\t") is .Some((_, behind)) {
+        let (step, rest) = ("", unmarked(line))
+        if from != .Bare && crucibled.git.cut(line, "\t") is .Some((_, behind)) {
             if crucibled.git.cut(behind, "\t") is .Some((name, words)) {
                 step = name.clone()
-                rest = words.clone()
+                rest = unmarked(words)
             } else { step = behind.clone() }
         }
         // The time GitHub put in front, such as `2026-12-20T19:19:26.9796161Z `.
         if crucibled.git.cut(rest, " ") is .Some((time, after)) && std.text.ends_with(time, "Z") && std.text.contains(time, "T") { rest = after.clone() }
-        if step != "" && step != current {
+        if from == .Failed && step == NO_STEP { unknown = true }
+        if step != "" && step != NO_STEP && step != current {
             lines.push("── $step")
             current = step
         }
         lines.push(crucibled.read.plain(rest))
     }
-    crucibled.read.last_lines(lines)
+    if unknown { lines = failed_steps(lines) }
+    if agent { crucibled.read.without_passed(lines) } else { lines }
+}
+
+/// Only the steps that tell of an error, each as a whole. All lines if there is none, or if one is outside of every step: then
+/// nobody can say which of them the job failed for.
+fn failed_steps(lines: Vec<str>) -> Vec<str> {
+    let kept: Vec<str> = []
+    let step: Vec<str> = []
+    let (open, failed) = (false, false)
+    for line in lines {
+        let begins = std.text.starts_with(line, "##[group]Run ")
+        // What comes after that belongs to no step that failed by itself.
+        if begins || std.text.starts_with(line, "Post job cleanup.") {
+            if failed { for it in step { kept.push(it.clone()) } }
+            step = []
+            open = begins
+            failed = false
+        } else if std.text.starts_with(line, "##[error]") {
+            if !open { return lines.clone() }
+            failed = true
+        }
+        if open { step.push(line.clone()) }
+    }
+    if failed { for it in step { kept.push(it.clone()) } }
+    if kept.len() == 0 { lines.clone() } else { kept }
 }
 
 /// The branch of a pull request, and whether it is in another repository.

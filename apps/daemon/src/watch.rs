@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crucible_proto::{CheckState, Pull, PullDetail, PullState, Reviewed, Time, Watching};
 
-use crate::forge::{self, Seen};
+use crate::forge::{self, Reader, Seen};
 
 /// What a look at a watched pull request found to tell.
 #[derive(Debug, Default, PartialEq)]
@@ -43,7 +43,7 @@ pub async fn look(folder: &Path, watching: &Watching) -> Option<Found> {
             Telling::Said(said) => said,
             Telling::Check { name, url } => {
                 let log = match url {
-                    Some(url) => forge::log(folder, &url).await.ok(),
+                    Some(url) => forge::log(folder, &url, Reader::Agent).await.ok(),
                     None => None,
                 };
                 fix(&name, pull.number, log.as_deref())

@@ -64,9 +64,33 @@ test "a review says where each remark belongs" {
     assert review_input("c0ffee", .RequestChanges, "Please", remarks) == "{\"commit_id\":\"c0ffee\",\"event\":\"REQUEST_CHANGES\",\"body\":\"Please\",\"comments\":[$one,$two]}"
 }
 
+priv fn log_of(said: str) -> str { crucibled.read.last_lines(readable(said, .Failed, false)) }
+
+priv fn in_step(job: str, step: str) -> str { std.text.join(std.text.lines(job).map { it => "j\t$step\t2026-12-20T19:19:26Z $it" }, "\n") }
+
+test "only the step that failed is read where nobody names the steps" {
+    let job = "Runner\n##[group]Run actions/checkout\n##[endgroup]\nfetched\n##[group]Run cargo test\n##[endgroup]\nboom\n##[error]exit code 1\nhint\n##[group]Run upload\ndone\nPost job cleanup.\nbye"
+    let step = "##[group]Run cargo test\n##[endgroup]\nboom\n##[error]exit code 1\nhint"
+    assert log_of(in_step(job, NO_STEP)) == step
+    assert crucibled.read.last_lines(readable("\u{feff}2026-12-20T19:19:26Z $job", .Bare, false)) == step
+    // Named steps are the right ones already, and of a job where none failed all is wanted.
+    assert log_of(in_step(job, "s")) == "── s\n$job"
+    assert crucibled.read.last_lines(readable(in_step(job, NO_STEP), .All, false)) == job
+    // One outside of every step may be the reason.
+    for more in ["$job\n##[error]post", "no\nerror"] { assert crucibled.read.last_lines(readable(more, .Bare, false)) == more }
+}
+
+test "an agent does not get the tests that passed" {
+    let said = "running 3 tests\ntest a ... ok\ntest b ... FAILED\ntest c ... ignored, slow\ntest result: FAILED. 1 passed\nrunning 2 tests\ntest d ... ok"
+    // The last program ended without a result, so what it did last is worth knowing.
+    let left = "running 3 tests\ntest b ... FAILED\ntest result: FAILED. 1 passed\nrunning 2 tests\ntest d ... ok"
+    assert crucibled.read.last_lines(readable(said, .Bare, true)) == left
+    assert crucibled.read.last_lines(readable(said, .Bare, false)) == said
+}
+
 test "the log of a job is read without time and colours" {
-    assert readable("Rules\tRun cargo\t2026-12-20T19:19:26.9796161Z \u{1b}[31merror\u{1b}[0m: 2 problems\nplain line") == "── Run cargo\nerror: 2 problems\nplain line"
-    assert readable("j\ts\ta\nj\ts\tb\nj\tt\tc") == "── s\na\nb\n── t\nc"
+    assert log_of("Rules\tRun cargo\t2026-12-20T19:19:26.9796161Z \u{1b}[31merror\u{1b}[0m: 2 problems\nplain line") == "── Run cargo\nerror: 2 problems\nplain line"
+    assert log_of("j\ts\ta\nj\ts\tb\nj\tt\tc") == "── s\na\nb\n── t\nc"
 }
 
 test "what stands before a merge is read as the server says it" {

@@ -88,7 +88,7 @@ def reads(d, one, alone):
         d.does(one, "list_pull_requests", **more)
     for at in (7, 8, 10, 404):
         d.does(one, "read_pull_request", number=at)
-    for url in ("https://github.com/o/r/actions/runs/5/job/61", "https://a.example/61", " "):
+    for url in ("https://github.com/o/r/actions/runs/5/job/61", "https://github.com/o/r/actions/runs/5/job/63", "https://a.example/61", " "):
         d.does(one, "read_check_log", url=url)
     d.does(one, "read_pull_request_guide", number=7)
     stop = {"title": "First", "summary": "All", "attention": {"kind": "taste", "note": "Is it?"}, "excerpts": [{"path": "a", "from": 1, "to": 2}, {"path": "b", "from": 1, "to": 2, "removed": True, "caption": "gone"}],

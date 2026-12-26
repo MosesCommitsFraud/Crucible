@@ -204,6 +204,30 @@ pub fn last_lines(all: Vec<str>) -> str {
     std.text.join(last, "\n")
 }
 
+/// Leaves out the tests that passed where a result below them counts them. Without one the program ended before its time, and
+/// the last test it names says where.
+pub fn without_passed(lines: Vec<str>) -> Vec<str> {
+    let kept: Vec<str> = []
+    // Those since the last result, with and without the ones that passed.
+    let (every, others): (Vec<str>, Vec<str>) = ([], [])
+    for line in lines {
+        let it = std.text.trim(line)
+        let begins = std.text.starts_with(it, "running ") && (std.text.ends_with(it, " tests") || std.text.ends_with(it, " test"))
+        let ends = std.text.starts_with(it, "test result: ")
+        if begins || ends {
+            for old in if ends { others } else { every } { kept.push(old.clone()) }
+            kept.push(line.clone())
+            every = []
+            others = []
+            continue
+        }
+        every.push(line.clone())
+        if !(std.text.starts_with(it, "test ") && (std.text.ends_with(it, " ... ok") || std.text.contains(it, " ... ignored"))) { others.push(line.clone()) }
+    }
+    for old in every { kept.push(old.clone()) }
+    kept
+}
+
 priv fn unwritten(said: str) -> str {
     let line = plain(said)
     while line.len() > 0 && line.byte(line.len() - 1) == '\r' { line = line[0..line.len() - 1].clone() }

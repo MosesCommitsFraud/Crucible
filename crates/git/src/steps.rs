@@ -24,7 +24,8 @@ pub async fn steps(folder: &Path, most: usize) -> Result<Vec<Step>> {
     let Some(branch) = branch(folder).await? else { return Ok(Vec::new()) };
     // One more, for the state before the oldest.
     let count = format!("--max-count={}", most + 1);
-    let log = run(folder, ["reflog", "show", "--format=%H%x1f%gs%x1f%ct%x1e", &count, &branch, "--"]).await?;
+    let format = "--format=%H%x1f%gs%x1f%ct%x1e";
+    let log = run(folder, ["reflog", "show", "--no-show-signature", format, &count, &branch, "--"]).await?;
     let text = String::from_utf8_lossy(&log.stdout).into_owned();
     // A branch without steps yet has no log.
     if !log.status.success() {

@@ -459,10 +459,14 @@ async fn the_files_of_any_branch_tag_or_commit_can_be_read() {
     say(root, &["commit", "--quiet", "--message", "second"]).await;
     say(root, &["branch", "side", "v1"]).await;
 
+    say(root, &["update-ref", "refs/remotes/origin/main", "main"]).await;
+    say(root, &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]).await;
+
     let names = crate::names(root).await.unwrap();
     let named =
         |kind| names.iter().filter(|it| it.kind == kind).map(|it| it.name.as_str()).collect::<Vec<_>>();
     assert_eq!(named(crate::Kind::Tag), ["v1"]);
+    assert_eq!(named(crate::Kind::Remote), ["origin/main"]);
     assert!(named(crate::Kind::Branch).contains(&"side") && named(crate::Kind::Branch).contains(&"main"));
 
     let old = crate::resolve(root, "v1").await.unwrap().unwrap();
@@ -653,6 +657,40 @@ async fn a_step_of_the_branch_is_undone_and_the_undoing_too() {
     crate::go_back(root, &again[0].before).await.unwrap();
     assert_eq!(titles(crate::history(root, 10, None).await.unwrap()), ["Third", "Second", "First"]);
     assert!(crate::go_back(root, "HEAD~1").await.is_err());
+}
+
+/// Gives the newest commit a signature that nobody can check, and has Git say so in every log.
+async fn sign(root: &Path) {
+    let commit = say(root, &["cat-file", "commit", "HEAD"]).await;
+    let (head, message) = commit.split_once("\n\n").unwrap();
+    let signature = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n AAAA\n -----END PGP SIGNATURE-----";
+    std::fs::write(root.join(".git/signed"), format!("{head}\n{signature}\n\n{message}\n")).unwrap();
+    let signed = say(root, &["hash-object", "-t", "commit", "-w", ".git/signed"]).await;
+    say(root, &["reset", "--quiet", "--soft", &signed]).await;
+    say(root, &["config", "log.showSignature", "true"]).await;
+    // What a program says about it comes in between, and this one says that it knows no such option.
+    say(root, &["config", "gpg.program", "git"]).await;
+}
+
+#[tokio::test]
+async fn commits_are_read_the_same_if_git_shows_their_signatures() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    repository_in(root).await;
+    let first = say(root, &["rev-parse", "HEAD"]).await;
+    say(root, &["commit", "--quiet", "--allow-empty", "--message", "second"]).await;
+    sign(root).await;
+    let head = say(root, &["rev-parse", "HEAD"]).await;
+    // It would be in front of what was asked for.
+    assert!(!say(root, &["log", "-1", "--format=%H"]).await.starts_with(&head));
+
+    assert_eq!(crate::history(root, 1, None).await.unwrap()[0].id, head);
+    let base = Base { name: None, commit: first };
+    assert_eq!(beyond_base(root, &base, 10).await.unwrap().commits[0].id, head);
+    let ids: Vec<_> = outgoing(root).await.unwrap().commits.into_iter().map(|it| it.id).collect();
+    assert_eq!(ids.first(), Some(&head));
+    say(root, &["commit", "--quiet", "--allow-empty", "--message", "third"]).await;
+    assert_eq!(crate::steps(root, 10).await.unwrap()[0].before, head);
 }
 
 #[tokio::test]
@@ -1304,6 +1342,7 @@ async fn words_are_found_in_all_files_that_are_not_ignored() {
 
     repository_in(dir.path()).await;
     write(".gitignore", "ignored\n");
+    say(dir.path(), &["config", "grep.column", "true"]).await;
     let lines = [first, "sub/b|1|word word", "sub/b|2|word", "sub/b|3|word"];
     assert_eq!(find("word", 10, 10).await, (all(&lines), false));
     assert_eq!(find("word", 4, 10).await, (all(&lines), false));

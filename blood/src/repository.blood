@@ -226,13 +226,13 @@ pub fn outgoing(folder: str, base: Option<str>) -> Option<Outgoing> needs { cruc
             range = if now.upstream is .Some(there) { ["${known.whole(there)}..HEAD"] } else { ["HEAD", "--not", "--remotes"] }
             // What is known already need not be asked.
             if now.upstream is .None || now.ahead > 0 {
-                let log: Vec<str> = ["log", COMMITS]
+                let log: Vec<str> = ["log", "--no-show-signature", COMMITS]
                 log.append_cloned(range)
                 calls.push(log)
             }
             if remote is .Some(server) {
                 onto = known.meant(server, base, branch)
-                if onto is .Some(name) { calls.push(["log", COMMITS, "--max-count=100", "refs/remotes/$server/$name..HEAD", "--"]) }
+                if onto is .Some(name) { calls.push(["log", "--no-show-signature", COMMITS, "--max-count=100", "refs/remotes/$server/$name..HEAD", "--"]) }
             }
         }
     }

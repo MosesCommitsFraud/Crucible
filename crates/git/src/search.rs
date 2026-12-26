@@ -91,7 +91,7 @@ async fn look(
         .args(bare.iter().flat_map(|it| ["-c".to_owned(), format!("color.grep.{it}=")]));
     command
         .args(["grep", if inside { "--untracked" } else { "--no-index" }])
-        .args(["--line-number", "--null", "-I", "--color=always"])
+        .args(["--line-number", "--no-column", "--null", "-I", "--color=always"])
         .arg(if how.pattern { kind } else { "--fixed-strings" })
         .args((!how.case).then_some("--ignore-case"))
         .args(how.whole.then_some("--word-regexp"))

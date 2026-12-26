@@ -122,7 +122,8 @@ pub async fn leaving(folder: &Path, base: Option<&str>) -> Result<Option<Leaving
 }
 
 async fn logged(folder: &Path, range: Vec<String>) -> Result<Vec<Commit>> {
-    let log = run(folder, ["log", FORMAT].into_iter().map(str::to_owned).chain(range)).await?;
+    let log = run(folder, ["log", "--no-show-signature", FORMAT].into_iter().map(str::to_owned).chain(range))
+        .await?;
     let commits = String::from_utf8_lossy(&log.stdout).split('\x1e').filter_map(commit).collect();
     done(log)?;
     Ok(commits)

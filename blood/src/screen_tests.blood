@@ -60,6 +60,11 @@ test "programs get their answers and cannot reach the clipboard" {
     assert screen.title.len() == 200
 }
 
+test "the shape of the cursor may be nonsense" {
+    let screen = fed("\u{1b}]50;12345678901äb\u{7}", 10, 4)
+    assert says(mut screen, "ok\u{1b}[6n") == "\u{1b}[1;3R"
+}
+
 test "letters may arrive in pieces" {
     let whole = std.bytes.of_str("a\u{1f980}\u{65e5}\u{1b}[31mred\u{1b}]2;name\u{7}")
     let first = Screen.new(20, 3)

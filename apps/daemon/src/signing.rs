@@ -197,7 +197,9 @@ async fn give(
         if token.is_empty() || !token.bytes().all(|it| it.is_ascii_graphic()) {
             return Err(refused(Reason::McpRefused, false));
         }
-        let until = body["expires_in"].as_u64().map(|it| crate::engine::now() + it.saturating_mul(1000));
+        let until = body["expires_in"]
+            .as_u64()
+            .map(|it| crate::engine::now().saturating_add(it.saturating_mul(1000)));
         return Ok(Given { token, again: text("refresh_token"), until });
     }
     Err(match text("error").as_deref() {

@@ -193,7 +193,8 @@ fn by_window(css: &str) -> Option<std::ops::Range<usize>> {
     let word = |it: Option<&u8>| it.is_some_and(|it| it.is_ascii_alphanumeric() || matches!(it, b'-' | b'_'));
     css.match_indices(|it: char| it.is_ascii_digit()).find_map(|(at, _)| {
         // The end of a number that stands by itself.
-        let start = css[..=at].rfind(|it: char| !it.is_ascii_digit() && it != '.').map_or(0, |it| it + 1);
+        let before = |it: &(usize, char)| !it.1.is_ascii_digit() && it.1 != '.';
+        let start = css[..=at].char_indices().rfind(before).map_or(0, |(at, it)| at + it.len_utf8());
         if start > 0 && word(bytes.get(start - 1)) && bytes[start - 1] != b'-' {
             return None;
         }
@@ -327,6 +328,7 @@ mod tests {
         assert_eq!(found("<p style='height:10vmax'>").as_deref(), Some("10vmax"));
         assert_eq!(found("<style>a{width:100vw;height:20px}</style><p>100vh is a unit</p>"), None);
         assert_eq!(found("<style>.x1vh{color:red}</style>"), None);
+        assert_eq!(found("<style>/* ≥100vh */</style>").as_deref(), Some("100vh"));
     }
 
     #[test]

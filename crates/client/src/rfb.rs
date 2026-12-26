@@ -279,7 +279,7 @@ impl Session {
                         self.pixels[at..at + width * 4].to_vec()
                     })
                     .collect();
-                for (row, line) in copy.chunks_exact(width * 4).enumerate() {
+                for (row, line) in copy.chunks_exact((width * 4).max(1)).enumerate() {
                     let at = (y + row) * stride + x * 4;
                     self.pixels[at..at + width * 4].copy_from_slice(line);
                 }
@@ -373,6 +373,10 @@ mod tests {
         assert_eq!(at(0, 0), [0, 0, 0, 255]);
         // Then it asks for what changes next.
         assert_eq!(session.take_out(), [3, 1, 0, 0, 0, 0, 0, 4, 0, 2]);
+        // One without a width changes nothing.
+        let nothing = [0, 0, 0, 1, 0, 2, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0];
+        assert_eq!(session.feed(&nothing), [Seen::Changed]);
+        assert_eq!(session.pixels()[24..28], [255, 0, 0, 255]);
     }
 
     #[test]

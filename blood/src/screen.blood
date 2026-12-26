@@ -1070,7 +1070,7 @@ priv fn Screen.name(mut s: Screen, bell: bool) {
             }
             at += 1
         }
-    } else if what == "50" && most > 1 && parts[1].len() >= 13 && parts[1][0..12] == "CursorShape=" {
+    } else if what == "50" && most > 1 && parts[1].len() >= 13 && std.text.starts_with(parts[1], "CursorShape=") {
         let blinks = s.cursor % 2
         match parts[1].byte(12) {
             0x30 => s.cursor = 2 - blinks,

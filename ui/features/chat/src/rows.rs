@@ -44,6 +44,8 @@ impl Calls {
 pub(crate) enum Row {
     User(ItemId),
     Answer(ItemId),
+    /// What the agent said on the way to its answer, in one line. Opened, all of it stands below.
+    Update(ItemId),
     /// Thoughts and tools directly after one another.
     Steps(Vec<ItemId>),
     /// The agent's list of things to do, which is never one of several steps.
@@ -85,6 +87,7 @@ impl Row {
             Self::OnItsOwn(turn) => format!("own-{turn}"),
             Self::Compacts(turn) => format!("compacts-{turn}"),
             Self::Worked(turn) => worked(*turn),
+            Self::Update(id) => update(*id),
         }
     }
 
@@ -96,7 +99,8 @@ impl Row {
             | Self::Notice(id)
             | Self::Page(id)
             | Self::Todo(id)
-            | Self::Flow(id) => *id == item,
+            | Self::Flow(id)
+            | Self::Update(id) => *id == item,
             Self::Steps(ids) => ids.contains(&item),
             Self::Task(id, children) => *id == item || children.contains(&item),
             Self::OnItsOwn(_)
@@ -110,7 +114,15 @@ impl Row {
 
     /// Whether it says what the agent did, and not what it said. A workflow can still go on, so it is not folded away.
     pub(crate) fn is_step(&self) -> bool {
-        matches!(self, Self::Steps(_) | Self::Todo(_) | Self::Task(..) | Self::Working(_) | Self::Notice(_))
+        matches!(
+            self,
+            Self::Steps(_)
+                | Self::Todo(_)
+                | Self::Task(..)
+                | Self::Working(_)
+                | Self::Notice(_)
+                | Self::Update(_)
+        )
     }
 
     fn turn(&self, of: impl Fn(ItemId) -> Option<TurnId>) -> Option<TurnId> {
@@ -121,6 +133,7 @@ impl Row {
             | Self::Page(id)
             | Self::Todo(id)
             | Self::Flow(id)
+            | Self::Update(id)
             | Self::Task(id, _) => of(*id),
             Self::Steps(ids) => of(ids[0]),
             Self::Working(turn)
@@ -136,6 +149,11 @@ impl Row {
 /// The key of the row that opens what a turn did.
 pub(crate) fn worked(turn: TurnId) -> String {
     format!("worked-{turn}")
+}
+
+/// The key of the line that opens what the agent said on the way.
+pub(crate) fn update(item: ItemId) -> String {
+    format!("update-{item}")
 }
 
 /// Turns that are over show what was asked and answered. The way there is one line, unless it is `opened`. Only a
@@ -204,8 +222,14 @@ fn fold_turn(group: Vec<Row>, turn: TurnId, opened: impl Fn(&str) -> bool, shown
         if stays && !open && matches!(row, Row::User(_)) && shown.last() == Some(&Row::Worked(turn)) {
             // What the user wrote in between stays with what they wrote first.
             shown.insert(shown.len() - 1, row);
-        } else if stays || open {
+        } else if stays {
             shown.push(row);
+        } else if open {
+            let said = if let Row::Answer(id) = row { Some(id) } else { None };
+            shown.extend(said.map(Row::Update));
+            if said.is_none_or(|it| opened(&update(it))) {
+                shown.push(row);
+            }
         }
     }
 }

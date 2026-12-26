@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use crucible_kit::{Link, Look};
 use crucible_proto::{Issue, LinkKey, LinkedItem, ProjectId, Pull, Time};
-use crucible_theme::{font, icons};
+use crucible_theme::{font, icons, size};
 use rune::{Color, El, Icon, Tx, col, icon, row, text};
 use rune_kit::{HoverCard, Placement};
 
@@ -114,6 +114,7 @@ impl App {
 
     /// The pointer is on something that is mentioned, or on nothing any more.
     pub fn hover_link(&mut self, on: Option<(Link, [f32; 4])>, tx: &mut Tx) {
+        self.over_link.clone_from(&on);
         self.peek = on.and_then(|(link, at)| self.peek_of(link, at));
         if self.peek.is_some() {
             tx.wake_after(Duration::from_millis(ASK));
@@ -302,7 +303,7 @@ fn of_issue(app: &App, issue: &Issue, look: &Look) -> El {
             .min_w(0.0)
             .shrink()
             .center_y()
-            .radius(9.0)
+            .radius(size::CONTROL_RADIUS)
             .fill(t.foreground.alpha(0.08))
             .child(small(it.name).truncate())
     });

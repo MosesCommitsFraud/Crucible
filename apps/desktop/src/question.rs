@@ -126,7 +126,7 @@ fn short_one(look: &Look, option: &Choice, place: usize, on: bool, keys: Option<
         .min_h(27.0)
         .padding(4.0)
         .center()
-        .radius(10.0)
+        .radius(size::CONTROL_RADIUS)
         .fill(t.foreground.alpha(0.07))
         .border(1.0, if on { edge } else { edge.alpha(0.0) })
         .hover_border(edge)

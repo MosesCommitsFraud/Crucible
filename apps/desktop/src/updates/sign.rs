@@ -1,8 +1,8 @@
 //! The sign of updates at the bottom of the sidebar, and the question before the window starts anew.
 
-use crucible_kit::{Button, Kind, Look, Texts};
+use crucible_kit::{Button, Dots, Kind, Look, Texts};
 use crucible_theme::{icons, size};
-use rune::{Color, Cursor, El, LoopSpec, el, icon, row};
+use rune::{Color, Cursor, El, el, icon, row};
 use rune_kit::ProgressCircle;
 
 use super::{Broken, Stage, Updates};
@@ -50,13 +50,13 @@ pub fn sign(app: &App, room: f32, look: &Look, layer: &mut Vec<El>) -> Option<El
     let glyph = |it| icon(it, size::ICON).a11y_hidden();
     let looks = app.looks_for_programs() && matches!(updates.stage, Stage::Idle | Stage::Current);
     let turning = looks || updates.stage == Stage::Looking;
+    let ink = if updates.offer().is_some() { t.sidebar_foreground } else { quiet(look) };
     let shown = match &updates.stage {
-        _ if turning => glyph(&icons::SPINNER).looping(LoopSpec::rotation(1.0)),
+        _ if turning => Dots::Busy.live(size::ICON, ink),
         Stage::Idle | Stage::Looking | Stage::Current => glyph(&icons::REFRESH),
         Stage::Offered(_) | Stage::Loading(..) => glyph(&icons::DOWNLOAD),
         Stage::Loaded(..) => glyph(&icons::ROTATE_CW),
     };
-    let ink = if updates.offer().is_some() { t.sidebar_foreground } else { quiet(look) };
     let beside = match &updates.stage {
         Stage::Offered(_) => Some(dot(ink)),
         Stage::Loading(_, percent) => Some(ring(*percent, ink, look)),

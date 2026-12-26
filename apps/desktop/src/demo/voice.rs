@@ -49,6 +49,10 @@ pub const SCENES: &[Scene] = &[
         recording(app);
         still_words(app, "and tell me which of the tests are slow, then we look at the first one together");
     }),
+    ("voice-recording-discard", |app| {
+        recording(app);
+        app.voice.asks_away = true;
+    }),
     ("voice-recording-elsewhere", |app| {
         recording(app);
         app.open(named(app, "Rewrite the quickstart"));

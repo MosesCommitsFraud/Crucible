@@ -47,6 +47,7 @@ As of 24 December 2026. Reason: From [refurnish](https://github.com/maria-rcks/r
 **Derived:**
 
 - No dot blinks anywhere, not even on the button for recordings in the browser, which is then only red.
+- Its dots look as in [0018](0018-marks-of-dots.md).
 - The wave follows how loud it is, from its middle outwards. The field is as high as with two rows meanwhile, so that no word stands on it. Once nothing is said any more it goes down, and the field shrinks again.
 - Only new words fly. What a later reading corrects, or only spells in another way, is there at once. A word is in the message from the start and only seen later, so sending and saving never wait for it.
 - Its dots grow and shrink slowly, and none goes out. With less motion, words are there at once and the wave only follows the voice.
@@ -87,5 +88,5 @@ As of 24 December 2026. Reason: From [refurnish](https://github.com/maria-rcks/r
 - `#123` and `owner/name#123` are links if the project has a repository on a server. If the pointer rests on one, a small card shows title, state, author, branch and checks or labels (**asked for by the user**, 24 December 2026). What is not known is only asked for then. Single-digit numbers only count after a word like "PR" or "Issue", because "#1" can otherwise also be a rank.
 - The chapters stand at the left edge of the chat, as thin strokes. The one in view is lighter and longer (**asked for by the user**, 24 December 2026).
 - Messages of the user directly after one another belong together: 2 px in between and small corners on the right side. Time and buttons then stand next to the bubble (**asked for by the user**, 24 December 2026).
-- Files, folders, skills, secrets, computers, models and threads are the same gray pill in the field and in sent messages. Only the icon says which kind it is. There are no colored names there. With the agent, they stay links with the colors of their file type.
-- A quote is smaller, gray text in the message with a line on the left, without a box.
+- Files, folders, skills, secrets, computers, models and threads are the same kind of pill in the field and in sent messages. Since 26 December 2026 its color tells the kind, see [0018](0018-marks-of-dots.md). With the agent, they stay links, in the same colors.
+- A quote is a pill among the words, and what is said about it stands right behind it, see [0018](0018-marks-of-dots.md).

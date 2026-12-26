@@ -1,6 +1,6 @@
-use rune::{Cursor, El, Icon, IntoPressHandler, icon, row, text};
+use rune::{Cursor, El, IntoPressHandler, icon, row, text};
 
-use crate::{Look, shimmer};
+use crate::{Dots, Look, shimmer};
 use crucible_theme::{font, icons, size};
 
 /// Between the sign of a step and its words.
@@ -8,7 +8,8 @@ const GAP: f32 = 10.0;
 
 /// One line for something the agent did, or for several things together, which may open to show more.
 pub struct Step<'a> {
-    pub glyph: &'static Icon,
+    /// Which kind of work it is. Its light goes out once the step is over.
+    pub does: Dots,
     pub words: &'a str,
     /// It goes on right now.
     pub running: bool,
@@ -30,7 +31,16 @@ impl Step<'_> {
 
     pub fn build<M>(self, look: &Look, on_press: impl IntoPressHandler<M>) -> El {
         let theme = &look.theme;
-        let sign = if self.failed { theme.t.destructive } else { theme.muted.alpha(theme.muted.a * 0.7) };
+        let (does, ink) = match (self.failed, self.running) {
+            (true, _) => (Dots::Failed, theme.t.destructive),
+            (_, true) => (self.does, theme.text),
+            _ => (self.does, theme.muted),
+        };
+        let sign = if self.running && !self.failed {
+            does.live(size::ICON, ink)
+        } else {
+            does.still(size::ICON, ink)
+        };
         let words = if self.running {
             shimmer(look, self.words, font::CHAT).key("words")
         } else {
@@ -60,7 +70,7 @@ impl Step<'_> {
             .center_y()
             .radius(6.0)
             .hover_group()
-            .child(icon(self.glyph, size::ICON).key("sign").color(sign).a11y_hidden())
+            .child(sign.key("sign"))
             .child(row().key("line").grow(1.0).min_w(0.0).child(words.truncate().shrink()))
             .children(when)
             .children(chevron.map(El::a11y_hidden));

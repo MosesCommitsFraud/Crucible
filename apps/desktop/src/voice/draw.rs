@@ -80,6 +80,7 @@ pub fn pill(app: &App, look: &Look) -> Option<El> {
         return None;
     }
     let inside = match app.voice.stage {
+        Stage::Recording { .. } if app.voice.asks_away => note(app, look)?.face(look),
         // The message itself shows it.
         Stage::Starting | Stage::Recording { .. } | Stage::Transcribing if app.waves() => return None,
         Stage::Starting | Stage::Recording { .. } | Stage::Transcribing => heard(app, look),
@@ -195,6 +196,12 @@ fn note(app: &App, look: &Look) -> Option<Note> {
         Note { sign: working(look, quiet).a11y_hidden(), ..note }
     };
     Some(match &app.voice.stage {
+        Stage::Recording { .. } if app.voice.asks_away => {
+            let on =
+                act(look, "keep", texts.voice_go_on).on_press(|app: &mut App| app.voice.asks_away = false);
+            let acts = vec![on, act(look, "cancel", texts.voice_discard).on_press(App::leave_voice)];
+            Note::new("voice", plain(look, &icons::MIC), texts.voice_discard_ask).rank(Rank::Warns).acts(acts)
+        }
         Stage::Idle | Stage::Starting | Stage::Recording { .. } | Stage::Transcribing => return None,
         Stage::Loading { done, total } => {
             let part = (done * 100).checked_div(*total).unwrap_or(0);

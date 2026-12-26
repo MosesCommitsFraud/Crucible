@@ -1,8 +1,8 @@
 //! What the agent does at the moment, and for a while what the turn that just ended has changed.
 
-use crucible_kit::{KeepsFocus, Look, so_far, working};
+use crucible_kit::{Dots, KeepsFocus, Look, so_far};
 use crucible_proto::{ThreadId, Time, TurnId, TurnState};
-use crucible_theme::{font, icons};
+use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Tx, col, icon, row, spacer, text};
 
 use super::has_plan;
@@ -80,9 +80,9 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
         return done(app, look);
     };
     let does = app.chat.lasting(texts, app.now, LASTS);
-    let note =
-        Note::new("working", plain(look, &icons::CLOCK), does.unwrap_or_else(|| texts.works.to_owned()));
-    let note = Note { sign: working(look, look.theme.t.muted_foreground), ..note };
+    let (does, said) = does.unwrap_or_else(|| (Dots::Busy, texts.works.to_owned()));
+    let note = Note::new("working", plain(look, &icons::CLOCK), said);
+    let note = Note { sign: does.live(14.0, look.theme.t.foreground), ..note };
     Some(note.detail(so_far(texts, app.now.saturating_sub(turn.started))))
 }
 
@@ -135,7 +135,7 @@ fn command(look: &Look, said: &str) -> El {
         .py(6.0)
         .gap(6.0)
         .center_y()
-        .radius(9.0)
+        .radius(size::CONTROL_RADIUS)
         .fill(t.foreground.alpha(0.045))
         .help(said.trim().to_owned())
         .child(icon(sign, 12.0).color(t.muted_foreground).a11y_hidden())

@@ -245,6 +245,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     previews::full_dialog(app, &look, cx.window_size(), &mut layer);
     crate::picture_menu::overlay(app, &look, &mut layer);
     crate::link_menu::overlay(app, &look, &mut layer);
+    crate::carry::handle(app, &look, &mut layer);
     crate::peek::card(app, &look, &mut layer);
     attach::diagram_dialog(app, &look, cx.window_size(), &mut layer);
     crate::html::dialog(app, &look, cx.window_size(), &mut layer);

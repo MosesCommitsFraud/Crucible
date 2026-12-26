@@ -6,14 +6,14 @@ use crucible_proto::{
     sender_of,
 };
 use crucible_theme::{font, icons, size};
-use rune::{Cursor, El, Icon, Tx, col, el, row, text};
+use rune::{El, Icon, Tx, col, el, row, text};
 
 mod long;
 pub mod sender;
 
 use crate::Chat;
 use crate::attached::{GAP, TIGHT};
-use crate::named::names_any;
+use crate::named::{QUOTE, names_any};
 use crate::prose::Names;
 use crate::rows::Row;
 use crate::view::Rows;
@@ -27,17 +27,10 @@ const PADDING: f32 = 12.0;
 pub(crate) fn line_width(wide: f32) -> f32 {
     wide * WIDEST - 2.0 * PADDING
 }
-/// Around a quote.
-const QUOTE_GAP: f32 = 8.0;
-/// The line at the side of a quote, and how round its other side is.
-const QUOTE_LINE: f32 = 2.0;
-const QUOTE_ROUND: f32 = 9.0;
 /// Between a bubble and what is beside it.
 const BESIDE: f32 = 8.0;
 /// Above the card of an excerpt.
 const BELOW: f32 = 10.0;
-/// Between a quote and what the user says about it.
-const COMMENT_GAP: f32 = 6.0;
 
 impl<S: 'static> Rows<'_, S> {
     /// `joined` says whether another message of the user is directly above and below it.
@@ -146,56 +139,25 @@ impl<S: 'static> Rows<'_, S> {
         col().gap(BELOW).children(words).children(files)
     }
 
-    /// The words, with a line for each part of an answer they refer to.
+    /// The words. Each part of an answer they refer to begins a line, and what is said about it stands behind it.
     fn worded(&self, state: &S, id: ItemId, said: &str) -> El {
         let quotes = quotes_in(said);
         if quotes.is_empty() {
             return self.said(state, &id.to_string(), id, said);
         }
-        let mut parts = col().gap(QUOTE_GAP);
+        let mut lines = Vec::new();
         let mut from = 0;
-        for (at, (range, quote)) in quotes.into_iter().enumerate() {
-            let before = said[from..range.start].trim();
-            let before = (!before.is_empty()).then(|| {
-                let key = format!("{id}-{at}");
-                self.said(state, &key, id, before).key(key.clone())
-            });
-            let line = self.quoted(state, at, &quote);
-            let comment = (!quote.comment.is_empty()).then(|| self.bare(id, &quote.comment).key("comment"));
-            let cited =
-                col().key(format!("cited-{at}")).w_full().gap(COMMENT_GAP).child(line).children(comment);
-            parts = parts.children(before).child(cited);
+        for (range, quote) in quotes {
+            lines.push(said[from..range.start].trim().to_owned());
+            let leads = (self.access.has_answer)(state, quote.item);
+            let target = if leads { quote.item.to_string() } else { "gone".to_owned() };
+            let named = format!("[{}]({QUOTE}{target}) {}", short(&quote), quote.comment.trim());
+            lines.push(named.trim_end().to_owned());
             from = range.end;
         }
-        let rest = said[from..].trim();
-        let key = format!("{id}-rest");
-        parts.children((!rest.is_empty()).then(|| self.said(state, &key, id, rest).key(key.clone())))
-    }
-
-    /// Leads to the answer it is from.
-    fn quoted(&self, state: &S, at: usize, quote: &Quote) -> El {
-        let t = &self.look.theme.t;
-        let (access, item) = (self.access, quote.item);
-        let words =
-            text(quote.line()).font(font::LINE.lh(19.0)).color(t.muted_foreground).wrap().wrap_anywhere();
-        let words = col().grow(1.0).min_w(0.0).pl(11.0).pr(8.0).py(3.0).child(words.max_lines(2));
-        let side = el().key("side").w(QUOTE_LINE).fill(t.foreground.alpha(0.18));
-        let line = row()
-            .key(format!("quote-{at}"))
-            .w_full()
-            .items_stretch()
-            .corners([0.0, QUOTE_ROUND, QUOTE_ROUND, 0.0])
-            .child(side)
-            .child(words);
-        if !(access.has_answer)(state, item) {
-            return line;
-        }
-        line.hover_fill(t.foreground.alpha(0.05))
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .role("button")
-            .label(format!("{}: {}", self.look.texts.to_quoted, quote.line()))
-            .on_press(move |state: &mut S, tx: &mut Tx| (access.show_answer)(state, item, tx))
+        lines.push(said[from..].trim().to_owned());
+        lines.retain(|it| !it.is_empty());
+        self.said(state, &id.to_string(), id, &lines.join("\n"))
     }
 
     /// What the user wrote, as they wrote it. Only where it has marks of Markdown it is more than text.
@@ -301,6 +263,17 @@ impl<S: 'static> Rows<'_, S> {
 }
 
 /// Whether what the user wrote has anything that Markdown draws in another way.
+/// So many letters of a quote are shown.
+const SHORT: usize = 48;
+
+/// The beginning of a quote, without what would end the link it is shown as.
+fn short(quote: &Quote) -> String {
+    let line = quote.line();
+    let plain: String = line.chars().filter(|it| !"[]\\`*_<>".contains(*it)).collect();
+    let seen: String = plain.chars().take(SHORT).collect();
+    if seen.len() < plain.len() { format!("{}…", seen.trim_end()) } else { seen }
+}
+
 fn is_marked(said: &str) -> bool {
     let block = |line: &str| {
         let line = line.trim_start();

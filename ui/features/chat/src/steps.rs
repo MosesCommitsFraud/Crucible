@@ -2,10 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use crucible_kit::{Step, Texts, clock};
+use crucible_kit::{Dots, Step, Texts, clock};
 use crucible_proto::{Item, ItemId, ItemKind, Tool, ToolClass, ToolState};
-use crucible_theme::icons;
-use rune::{El, Icon, ScrollSpec, Spring, col, row};
+use rune::{El, ScrollSpec, Spring, col, row};
 
 use crate::Chat;
 use crate::rows::Row;
@@ -55,7 +54,7 @@ impl<S: 'static> Rows<'_, S> {
         };
         let open = self.chat.is_open(&key, false);
         let head = Step {
-            glyph: now.map_or_else(|| shared_sign(&tools), |id| self.sign_of(*id)),
+            does: now.map_or_else(|| shared(&tools), |id| self.does(*id)),
             words: &words,
             running: now.is_some(),
             failed: now.is_none() && tools.iter().any(|it| it.state == ToolState::Failed),
@@ -83,7 +82,7 @@ impl<S: 'static> Rows<'_, S> {
         };
         let open = readable && self.chat.is_open(&key, false);
         let head = Step {
-            glyph: self.sign_of(id),
+            does: self.does(id),
             words: &words,
             running,
             failed: tool.is_some_and(|it| it.state == ToolState::Failed),
@@ -121,8 +120,8 @@ impl<S: 'static> Rows<'_, S> {
         live_label(self.chat, self.look.texts, id)
     }
 
-    fn sign_of(&self, id: ItemId) -> &'static Icon {
-        self.tool_of(id).map_or(&icons::BRAIN, sign)
+    fn does(&self, id: ItemId) -> Dots {
+        self.tool_of(id).map_or(Dots::Think, |it| dots(it.class))
     }
 
     /// When it was, on the clock of the user.
@@ -206,26 +205,21 @@ fn todo_label(texts: &Texts, tool: &Tool) -> String {
     }
 }
 
-pub(crate) fn sign(tool: &Tool) -> &'static Icon {
-    match tool.class {
-        ToolClass::Read => &icons::EYE,
-        ToolClass::Search => &icons::SEARCH,
-        ToolClass::Edit => &icons::SQUARE_PEN,
-        ToolClass::Command => &icons::TERMINAL,
-        ToolClass::Web => &icons::GLOBE,
-        ToolClass::Todo => &icons::LIST_TODO,
-        ToolClass::Task => &icons::AGENT,
-        ToolClass::Other => &icons::WRENCH,
+/// Which kind of work it is.
+pub(crate) fn dots(class: ToolClass) -> Dots {
+    match class {
+        ToolClass::Read | ToolClass::Search | ToolClass::Web => Dots::Look,
+        ToolClass::Command => Dots::Command,
+        ToolClass::Task => Dots::Wait,
+        ToolClass::Edit | ToolClass::Todo | ToolClass::Other => Dots::Work,
     }
 }
 
-/// The sign of what they all are, or of work in general.
-fn shared_sign(tools: &[&Tool]) -> &'static Icon {
-    match tools {
-        [] => &icons::BRAIN,
-        [first, rest @ ..] if rest.iter().all(|it| it.class == first.class) => sign(first),
-        _ => &icons::HAMMER,
-    }
+/// What they all are, or several kinds of work.
+fn shared(tools: &[&Tool]) -> Dots {
+    let mut kinds = tools.iter().map(|it| dots(it.class));
+    let Some(first) = kinds.next() else { return Dots::Think };
+    if kinds.all(|it| it == first) { first } else { Dots::Several }
 }
 
 /// Whether it made the file that it is about.

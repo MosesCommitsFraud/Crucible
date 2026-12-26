@@ -444,7 +444,10 @@ impl Chat {
 
 /// The keys of all lines that these items may be folded up behind.
 fn folds<'a>(items: impl Iterator<Item = &'a Item>) -> impl Iterator<Item = String> {
-    items.map(|it| rows::worked(it.turn))
+    items.flat_map(|it| {
+        let said = matches!(it.kind, ItemKind::Text { .. }).then(|| rows::update(it.id));
+        [rows::worked(it.turn)].into_iter().chain(said)
+    })
 }
 
 /// What is mentioned under the pointer, and where that is in the window.

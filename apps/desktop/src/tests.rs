@@ -12,6 +12,7 @@ mod beneath;
 mod bookmarks;
 mod browser;
 mod card;
+mod carry;
 mod chat;
 mod checkout;
 mod chores;

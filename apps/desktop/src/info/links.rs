@@ -1,12 +1,13 @@
 //! The pull requests and issues a thread is linked to, each below its title with its number.
 
-use crucible_kit::Look;
+use crucible_kit::{Link, Look};
 use crucible_proto::{LinkKey, LinkedItem, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, col, icon, row, text};
 
 use super::lines::{LABEL, faint, ink, line, pressed};
 use crate::app::App;
+use crate::carry::{Carried, carries};
 use crate::issue_list;
 use crate::pull::signs;
 
@@ -87,6 +88,11 @@ fn entry(app: &App, key: LinkKey, item: &LinkedItem, look: &Look) -> El {
                 app.visit_pull(key.project, key.number);
             }
         });
+    let address = match item {
+        LinkedItem::Pull(it) => &it.url,
+        LinkedItem::Issue(it) => &it.url,
+    };
+    let head = carries(head, Carried::Link(Link::Web(address.clone())), look);
     let keeper = app.keeper(key.project).filter(|_| key.issue);
     let keeper = keeper.map(|it| icon(it.sign(), 12.0).color(t.muted_foreground).label(it.name.clone()));
     let number = text(called).key("number").font(font::SMALL).color(t.muted_foreground).a11y_hidden();

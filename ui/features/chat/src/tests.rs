@@ -153,12 +153,13 @@ fn a_turn_that_is_over_shows_only_its_answer_until_it_is_opened() {
         Row::User(asked),
         Row::Worked(old),
         Row::Steps(vec![step]),
+        Row::Update(between),
         Row::Answer(between),
         Row::User(steered),
         Row::Steps(vec![change]),
         Row::Answer(answered),
     ];
-    assert_eq!(shown(&talk, true)[..7], opened);
+    assert_eq!(shown(&talk, true)[..8], opened);
     assert!(!shown(&talk, true).contains(&Row::Worked(quick)), "there is nothing to open");
 }
 

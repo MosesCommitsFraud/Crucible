@@ -1,14 +1,17 @@
 //! Texts and building blocks shared by the parts of the interface.
 
 mod attached;
+mod cells;
 pub mod chip;
 mod control;
 mod diagram;
+mod dots;
 mod dropdown;
 mod explorer;
 mod file;
 mod link;
 mod mark;
+mod mosaic;
 mod segments;
 mod sources;
 mod step;
@@ -23,11 +26,13 @@ use crucible_theme::{Theme, font};
 use rune::{Color, Cursor, Easing, El, Icon, IntoPressHandler, LoopSpec, TextStyle, col, el, row, text};
 
 pub use attached::{file, framed, full, picture};
+pub use cells::{cells, track};
 pub use control::{
     Button, Kind, Size, Sunk, ToggleKind, Tone, badge, choice, chosen_sign, field, field_after, ground,
     label_ink, sign_toggle, toggle, well,
 };
 pub use diagram::diagram;
+pub use dots::Dots;
 pub use dropdown::{dropdown, pictured};
 pub use explorer::{explorer, left_for_files, tree_item, tree_style};
 pub use file::{change_bars, counts, file_name, file_sign, said_counts, split_path};
@@ -35,6 +40,7 @@ pub use link::{Link, Place, is_web, link_at};
 pub use mark::{
     EMPTY, alert, alert_button, centered, empty, empty_page, glyph, keycaps, separator, skeleton, spinner,
 };
+pub use mosaic::mosaic;
 pub use segments::Segments;
 pub use sources::image_sources;
 pub use step::Step;
@@ -253,7 +259,7 @@ pub fn icon_button(look: &Look, glyph: &'static Icon, label: &str) -> El {
     Button::sign(glyph, label).kind(Kind::GhostMuted).face(look)
 }
 
-/// A ring that turns, for work under way.
+/// The dots of work under way.
 pub fn working(look: &Look, color: Color) -> El {
     spinner(look, 14.0, color).label(look.texts.thinking)
 }

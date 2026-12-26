@@ -1,11 +1,11 @@
 //! What is left of each subscription, and whether it lasts until it starts over.
 
-use crucible_kit::{Look, Texts};
+use crucible_kit::{Look, Texts, cells, track};
 use crucible_proto::{Limit, ResetCredits, Time};
 use crucible_theme::{font, icons, size};
 use rune::{
     Color, Curve, Easing, Edge, El, PointerPress, Shape, TextStyle, Transition, Tx, canvas_with, col, el,
-    icon, row, text,
+    icon, row, spacer, text,
 };
 use rune_kit::{HoverCard, Placement};
 
@@ -23,10 +23,10 @@ mod card;
 const LEFT: TextStyle = font::even(TextStyle::new(24.0, 500.0).lh(30.0));
 const LINE: TextStyle = font::even(font::LINE);
 const TINY: TextStyle = font::even(font::TINY);
-/// When it starts over, behind the bar.
-const AGAIN: f32 = 96.0;
-/// How far the line of an even use goes beyond the bar.
-const BEYOND: f32 = 4.0;
+/// How high a bar is.
+const HIGH: f32 = 30.0;
+/// Between two cards of an agent.
+const APART: f32 = 8.0;
 /// The bars grow once as they come, each line a little after the one above it.
 const GROWS: Curve = Curve::tween(0.6, Easing::cubic(0.2, 0.7, 0.2, 1.0));
 const LATER: f32 = 0.07;
@@ -168,11 +168,6 @@ impl Pool<'_> {
         self.name.contains(" · ")
     }
 
-    /// How long until the first account starts over.
-    fn again(&self, now: Time) -> Option<Time> {
-        self.members.iter().filter_map(|it| it.1.resets).filter(|it| *it > now).min().map(|it| it - now)
-    }
-
     /// With several accounts the first one to start over gives some of the whole back.
     fn refill(&self, now: Time, texts: &Texts) -> Option<String> {
         let spent =
@@ -226,7 +221,7 @@ fn pools<'a>(accounts: &'a [&'a Reported<'a>], texts: &Texts) -> Vec<Pool<'a>> {
     pools.into_iter().map(|it| it.1).collect()
 }
 
-/// A line for each agent with the window that runs out first, and below it the others that stop every model, such as
+/// For each agent a card with the window that runs out first, and below it the others that stop every model, such as
 /// the session beside the week. It opens those that are for some models alone.
 pub fn section(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
@@ -258,6 +253,9 @@ pub fn section(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             col()
                 .key(format!("limits-{provider}"))
                 .w_full()
+                .gap(APART)
+                .pb(16.0)
+                .child(heading(provider, look))
                 .child(also::offered(
                     meter(app, &pools[first], provider, opens.then_some(open), (now, at), look, layer),
                     provider,
@@ -277,7 +275,19 @@ pub fn section(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     col().key("limits").w_full().children(lines).children(empty)
 }
 
-/// `open` says whether the other windows are shown, if there are any to open.
+/// Whose windows follow.
+fn heading(provider: &str, look: &Look) -> El {
+    row()
+        .key("name")
+        .h(28.0)
+        .gap(8.0)
+        .center_y()
+        .role("heading")
+        .child(row().size(16.0, 16.0).center().child(emblem::agent(provider, look, 16.0)))
+        .child(text(provider_name(provider, look)).font(font::UI_MEDIUM).color(look.theme.t.foreground))
+}
+
+/// The card of the window that runs out first. `open` says whether all others are shown, if there are any to open.
 fn meter(
     app: &App,
     pool: &Pool,
@@ -287,15 +297,9 @@ fn meter(
     look: &Look,
     layer: &mut Vec<El>,
 ) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
     let taken = app.settings.shows_used;
-    let whole = pool.left(now);
-    let percent = whole_percent(shown(whole, taken), texts);
-    let words = if taken { texts.limits_used } else { texts.limits_left };
-    let name = provider_name(provider, look);
-    let label = format!("{name}, {}: {percent} {words}", pool.name);
     let of = provider.to_owned();
-    let about = col().key("about").label(label);
+    let about = about(pool, provider, (now, taken), look);
     let about = match open {
         Some(open) => pressable(about, look).role("button").expanded(open).on_press(move |app: &mut App| {
             let open = app.spending.windows.as_deref() == Some(&*of);
@@ -303,36 +307,11 @@ fn meter(
         }),
         None => about.role("group"),
     };
-    let about = about
-        .px(6.0)
-        .py(4.0)
-        .ml(-6.0)
-        .child(
-            row()
-                .key("name")
-                .gap(6.0)
-                .center_y()
-                .child(row().size(16.0, 16.0).center().child(emblem::agent(provider, look, 14.0)))
-                .child(text(name).font(font::LINE).color(t.muted_foreground)),
-        )
-        .child(
-            row()
-                .key("left")
-                .items_end()
-                .gap(5.0)
-                .child(
-                    text(percent)
-                        .key("percent")
-                        .font(LEFT)
-                        .color(tone(whole, look).map_or(t.foreground, |it| it.0)),
-                )
-                .child(text(words).font(font::LINE).color(t.muted_foreground).pb(3.0)),
-        );
     let many = pool.members.len() > 1;
     let bars = pool.members.iter().enumerate().map(|(at, (account, limit))| {
         let name = many.then_some(account.name);
         let color = account.color.unwrap_or(provider_color(provider, look));
-        let bar = bar(limit, (name, credits::left(account)), color, (now, taken, line), 30.0, look);
+        let bar = bar(limit, (name, credits::left(account)), color, (now, taken, line), look);
         let key = format!("{provider}-{at}");
         let open = app.spending.limit.as_deref() == Some(&key);
         let hovered = key.clone();
@@ -352,23 +331,60 @@ fn meter(
         let card = if open { card.child(card::details(account, limit, (now, taken), look)) } else { card };
         col().key(format!("bar-{at}")).w(0.0).grow(1.0).child(card.build(&look.theme.kit, layer))
     });
-    let bars = row().key("bars").w(0.0).grow(1.0).gap(3.0).children(bars.collect::<Vec<_>>());
-    let again = pool.again(now).map(|it| {
-        row()
-            .key("resets")
-            .gap(4.0)
-            .center_y()
-            .label(texts.limit_resets_in.replacen("{}", &span(it, texts), 1))
-            .child(icon(&icons::ROTATE_CCW, 12.0).color(t.muted_foreground))
-            .child(text(span(it, texts)).font(LINE).color(t.foreground))
-    });
-    let window = text(pool.name.clone()).key("window").font(font::TINY).color(t.muted_foreground);
-    let end = col().key("end").w(AGAIN).items_end().children(again).child(window);
-    let row = row().key("meter").w_full().min_h(56.0).py(3.0).gap(16.0).center_y();
-    row.child(col().key("who").w(NAME).items_start().child(about)).child(bars).child(end)
+    framed(about, bars.collect(), look).key("meter")
 }
 
-/// Windows of an agent that do not run out first, and when some of the first comes back.
+/// Which window it is and what is left of it. All accounts count together.
+fn about(pool: &Pool, provider: &str, (now, taken): (Time, bool), look: &Look) -> El {
+    let (t, texts) = (&look.theme.t, look.texts);
+    let whole = pool.left(now);
+    let percent = whole_percent(shown(whole, taken), texts);
+    let words = if taken { texts.limits_used } else { texts.limits_left };
+    // How it goes with the time counts for the account that is worst off.
+    let pace = pool
+        .members
+        .iter()
+        .filter_map(|it| Some(Pace::of(1.0 - left(it.1, now) / 100.0, elapsed(it.1, now)?)));
+    let pace = pace.max_by_key(|it| *it as u8).map(|it| {
+        let (sign, says) = match it {
+            Pace::Under => (&icons::GAUGE_SLOW, texts.under_pace),
+            Pace::On => (&icons::GAUGE, texts.at_pace),
+            Pace::Ahead => (&icons::GAUGE_FAST, texts.ahead_of_pace),
+        };
+        let ink = if it == Pace::Ahead { t.warning_foreground } else { t.muted_foreground };
+        icon(sign, size::ICON).key("pace").color(ink).label(says).help(says)
+    });
+    let label = format!("{}, {}: {percent} {words}", provider_name(provider, look), pool.name);
+    let name = text(pool.name.clone()).key("window").font(font::LINE).color(t.foreground).truncate().shrink();
+    let figures = row()
+        .key("left")
+        .items_end()
+        .gap(6.0)
+        .child(
+            text(percent).key("percent").font(LEFT).color(tone(whole, look).map_or(t.foreground, |it| it.0)),
+        )
+        .child(text(words).font(font::LINE).color(t.muted_foreground).pb(3.0))
+        .children(pace.map(|it| row().key("goes").pb(5.0).child(it)));
+    col().key("about").label(label).px(6.0).py(4.0).ml(-6.0).child(name).child(figures)
+}
+
+/// A card with what it is about at the left, and the bars of all accounts beside it.
+fn framed(about: El, bars: Vec<El>, look: &Look) -> El {
+    let bars = row().key("bars").w(0.0).grow(1.0).gap(3.0).children(bars);
+    row()
+        .w_full()
+        .min_h(72.0)
+        .px(14.0)
+        .py(8.0)
+        .gap(16.0)
+        .center_y()
+        .radius(size::CARD_RADIUS)
+        .border(1.0, look.theme.t.border)
+        .child(col().key("who").w(NAME).items_start().child(about))
+        .child(bars)
+}
+
+/// The other windows of an agent, each on a card of its own, and when some of the first comes back.
 fn others(
     pools: &[(usize, &Pool)],
     refill: Option<String>,
@@ -376,52 +392,31 @@ fn others(
     (now, taken, line): (Time, bool, usize),
     look: &Look,
 ) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
-    let lines = pools.iter().map(|&(at, pool)| {
-        let whole = pool.left(now);
-        let said = if taken { texts.limit_used } else { texts.limit_left };
-        let said = said.replacen("{}", &whole_percent(shown(whole, taken), texts), 1);
-        let again = pool.again(now).map(|it| text(span(it, texts)).font(TINY).color(t.muted_foreground));
-        let name = text(pool.name.clone()).font(font::LINE).color(t.foreground).truncate().shrink();
+    let cards = pools.iter().map(|&(at, pool)| {
         let bars = pool.members.iter().enumerate().map(|(at, (account, limit))| {
             let color = account.color.unwrap_or(provider_color(provider, look));
             let name = (pool.members.len() > 1).then_some(account.name);
-            bar(limit, (name, None), color, (now, taken, line), 10.0, look)
-                .key(format!("bar-{at}"))
-                .w(0.0)
-                .grow(1.0)
+            let bar = bar(limit, (name, None), color, (now, taken, line), look);
+            bar.key(format!("bar-{at}")).w(0.0).grow(1.0)
         });
-        row()
-            .key(format!("window-{at}"))
-            .w_full()
-            .min_h(28.0)
-            .gap(16.0)
-            .center_y()
-            .child(row().w(NAME).gap(8.0).justify_between().items_end().child(name).children(again))
-            .child(row().key("bars").w(0.0).grow(1.0).gap(3.0).children(bars.collect::<Vec<_>>()))
-            .child(
-                row()
-                    .w(AGAIN)
-                    .justify_end()
-                    .child(text(said).font(LINE).color(tone(whole, look).map_or(t.foreground, |it| it.0))),
-            )
+        let about = about(pool, provider, (now, taken), look).role("group");
+        framed(about, bars.collect(), look).key(format!("window-{at}"))
     });
-    let lines: Vec<_> = lines.collect();
+    let cards: Vec<_> = cards.collect();
     let refill = refill.map(|it| {
-        let words = text(it).font(LINE).color(t.muted_foreground);
-        row().key("refill").min_h(28.0).center_y().child(words)
+        let words = text(it).font(LINE).color(look.theme.t.muted_foreground);
+        row().key("refill").min_h(28.0).px(14.0).center_y().child(words)
     });
-    col().key("others").w_full().pt(2.0).pb(12.0).children(lines).children(refill)
+    col().key("others").w_full().gap(APART).children(cards).children(refill)
 }
 
-/// A bar as full as what is left, or what is `used`, with a line where it would be if it were used evenly. A high one
-/// names its account, if there are several. `line` says in which one of the page it is.
+/// A bar as full as what is left, or what is `used`, with a line where it would be if it were used evenly, and when
+/// it starts over. It names its account, if there are several. `line` says in which one of the page it is.
 fn bar(
     limit: &Limit,
     (name, credits): (Option<&str>, Option<ResetCredits>),
     color: Color,
     (now, used, line): (Time, bool, usize),
-    high: f32,
     look: &Look,
 ) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
@@ -430,20 +425,20 @@ fn bar(
     // In whole percent, as it is said.
     let time_left = elapsed(limit, now).map(|it| (100.0 - it as f32 * 100.0).round() / 100.0);
     let even = time_left.map(|it| if used { 1.0 - it } else { it });
-    let (ground, tick) = (t.foreground.alpha(0.07), t.foreground.alpha(0.55));
-    let fill = tone(left, look).map_or(color.alpha(color.a * 0.35), |it| it.1.alpha(0.45));
+    let color = tone(left, look).map_or(color, |it| it.1);
     // It comes from the start, which looks as if it grew.
     let comes = Transition::asymmetric(Transition::move_edge(Edge::Leading), Transition::none());
-    let full = (part > 0.0).then(|| {
-        let full = el().key("full").w(0.0).grow(part).h_full().fill(fill);
-        full.transition(comes).transition_motion(GROWS, GROWS).enter_delay(line as f32 * LATER)
-    });
+    let full = cells(part, color.alpha(color.a * 0.45)).key("full").absolute(0.0, 0.0).w_full().h_full();
+    let full = full.transition(comes).transition_motion(GROWS, GROWS).enter_delay(line as f32 * LATER);
+    let rest = track(part, color.alpha(color.a * 0.12)).key("rest").absolute(0.0, 0.0).w_full().h_full();
     let mark = even.map(|it| {
+        let (gap, tick) = (t.background, t.foreground.alpha(0.7));
         let line = canvas_with(move |[wide, high], _| {
-            let at = (it * wide).clamp(1.0, (wide - 1.0).max(1.0));
-            Shape::new().rounded_rect([at - 1.0, 0.0, 2.0, high], 1.0, tick)
+            let at = (it * wide).clamp(3.0, (wide - 3.0).max(3.0)).round();
+            let gap = Shape::new().rounded_rect([at - 3.0, 0.0, 6.0, high], 0.0, gap);
+            gap.rounded_rect([at - 1.0, 1.0, 2.0, high - 2.0], 1.0, tick)
         });
-        line.key("even").absolute(0.0, -BEYOND).w_full().h(high + 2.0 * BEYOND).a11y_hidden()
+        line.key("even").absolute(0.0, 0.0).w_full().h_full().a11y_hidden()
     });
     let again = limit.resets.filter(|it| *it > now).map(|it| span(it - now, texts));
     let percent = whole_percent(shown(left, used), texts);
@@ -460,27 +455,30 @@ fn bar(
         credits.map(|it| (texts.reset_credits)(it.left as usize)),
     ];
     let label = label.into_iter().flatten().collect::<Vec<_>>().join(", ");
-    let tall = high >= 30.0;
-    let words = name.filter(|_| tall).map(|name| {
-        let small = |words: String| text(words).font(font::even(font::SMALL)).color(t.foreground);
-        row()
-            .key("words")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .px(8.0)
-            .gap(6.0)
-            .center_y()
-            .child(small(name.to_owned()).truncate().shrink())
-            .child(small(percent))
+    let small = |words: String| text(words).font(font::even(font::SMALL)).color(t.foreground);
+    let plate = || {
+        row().h(18.0).px(6.0).gap(4.0).center_y().radius(size::SMALL_RADIUS).fill(t.background.alpha(0.85))
+    };
+    let again = again.map(|it| {
+        plate()
+            .key("again")
+            .child(icon(&icons::ROTATE_CW, 11.0).color(t.muted_foreground))
+            .child(text(it).font(TINY).color(t.foreground))
     });
-    let round = if tall { 8.0 } else { high / 2.0 };
-    let parts = row().key("parts").absolute(0.0, 0.0).w_full().h_full().clip_rounded(round).fill(ground);
-    let parts = parts.children(full).child(el().key("rest").w(0.0).grow(1.0 - part));
-    let it = el().h(high).role("img").label(label).radius(round);
-    // The small ones say nothing under the pointer, so the keyboard passes them.
-    let it = if tall { it.focusable(true).focus_ring(2.0, 2.0, look.focus) } else { it };
-    it.child(parts.a11y_hidden()).children(mark).children(words)
+    let named = name.map(|name| {
+        let named = plate().key("name").min_w(0.0).shrink();
+        named.child(small(name.to_owned()).truncate().shrink()).child(small(percent))
+    });
+    // Where the line of an even use is not.
+    let before = named.is_none() && even.is_some_and(|it| it > 0.5);
+    let words = row().key("words").absolute(0.0, 0.0).w_full().h_full().px(6.0).gap(6.0).center_y();
+    let words = words.children(named);
+    let words = if before { words.children(again) } else { words.child(spacer()).children(again) };
+    let parts = el().key("parts").absolute(0.0, 0.0).w_full().h_full().clip_rounded(size::SMALL_ROW_RADIUS);
+    let parts = parts.fill(color.alpha(color.a * 0.05)).child(rest).child(full).children(mark);
+    let it = el().h(HIGH).role("img").label(label).radius(size::SMALL_ROW_RADIUS);
+    let it = it.focusable(true).focus_ring(2.0, 2.0, look.focus);
+    it.child(parts.a11y_hidden()).child(words)
 }
 
 #[cfg(test)]

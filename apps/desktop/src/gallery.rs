@@ -2,9 +2,9 @@
 //! drifts from the others. Only the debug window has it, as the scene `gallery`.
 
 use crucible_kit::{
-    Button, Kind, Look, Size, Step, ToggleKind, Tone, alert, alert_button, badge, block, button, change_bars,
-    chips, counts, empty, file_name, flat, icon_button, keycaps, lit, meter, panel, placeholder, raised,
-    separator, shimmer, skeleton, spinner, toggle, toggled, word, working,
+    Button, Dots, Kind, Look, Size, Step, ToggleKind, Tone, alert, alert_button, badge, block, button,
+    change_bars, chips, counts, empty, file_name, flat, icon_button, keycaps, lit, meter, panel, placeholder,
+    raised, separator, shimmer, skeleton, spinner, toggle, toggled, word, working,
 };
 use crucible_theme::{font, icons, size};
 use rune::{El, ScrollSpec, col, row, text};
@@ -36,7 +36,7 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
     let file = row().key("file").gap(8.0).center_y().children(file_name(look, "src/log/writer.rs"));
     let step = |key: &str, running: bool, failed: bool| {
         let step = Step {
-            glyph: &icons::TERMINAL,
+            does: Dots::Command,
             words: "Ran 2 commands",
             running,
             failed,
@@ -46,6 +46,24 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
             open: Some(false),
         };
         row().key(key.to_owned()).w_full().px(12.0).child(step.build(look, nothing))
+    };
+    let dots = |live: bool| {
+        let all = [
+            Dots::Think,
+            Dots::Look,
+            Dots::Work,
+            Dots::Command,
+            Dots::Wait,
+            Dots::Several,
+            Dots::Done,
+            Dots::Failed,
+            Dots::Asks,
+            Dots::Stopped,
+            Dots::Fork,
+            Dots::Merge,
+        ];
+        let sign = |it: Dots| if live { it.live(16.0, theme.text) } else { it.still(16.0, theme.text) };
+        row().key(if live { "live" } else { "still" }).gap(8.0).children(all.map(sign))
     };
     let sections = [
         (
@@ -83,6 +101,8 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
             vec![
                 row().key("meter").w(120.0).child(meter(look, 0.6, theme.accent)),
                 working(look, theme.muted).key("working"),
+                dots(true),
+                dots(false),
                 shimmer(look, "Thinking", font::CHAT).key("shimmer"),
             ],
         ),

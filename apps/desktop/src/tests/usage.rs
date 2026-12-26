@@ -133,7 +133,7 @@ fn the_session_is_in_sight_beside_a_week_that_runs_out_first() {
     assert!(
         window.shows(&format!("39{}", texts.percent)) && there(&window, "/limits-claude/others/window-0")
     );
-    let session = texts.limit_left.replacen("{}", &format!("62{}", texts.percent), 1);
+    let session = format!("62{}", texts.percent);
     assert!(window.shows(texts.limit_five_hours) && window.shows(&session));
     // Everything is there, so there is nothing to open.
     window.click("/limits-claude/meter/who/about");

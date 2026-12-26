@@ -135,6 +135,15 @@ The icons in `ui/theme/src/refurnish.rs` come from `apps/web/src/classicIcons.ts
 '''
 
 [[work]]
+name = "Better T3"
+license = "MIT"
+source = "https://github.com/paolo-auletta/better-t3"
+texts = [{ file = "tools/licenses/MIT.txt", copyright = ["Copyright (c) 2026 T3 Tools Inc."] }]
+about = '''
+The signs of work in `ui/kit/src/dots.rs` and the bars in `ui/kit/src/cells.rs` follow `apps/web/src/components/chat/TraceSignal.logic.ts` and `apps/web/src/lib/ditherMeter.ts` of [Better T3](https://github.com/paolo-auletta/better-t3) at commit `be76f98`.
+'''
+
+[[work]]
 name = "Pierre icons"
 version = "2.0.0-beta.6"
 license = "Apache-2.0"

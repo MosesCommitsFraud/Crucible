@@ -1,0 +1,72 @@
+# 0018: Marks of dots
+
+As of 26 December 2026. Reason: Some concepts come from [Better T3](https://github.com/paolo-auletta/better-t3). Its thread list does not, ours stays, and so do our icons. Where this document contradicts [0006](0006-usage.md) or [0016](0016-composer-and-pill.md), this one applies.
+
+- **Decided** means: explicitly asked for.
+- **Derived** means: concluded from that. May be adjusted without a new question of principle.
+
+## Work
+
+**Decided:** Everything that is under way is shown by nine dots through which light goes, in the whole app (asked for by the user, 26 December 2026). There is no turning ring any more.
+
+**Derived:**
+
+- The way of the light says what is being done: around the edge while thinking, from left to right while reading and searching, upwards while changing something, outwards while waiting for others. A command is a prompt whose cursor comes and goes slowly. Where it is not said what goes on, several ways follow one another.
+- Once a step is over, its dots stand still as a small picture. A step that failed is a cross in the color for errors.
+- Dots sit on whole points and are equally sharp. A dot lights up fast and goes out slowly, and none goes out completely. All share one clock, so that one that takes the place of another goes on where that was.
+- With less motion they are only the picture.
+- Icons for things, such as files, folders and providers, stay ours.
+
+## Limits
+
+**Decided:** The limits can be read at a glance (asked for by the user, 26 December 2026).
+
+**Derived:**
+
+- Every account has a card of its own below the name of its provider. In it is a thick bar of small squares, which dissolves where the level ends, with a thin mark where even consumption would be. When it resets stands in the bar, on the side that is free.
+- What is left or used stands above it in large type. The other windows stand below it, smaller, with the same bar.
+- The thread details show the same bar in small.
+
+## Dictation
+
+**Decided:** The wave looks like the other dots, uses the width of the field, and the newest word is always in sight (asked for by the user, 26 December 2026).
+
+**Derived:**
+
+- Its dots are squares with the same round corners.
+- The field scrolls when something new is understood, as long as the caret stands behind it. Whoever writes somewhere else meanwhile stays there.
+
+## Names and quotes
+
+**Decided:** What is named has one of three colors, everywhere the same: files, conversations and tools. Quotes stay out of the way (asked for by the user, 26 December 2026).
+
+**Derived:**
+
+- Files and folders have the color that the theme has for mentions. Threads and quotes are purple. Skills, models, computers and keys are orange. The icon still says what exactly it is.
+- This holds in the field, in sent messages and for the links of the agent. Addresses, pull requests and issues stay plain links.
+- A quote is a pill with its first words. It begins a line, and the comment stands behind it.
+
+## Dragging and pointing
+
+**Decided:** What the chat names can be dragged into the message, and one can point at a part of what is shown (asked for by the user, 26 December 2026).
+
+**Derived:**
+
+- Links, files, threads, pull requests, subagents and pictures can be dragged, from the conversation and from the cards beside it. The message says while something is held above it that it takes it. A subagent without a thread of its own becomes a quote.
+- In a picture, a PDF and a page of HTML a box can be drawn. What is said about it stands in the message on a line of its own, with the name and where the box is: in pixels for pictures, in percent for pages. A picture is attached as well.
+- Escape takes the box away first, then ends the pointing, and only then closes what is shown.
+
+## Answers
+
+**Decided:** Only the last answer of a turn is shown in full (asked for by the user, 26 December 2026).
+
+**Derived:**
+
+- What the agent said on the way lies folded behind "Worked for", each as one line with its first words. A press opens it. The number of them stands in that line. While a turn runs, everything stays as it comes.
+
+## Small things
+
+**Derived:**
+
+- A picture on its way is a field of squares in which light moves, in place of an empty area.
+- Whoever leaves a recording of ten seconds or more is asked first. A second Escape discards it.

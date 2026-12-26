@@ -1,6 +1,6 @@
 //! What goes on beside the conversation: commands and subagents.
 
-use crucible_kit::{Look, so_far};
+use crucible_kit::{Dots, Look, so_far};
 use crucible_proto::{Background, ItemId, ToolClass};
 use crucible_theme::{font, icons, size};
 use rune::{El, Icon, TextStyle, icon, row, spacer, text};
@@ -68,7 +68,15 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
         let about = row().key("task").gap(8.0).center_y().child(it.min_w(0.0)).children(took);
         opens(app, &tasks[0], about.radius(6.0), look)
     });
-    let note = Note::new("background", plain(look, sign), said).acts(vec![
+    let does = match tasks {
+        [one, rest @ ..] if rest.iter().all(|it| it.class == one.class) => dots(one),
+        _ => Dots::Busy,
+    };
+    let note = Note {
+        sign: does.live(14.0, look.theme.t.foreground),
+        ..Note::new("background", plain(look, sign), said)
+    };
+    let note = note.acts(vec![
         act(look, "details", texts.background_details).on_press(App::open_background),
         act(look, "stop", texts.stop_background).on_press(App::stop_all_background),
     ]);
@@ -149,5 +157,14 @@ fn counted(tasks: &[Background], look: &Look) -> String {
         last
     } else {
         texts.and.replacen("{}", &said.join(", "), 1).replacen("{}", &last, 1)
+    }
+}
+
+/// What goes on there. A subagent is waited for.
+fn dots(task: &Background) -> Dots {
+    match task.class {
+        ToolClass::Command => Dots::Command,
+        ToolClass::Task => Dots::Wait,
+        _ => Dots::Busy,
     }
 }

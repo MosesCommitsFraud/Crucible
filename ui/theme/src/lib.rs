@@ -744,6 +744,8 @@ mod tests {
                     t.prose,
                     t.muted_foreground,
                     t.mention,
+                    t.talk,
+                    t.skill,
                     t.info_foreground,
                     t.success_foreground,
                     t.warning_foreground,
@@ -752,6 +754,24 @@ mod tests {
                 for (at, ink) in inks.into_iter().enumerate() {
                     let reads = ratio(on(below, ink), below);
                     assert!(reads >= LEGIBLE, "{named:?}, {part}, ink {at}: {reads}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_can_be_read_on_a_veil_of_its_own_colour() {
+        for named in Named::ALL {
+            for dark in [true, false] {
+                let t = named.tokens(dark);
+                let window = t.background.alpha(1.0);
+                for ground in [t.background, t.message, t.composer] {
+                    let ground = on(window, ground);
+                    for (at, ink) in [t.mention, t.talk, t.skill].into_iter().enumerate() {
+                        let below = on(ground, ink.alpha(0.10));
+                        let reads = ratio(ink, below);
+                        assert!(reads >= LEGIBLE, "{named:?}, dark {dark}, ink {at}: {reads}");
+                    }
                 }
             }
         }

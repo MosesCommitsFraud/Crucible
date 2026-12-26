@@ -158,6 +158,9 @@ enum Spot {
     Unsent(ThreadId),
 }
 
+/// A recording as long as this is not thrown away without a question.
+const LONG: Time = 10_000;
+
 #[derive(Default)]
 pub struct Voice {
     pub wanted: Wanted,
@@ -178,6 +181,8 @@ pub struct Voice {
     then: Option<Delivery>,
     /// To try it again when it did not become text.
     recorded: Option<Arc<Vec<f32>>>,
+    /// Whether a long recording is really to be thrown away is asked right now.
+    pub asks_away: bool,
 }
 
 impl Voice {
@@ -274,6 +279,7 @@ impl Voice {
             }
         }
         self.begin(Stage::Idle);
+        self.asks_away = false;
         (self.recorded, self.spot) = (None, None);
         self.live = live::Live::default();
         self.levels.clear();
@@ -403,7 +409,10 @@ impl App {
     pub fn voice_key(&mut self, key: &KeyEvent) -> bool {
         let shown = self.voice.busy() || matches!(self.voice.stage, Stage::Nothing(_) | Stage::Failed(_));
         let leaves = key.key == Key::Escape && shown && !self.covered();
-        if leaves {
+        let long = matches!(self.voice.stage, Stage::Recording { since } if (self.clock)().saturating_sub(since) >= LONG);
+        if leaves && long && !self.voice.asks_away {
+            self.voice.asks_away = true;
+        } else if leaves {
             self.leave_voice();
         }
         leaves
@@ -454,6 +463,7 @@ impl App {
                 self.look_at_voice();
             }
             Step::Began if voice.stage == Stage::Starting => {
+                voice.asks_away = false;
                 voice.stage = Stage::Recording { since: (self.clock)() };
             }
             Step::Began => {}

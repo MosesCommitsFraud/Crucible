@@ -1,6 +1,6 @@
 //! A thread that branched off tells the one it came from what happened in it.
 
-use crucible_kit::Look;
+use crucible_kit::{Dots, Look};
 use crucible_proto::{Command, Thread, ThreadId, ThreadState, TurnState};
 use crucible_theme::icons;
 
@@ -46,5 +46,6 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
     let titles: Vec<&str> = merged.iter().map(|it| it.title.as_str()).collect();
     let says = texts.merged_back.replacen("{}", &titles.join(", "), 1);
     let note = Note::new("merged-back", plain(look, &icons::GIT_MERGE), says);
+    let note = Note { sign: Dots::Merge.still(14.0, look.theme.t.muted_foreground), ..note };
     Some(note.detail(texts.merged_back_detail))
 }

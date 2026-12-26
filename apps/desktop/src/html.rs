@@ -10,10 +10,11 @@ use crucible_chat::{Page, PagePart};
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{Blob, Failure, HtmlPage};
 use crucible_theme::{Theme, icons, size};
-use rune::{Color, El, ScrollSpec, Tx, col, row};
+use rune::{Color, El, ScrollSpec, Tx, col, el, row};
 use rune_kit::Dialog;
 
 use crate::app::App;
+use crate::point::{self, On};
 
 /// The window changes its size in many small steps. Only every so many points a page is drawn anew.
 const STEP: f32 = 8.0;
@@ -224,7 +225,14 @@ pub fn dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut V
     let wide = (width * 0.92).min(WIDEST);
     let inner = wide - 2.0 * SIDE;
     let shown = app.page(look, page, inner * 100.0 / f32::from(*zoom));
+    let high = match &shown {
+        Page::Drawn { width, height, .. } => Some(height * inner / width.max(1.0)),
+        _ => None,
+    };
     let shown = crucible_chat::page(look, page, shown, inner);
+    let on = On::Page(page.path.clone(), None);
+    let over = high.and_then(|high| point::over(app, look, on, None, [inner, high]));
+    let shown = el().w(inner).child(shown).children(over);
     let high = (height * 0.86).min(height - 160.0).max(120.0);
     let sheet =
         col().key("sheet").w_full().max_h(high).scroll(ScrollSpec::default()).padding(SIDE).child(shown);
@@ -250,6 +258,12 @@ pub fn dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut V
             .key("zoom")
             .gap(4.0)
             .center_y()
+            .child(
+                point::button(app, look, Kind::Ghost)
+                    .size(Size::Sm)
+                    .build(look, App::toggle_pointing)
+                    .key("point"),
+            )
             .child(sign(&icons::MINUS, texts.zoom_out, *zoom <= ZOOMS.0).build(look, turn(false)).key("out"))
             .child(reset.key("reset"))
             .child(sign(&icons::PLUS, texts.zoom_in, *zoom >= ZOOMS.1).build(look, turn(true)).key("in")),
@@ -259,7 +273,11 @@ pub fn dialog(app: &App, look: &Look, (width, height): (f32, f32), layer: &mut V
         .open(true)
         .width(wide)
         .fit()
-        .on_close(|app: &mut App| app.enlarged_page = None)
+        .on_close(|app: &mut App| {
+            if !app.stop_pointing() {
+                app.enlarged_page = None;
+            }
+        })
         .child(col().w_full().gap(8.0).child(sheet).child(below));
     crate::sheet::over(dialog, look, layer);
 }

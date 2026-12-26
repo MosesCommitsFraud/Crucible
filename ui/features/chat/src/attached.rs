@@ -1,7 +1,7 @@
 //! What the user sent along with a message: images as they are, several in one frame, films and sounds to play, and
 //! files as cards.
 
-use crucible_kit::{Link, Place, file_sign, split_path};
+use crucible_kit::{Link, Place, file_sign, mosaic, split_path};
 use crucible_proto::Attachment;
 use crucible_theme::{font, size};
 use rune::{Color, Cursor, El, Image, PointerPress, SurfaceFit, Tx, col, el, row, text};
@@ -142,10 +142,14 @@ impl<S: 'static> Rows<'_, S> {
             .label(it.name.clone())
             .cursor(Cursor::Pointer)
             .focusable(true)
+            // It can be dragged into the message.
+            .drag_payload(it.clone())
+            .drag_threshold(6.0)
             .on_press(move |state: &mut S| enlarge(state, this.clone()))
             .on_secondary_press(move |state: &mut S, at: PointerPress, _: &mut Tx| offer(state, &path, at));
         match image {
-            Some(image) => place.pixels_fit(image.pixels(), SurfaceFit::Fill),
+            Some(image) if image.is_ready() => place.pixels_fit(image.pixels(), SurfaceFit::Fill),
+            Some(_) => place.clip_x().clip_y().child(mosaic(self.look)),
             None => {
                 let name = text(it.name.clone()).font(font::TINY).color(theme.muted).truncate();
                 place.center().px(8.0).child(name.shrink())

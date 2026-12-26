@@ -587,6 +587,10 @@ pub struct App {
     pub forge_memory: crate::heard::Keeping,
     /// The pull request or issue whose number the pointer is on.
     pub peek: Option<crate::peek::Peek>,
+    /// While something is pointed at.
+    pub pointing: Option<crate::point::Pointing>,
+    /// The link under the pointer, and where it is.
+    pub over_link: Option<(crucible_kit::Link, [f32; 4])>,
     pub history: crate::history::History,
     pub stand: crate::stand::Stand,
     pub releases: crate::releases::Releases,
@@ -957,6 +961,8 @@ impl App {
             ahead: crate::ahead::Ahead::default(),
             forge_memory: crate::heard::Keeping::default(),
             peek: None,
+            pointing: None,
+            over_link: None,
             history: crate::history::History::default(),
             stand: crate::stand::Stand::default(),
             releases: crate::releases::Releases::default(),

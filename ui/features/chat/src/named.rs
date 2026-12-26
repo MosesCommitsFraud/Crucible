@@ -18,6 +18,8 @@ pub(crate) const SKILL: &str = "skill:";
 pub(crate) const KEY: &str = "key:";
 pub(crate) const MACHINE: &str = "machine:";
 pub(crate) const MODEL: &str = "model:";
+/// A part of an answer, by the item it is from.
+pub(crate) const QUOTE: &str = "quoted:";
 /// A pull request or an issue, as `#12` or `owner/name#12`.
 pub(crate) const NUMBER: &str = "number:";
 
@@ -223,7 +225,7 @@ fn in_line(
             '[' if *writer != Writer::Agent => {
                 let rest = &text[at..line.end];
                 let Some((name, target)) = rest.split_once("](") else { continue };
-                let ours = [MACHINE, MODEL, "thread:"].iter().any(|it| target.starts_with(it));
+                let ours = [MACHINE, MODEL, QUOTE, "thread:"].iter().any(|it| target.starts_with(it));
                 if ours && !name.contains(['[', ']']) {
                     let end = at + name.len();
                     let kept = whole(name);

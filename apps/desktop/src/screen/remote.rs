@@ -8,6 +8,7 @@ use crucible_proto::machine::Desktop as SignIn;
 use crucible_rdp::{Button, Copied, Desktop, Login, Room, Seen};
 use rune::{ClipboardContent, ClipboardImage, PhysicalInput, PhysicalKeyCode, Tx};
 
+use super::wishes::{Place, Wishes};
 use super::{Line, Live, Screen, Shows, lock, send};
 
 /// What a desktop is given before its window is laid out.
@@ -19,13 +20,25 @@ const MOVED: f32 = 40.0;
 /// What the window has of it.
 #[derive(Default)]
 pub struct Remote {
-    desktop: Option<Desktop>,
+    pub(super) desktop: Option<Desktop>,
     /// Counts the connections, so that an old one says nothing any more.
     turn: u64,
     /// Something was seen, so signing in works.
     pub drew: bool,
-    /// The room that it has.
-    pub room: Option<Room>,
+    /// Where it is shown.
+    pub place: Option<Place>,
+    pub wishes: Wishes,
+}
+
+impl Remote {
+    pub fn room(&self) -> Option<Room> {
+        self.wishes.room(self.place?)
+    }
+
+    /// How many pixels of the picture a point shows.
+    pub fn pixels(&self) -> f32 {
+        self.place.map_or(1.0, |it| self.wishes.pixels(it))
+    }
 }
 
 /// What becomes of it, for whoever draws.
@@ -92,8 +105,11 @@ pub fn take(
                 drop(it);
                 then(what);
             };
-            match Desktop::start(&login, it.remote.room.unwrap_or(FIRST), say, show) {
-                Ok(desktop) => it.remote.desktop = Some(desktop),
+            match Desktop::start(&login, it.remote.room().unwrap_or(FIRST), say, show) {
+                Ok(desktop) => {
+                    it.remote.wishes.tell(&desktop);
+                    it.remote.desktop = Some(desktop);
+                }
                 Err(error) => it.ended = Some(error.to_string()),
             }
         }
@@ -141,14 +157,10 @@ impl Screen {
 
     /// The room for the picture, in points, where each is `scale` pixels wide.
     pub(super) fn make_room(&mut self, width: f32, height: f32, scale: f32) {
-        let pixels = |it: f32| (it * scale).round().clamp(0.0, f32::from(u16::MAX)) as u16;
-        let room =
-            Room { width: pixels(width), height: pixels(height), scale: (scale * 100.0).round() as u32 };
-        if room.width == 0 || room.height == 0 {
-            return;
-        }
+        let place = Place { size: [width, height], pixels: scale };
         let mut live = lock(&self.live);
-        live.remote.room = Some(room);
+        let Some(room) = live.remote.wishes.room(place) else { return };
+        live.remote.place = Some(place);
         if let Some(desktop) = &live.remote.desktop {
             desktop.fit(room);
         }

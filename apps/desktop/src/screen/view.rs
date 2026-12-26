@@ -157,7 +157,7 @@ pub fn ground<S: Shows>(part: &Part<'_>, space: [f32; 2]) -> El {
 /// pointer.
 fn desktop<S: Shows>(part: &Part<'_>, space: [f32; 2]) -> El {
     let image = part.screen.pixels.size();
-    let scale = part.live.remote.room.map_or(1.0, |it| it.scale as f32 / 100.0);
+    let scale = part.live.remote.pixels();
     // Until it has the new size, the old one is made to fit.
     let [wide, high] = fitting(image, space.map(|it| it * scale)).map(|it| it / scale);
     el().key(PICTURE)

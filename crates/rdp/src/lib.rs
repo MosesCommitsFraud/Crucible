@@ -2,7 +2,8 @@
 //! computer is: Crucible's daemon reaches it through SSH, which has made sure that it is the right one.
 
 use std::net::{Ipv4Addr, TcpListener};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use ironrdp_client::config::{Config, ConfigBuilder, Destination};
@@ -77,6 +78,7 @@ pub struct Desktop {
     held: Mutex<Database>,
     room: watch::Sender<Room>,
     shelf: Shelf,
+    is_muted: Arc<AtomicBool>,
 }
 
 impl Desktop {
@@ -92,7 +94,8 @@ impl Desktop {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
         let room = sized(room);
-        let config = config(login, room, listener.local_addr()?.port())?;
+        let is_muted = Arc::default();
+        let config = config(login, room, listener.local_addr()?.port(), &is_muted)?;
         let (events, seen) = output_channel(WAITING);
         let client = RdpClient::new(config, events).with_desktop_updates();
         let input = client.input_sender();
@@ -114,7 +117,7 @@ impl Desktop {
                 tokio::select! { () = run => {}, () = follow(rooms, first, &sizes) => {} }
             });
         })?;
-        Ok(Self { input, bytes, held: Mutex::new(Database::new()), room, shelf })
+        Ok(Self { input, bytes, held: Mutex::new(Database::new()), room, shelf, is_muted })
     }
 
     /// What the other computer sent.
@@ -176,6 +179,16 @@ impl Desktop {
         self.shelf.offer(copied, &self.input);
     }
 
+    /// Whether nothing is heard of what is played there.
+    pub fn mute(&self, is_muted: bool) {
+        self.is_muted.store(is_muted, Ordering::Relaxed);
+    }
+
+    /// Whether what is copied stays where it was copied.
+    pub fn keep_apart(&self, is_apart: bool) {
+        self.shelf.keep_apart(is_apart);
+    }
+
     /// Makes the desktop fit in there, once that stays the same for a moment.
     pub fn fit(&self, room: Room) {
         let room = sized(room);
@@ -202,12 +215,15 @@ async fn follow(
     mut first: watch::Receiver<Option<(u16, u16)>>,
     sizes: &RdpInputSender,
 ) {
+    let mut scaled = rooms.borrow().scale;
     let Ok(mut has) = first.wait_for(Option::is_some).await.map(|it| *it) else { return };
     loop {
         while tokio::time::timeout(SETTLED, rooms.changed()).await.is_ok_and(|it| it.is_ok()) {}
         let Room { width, height, scale } = *rooms.borrow_and_update();
+        // Another scale alone would be the same size again, so the desktop gets a little narrower or wider with it.
+        let width = if scale != scaled && has == Some((width, height)) { width - 2 } else { width };
         if has != Some((width, height)) {
-            has = Some((width, height));
+            (has, scaled) = (Some((width, height)), scale);
             let size = RdpInputEvent::Resize { width, height, scale_factor: scale, physical_size: None };
             let _ = sizes.try_send(size);
         }
@@ -229,7 +245,8 @@ fn keyboard() -> u32 {
     0
 }
 
-fn config(login: &Login, room: Room, port: u16) -> anyhow::Result<Config> {
+fn config(login: &Login, room: Room, port: u16, is_muted: &Arc<AtomicBool>) -> anyhow::Result<Config> {
+    let (fixed, dynamic) = (Arc::clone(is_muted), Arc::clone(is_muted));
     ConfigBuilder::new()
         .with_destination(Destination::from_parts(Ipv4Addr::LOCALHOST.to_string(), port))
         .with_username(&login.user)
@@ -247,10 +264,10 @@ fn config(login: &Login, room: Room, port: u16) -> anyhow::Result<Config> {
         // right computer is known from its SSH key.
         .with_certificate_validation(CertificateValidation::DangerouslyAcceptInvalidCertificate)
         .with_pointer_software_rendering(true)
-        .with_static_channel(|_| Some(sound::fixed()))
+        .with_static_channel(move |_| Some(sound::fixed(&fixed)))
         // Windows only sends sound to who also takes this channel. Nothing of this computer is shared there.
         .with_rdpdr(true)
-        .with_dvc(|_| Some(sound::dynamic()))
+        .with_dvc(move |_| Some(sound::dynamic(&dynamic)))
         .build()
 }
 

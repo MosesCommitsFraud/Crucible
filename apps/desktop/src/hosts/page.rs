@@ -19,6 +19,7 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let mut all: Vec<El> = reached.map(|it| group(app, &it, look, layer)).collect();
     // What libvirt runs on the computers that are connected themselves.
     all.extend(crate::vms::groups(app, look, layer));
+    all.push(crate::screen::group_of(app, look, layer));
     all
 }
 

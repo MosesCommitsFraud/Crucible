@@ -13,7 +13,7 @@ use crate::confirm::Confirm;
 use crate::writing::Say;
 
 /// The parts of the settings of which each has a name of its own.
-const GROUPS: [&str; 3] = ["notices", "sure", "browsing"];
+const GROUPS: [&str; 4] = ["notices", "sure", "browsing", "screens"];
 
 /// What a part of the settings of this window is called.
 fn name(part: &str, texts: &Texts) -> Option<&'static str> {
@@ -80,6 +80,10 @@ fn name(part: &str, texts: &Texts) -> Option<&'static str> {
         "folds_working" => texts.working_section,
         "joins_projects" => texts.project_grouping,
         "details" | "face" | "opens_details" => texts.info,
+        "screens.sound" => texts.screen_sound,
+        "screens.clipboard" => texts.screen_clipboard,
+        "screens.scale" => texts.screen_scale,
+        "screens.sharp" => texts.screen_sharp,
         "editor" => texts.open_in,
         _ => return None,
     })

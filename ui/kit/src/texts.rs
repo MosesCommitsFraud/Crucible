@@ -4083,6 +4083,15 @@ texts! {
     vm_work_on: "Darauf arbeiten: als Rechner hinzufügen", "Work on it: add it as a computer";
     vm_screen: "Bildschirm", "Screen";
     vm_screen_connecting: "Verbinde mit dem Bildschirm …", "Connecting to the screen …";
+    screens: "Bildschirme über RDP", "Screens over RDP";
+    screen_sound: "Ton", "Sound";
+    screen_sound_detail: "Hier hören, was dort abgespielt wird.", "Hear what is played there.";
+    screen_clipboard: "Gemeinsame Zwischenablage", "Shared clipboard";
+    screen_clipboard_detail: "Text und Bilder hier kopieren und dort einfügen, und umgekehrt.", "Copy text and pictures here and paste them there, and the other way round.";
+    screen_scale: "Vergrößerung", "Scale";
+    screen_scale_detail: "Wie groß Schrift und Fenster unter Windows dort sind, verglichen mit hier.", "How large text and windows are on Windows there, compared to here.";
+    screen_sharp: "Volle Auflösung", "Full resolution";
+    screen_sharp_detail: "Ausgeschaltet kommen auf Monitoren mit vergrößerter Anzeige kleinere Bilder an: weniger scharf, aber flüssiger bei langsamer Verbindung.", "When off, displays with enlarged content get smaller pictures: less sharp, but smoother on a slow connection.";
     screen_own_window: "In eigenem Fenster öffnen", "Open in its own window";
     full_screen: "Vollbild", "Full screen";
     leave_full_screen: "Vollbild beenden", "Exit full screen";

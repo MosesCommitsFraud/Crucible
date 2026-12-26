@@ -359,6 +359,7 @@ impl Window {
     /// Takes something and moves it just so far that it is being dragged.
     fn hold(&mut self, path: &str) {
         self.settle();
+        self.until_rows_rest();
         let [x, y, width, height] = self.rect(path, |it| it.path.ends_with(path));
         self.rt.pointer_move(x + width / 2.0, y + height / 2.0);
         self.rt.pointer_down(x + width / 2.0, y + height / 2.0);
@@ -2151,6 +2152,10 @@ fn settling_moves_on_and_can_be_undone() {
         window.frame();
         let mods = Mods { cmd: true, shift: true, ..Mods::default() };
         window.rt.key(KeyEvent { key: Key::Command('s'), mods });
+        window.frame();
+        // On a busy computer the seconds that it can be undone may pass before anything is pressed.
+        let keep_notice = |window: &mut Window| assert!(window.rt.state.list.noticed.take().is_some());
+        keep_notice(&mut window);
         window.until(|app| state(app, two) == ThreadState::Settled);
         assert_eq!(window.rt.state.open, Some(one));
         window.settle();
@@ -2162,6 +2167,7 @@ fn settling_moves_on_and_can_be_undone() {
         // The last of the list goes on with the one above it, several are done with together.
         window.rt.state.open(one);
         window.rt.state.settle_all(vec![one, two]);
+        keep_notice(&mut window);
         window
             .until(|app| state(app, one) == ThreadState::Settled && state(app, two) == ThreadState::Settled);
         assert_eq!(window.rt.state.open, Some(three));

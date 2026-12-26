@@ -128,8 +128,8 @@ mod tests {
     #[test]
     fn the_weight_stands_in_the_font() {
         assert_eq!(weight(b"no font at all"), None);
-        // Regular, Medium and SemiBold, then Regular and Bold of the other one.
+        // Regular, Medium and SemiBold, then Regular, Bold and Italic of the other one.
         let weights: Vec<_> = crucible_theme::fonts::FILES.iter().filter_map(|it| weight(it)).collect();
-        assert_eq!(weights, [400.0, 500.0, 600.0, 400.0, 700.0]);
+        assert_eq!(weights, [400.0, 500.0, 600.0, 400.0, 700.0, 400.0]);
     }
 }

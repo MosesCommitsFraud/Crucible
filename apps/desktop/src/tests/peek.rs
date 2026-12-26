@@ -81,6 +81,10 @@ fn a_thread_names_all_its_pull_requests_and_who_works_in_it() {
         let elements = window.rt.elements();
         elements.iter().any(|it| !it.exiting && it.path.contains(&row) && it.path.contains(part))
     };
-    assert!(has("/pull-42") && has("/pull-38"));
+    // The one that is still open by its number, the other one counted.
+    assert!(has("/pull-42") && !has("/pull-38"));
+    let more =
+        window.rt.elements().into_iter().find(|it| it.path.contains(&row) && it.path.ends_with("/more"));
+    assert_eq!(more.and_then(|it| it.label), Some(format!("{}: 2", texts().linked_pulls).into()));
     assert!(has("/agent"));
 }

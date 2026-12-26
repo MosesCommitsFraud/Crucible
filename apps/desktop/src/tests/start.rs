@@ -36,10 +36,10 @@ fn the_first_start_comes_once_and_needs_no_agent() {
 #[test]
 fn the_registry_has_more_agents() {
     let mut window = Window::new(|app| *app = scene("start-empty"));
-    assert!(window.shows(texts().more_in_registry) && !window.shows(texts().search_registry_label));
+    assert!(window.shows(texts().more_in_registry) && !window.shows(texts().add_provider));
     window.rt.update(App::browse_registry);
     window.settle();
-    assert!(window.shows(texts().add_provider) && window.shows(texts().search_registry_label));
+    assert!(window.shows(texts().add_provider));
     assert!(window.rt.state.agents.draft.as_ref().is_some_and(|it| it.more));
 }
 

@@ -11,7 +11,7 @@ use super::{RING, list, row as thread, state};
 use crate::app::App;
 use crate::emblem::emblem;
 use crate::others::Thing;
-use crate::overview::{self, Folder};
+use crate::overview::Folder;
 use crate::sorting::{Row, sortable};
 
 pub fn folder(app: &App, project: &Project, folder: Folder<'_>, look: &Look) -> El {

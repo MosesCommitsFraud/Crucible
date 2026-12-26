@@ -218,8 +218,7 @@ fn what_was_done_with_an_issue_shows_at_once() {
     let harbor = project(&window, "harbor");
     let done = |window: &mut Window, act| {
         window.rt.update(|app, _| {
-            app.issues.acting = Some(act);
-            app.hear(News::IssueChanged(harbor, 44, Ok(())));
+            app.hear(News::IssueChanged(harbor, 44, act, Ok(())));
         });
         window.settle();
     };
@@ -237,8 +236,8 @@ fn what_was_done_with_an_issue_shows_at_once() {
     // What went wrong is said, and what was written stays.
     window.rt.update(|app, _| {
         app.issues.comment = TextEdit::new("Thanks");
-        app.issues.acting = Some(IssueAct::Comment { body: "Thanks".into() });
-        app.hear(News::IssueChanged(harbor, 44, Err(Reason::NoForgeLogin.into())));
+        let act = IssueAct::Comment { body: "Thanks".into() };
+        app.hear(News::IssueChanged(harbor, 44, act, Err(Reason::NoForgeLogin.into())));
     });
     let app = &mut window.rt.state;
     assert!(app.problem.take().is_some() && app.issues.comment.text == "Thanks");
@@ -412,4 +411,30 @@ fn what_belongs_to_an_issue_stands_at_its_right_once_there_is_room() {
     window.click("/issue-state-trigger");
     window.settle();
     assert!(window.shows(texts.issue_done));
+}
+
+#[test]
+fn a_comment_that_was_not_sent_is_there_again() {
+    let mut window = shown("harbor-issue");
+    let harbor = project(&window, "harbor");
+    let act = IssueAct::Comment { body: "Thanks".into() };
+    window.rt.update(|app, _| {
+        app.issues.comment = TextEdit::new("Thanks");
+        app.view_issue(harbor, 45);
+        assert!(app.issues.comment.text.is_empty());
+        // Nobody would hear of it otherwise, as another one is in sight.
+        app.hear(News::IssueChanged(harbor, 44, act.clone(), Err(Reason::NoForgeLogin.into())));
+        assert!(app.problem.take().is_some());
+        app.view_issue(harbor, 44);
+        assert_eq!(app.issues.comment.text, "Thanks");
+        // What was written since it was sent stays.
+        app.issues.comment = TextEdit::new("Thanks, but");
+        app.hear(News::IssueChanged(harbor, 44, act.clone(), Ok(())));
+        assert_eq!(app.issues.comment.text, "Thanks, but");
+        app.issues.comment = TextEdit::new("Thanks");
+        app.view_issue(harbor, 45);
+        app.hear(News::IssueChanged(harbor, 44, act, Ok(())));
+        app.view_issue(harbor, 44);
+    });
+    assert!(window.rt.state.issues.comment.text.is_empty());
 }

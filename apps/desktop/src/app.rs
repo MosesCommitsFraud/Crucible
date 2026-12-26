@@ -1267,7 +1267,7 @@ impl App {
                 let there = self.beyond.pins.iter().filter(|it| self.state.threads.contains_key(it.0));
                 there.map(|(thread, all)| (*thread, all.clone())).collect()
             },
-            begun: self.begun_pulls(),
+            begun: self.all_begun(),
             comments: {
                 let open = || self.review.comments().into_iter().chain(self.comments_beyond()).collect();
                 let open = self.open.map(|it| (it, open()));
@@ -1625,7 +1625,7 @@ impl App {
             }
             News::IssueCreated(project, found) => self.issue_created(project, found),
             News::IssueTemplates(project, found) => self.issue_templates_known(project, found),
-            News::IssueChanged(project, number, done) => self.issue_changed(project, number, done),
+            News::IssueChanged(project, number, act, done) => self.issue_changed(project, number, act, done),
             News::Tracking(project, found, synced) => self.tracking_known(project, found, synced),
             News::ReleaseDetail(project, tag, found) => self.release_detail_known(project, tag, found),
             News::ReleaseChanged(project, saved, done) => self.release_changed(project, saved, done),
@@ -1655,8 +1655,8 @@ impl App {
             }
             News::PullEdited(project, number, done) => self.pull_edited(project, number, done),
             News::MergedOnPage(project, number, act, done) => self.merged_on_page(project, number, act, done),
-            News::Discussed(project, number, discussion, done) => {
-                self.discussed(project, number, &discussion, done);
+            News::Discussed(project, number, discussion, act, done) => {
+                self.discussed(project, number, &discussion, &act, done);
             }
             News::Pulled(thread, result) => self.acted_on_pull(thread, result),
             News::Left(thread, result) => self.left(thread, result),

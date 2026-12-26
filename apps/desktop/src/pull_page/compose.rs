@@ -292,7 +292,7 @@ fn review(app: &App, pull: &Pull, pending: usize, look: &Look, layer: &mut Vec<E
             .after(&icons::CHEVRONS_UP_DOWN)
             .kind(Kind::Outline)
             .size(Size::Xs)
-            .enabled(!app.pulls.sending)
+            .enabled(app.pulls.sent.is_none())
             .on(state.is_open())
             .face(look);
         let menu = Menu::new("pull-verdict")
@@ -314,7 +314,7 @@ fn review(app: &App, pull: &Pull, pending: usize, look: &Look, layer: &mut Vec<E
         let agent = Button::new(texts.review_to_agent).kind(Kind::Ghost).size(Size::Xs);
         agent.build(look, move |app: &mut App| app.pull_comments_to_agent(texts)).key("agent")
     });
-    let said = if app.pulls.sending { texts.review_sending } else { texts.review_send };
+    let said = if app.pulls.sent.is_some() { texts.review_sending } else { texts.review_send };
     let send = Button::new(said).kind(Kind::Main).size(Size::Xs).enabled(app.can_send_review());
     let send = send.build(look, App::send_review).key("send");
     let ends = row().key("ends").grow(1.0).gap(8.0).justify_end().children(kinds).child(send);

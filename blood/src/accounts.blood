@@ -354,6 +354,7 @@ fn Accounts.open(folder: str, log: str, places: Places) -> Accounts needs { std.
         }
         for it in move known {
             let .Some(kind) = kind_of(it.provider) else { continue }
+            if kind == .Claude { keep_long("$folder\\accounts\\${it.id}", log) }
             a.all.push(a.account(it.id, kind, it.name, true, it.acp, places))
         }
     }
@@ -507,7 +508,7 @@ priv fn taken() -> crucibled.Refusal { crucibled.invalid("an account needs a nam
 
 /// One to add. Without a name it is called like the first one of its agent, with a number.
 fn Accounts.add(mut a: Accounts, provider: str, called: str, id: str, move added: Option<Added>, random: str, places: Places) -> str
-    needs { std.sys.Fs } fails { crucibled.Refusal } {
+    needs { std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let .Some(kind) = kind_of(provider) else { fail crucibled.Refusal.because(.NoAccount) }
     if added is .None && !has_logins(kind) { fail crucibled.Refusal.because(.NoAccount) }
     let first = if added is .Some(it) { it.start.name.clone() } else { name_of(kind) }
@@ -526,6 +527,8 @@ fn Accounts.add(mut a: Accounts, provider: str, called: str, id: str, move added
     if !is_id(id) || id == "acp" || (a.all.find_index { it => it.id == id }) is .Some(_) { fail crucibled.Refusal.because(.BadAccountId) }
     // Its program is asked at once, and may insist on a folder that is there.
     std.sys.Fs.make_dir_all("${a.folder}\\accounts\\$id") catch { std.sys.IoError { kind, .. } => fail unkept("$kind") }
+    // Before its program is started for the first time.
+    if kind == .Claude { keep_long("${a.folder}\\accounts\\$id", "${a.folder}\\crucibled.log") }
     a.all.push(a.account(id, kind, name, true, added, places))
     a.keep_added() catch {
         crucibled.Refusal { kind, message, reason } => {

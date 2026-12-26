@@ -99,9 +99,28 @@ def story(d):
         ask("set_up_account", account=account, setup={})
     ask("check_accounts")
 
+    # Claude Code deletes conversations after 30 days, unless the settings of an account say otherwise.
+    def settings(account, text=None):
+        path = os.path.join(d.data, "accounts", account, "settings.json")
+        if text is not None:
+            with open(path, "w", encoding="utf-8", newline="") as file:
+                file.write(text)
+        d.heard.append(("settings", open(path, encoding="utf-8", newline="").read() if os.path.exists(path) else None))
+
+    settings(second)
+    for text in ('{\r\n  "model": "opus",\r\n  "a": {"cleanupPeriodDays": 5}\r\n}\r\n', '{"cleanupPeriodDays": 7}', "{}", "", '{"model": ', "[]"):
+        settings(second, text)
+        d.end()
+        d.begin()
+        settings(second)
+    d.heard.append(("the usual account", [it for _, _, names in os.walk(os.path.join(ROOT, d.name, "home")) for it in names if it == "settings.json"]))
+    # One from before.
+    os.remove(os.path.join(d.data, "accounts", third, "settings.json"))
+
     # They are there again after a restart.
     d.end()
     d.begin()
+    settings(third)
     ask("check_accounts")
     ask("prices")
     ask("upkeep")

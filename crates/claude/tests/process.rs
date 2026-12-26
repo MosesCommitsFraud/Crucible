@@ -161,6 +161,9 @@ fn models_and_limits_are_known_before_the_first_session() {
     let folder = tempfile::tempdir().unwrap();
     let login = Login { id: "own".into(), name: "Own".into(), folder: folder.path().into() };
     let claude = fake().another(login).unwrap();
+    // Its conversations stay longer than the 30 days they usually do.
+    let settings = std::fs::read_to_string(folder.path().join("settings.json")).unwrap();
+    assert!(settings.contains("\"cleanupPeriodDays\": 365"), "{settings}");
     claude.check();
     let account = claude.account();
     assert_eq!((account.models[0].id.as_str(), account.models[0].offers[0].extra), ("best", Extra::Speed));

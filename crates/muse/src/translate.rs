@@ -127,12 +127,11 @@ impl Translator {
 
     /// Begins a turn, or lets it wait for the running one.
     fn begin(&mut self, prompt: &Prompt, turn: &str) -> String {
-        let folder = std::fs::canonicalize(&self.spec.workdir).unwrap_or_else(|_| self.spec.workdir.clone());
         let mut params = json!({
             "commandId": turn,
             "input": self.input(prompt),
             // A session that is continued would keep its old folder.
-            "workspaceRoots": [folder],
+            "workspaceRoots": [self.spec.workdir],
             "ifBusy": "queue",
         });
         if let Some(effort) = &self.spec.effort {

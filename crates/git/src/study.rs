@@ -190,14 +190,18 @@ fn header(rest: &str) -> Option<(Range<u32>, Range<u32>)> {
     Some((range(old)?, range(new)?))
 }
 
-/// The path in a header. Git puts one with a tab, a quote or a backslash in quotes, and a tab after one with a space.
 fn named(name: &str, prefix: &str) -> Option<String> {
+    header_path(name)?.strip_prefix(prefix).map(str::to_owned)
+}
+
+/// The path in a header, still behind its `a/` or `b/`. Git puts one with a tab, a quote or a backslash in quotes, and
+/// a tab after one with a space.
+pub fn header_path(name: &str) -> Option<String> {
     let name = name.split('\t').next().unwrap_or_default();
-    let name = match name.strip_prefix('"').and_then(|it| it.strip_suffix('"')) {
-        Some(quoted) => unquoted(quoted)?,
-        None => name.to_owned(),
-    };
-    name.strip_prefix(prefix).map(str::to_owned)
+    match name.strip_prefix('"').and_then(|it| it.strip_suffix('"')) {
+        Some(quoted) => unquoted(quoted),
+        None => Some(name.to_owned()),
+    }
 }
 
 fn unquoted(quoted: &str) -> Option<String> {

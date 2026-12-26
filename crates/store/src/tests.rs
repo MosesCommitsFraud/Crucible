@@ -163,6 +163,8 @@ fn unconfirmed_effects_are_handed_out_once_and_confirmed_ones_never() {
     store.done(pending[0].id).unwrap();
     assert_eq!(store.take_unclear().unwrap(), [pending[1].clone()]);
     assert!(store.take_unclear().unwrap().is_empty());
+    let left: u64 = store.db.query_row("SELECT count(*) FROM outbox", [], |row| row.get(0)).unwrap();
+    assert_eq!(left, 0, "what was said in a thread would stay after it is deleted");
 }
 
 #[test]

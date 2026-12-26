@@ -73,7 +73,10 @@ impl Ask {
 impl Translator {
     pub(super) fn ask(&mut self, request: &Value, params: &Value, step: &mut Step) {
         self.rouse();
-        self.work(step);
+        // Outside of a turn nothing would end it, and the next one of its own would never be told of.
+        if !self.idle() {
+            self.work(step);
+        }
         if self.agent.questions(params) {
             let title = text(&params["toolCall"]["title"]).to_owned();
             return self.choose(request, params, String::new(), title, step);

@@ -546,12 +546,12 @@ priv fn OpenCode.tool(mut c: OpenCode, kind: str, data: std.json.DocNode, parent
     }
     let child = text(metadata, "sessionID")
     if child != "" && tool.class == .Task {
-        if done && text(metadata, "status") == "running" { c.goes_on(child, tool.title, .Task, mut step) }
+        if done && text(metadata, "status") == "running" { c.goes_on(child, call, tool.title, .Task, mut step) }
         c.adopt(child, call, mut ids, mut step)
     }
     let shell = text(metadata, "shellID")
     if shell != "" && done && !crucibled.wire.has(metadata, "exit") && !crucibled.wire.has(metadata, "signal") && !crucibled.speech.is_true(metadata, "timeout") {
-        c.goes_on(shell, tool.title, .Command, mut step)
+        c.goes_on(shell, call, tool.title, .Command, mut step)
     }
 }
 
@@ -568,11 +568,9 @@ priv fn OpenCode.adopt(mut c: OpenCode, child: str, call: str, mut ids: crucible
     }
 }
 
-priv fn OpenCode.goes_on(mut c: OpenCode, id: str, title: str, class: crucibled.model.ToolClass, mut step: crucibled.speech.Step) {
+priv fn OpenCode.goes_on(mut c: OpenCode, id: str, call: str, title: str, class: crucibled.model.ToolClass, mut step: crucibled.speech.Step) {
     if c.background.any({ it => it.id == id }) { return }
-    let call = id.clone()
-    for it in c.children { if it.session == id { call = it.call.clone() } }
-    c.background.push(crucibled.model.Background { id: id.clone(), call: .Some(call), file: .None, title: title.clone(), class, since: c.now })
+    c.background.push(crucibled.model.Background { id: id.clone(), call: .Some(call.clone()), file: .None, title: title.clone(), class, since: c.now })
     step.heard.push(.Background { tasks: c.background.clone() })
 }
 

@@ -362,7 +362,7 @@ fn in_path(name: &str) -> String {
 const DISCUSSIONS: &str = "query=query($owner: String!, $name: String!, $number: Int!) { \
     repository(owner: $owner, name: $name) { pullRequest(number: $number) { \
     reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine diffSide \
-    comments(first: 100) { nodes { author { __typename login } body createdAt id url viewerCanUpdate viewerCanReact \
+    comments(first: 100) { nodes { author { __typename login } body createdAt publishedAt id url viewerCanUpdate viewerCanReact \
     reactionGroups { content viewerHasReacted reactors { totalCount } } } } } } } } }";
 
 fn discussions(said: &Value) -> Vec<Discussion> {
@@ -376,7 +376,11 @@ fn discussions(said: &Value) -> Vec<Discussion> {
             .iter()
             .map(|said| Remark {
                 author: said["author"]["login"].as_str().unwrap_or_default().to_owned(),
-                at: said["createdAt"].as_str().and_then(instant).unwrap_or_default(),
+                // One of a review was made long before anybody else could see it.
+                at: ["publishedAt", "createdAt"]
+                    .into_iter()
+                    .find_map(|it| said[it].as_str().and_then(instant))
+                    .unwrap_or_default(),
                 body: said["body"].as_str().unwrap_or_default().chars().take(LONGEST).collect(),
                 on: Some((path.clone(), line)),
                 ..about::remark(said)
@@ -1088,11 +1092,13 @@ mod tests {
     #[test]
     fn discussions_on_lines_hold_their_answers_and_whether_they_are_settled() {
         let said = |login: &str, body: &str, at: &str| json!({ "author": { "login": login }, "body": body, "createdAt": at });
+        let mut late = said("bob", "Done", "1970-01-01T00:00:06Z");
+        late["publishedAt"] = "1970-01-01T00:00:09Z".into();
         let said = json!({ "data": { "repository": { "pullRequest": { "reviewThreads": { "nodes": [
             { "id": "T2", "isResolved": true, "isOutdated": true, "path": "src/b.rs", "line": null, "originalLine": 3, "diffSide": "LEFT",
               "comments": { "nodes": [said("ana", "Gone since", "1970-01-01T00:00:08Z")] } },
             { "id": "T1", "isResolved": false, "isOutdated": false, "path": "src/a.rs", "line": 12,
-              "comments": { "nodes": [said("ana", "Rename it", "1970-01-01T00:00:07Z"), said("bob", "Done", "1970-01-01T00:00:09Z")] } },
+              "comments": { "nodes": [said("ana", "Rename it", "1970-01-01T00:00:07Z"), late] } },
             { "id": "T3", "isResolved": false, "isOutdated": false, "path": "src/c.rs", "line": 1,
               "comments": { "nodes": [said("bob", " ", "1970-01-01T00:00:09Z")] } },
         ] } } } } });

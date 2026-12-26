@@ -76,7 +76,7 @@ fn none(app: &App, look: &Look, asked: Word) -> String {
     let said = match asked.sign {
         Sign::Command => texts.no_command,
         Sign::Skill => texts.no_skill,
-        Sign::File if app.menus.files.is_none() && app.link.is_some() => texts.searching_files,
+        Sign::File if app.namable_files().is_none() && app.link.is_some() => texts.searching_files,
         Sign::File => texts.no_file,
         Sign::Pull if app.named_project().is_none() => texts.no_pulls_here,
         Sign::Pull if forge.is_awaited() => texts.searching_pulls,

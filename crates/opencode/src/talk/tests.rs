@@ -442,7 +442,8 @@ fn a_command_in_the_background_wakes_the_agent_later() {
     begin(&mut talk, "ses_1", "c", "shell", json!({ "command": "serve" }));
     let done = json!({ "id": "c", "content": [], "metadata": { "shellID": "sh_1" } });
     let step = tell(&mut talk, "session.tool.success", done);
-    assert!(matches!(step.events.last(), Some(ProviderEvent::Background(it)) if it.len() == 1));
+    let Some(ProviderEvent::Background(goes_on)) = step.events.last() else { panic!("{step:?}") };
+    assert_eq!((goes_on.len(), goes_on[0].call.as_deref()), (1, Some("c")));
     assert_eq!(talk.stop_background("sh_1")[0].path, "/api/shell/sh_1");
     tell(&mut talk, "session.execution.succeeded", json!({}));
     let step = talk.event(&json!({ "type": "shell.exited", "data": { "id": "sh_1" } }));

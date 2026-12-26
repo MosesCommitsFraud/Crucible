@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{Thread, ThreadId};
+use crucible_proto::{LinkKey, LinkedItem, Thread, ThreadId};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Icon, Key, KeyEvent, Mods, Tx, col, el, icon, row, text};
 use rune_kit::TextInput;
@@ -342,6 +342,18 @@ impl App {
             self.show_beside(Tab::Pull(project, pull.number));
         } else {
             drop(tx.open_url(&pull.url));
+        }
+    }
+
+    /// The same for one that the thread is linked to.
+    pub fn open_linked_of(&mut self, thread: ThreadId, of: LinkKey, tx: &mut Tx) {
+        let out = !self.settings.opens_pulls || tx.mods().cmd;
+        match self.linked_item(of).filter(|_| out) {
+            Some(LinkedItem::Pull(it)) => drop(tx.open_url(&it.url)),
+            _ => {
+                self.open(thread);
+                self.show_beside(Tab::Pull(of.project, of.number));
+            }
         }
     }
 

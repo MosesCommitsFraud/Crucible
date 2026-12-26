@@ -53,8 +53,8 @@ pub(crate) struct Notebook {
     cells: Vec<Cell>,
 }
 
-/// A notebook with its path and the revision of its text.
-type Read = (String, u64, Result<Notebook, Why>);
+/// A notebook with its path and the mark of its text.
+type Read = (String, String, Result<Notebook, Why>);
 
 /// The last file that was read.
 #[derive(Default)]
@@ -65,10 +65,10 @@ pub(crate) struct Kept {
 }
 
 impl Kept {
-    fn keep(&self, path: &str, revision: u64, written: &str) {
+    fn keep(&self, path: &str, mark: &str, written: &str) {
         let mut last = self.last.borrow_mut();
-        if last.as_ref().is_none_or(|it| it.0 != path || it.1 != revision) {
-            *last = Some((path.to_owned(), revision, Notebook::read(written)));
+        if last.as_ref().is_none_or(|it| it.0 != path || it.1 != mark) {
+            *last = Some((path.to_owned(), mark.to_owned(), Notebook::read(written)));
         }
     }
 
@@ -215,10 +215,10 @@ pub(crate) fn view<S: 'static>(
     look: &Look,
     access: Access<S>,
     path: &str,
-    (revision, source_): (u64, &str),
+    (mark, source_): (&str, &str),
 ) -> El {
     let (t, texts, kept) = (&look.theme.t, look.texts, &(access.read)(state).notebook);
-    kept.keep(path, revision, source_);
+    kept.keep(path, mark, source_);
     let last = kept.last.borrow();
     let notebook = match last.as_ref().map(|it| &it.2) {
         Some(Ok(it)) => it,
@@ -266,7 +266,7 @@ pub(crate) fn view<S: 'static>(
         );
     let shown = STEP + kept.more;
     let cells = notebook.cells.iter().take(shown).enumerate().map(|(at, cell)| {
-        view_cell(state, look, access, (&format!("{path}-{revision}-{at}"), at), cell, &notebook.language)
+        view_cell(state, look, access, (&format!("{path}-{mark}-{at}"), at), cell, &notebook.language)
     });
     let empty = (count == 0).then(|| text(texts.notebook_empty).font(font::UI).color(t.muted_foreground));
     let more = (shown < count).then(|| {

@@ -1051,6 +1051,9 @@ impl State {
         }
         let items = conversation.items.into_iter().filter_map(|it| {
             let turn = *turns.get(&it.turn)?;
+            // What still goes on does so there, and nobody would tell of its end here.
+            let goes_on = matches!(it.kind, ItemKind::Flow(_)) && it.ended.is_none();
+            let it = if goes_on { closed(it, TurnState::Interrupted, context.now) } else { it };
             Some(Event::Item(Item { id: ItemId::new(), thread: id, turn, ..it }))
         });
         decision.events.extend(items);

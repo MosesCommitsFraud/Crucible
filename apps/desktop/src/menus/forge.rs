@@ -41,11 +41,13 @@ impl Forge {
         self.issues.iter().find(|it| it.number == number)
     }
 
+    /// The one with that number comes first.
     fn pulls_like(&self, word: &str) -> impl Iterator<Item = Offer> {
-        let like = move |it: &&Pull| {
-            it.number.to_string().starts_with(word) || it.title.to_lowercase().contains(word)
-        };
-        self.pulls.iter().filter(like).map(|it| Offer::Pull(it.number))
+        let like =
+            |it: &&Pull| it.number.to_string().starts_with(word) || it.title.to_lowercase().contains(word);
+        let mut like: Vec<_> = self.pulls.iter().filter(like).map(|it| it.number).collect();
+        like.sort_by_key(|it| !is(*it, word));
+        like.into_iter().map(Offer::Pull)
     }
 
     /// The one with that number comes first.
@@ -68,7 +70,7 @@ impl App {
 
     pub(super) fn ask_forge(&mut self) {
         let Some(project) = self.named_project() else { return };
-        if self.menus.forge.is_awaited() {
+        if self.menus.forge.is_awaited() && self.has_forge() {
             return;
         }
         let Some(link) = &self.link else { return };
@@ -145,5 +147,22 @@ impl App {
         }
         let forge = &self.menus.forge;
         forge.issues_like(word).take(FEW).chain(forge.pulls_like(word).take(FEW)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_number_that_is_written_comes_first() {
+        let mut app = App::new();
+        (crate::demo::SCENES.iter().find(|it| it.0 == "harbor").unwrap().1)(&mut app);
+        let project = app.named_project().unwrap();
+        let numbers = (80..100).chain([8]);
+        let pulls = numbers.map(|number| Pull { number, ..Pull::default() }).collect();
+        app.menus.forge = Forge { of: Some(project), pulls, ..Forge::default() };
+        let offers = app.of_forge("8");
+        assert!(matches!(offers[..], [Offer::Pull(8), Offer::Pull(80), ..]));
     }
 }

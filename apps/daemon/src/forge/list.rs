@@ -36,11 +36,13 @@ pub async fn pulls(
     said.truncate(most);
     // Without it, nothing is said about whoever is signed in.
     let viewer = viewer(folder).await.unwrap_or_default();
+    // The forge was asked for those only, and also knows who is in a team.
+    let all = query.role == Some(PullRole::Reviewer);
     let mut asked: HashSet<u64> =
-        said.iter().filter(|it| asks(it, &viewer.login)).filter_map(number).collect();
+        said.iter().filter(|it| all || asks(it, &viewer.login)).filter_map(number).collect();
     // Only the forge knows who is in a team. And what one wrote or is asked about shows even where the rest is
     // more than the list takes.
-    if (more || said.iter().any(asks_team)) && query.role != Some(PullRole::Reviewer) {
+    if (more || said.iter().any(asks_team)) && !all {
         let theirs = found(folder, &format!("{search} review-requested:@me"), most).await.unwrap_or_default();
         asked.extend(theirs.iter().filter_map(number));
         add(&mut said, theirs);

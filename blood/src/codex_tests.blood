@@ -347,6 +347,16 @@ test "an MCP server asks through Codex" {
     assert form.heard[0] is .RequestOpened { kind: .Question { .. }, .. }
 }
 
+test "only Crucible's own tools can be allowed for good" {
+    for (own, server, tool, offered) in [(true, "crucible", "start_thread", Option.Some("start_thread")), (true, "computer", "start_thread", .None), (true, "crucible", "a b", .None), (false, "crucible", "start_thread", .None)] {
+        let talk = working()
+        talk.codex.spec.crucible = if own { .Some(crucibled.speech.Crucible { program: "it", data: "/data", token: "t" }) } else { .None }
+        let line = std.text.replace(std.text.replace(LEAVE, "\"computer\"", "\"$server\""), "\"persist\":[\"session\"]", "\"codex_approval_kind\":\"mcp_tool_call\",\"tool_name\":\"$tool\",\"persist\":[\"session\",\"always\"]")
+        let step = talk.read(line)
+        assert step.heard[0] is .RequestOpened { kind: .Permission { always, .. }, .. } && always == offered
+    }
+}
+
 test "a refusal passes its reason on" {
     let talk = working()
     let _ = talk.read("{\"id\":7,\"method\":\"item/commandExecution/requestApproval\",\"params\":{\"threadId\":\"t\",\"command\":\"rm -r x\"}}")

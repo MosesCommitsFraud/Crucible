@@ -30,14 +30,13 @@ pub(crate) fn page<S: 'static>(
         (Some(page), _) if browser.is_rendered() => match browser.reads() {
             Some(Reads::Table(between)) => {
                 let written = &page.edit.text;
-                let table = browser.table.of(path, page.edit.content_revision(), written, between);
+                let table = browser.table.of(path, &page.mark(), written, between);
                 let sight = (browser.table.sight, room);
                 table::table(path, split_path(path).1, table, sight, look, access.write)
             }
             Some(Reads::Diagram) => drawn(path, page, room, look, access),
             Some(Reads::Notebook) => {
-                let written = (page.edit.content_revision(), page.edit.text.as_str());
-                notebook::view(state, look, access, path, written)
+                notebook::view(state, look, access, path, (&page.mark(), &page.edit.text))
             }
             Some(Reads::Page) => (access.preview)(state, look, path, &page.version, room)
                 .unwrap_or_else(|| code(path, page, browser, look, access)),

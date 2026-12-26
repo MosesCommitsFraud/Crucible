@@ -51,6 +51,8 @@ pub struct Quick {
     /// Shift is held, so every line offers what can be done with it at once.
     pub held: bool,
     doing: Vec<(Of, Deed)>,
+    /// Those whose merge was sent, which the next answer about them does not send again.
+    merging: Vec<Of>,
     pub peek: Option<Peek>,
     pub pointed: Option<(Place, Of)>,
     /// What the changed lines are for, as of when the pull request was changed last. `None` while it is asked for.
@@ -66,7 +68,7 @@ impl Quick {
     }
 
     pub fn merges(&self, of: Of) -> bool {
-        self.doing.contains(&(of, Deed::Merge))
+        self.doing.contains(&(of, Deed::Merge)) && !self.merging.contains(&of)
     }
 
     pub fn kinds(&self, of: Of) -> Option<Option<Kinds>> {
@@ -77,6 +79,7 @@ impl Quick {
     fn done(&mut self, of: Of) -> bool {
         let before = self.doing.len();
         self.doing.retain(|it| it.0 != of);
+        self.merging.retain(|it| *it != of);
         self.doing.len() < before
     }
 }
@@ -103,9 +106,12 @@ impl App {
         }
         if self.pull_list.quick.merges(of) {
             let merged = result.as_ref().map_err(Clone::clone).and_then(|it| self.merge_quickly(of, it));
-            if let Err(failure) = merged {
-                self.pull_list.quick.done(of);
-                self.problem = Some(failure);
+            match merged {
+                Ok(()) => self.pull_list.quick.merging.push(of),
+                Err(failure) => {
+                    self.pull_list.quick.done(of);
+                    self.problem = Some(failure);
+                }
             }
         }
     }
@@ -210,6 +216,20 @@ mod tests {
         app.pull_acted(of.0, of.1, &act, Ok(()));
         assert_eq!(app.pull_list.pull(of.0, of.1).unwrap().state, PullState::Closed);
         assert!(!app.pull_list.quick.does(of) && app.pulls.viewing.is_none());
+    }
+
+    #[test]
+    fn one_is_merged_once_however_often_its_page_is_read() {
+        let (mut app, of) = listed(Deed::Merge);
+        let merge =
+            crucible_proto::MergeBox { ways: vec![crucible_proto::Merging::Squash], ..Default::default() };
+        let pull = app.pull_list.pull(of.0, of.1).cloned().map(Box::new);
+        let detail = Ok(PullDetail { merge: Some(Box::new(merge)), pull, ..PullDetail::default() });
+        app.quick_detail_known(of, &detail);
+        assert!(app.pull_list.quick.does(of) && app.problem.is_none());
+        assert!(!app.pull_list.quick.merges(of), "it was sent");
+        app.pull_list.quick.done(of);
+        assert!(!app.pull_list.quick.does(of));
     }
 
     #[test]

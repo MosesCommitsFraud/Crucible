@@ -144,6 +144,8 @@ fn start_task(mut engine: crucibled.engine.Engine, accounts: Vec<crucibled.agent
     let runs = wished(engine, accounts, from, wish)?
     let parent = thread_in(engine.state, from)?
     let child = engine.own.new_id()
+    // Refused before there is a thread that nobody writes to.
+    let _ = engine.own.hop(from, child)?
     let same = runs.other is .None && runs.model == parent.model
     let effort: Option<str> = if wish.effort is .Some(it) { .Some(it.clone()) } else if same { parent.effort.clone() } else { .None }
     let branch: Option<str> = if wish.worktree { .Some(task_branch(wish.title, child)) } else { .None }
@@ -152,7 +154,6 @@ fn start_task(mut engine: crucibled.engine.Engine, accounts: Vec<crucibled.agent
     if parent.work_on is .Some(on) { run(mut engine, [("command", "\"work_on\""), ("thread", std.json.encode(child)), ("on", std.json.encode(on))])? }
     if !wish.apart { engine.own.tasks.add(from, child)? }
     rename(mut engine, child, wish.title)?
-    let _ = engine.own.hop(from, child)?
     let title = title_or(parent.title, "(no title)")
     let text = if wish.apart { wish.task.clone() } else {
         "Task from the agent of the thread \"$title\" (id $from), not from the user. When it is done, report the result with the tool task_report.\n\n${wish.task}"
@@ -323,9 +324,10 @@ priv fn new_advisor(mut engine: crucibled.engine.Engine, accounts: Vec<crucibled
     let found = account_of(accounts, chosen)
     if !(found is .Some(it) && it.is_usable()) { fail crucibled.invalid("there is no usable account $chosen") }
     if !(found is .Some(it) && it.modes.contains(crucibled.model.Mode.ReadOnly)) { fail crucibled.invalid("the account $chosen cannot be held to reading only, so it cannot advise") }
-    let same = chosen == asker.account
     let advisor = engine.own.new_id()
-    let model: Option<str> = if strong is .Some((_, it)) { .Some(it.clone()) } else if same { asker.model.clone() } else { .None }
+    let model: Option<str> = if strong is .Some((_, it)) { .Some(it.clone()) } else if chosen == asker.account { asker.model.clone() } else { .None }
+    // The effort of another model may mean nothing to this one.
+    let same = chosen == asker.account && model == asker.model
     make(mut engine, advisor, asker, chosen, model, if same { asker.effort.clone() } else { .None }, .ReadOnly, .None)?
     if same { set_extras(mut engine, advisor, asker.extras)? }
     engine.own.tasks.add(asker.id, advisor)?

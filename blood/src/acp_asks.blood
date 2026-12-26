@@ -72,7 +72,8 @@ fn allowed(mode: crucibled.model.Mode, class: crucibled.model.ToolClass, touched
 /// It wants to be allowed something.
 fn Acp.permit(mut c: Acp, native: str, params: std.json.DocNode, mut ids: crucibled.model.Ids) needs { std.sys.Fs } {
     c.rouse(mut ids)
-    c.work()
+    // Outside of a turn nothing would end it, and the next one of its own would never be told of.
+    if !c.idle() { c.work() }
     if c.agent.questions(params) {
         c.choose(native, params, "", word(params, ["toolCall", "title"]), mut ids)
         return

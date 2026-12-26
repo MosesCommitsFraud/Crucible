@@ -85,6 +85,12 @@ fn list(text: &str) -> Vec<String> {
     names.filter(|it| !it.is_empty()).take(MOST).collect()
 }
 
+/// The words to look for one by one, those in quotes together.
+pub fn terms(words: &str) -> Vec<String> {
+    let all = parts(words, char::is_whitespace).into_iter().map(|it| unquoted(&words[it]));
+    all.filter(|it| !it.trim().is_empty()).collect()
+}
+
 /// `-label:bug` is `(true, "label", "bug")`.
 fn qualifier(part: &str) -> Option<(bool, &str, &str)> {
     let (negated, rest) = part.strip_prefix('-').map_or((false, part), |it| (true, it));

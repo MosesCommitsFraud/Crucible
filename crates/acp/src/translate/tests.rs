@@ -607,6 +607,43 @@ fn a_message_after_the_end_begins_a_turn_of_its_own() {
 }
 
 #[test]
+fn a_question_after_the_end_does_not_hide_the_next_turn_of_its_own() {
+    let (mut agent, prompt) = working();
+    let cost = |amount: f64| json!({ "sessionUpdate": "usage_update", "used": 9, "size": 10, "cost": { "amount": amount, "currency": "USD" } });
+    update(&mut agent, cost(1.0));
+    done(&mut agent, &prompt);
+    let call =
+        json!({ "toolCallId": "c", "title": "bash", "kind": "execute", "rawInput": { "command": "ls" } });
+    let params =
+        json!({ "sessionId": "s", "toolCall": call, "options": [{ "optionId": "o", "kind": "allow_once" }] });
+    read(&mut agent, json!({ "id": 4, "method": "session/request_permission", "params": params }));
+    let late = parsed(&agent.steer("also".into())[0]);
+    let begun = chunk(&mut agent, "agent_message_chunk", "Fine");
+    assert!(matches!(begun[..], [ProviderEvent::OwnTurn { .. }, ProviderEvent::Working, _]), "{begun:?}");
+    // What it costs is that turn's.
+    update(&mut agent, cost(1.25));
+    let step = done(&mut agent, &late["id"]);
+    let Some(ProviderEvent::OwnTurnEnded { usage: Some(usage), .. }) = step.events.last() else {
+        panic!("{step:?}")
+    };
+    assert_eq!(usage.cost, Some(0.25));
+}
+
+#[test]
+fn a_call_keeps_its_title_if_an_update_has_none() {
+    let (mut agent, _) = working();
+    update(&mut agent, json!({ "sessionUpdate": "tool_call", "toolCallId": "c", "title": "Read a.rs" }));
+    let step = update(
+        &mut agent,
+        json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c", "status": "completed" }),
+    );
+    let Some(ProviderEvent::Item { kind: ItemKind::Tool(tool), .. }) = step.last() else {
+        panic!("{step:?}")
+    };
+    assert_eq!((tool.title.as_str(), tool.state), ("Read a.rs", ToolState::Done));
+}
+
+#[test]
 fn a_session_branches_off_after_a_turn() {
     let (mut agent, prompt) = working_with(More::default(), spec());
     update(&mut agent, json!({ "sessionUpdate": "prompt", "name": "p1" }));

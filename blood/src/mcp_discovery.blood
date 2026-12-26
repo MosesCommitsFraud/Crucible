@@ -146,7 +146,7 @@ priv fn look_up(common: crucibled.common.Common, urls: Vec<str>) -> Vec<Option<D
         let issuer = halves(it.url).0
         if it.resource is .Some(said) {
             // It speaks of another server.
-            if place_in(said, "resource") is .Some(of) && !same(of, it.url) { continue }
+            if place_in(said, "resource") is .Some(of) && !holds(of, it.url) { continue }
             let named = names_in(said, "authorization_servers")
             if named.len() > 0 { issuer = named[0].clone() }
         }
@@ -163,6 +163,19 @@ priv fn look_up(common: crucibled.common.Common, urls: Vec<str>) -> Vec<Option<D
         }
     }
     all.map { it => it.found.clone() }
+}
+
+/// Whether `url` lies at that place or below it. A server may speak for all that it has.
+priv fn holds(place: str, url: str) -> bool {
+    if crucibled.web.origin(place) is .None { return false }
+    let ((server, path), (own, below)) = (halves(place), halves(url))
+    server == own && std.text.starts_with(below, path) && (below.len() == path.len() || below.byte(path.len()) == '/')
+}
+
+test "a server speaks for all below it" {
+    let url = "https://mcp.example.com/a/mcp"
+    for good in ["https://mcp.example.com", "https://mcp.example.com/", "https://mcp.example.com/a", url.clone()] { assert holds(good, url) }
+    for bad in ["https://example.com", "https://mcp.example.com.evil.org", "http://mcp.example.com", "https://mcp.example.com/a/m", "https://mcp.example.com/a/mcp/x", ""] { assert !holds(bad, url) }
 }
 
 priv fn desk(issuer: str, resource: Option<str>, said: str) -> Option<Desk> {

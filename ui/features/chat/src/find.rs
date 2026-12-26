@@ -1,7 +1,7 @@
 //! Looks for words in what was said on both sides.
 
 use crucible_kit::Look;
-use crucible_proto::{ItemId, ItemKind, ThreadId, beside_quotes};
+use crucible_proto::{ItemId, ItemKind, ThreadId, beside_quotes, without_sender};
 use rune::{El, TextEdit, Tx};
 use rune_kit::markdown::{self, Dialect};
 use rune_kit::search::{Fold, FoldScratch, FoldSearcher};
@@ -63,7 +63,9 @@ impl Chat {
         let shown = named::transform(Writer::Agent, false, true, false);
         // An answer counts where its shown text has the words, so every hit is marked.
         let mut has = |kind: &ItemKind| match kind {
-            ItemKind::User { text, .. } => !words.find(&beside_quotes(text), &mut scratch).is_empty(),
+            ItemKind::User { text, .. } => {
+                !words.find(&beside_quotes(without_sender(text)), &mut scratch).is_empty()
+            }
             ItemKind::Text { text } => {
                 !markdown::find_with_transform(text, query, Case::Insensitive, Dialect::new(), &shown)
                     .is_empty()

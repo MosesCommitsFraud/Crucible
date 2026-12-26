@@ -186,7 +186,10 @@ priv fn Pi.response(mut c: Pi, message: std.json.DocNode, mut ids: crucibled.mod
             if c.settled || handled && !c.began { c.check(mut out) }
         },
         .Compact => {
+            let waited = c.held.len() > 0
             c.free(mut out)
+            // The turn that asked for it was stopped, or has a message of its own to go on with.
+            if error is .Some(error) && waited { return c.notice(error, mut ids, mut step) }
             if error is .Some(error) && !c.interrupted {
                 c.failure = .Some(error)
                 c.end(mut out)

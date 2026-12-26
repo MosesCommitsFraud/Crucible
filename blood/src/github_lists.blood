@@ -15,11 +15,13 @@ pub fn pulls(common: crucibled.common.Common, repo: crucibled.forge.Repo, query:
     let more = said.len() > most
     said.truncate(most)
     let asked: Vec<u64> = []
-    for it in said { if asks(it, viewer.login) && crucibled.read.number(it, "number") is .Some(number) { asked.push(number) } }
+    // The server was asked for those only, and also knows who is in a team.
+    let all = query.role == Option.Some(crucibled.forge.PullRole.Reviewer)
+    for it in said { if (all || asks(it, viewer.login)) && crucibled.read.number(it, "number") is .Some(number) { asked.push(number) } }
     // Only the server knows who is in a team. And what one wrote or is asked about shows even where the rest is more than
     // the list takes.
     let teams = (said.find_index { it => asks_team(it) }) is .Some(_)
-    let reviews = (more || teams) && query.role != Option.Some(crucibled.forge.PullRole.Reviewer)
+    let reviews = (more || teams) && !all
     let writes = more && query.role != Option.Some(crucibled.forge.PullRole.Author) && query.traits.author is .None
     let next: Vec<Asked> = []
     if reviews { next.push(found("$search review-requested:@me", most)) }

@@ -352,6 +352,33 @@ fn an_answer_is_found_only_by_what_it_shows() {
 }
 
 #[test]
+fn a_message_of_another_agent_is_found_only_by_what_it_shows() {
+    let mut talk = Talk::new();
+    talk.turn(TurnState::Finished);
+    let sent = talk.add(user(&crucible_proto::from_agent("Tides", ThreadId::new(), "look at the docs")));
+    let mut chat = Chat::default();
+    chat.show(talk.thread, talk.conversation.clone());
+    chat.look_for("docs");
+    assert!(chat.found_in(sent).is_some());
+    chat.look_for("the thread");
+    assert!(chat.found_in(sent).is_none());
+}
+
+#[test]
+fn a_conversation_that_was_read_again_knows_its_own_messages() {
+    let mut talk = Talk::new();
+    talk.turn(TurnState::Finished);
+    let before = talk.add(user("one"));
+    let mut chat = Chat::default();
+    chat.show(talk.thread, talk.conversation.clone());
+    // The same number of messages, but others.
+    talk.conversation.items.clear();
+    let after = talk.add(user("two"));
+    chat.show(talk.thread, talk.conversation.clone());
+    assert_eq!([before, after].map(|it| chat.item(it).is_some()), [false, true]);
+}
+
+#[test]
 fn a_page_stays_in_sight_and_takes_the_place_of_its_step() {
     let mut talk = Talk::new();
     let turn = talk.turn(TurnState::Finished);

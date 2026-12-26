@@ -188,7 +188,13 @@ impl Translator {
                     step.events.push(ProviderEvent::Session { native: native.into() });
                     if self.interrupted && self.open {
                         self.early.clear();
-                        self.finish(Ended::Stopped, step);
+                        if self.active() {
+                            // Codex goes on with it by itself. The turn is over once it rests.
+                            let params = goal::change(Some(native), None, "paused");
+                            step.replies.push(self.ask("thread/goal/set", &params, Asked::Rests));
+                        } else {
+                            self.finish(Ended::Stopped, step);
+                        }
                     } else if self.spec.native.is_some() && self.active() {
                         // Codex goes on with it by itself, and says so before it answers this.
                         let ask = self.ask("thread/goal/get", &json!({ "threadId": native }), Asked::Before);
@@ -866,7 +872,7 @@ impl Dialect for Translator {
         self.steers.clear();
         self.late.clear();
         let mut lines = Vec::new();
-        if self.active() {
+        if self.active() && self.native.is_some() {
             // Before the turn ends, else Codex begins the next one.
             let params = goal::change(self.native.as_deref(), None, "paused");
             lines.push(self.ask("thread/goal/set", &params, Asked::Rests));

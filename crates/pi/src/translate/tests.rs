@@ -374,13 +374,18 @@ fn messages_wait_for_the_end_of_a_compaction() {
 fn a_stop_does_not_wait_for_a_compaction() {
     let mut talk = Talk::ready(Mode::Full);
     talk.sends(COMPACT);
-    talk.asked("compact");
+    let compact = talk.asked("compact");
     assert!(talk.pi.interrupt().is_empty());
     let step = talk.pi.wake();
     talk.take(step);
     assert_eq!(talk.ended(), [&Ended::Stopped]);
     talk.sends("next");
     assert!(talk.said.is_empty(), "it would be refused");
+    // It is not the next turn that failed.
+    talk.said.push(compact);
+    talk.refuses("compact", "too short");
+    assert_eq!(talk.asked("prompt")["message"], "next");
+    assert_eq!((talk.ended(), notices(&talk.events)), (vec![&Ended::Stopped], vec!["too short"]));
 }
 
 #[test]

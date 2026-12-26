@@ -9,7 +9,7 @@ use rune::{Color, Cursor, El, Icon, Tx, col, icon, row, spacer, text};
 use crate::app::App;
 use crate::overview;
 use crate::project::{Listed, hint};
-use crate::pulls::log_view;
+use crate::pulls::{is_job, log_view};
 use crate::reason;
 
 /// What was asked for last, and the answer.
@@ -306,7 +306,7 @@ fn job_view(app: &App, run: &Run, at: usize, job: &Job, look: &Look) -> El {
     let mark = |glyph, color| {
         row().size(size::ICON, size::ICON).center().child(icon(glyph, 14.0).color(color).a11y_hidden())
     };
-    let has_log = job.url.contains("/job/") && job.state == RunState::Failed;
+    let has_log = is_job(&job.url) && job.state == RunState::Failed;
     let log_button = has_log.then(|| {
         let url = job.url.clone();
         let open = app.runs.log.as_ref().is_some_and(|it| it.0 == url);

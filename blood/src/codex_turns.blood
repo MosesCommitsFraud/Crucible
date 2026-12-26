@@ -277,6 +277,9 @@ fn Codex.request(
                 out.push_str(replying(native, crucibled.forms.unseen()))
                 return
             }
+            if kind is .Permission { tool, class, title, input, lasting, .. } && c.spec.crucible is .Some(_) {
+                kind = .Permission { tool: tool.clone(), class, title: title.clone(), input: input.clone(), lasting, always: own_tool(params) }
+            }
             if c.spec.mode == .Full && asked.is_permission() {
                 out.push_str(replying(native, asked.reply(.Allow)))
                 return
@@ -322,4 +325,19 @@ priv fn failure(error: Option<std.json.DocNode>) -> str {
     let (message, details) = (crucibled.speech.some(error, "message"), crucibled.speech.some(error, "additionalDetails"))
     if message == "" && details == "" { return "Codex stopped for an unknown reason" }
     if details == "" { message } else { "$message\n$details" }
+}
+
+/// The tool of Crucible this is about, if Codex offers to remember it.
+priv fn own_tool(params: std.json.DocNode) -> Option<str> {
+    let .Some(meta) = params.get("_meta") else { return .None }
+    if crucibled.speech.text(params, "serverName") != crucibled.speech.CRUCIBLE || crucibled.speech.text(meta, "codex_approval_kind") != "mcp_tool_call" { return .None }
+    let lasts = false
+    if meta.get("persist") is .Some(all) && all.is_array() { for i in 0..all.len() { if all.at(i) is .Some(it) && it.as_str() == Option.Some("always") { lasts = true } } }
+    let tool = crucibled.speech.text(meta, "tool_name")
+    if !lasts || tool == "" || tool.len() > 128 { return .None }
+    for i in 0..tool.len() {
+        let it = tool.byte(i)
+        if !(it >= 'a' && it <= 'z' || it >= 'A' && it <= 'Z' || it >= '0' && it <= '9' || it == '_' || it == '-') { return .None }
+    }
+    .Some(tool)
 }

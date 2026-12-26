@@ -21,7 +21,7 @@ fn scale(width: u64, height: u64) -> f64 { std.num.max(std.num.max(width, height
 fn Sight.open(common: crucibled.common.Common, spot: Spot) -> Sight needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let line = line(common, spot)?
     let port = crucibled.win.Port.new() catch { crucibled.win.Refused { what, code } => fail no_ssh("$what failed with $code") }
-    let link = crucibled.links.Link.program(mut port, line.text, line.password, common.folder, common.places.with([])) catch {
+    let link = crucibled.links.Link.program(mut port, line.text, line.password, line.signs, common.folder, common.places.with([])) catch {
         crucibled.win.Refused { what, code } => {
             port.close()
             fail no_ssh("$what failed with $code")

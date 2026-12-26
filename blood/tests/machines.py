@@ -154,6 +154,7 @@ def story(d):
     copies(d)
     here(d)
     screens(d)
+    desktops(d)
     forgotten(d)
     kept = json.load(open(os.path.join(d.data, "machines.json"), encoding="utf-8"))
     d.said.append(("what is kept", kept))
@@ -443,6 +444,58 @@ def screens(d):
         d.quiet("unwatch_screen", channel=port)
         d.quiet("remove_machine", machine="p%d" % port)
     d.notes("many", sort=True, looks=False)
+
+
+def desktops(d):
+    """What a window draws itself over RDP: how it signs in, and a connection that nobody spoke on yet."""
+    def vm(id, **more):
+        return {"id": id, "name": id, "domain": id, "guest": {"windows": True, "user": "bob", "address": "10.0.0.8"}, **more}
+
+    copy = {"template": "bob", "made": 5, "memory": 4096, "cpus": 2}
+    vms = [vm("own"), vm("new", copy=copy), vm("ready", copy={**copy, "ready": True}), {"id": "linux", "name": "l", "domain": "l", "guest": {"user": "me", "address": "10.0.0.9"}}, {"id": "bare", "name": "b", "domain": "b"}]
+    d.quiet("save_machine", machine={**ATLAS, "id": "desk", "name": "Desk", "vms": vms})
+    d.notes("a look at it", sort=True, looks=False)
+    for id in ("own", "new", "bare", "nobody"):
+        d.ask("open_desktop", machine="desk", vm=id)
+    d.ask("open_desktop", "of nobody", machine="nobody", vm=None)
+    for said in ("", "port|x\nuser|a\nword|b\n", "port|3390\nuser|anna\nword|a|b c\n"):
+        d.plays(desktop=[said])
+        d.ask("open_desktop", "a server here", machine="desk", vm=None)
+        d.ask("open_desktop", "a server inside", machine="desk", vm="linux")
+    for refused in (["", 1, "it is short\r\n"], ["user|bob\r\n"]):
+        d.plays(lets_in=refused)
+        d.ask("open_desktop", "it lets nobody in", machine="desk", vm="ready")
+    d.plays()
+    d.ask("open_desktop", "let in", machine="desk", vm="ready")
+    d.ask("open_desktop", "known", machine="desk", vm="ready")
+    d.notes("asked for", sort=True, looks=False)
+    veiled = [it["machine"] for it in d.quiet("machines", watched=False)["ok"]["machines"] if it["machine"]["id"] == "desk"][0]
+    d.said.append(("no window sees it", veiled))
+    d.quiet("save_machine", machine=veiled)
+    d.ask("open_desktop", "still known", machine="desk", vm="ready")
+    d.said.append(("the file", [it for it in json.load(open(os.path.join(d.data, "machines.json"), encoding="utf-8")) if it["id"] == "desk"]))
+
+    def got(channel, what, want):
+        d.wait(lambda: b"".join(d.shown.get(channel, [])) == want and (want or d.shown.get(channel)), what)
+        d.said.append((what, want.decode()))
+
+    for channel, vm in ((50, None), (51, "ready"), (52, "linux")):
+        d.ask("watch_desktop", machine="desk", vm=vm, port=3389, channel=channel)
+        d.client.send(b"hello", channel)
+        got(channel, "it answers", b"HELLO")
+        d.notes("the way to it", sort=True, looks=False)
+    d.ask("watch_desktop", "taken", machine="desk", vm=None, port=3389, channel=50)
+    d.ask("hold_screen", channel=51, held=True)
+    d.client.send(b"end", 50)
+    d.wait(lambda: d.shown[50][-1] == b"", "it is over")
+    for channel in (50, 51, 52):
+        d.ask("unwatch_screen", channel=channel)
+    d.ask("watch_desktop", "the control channel", machine="desk", vm=None, port=3389, channel=0)
+    d.ask("watch_desktop", "of nobody", machine="nobody", vm=None, port=3389, channel=53)
+    d.ask("watch_desktop", "of nobody there", machine="desk", vm="nobody", port=3389, channel=54)
+    d.ask("watch_desktop", "nowhere", machine="desk", vm="bare", port=3389, channel=55)
+    d.quiet("remove_machine", machine="desk")
+    d.notes("nothing more", sort=True, looks=False)
 
 
 def forgotten(d):

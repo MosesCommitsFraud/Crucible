@@ -243,6 +243,8 @@ fn deed(call: &Call, texts: &Texts) -> Option<&'static str> {
         | Call::UnwatchTerminal { .. }
         | Call::WatchScreen { .. }
         | Call::WatchMachineScreen { .. }
+        | Call::OpenDesktop { .. }
+        | Call::WatchDesktop { .. }
         | Call::UnwatchScreen { .. }
         | Call::HoldScreen { .. }
         | Call::WatchBrowser { .. }

@@ -9,6 +9,7 @@ use super::{NOW, Scene};
 use crate::app::App;
 use crate::hosts::{Asked, At, Draft, Field, Inside, Making, ScreenAt, Tested, VmDraft, VmField};
 use crate::others::Reach;
+use crate::screen::{Screen, Shown};
 use crate::secrets::Source;
 use crate::settings::Page;
 
@@ -21,6 +22,12 @@ pub const SCENES: &[Scene] = &[
     ("hosts-menu", |app| {
         show(app, vec![asleep()]);
         app.hosts.open_menu(None, "home-server");
+    }),
+    ("hosts-desktop", |app| {
+        show(app, vec![asleep(), awake()]);
+        let shown =
+            Shown::Host { machine: "atlas".into(), vm: Some("win11".into()), name: "Windows 11".into() };
+        app.screen = Some(Screen::still_remote(None, shown, super::still_desktop(1216, 600)));
     }),
     ("hosts-ends", |app| {
         show(app, vec![asleep(), awake()]);

@@ -247,6 +247,14 @@ fn the_screen_gets_the_keys_once_the_user_takes_control() {
 }
 
 #[test]
+fn a_desktop_over_rdp_takes_the_keys_from_the_start() {
+    let window = page("hosts-desktop");
+    let picture = window.rt.elements().iter().find(|it| it.focused).unwrap().path.clone();
+    assert!(picture.ends_with("/machine-picture"), "{picture}");
+    assert!(has(&window, "bar/ctrl-alt-del") && !has(&window, "bar/control"));
+}
+
+#[test]
 fn agents_may_do_with_a_machine_only_what_is_switched_on() {
     let texts = texts();
     let mut window = page("hosts-tested");

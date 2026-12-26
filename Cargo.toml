@@ -14,7 +14,10 @@ publish = false
 alacritty_terminal = { version = "0.26", default-features = false }
 anyhow = "1"
 base64 = "0.22"
+block-buffer = "0.12"
 bytemuck = "1"
+cc = "1"
+const-oid = "0.10"
 cpal = "0.18"
 crucible-acp = { path = "crates/acp" }
 crucible-agent = { path = "crates/agent" }
@@ -38,6 +41,7 @@ crucible-pi = { path = "crates/pi" }
 crucible-proto = { path = "crates/proto" }
 crucibled = { path = "apps/daemon" }
 crucible-pty = { path = "crates/pty" }
+crucible-rdp = { path = "crates/rdp" }
 crucible-running = { path = "crates/running" }
 crucible-store = { path = "crates/store" }
 crucible-term = { path = "crates/term" }
@@ -45,15 +49,29 @@ crucible-files = { path = "ui/features/files" }
 crucible-terminal = { path = "ui/features/terminal" }
 crucible-theme = { path = "ui/theme" }
 crucible-voice = { path = "crates/voice" }
+crypto-common = "0.2"
+digest = "0.11"
+digest-10 = { package = "digest", version = "0.10" }
 flate2 = "1.1"
 fs4 = "1.1"
+futures-core = "0.3"
+futures-sink = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+getrandom = "0.4"
+hashbrown = { version = "0.17", default-features = false }
+hybrid-array = "0.4"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "pnm", "webp"] }
+ironrdp-client = { version = "0.3", default-features = false, features = ["rustls"] }
+ironrdp-input = "0.10"
+ironrdp-pdu = "0.12"
+ironrdp-tls = { version = "0.3", default-features = false, features = ["rustls"] }
 libc = "0.2"
 libloading = "0.9"
+libz-sys = { version = "1", default-features = false, features = ["static"] }
 listeners = "0.6"
 log = { version = "0.4", features = ["std"] }
 memchr = "2"
+num-traits = "0.2"
 portable-pty = "0.9"
 proc-macro2 = "1"
 pulldown-cmark = { version = "0.13", default-features = false }
@@ -70,6 +88,9 @@ serde = { version = "1", features = ["derive"] }
 serde_core = { version = "1", default-features = false }
 serde_json = "1"
 sha2 = "0.11"
+slab = "0.4"
+smallvec = "1"
+spin = "0.9"
 syn = "3"
 syn-2 = { package = "syn", version = "2" }
 sysinfo = { version = "0.40", default-features = false, features = ["disk", "network", "system"] }
@@ -82,6 +103,7 @@ toml = "1"
 uuid = { version = "1", features = ["serde", "v7"] }
 windows = { version = "0.62", features = ["Data_Pdf", "Foundation", "Storage_Streams", "Wdk_System_SystemInformation", "Wdk_System_SystemServices", "Wdk_System_Threading", "Win32_Devices_Properties", "Win32_Foundation", "Win32_Media_Audio", "Win32_Media_KernelStreaming", "Win32_Media_Multimedia", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com_StructuredStorage", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Kernel", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Variant", "Win32_System_WindowsProgramming", "Win32_UI_Shell_PropertiesSystem"] }
 windows-core = "0.62"
+windows-registry = "0.6"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_Threading"] }
 
 [workspace.lints.rust]
@@ -100,6 +122,10 @@ debug = "line-tables-only"
 # The interface is unusably slow without optimized dependencies.
 [profile.dev.package."*"]
 debug = false
+opt-level = 2
+
+# It turns every picture of a remote desktop into pixels.
+[profile.dev.package.crucible-rdp]
 opt-level = 2
 
 [profile.release]

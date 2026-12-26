@@ -343,3 +343,16 @@ texts = [{ file = "tools/licenses/MIT.txt", copyright = ["Copyright (c) 2016 Rus
 [[library]]
 repository = "https://github.com/madsmtm/objc2"
 texts = [{ file = "tools/licenses/MIT.txt", copyright = ["Copyright 2026 Mads Marquart"] }]
+
+# Their MIT Licenses name nobody.
+[[library]]
+repository = "https://github.com/Devolutions/IronRDP"
+texts = [{ file = "tools/licenses/Apache-2.0.txt" }]
+
+[[library]]
+repository = "https://github.com/devolutions/sspi-rs"
+texts = [{ file = "tools/licenses/Apache-2.0.txt" }]
+
+[[library]]
+repository = "https://github.com/rusticata/asn1-rs"
+texts = [{ file = "tools/licenses/MIT.txt", copyright = ["Copyright (c) 2017 Pierre Chifflier"] }]

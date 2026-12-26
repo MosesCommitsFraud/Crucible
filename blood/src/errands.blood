@@ -39,8 +39,9 @@ pub enum Known {
     Machine(crucibled.machines.Machine),
     /// A template of a machine that is to be updated.
     Renew { machine: str, template: str },
-    /// A screen that a window wants to see: of a machine, or else of a virtual machine here.
-    Screen { number: u64, vm: str, spot: Option<crucibled.machines.Spot> },
+    /// A screen that a window wants to see: of a machine, or else of a virtual machine here. With a port, the RDP server
+    /// there is meant.
+    Screen { number: u64, vm: str, spot: Option<crucibled.machines.Spot>, port: Option<u16> },
     /// The MCP servers that are set up.
     Servers(Vec<crucibled.mcp.Setup>),
     Homes(crucibled.mcp.Homes),
@@ -116,7 +117,7 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, payload: [u8], within: 
             }
             .Skills { agent: agents.whereabouts(account), account, project, root }
         },
-        "vms" | "vm_act" | "try_machine" | "machine_act" | "power" => .Nothing,
+        "vms" | "vm_act" | "try_machine" | "machine_act" | "power" | "open_desktop" => .Nothing,
         "move_thread" | "switch_thread" | "skip_setup" | "hand_out" | "take_over" | "reach_repository" | "create_project" => .Nothing,
         "clone_project" | "clone_beside" => {
             // From now on, it is in the list.
@@ -329,7 +330,7 @@ priv fn Errand.answer(e: Errand, common: crucibled.common.Common, mut out: std.b
         "look_at_pulls" => if e.known is .Looks(all) && all.len() > 0 {
             return .Looked { thread: all[0].thread.clone(), seen: all[0].seen(common), rest: all[1..all.len()].to_vec() }
         },
-        "vms" | "vm_act" | "try_machine" | "machine_act" | "power" | "look_at_machine" | "renew_template" | "watch_screen" | "watch_machine_screen" => return crucibled.machines.answer(common, e, asked, mut out)?,
+        "vms" | "vm_act" | "try_machine" | "machine_act" | "power" | "look_at_machine" | "renew_template" | "watch_screen" | "watch_machine_screen" | "open_desktop" | "watch_desktop" => return crucibled.machines.answer(common, e, asked, mut out)?,
         "answer_secret" => crucibled.messages.said(mut out, e.id, "accepted", [("seq", "${crucibled.own.answer_secret(common, asked)?}")])?,
         "use_tool" => { if e.known is .Tool { thread, name, given, extra } { crucibled.own.errand(common, thread, name, given, extra, e.id, mut out)? } },
         "last_storage" => crucibled.storage.said(common, mut out, e.id)?,

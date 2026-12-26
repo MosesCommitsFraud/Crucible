@@ -36,6 +36,14 @@ If a project exists on several computers, Crucible can start new threads where t
 
 Settings › Machines shows the load and state of your servers. You can wake them with Wake-on-LAN, shut them down and start their virtual machines. Agents have no access to this until you allow it for each machine.
 
+### Screens
+
+**Screen** beside a machine or a VM shows its desktop. The arrow beside the name moves it into a window of its own, for another monitor or the whole one.
+
+- VMs from a template, and Linux machines with [hypr-rdp](https://github.com/MuNeNiCK/hypr-rdp), use RDP. The desktop then has the size of the window and takes the mouse and keyboard at once. You need no password for it.
+- All others use VNC, as soon as a server for it is found. There you first choose **Take control**.
+- Agents cannot use the screen of a VM while you look at it over RDP.
+
 ### New VMs from a template
 
 A template is a VM with Windows and everything you need installed. Crucible makes new VMs from it that are ready in about a minute and take little space at first. How to build one is described in [tools/vm-template](../../tools/vm-template).

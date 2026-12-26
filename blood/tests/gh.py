@@ -92,7 +92,7 @@ def graph():
         line = {"isResolved": False, "isOutdated": False, "diffSide": "RIGHT"}
         return {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": [
             {**line, "id": "T2", "isResolved": True, "path": "src/b.rs", "line": None, "originalLine": 3, "diffSide": "LEFT", "comments": {"nodes": [{**remark, "id": "R1", "body": "Gone", "createdAt": "2026-12-20T09:00:08Z"}]}},
-            {**line, "id": "T1", "path": "src/a.rs", "line": 12, "comments": {"nodes": [{**remark, "id": "R2", "body": "Rename", "createdAt": "2026-12-20T09:00:07Z"}, {**remark, "id": "R3", "body": " ", "createdAt": "2026-12-20T09:00:09Z"}]}},
+            {**line, "id": "T1", "path": "src/a.rs", "line": 12, "comments": {"nodes": [{**remark, "id": "R2", "body": "Rename", "createdAt": "2026-12-20T09:00:07Z", "publishedAt": "2026-12-20T09:30:00Z"}, {**remark, "id": "R3", "body": " ", "createdAt": "2026-12-20T09:00:09Z"}]}},
             {**line, "id": "T3", "path": "src/c.rs", "line": 1, "comments": {"nodes": []}}]}}}}}
     if "viewerMergeBodyText" in query:
         return {"data": {"repository": {"pullRequest": {"isMergeQueueEnabled": False, "viewerMergeBodyText": "* One\n\nCo-authored-by: Claude <noreply@anthropic.com>" if number == 7 else "* One"}}}}
@@ -155,7 +155,9 @@ def api():
         return head + json.dumps([{**one, "number": 1, "type": "generic", "body": "# Fine"}, {**one, "number": 2, "type": "embedded_html", "body": "<b>ü</b>"}, {**one, "number": 3, "type": "generic", "body": "a" * 70000}, {**one, "number": 4, "type": "archive", "body": ""}])
     if path.endswith("/reviews") and "refuse" in given:
         return say({"message": "Unprocessable", "errors": ["Can not approve your own pull request", {"message": "More"}]}, "gh: Unprocessable Entity (HTTP 422)\n", 1)
-    return known.get(path) or ("" if set(args) & {"DELETE", "POST", "PATCH"} else say({"message": "Not Found"}, "gh: Not Found (HTTP 404)\n", 1))
+    if path in known:
+        return known[path]
+    return ("" if set(args) & {"DELETE", "POST", "PATCH"} else say({"message": "Not Found"}, "gh: Not Found (HTTP 404)\n", 1))
 
 
 def answer():

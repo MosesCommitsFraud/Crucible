@@ -5,8 +5,8 @@
 use crucible_forge::{Forge, GitLab, Remote};
 use crucible_proto::{
     CheckState, Checks, Discussing, IssueAct, IssueQuery, IssueRole, LineRemark, MergeAct, MergeState,
-    Merging, PullAct, PullEdit, PullFacet, PullQuery, PullState, PullTraits, Reason, ReleaseDraft, Reviewed,
-    RunAct, RunState, Verdict,
+    Merging, PullAct, PullEdit, PullFacet, PullQuery, PullRole, PullState, PullTraits, Reason, ReleaseDraft,
+    Reviewed, RunAct, RunState, Verdict,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -20,9 +20,13 @@ struct Server {
 const P: &str = "projects/team%2Fapp";
 
 fn server(answers: Value) -> Server {
+    server_at("gitlab.work.org", answers)
+}
+
+fn server_at(host: &str, answers: Value) -> Server {
     let folder = tempfile::tempdir().unwrap();
     std::fs::write(folder.path().join("answers.json"), answers.to_string()).unwrap();
-    let remote = Remote::read("git@gitlab.work.org:team/app.git").unwrap();
+    let remote = Remote::read(&format!("git@{host}:team/app.git")).unwrap();
     let gitlab = GitLab::through(env!("CARGO_BIN_EXE_fake-forge").into(), folder.path(), &remote);
     Server { folder, gitlab }
 }
@@ -87,6 +91,19 @@ async fn a_branch_without_one_and_a_project_nobody_may_see_differ() {
     let refused = json!({ "errors": [{ "message": "Field 'x' doesn't exist" }] });
     let server = server(json!([{ "asked": "POST graphql", "said": refused }]));
     assert!(server.gitlab.pull("fix").await.unwrap_err().message.contains("doesn't exist"));
+}
+
+#[tokio::test]
+async fn the_own_ones_are_not_those_of_everybody() {
+    // Another server, as the name is remembered for the usual one.
+    let server =
+        server_at("silent.work.org", json!([{ "asked": format!("GET {P}/merge_requests"), "said": [] }]));
+    for traits in [None, Some("@me".to_owned())] {
+        let role = traits.is_none().then_some(PullRole::Author);
+        let traits = PullTraits { author: traits, ..PullTraits::default() };
+        let mine = PullQuery { role, traits, ..PullQuery::default() };
+        assert_eq!(server.gitlab.pulls(&mine, 10).await.unwrap_err().reason, Some(Reason::NotOffered));
+    }
 }
 
 #[tokio::test]

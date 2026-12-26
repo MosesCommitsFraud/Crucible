@@ -46,8 +46,12 @@ impl Remote {
         let path = path.trim_matches('/');
         let path = path.strip_suffix(".git").unwrap_or(path);
         let host = host.to_lowercase();
-        // Where a firewall lets only pages through, GitLab also takes the shell under another name.
-        let host = if host == "altssh.gitlab.com" { "gitlab.com".into() } else { host };
+        // Where a firewall lets only pages through, both also take the shell under another name.
+        let host = match host.as_str() {
+            "altssh.gitlab.com" => "gitlab.com".into(),
+            "ssh.github.com" => "github.com".into(),
+            _ => host,
+        };
         (!host.is_empty() && path.contains('/')).then(|| Self { host, path: path.to_owned(), way })
     }
 
@@ -99,6 +103,7 @@ mod tests {
         assert_eq!(read("https://me:secret@Git.Work.org/team/app/core/"), work);
         assert_eq!(read("https://git.work.org:8443/a/b").unwrap().0, "git.work.org:8443");
         assert_eq!(read("ssh://git@altssh.gitlab.com:443/a/b.git").unwrap().0, "gitlab.com");
+        assert_eq!(read("ssh://git@ssh.github.com:443/a/b.git").unwrap().0, "github.com");
         for none in
             ["C:\\work\\app", "C:/work/app", "/work/app", "../app", "file:///work/app", "https://a.b/c"]
         {

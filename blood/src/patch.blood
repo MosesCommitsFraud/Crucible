@@ -73,6 +73,7 @@ pub fn line(patch: str, path: str, removed: bool, number: u64) -> Option<Line> {
 
 priv fn named(line: str, side: str) -> str {
     let it = line[4..line.len()].clone()
+    let it = crucibled.study.header_path(it) ?? it
     if std.text.starts_with(it, side) { it[2..it.len()].clone() } else { it }
 }
 
@@ -104,6 +105,10 @@ test "a line is found on both sides" {
         if path == "c.rs" { assert it.old_path == "c.rs" && it.new_path == "c.rs" }
     }
     assert line(PATCH, "b.rs", false, 9) is .None
+    // As Git writes a path with a space and one with other letters.
+    let patch = "--- a/my file.txt\t\n+++ b/my file.txt\t\n@@ -1 +1 @@\n-a\n+b\n--- /dev/null\n+++ \"b/\\303\\274 \\\"x\\\".txt\"\n@@ -0,0 +1 @@\n+one\n"
+    assert line(patch, "my file.txt", true, 1) is .Some(it) && it.new_path == "my file.txt"
+    assert line(patch, "ü \"x\".txt", false, 1) is .Some(it) && it.old_path == "ü \"x\".txt"
 }
 
 test "a file is written as Git writes it" {

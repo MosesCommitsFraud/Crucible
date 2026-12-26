@@ -200,7 +200,9 @@ priv fn discussion(v: std.json.Value) -> Option<crucibled.forge.Discussion> {
     let remarks: Vec<crucibled.forge.Remark> = []
     crucibled.read.each(v, "comments.nodes") { it => {
         let body = crucibled.read.long(it, "body")
-        if std.text.trim(body) != "" { remarks.push(crucibled.forge.Remark { author: author(it), at: crucibled.read.at_time(it, "createdAt") ?? 0, body, on: on.clone(), ..remark(it) }) }
+        // One of a review was made long before anybody else could see it.
+        let at = crucibled.read.at_time(it, "publishedAt") ?? (crucibled.read.at_time(it, "createdAt") ?? 0)
+        if std.text.trim(body) != "" { remarks.push(crucibled.forge.Remark { author: author(it), at, body, on: on.clone(), ..remark(it) }) }
     } }
     if remarks.len() == 0 { return .None }
     .Some(crucibled.forge.Discussion {

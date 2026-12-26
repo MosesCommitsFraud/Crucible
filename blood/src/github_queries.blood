@@ -2,7 +2,7 @@
 namespace crucibled.github
 
 /// The discussions on lines of a pull request, with all that is said in them.
-const DISCUSSIONS: str = r"query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine diffSide comments(first: 100) { nodes { author { __typename login } body createdAt id url viewerCanUpdate viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } } } } } } } }"
+const DISCUSSIONS: str = r"query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes { id isResolved isOutdated path line originalLine diffSide comments(first: 100) { nodes { author { __typename login } body createdAt publishedAt id url viewerCanUpdate viewerCanReact reactionGroups { content viewerHasReacted reactors { totalCount } } } } } } } } }"
 
 /// How a pull request can be merged, and what the repository allows.
 const MERGE: str = r"query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed deleteBranchOnMerge viewerDefaultMergeMethod pullRequest(number: $number) { mergeStateStatus isCrossRepository isInMergeQueue autoMergeRequest { mergeMethod } viewerCanUpdateBranch viewerCanEnableAutoMerge timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT]) { nodes { ... on RemovedFromMergeQueueEvent { id createdAt reason } } } } } }"

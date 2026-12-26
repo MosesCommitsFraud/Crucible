@@ -60,6 +60,10 @@ impl GitLab {
 
     pub async fn pulls(&self, query: &PullQuery, most: usize) -> Result<(Vec<Pull>, bool), Failure> {
         let me = self.me().await;
+        // It would list those of everybody.
+        if me.is_empty() && (query.role.is_some() || query.traits.author.as_deref().is_some_and(is_me)) {
+            return Err(Reason::NotOffered.into());
+        }
         let states: &[&str] = match query.which {
             None => &["all"],
             Some(PullWhich::Open) => &["opened"],

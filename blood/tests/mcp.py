@@ -25,7 +25,7 @@ class Desk:
     """An MCP server that signs people in by itself, and some that do not."""
 
     def __init__(self):
-        self.seen, self.tokens, self.closed, self.basic = [], [], False, False
+        self.seen, self.tokens, self.closed, self.basic, self.whole = [], [], False, False, False
         desk = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -79,6 +79,8 @@ class Desk:
             "/later/.well-known/openid-configuration": lambda: self.about("later", authorization_endpoint=place + "/yes?a=b"),
             "/.well-known/oauth-protected-resource/large": lambda: {"x": "y" * 300000, "authorization_servers": [place + "/auth"]},
         }.get(path)
+        if self.whole and path == "/.well-known/oauth-protected-resource":
+            return 200, {"resource": place, "authorization_servers": [place + "/auth"]}, {}
         if found:
             return 200, found(), {}
         if path == "/challenged":
@@ -270,6 +272,13 @@ def clients(d):
     d.asked("mcp_signed_in", name="challenged", project=None, address=back(page, "code=c")[0])
     d.heard[-1] = ("the address of another client", d.heard[-1][1])
     d.asked("mcp_states", fresh=False)
+    # What stands at the root speaks for all that the server has.
+    desk.whole, desk.closed = True, False
+    desk.seen.clear()
+    d.set("whole", url=place + "/whole/mcp")
+    assert d.page("whole"), "nobody can sign in"
+    d.seen("where it speaks for all it has")
+    desk.whole, desk.closed = False, True
 
 
 def sessions(d):

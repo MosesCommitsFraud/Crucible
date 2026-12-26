@@ -1,6 +1,11 @@
 [alias]
 xtask = "run --quiet --package xtask --"
 
+# The linker that comes with Rust needs a fifth less processor time and half the memory. Linux has it by default,
+# and `cargo xtask pakete` keeps the one of Microsoft for what users get.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+
 [env]
 # The state of the window is large, and without optimisation it is copied through many calls. A thread of a test has
 # 2 MiB otherwise.

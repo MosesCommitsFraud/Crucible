@@ -115,7 +115,7 @@ fn is_class(name: &str) -> bool {
 fn is_support(name: &str) -> bool {
     ["mock", "fixture", "stub", "fake"].iter().any(|word| {
         let head =
-            name.get(..word.len()).is_some_and(|it| it[1..] == word[1..] && it.eq_ignore_ascii_case(word));
+            name.get(..word.len()).is_some_and(|it| it.eq_ignore_ascii_case(word) && it[1..] == word[1..]);
         let rest = if head { &name[word.len()..] } else { return false };
         let ends =
             |it: &str| it.chars().next().is_none_or(|it| "-_.".contains(it) || it.is_ascii_uppercase());
@@ -150,8 +150,18 @@ mod tests {
         ] {
             assert!(is_test(path), "{path}");
         }
-        for path in ["src/queue.ts", "Latest.java", "src/Mockup.ts", "test", "src/contest.rs", "docs/spec.md"]
-        {
+        for path in [
+            "src/queue.ts",
+            "Latest.java",
+            "src/Mockup.ts",
+            "test",
+            "src/contest.rs",
+            "docs/spec.md",
+            // The first letter takes more than one byte.
+            "docs/übersicht.md",
+            "Öffnen.tsx",
+            "файл.rs",
+        ] {
             assert!(!is_test(path), "{path}");
         }
         assert!(is_generated("Cargo.lock") && is_generated("a/b.min.js") && is_generated("web/app.js.map"));

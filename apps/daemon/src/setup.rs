@@ -253,6 +253,9 @@ impl Step<'_> {
                 if shown + text.len() <= LONGEST_OUTPUT {
                     shown += text.len();
                     self.report.say(ProviderEvent::Append { id: self.id, text }).await;
+                } else {
+                    // What comes later would seem to follow on what was shown.
+                    shown = LONGEST_OUTPUT;
                 }
                 shorten(&mut output, 2 * LONGEST_OUTPUT);
             }

@@ -160,7 +160,8 @@ fn accounts(text: str) -> Option<Vec<Account>> {
             while inside.next_elem()? is .Some(one) {
                 let used = one.field("usedPercent")?.as_f64()?
                 let _ = words(one, "id")?
-                let resets = crucibled.records.time(std.text.replace(one.opt_str("resetsAt")? ?? "", "+00:00", "Z"))
+                let resets = one.opt_str("resetsAt") catch { std.json.Bad { .. } => .None }
+                let resets = crucibled.records.time(std.text.replace(resets ?? "", "+00:00", "Z"))
                 windows.push(Window { name: words(one, "label")?, used: std.num.min(std.num.max(used / 100.0, 0.0), 1.0), resets })
             }
             all.push(Account { name: words(it, "label")?, windows })

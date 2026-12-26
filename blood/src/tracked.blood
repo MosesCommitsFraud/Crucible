@@ -76,7 +76,7 @@ priv fn listed(root: str) -> Option<(str, Vec<crucibled.model.Folder>)> needs { 
     for at in named {
         if at.0 == "" { continue }
         // Neither the project itself nor a folder it is in.
-        let .Some(path) = real(std.path.join(root, at.0)) else { continue }
+        let .Some(path) = real(crucibled.trees.from(root, at.0)) else { continue }
         if !is_folder(path) || lies_in(own, path) { continue }
         folders.push(crucibled.model.Folder { name: if at.1 == "" { name(path) } else { at.1.clone() }, path })
     }

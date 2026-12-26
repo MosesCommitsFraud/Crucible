@@ -53,7 +53,7 @@ const LINKS: &str = r#"<Relationships><Relationship Id="r2" Target="/ppt/slides/
 
 #[test]
 fn a_letter_is_read_with_its_tables_and_notes() {
-    let document = r#"<w:document><w:body><w:p><w:r><w:t>Hello </w:t></w:r><w:r><w:t>you &amp; me</w:t><w:tab/><w:t>x</w:t></w:r></w:p>
+    let document = r#"<w:document><w:body><w:p><w:pPr><w:tabs><w:tab w:val="left"/><w:tab/></w:tabs></w:pPr><w:r><w:t>Hello </w:t></w:r><w:r><w:t>you &amp; me</w:t><w:tab/><w:t>x</w:t></w:r></w:p>
         <w:p/><w:p/><w:p/><w:moveFrom><w:r><w:t>gone</w:t></w:r></w:moveFrom><w:p><w:r><w:instrText>PAGE</w:instrText></w:r></w:p>
         <w:tbl><w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>b</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
         </w:body></w:document>"#;

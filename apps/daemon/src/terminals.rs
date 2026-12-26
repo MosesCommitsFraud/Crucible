@@ -300,7 +300,15 @@ impl Terminals {
         if let Some(spec) = state.waiting.take() {
             // With the size and colors that count by now.
             let size = Size { columns: state.screen.columns(), rows: state.screen.rows() };
-            state.program = Some(self.begin(id, &open, &Spec { size, ..spec })?);
+            let spec = Spec { size, ..spec };
+            match self.begin(id, &open, &spec) {
+                Ok(program) => state.program = Some(program),
+                Err(failure) => {
+                    // The next look tries again.
+                    state.waiting = Some(spec);
+                    return Err(failure);
+                }
+            }
         }
         state.next += 1;
         let number = state.next;
@@ -485,7 +493,35 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use super::short;
+    use super::*;
+
+    #[tokio::test]
+    async fn one_that_did_not_start_again_is_tried_at_the_next_look() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = TerminalId::new();
+        let terminals = Terminals::new();
+        terminals.bring_back(vec![Kept {
+            id,
+            place: TerminalPlace::Project { project: crucible_proto::ProjectId::new() },
+            name: String::new(),
+            ends: false,
+            folder: dir.path().to_owned(),
+            environment: Vec::new(),
+            columns: 20,
+            rows: 6,
+            text: "$ one".into(),
+        }]);
+        let runs = |program: Option<PathBuf>| {
+            let open = locked(&terminals.0.open)[&id].clone();
+            locked(&open.state).waiting.as_mut().unwrap().program = program;
+        };
+        runs(Some(dir.path().join("gone")));
+        assert!(terminals.view(id).is_err());
+        runs(None);
+        let view = terminals.view(id).unwrap();
+        assert!(locked(&view.open.state).program.is_some());
+        terminals.close(id);
+    }
 
     #[test]
     fn a_title_that_is_the_place_of_a_program_becomes_its_name() {

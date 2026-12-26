@@ -977,7 +977,8 @@ pub fn Console.start(mut port: Port, program: str, line: str, folder: str, envir
     let console: u64 = 0
     // Goes on where the cursor is, does not draw everything again in another size, and hears of keys as they are.
     let failed = Sys.create_console(size_of(columns, rows), input.theirs, output.theirs, 7, mut console)
-    if failed != 0 { fail refused("CreatePseudoConsole") }
+    // It says why by itself, not as the last error.
+    if failed != 0 { fail Refused { what: "CreatePseudoConsole", code: (failed.to_i64() & 0xFFFF_FFFF).to_u32() } }
     errdefer Sys.close_console(console)
     // Says when the program itself has ended.
     let job = Sys.create_job(.None, .None)

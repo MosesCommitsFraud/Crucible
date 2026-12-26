@@ -122,6 +122,7 @@ priv fn Setup.check(s: Setup) fails { crucibled.Refusal } {
         let it = s.variables[at]
         let fine = it.name != "" && !std.text.contains(it.name, "=") && std.text.split_whitespace(it.name).len() == 1 && !std.text.contains(it.name, "\0")
         for before in 0..at { if s.variables[before].name == it.name { fine = false } }
+        if it.from is .Some(from) && !crucibled.secrets.is_reference(from.path) { fine = false }
         if !fine || std.text.contains(it.value, "\0") { fail crucibled.Refusal.because(.BadVariable) }
     }
     if s.window != "" {

@@ -83,14 +83,17 @@ pub fn keep(profile: &Profile, terminals: &Terminals) {
 
 fn write(folder: &Path, all: &BTreeSet<TerminalId>, changed: &[Kept]) -> std::io::Result<()> {
     fs::create_dir_all(folder)?;
+    // One that cannot be written takes nothing from the others, nor keeps a closed one.
+    let mut done = Ok(());
     for it in changed {
-        crate::private::write(&folder.join(format!("{}.json", it.id)), &serde_json::to_vec(it)?)?;
+        done = done
+            .and(crate::private::write(&folder.join(format!("{}.json", it.id)), &serde_json::to_vec(it)?));
     }
     let names: BTreeSet<_> = all.iter().map(|it| OsString::from(format!("{it}.json"))).collect();
     for file in fs::read_dir(folder)?.flatten().filter(|it| !names.contains(&it.file_name())) {
-        fs::remove_file(file.path())?;
+        done = done.and(fs::remove_file(file.path()));
     }
-    Ok(())
+    done
 }
 
 pub async fn keep_on(profile: Profile, terminals: Terminals) {
@@ -108,21 +111,39 @@ mod tests {
 
     use super::*;
 
+    fn kept(text: String) -> Kept {
+        Kept {
+            id: TerminalId::new(),
+            place: TerminalPlace::Project { project: ProjectId::new() },
+            name: String::new(),
+            ends: false,
+            folder: PathBuf::new(),
+            environment: Vec::new(),
+            columns: 20,
+            rows: 6,
+            text,
+        }
+    }
+
+    #[test]
+    fn one_that_cannot_be_kept_takes_nothing_from_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let (blocked, fine) = (kept("one".into()), kept("two".into()));
+        let place = |it: &Kept| dir.path().join(format!("{}.json", it.id));
+        fs::create_dir(place(&blocked)).unwrap();
+        fs::write(place(&blocked).join("in the way"), "").unwrap();
+        let closed = dir.path().join("closed.json");
+        fs::write(&closed, "").unwrap();
+        let all = BTreeSet::from([blocked.id, fine.id]);
+        assert!(write(dir.path(), &all, &[blocked, fine.clone()]).is_err());
+        assert!(place(&fine).is_file() && !closed.exists());
+    }
+
     #[test]
     fn a_new_shell_goes_on_below_the_text() {
         // Nothing on the way out of a program is left, its margins and its own screen neither.
         for left in ["", "\x1b[2;4r\x1b[?6h\x1b[3;1H", "\x1b[?1049h\x1b[2Jeditor"] {
-            let kept = Kept {
-                id: TerminalId::new(),
-                place: TerminalPlace::Project { project: ProjectId::new() },
-                name: String::new(),
-                ends: false,
-                folder: PathBuf::new(),
-                environment: Vec::new(),
-                columns: 20,
-                rows: 6,
-                text: format!("$ one\r\nfirst\r\n$ {left}"),
-            };
+            let kept = kept(format!("$ one\r\nfirst\r\n$ {left}"));
             for from_the_top in [false, true] {
                 let mut screen = Screen::new(20, 6);
                 screen.feed(&kept.above_one(from_the_top));

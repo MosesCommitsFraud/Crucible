@@ -84,7 +84,7 @@ pub fn start(mut start: LlamaStart) -> Result<(), String> {
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let mut child = command.spawn().map_err(|error| format!("llama-server did not start: {error}"))?;
     let log = Arc::new(Mutex::new(VecDeque::new()));
-    let used = Arc::new(Mutex::new(Instant::now()));
+    let used = Arc::new(Mutex::new(Used { at: Instant::now(), busy: false }));
     if let Some(out) = child.stdout.take() {
         tokio::spawn(keep(out, log.clone(), used.clone()));
     }
@@ -99,10 +99,10 @@ pub fn start(mut start: LlamaStart) -> Result<(), String> {
 }
 
 /// Stops the run of `pid` once it rested for `rest`, unless another run took its place.
-async fn watch(pid: Option<u32>, used: Arc<Mutex<Instant>>, rest: Duration) {
+async fn watch(pid: Option<u32>, used: Arc<Mutex<Used>>, rest: Duration) {
     loop {
         tokio::time::sleep(LOOK).await;
-        let rested = used.lock().map(|it| it.elapsed()).unwrap_or_default();
+        let rested = used.lock().map(|it| it.rested()).unwrap_or_default();
         let run = {
             let Ok(mut running) = RUNNING.lock() else { return };
             match running.as_ref() {
@@ -136,9 +136,24 @@ fn resting_too_long(rested: Duration, rest: Duration) -> bool {
     rested >= rest
 }
 
-/// A line of llama-server's log that says it was asked something.
-fn asked(line: &str) -> bool {
-    line.contains("request:") || line.contains("slot launch")
+/// When a model was used last, and whether it still answers.
+struct Used {
+    at: Instant,
+    busy: bool,
+}
+
+impl Used {
+    /// Takes a line of llama-server's log. It says when it begins an answer and when it is done with it.
+    fn hear(&mut self, line: &str) {
+        let begins = line.contains("slot launch");
+        if begins || line.contains("request:") || line.contains("slot") && line.contains(" release:") {
+            *self = Self { at: Instant::now(), busy: begins };
+        }
+    }
+
+    fn rested(&self) -> Duration {
+        if self.busy { Duration::ZERO } else { self.at.elapsed() }
+    }
 }
 
 pub async fn stop() -> Result<(), String> {
@@ -163,13 +178,11 @@ pub fn running() -> Option<LlamaRunning> {
     Some(LlamaRunning { start: run.start.clone(), pid: run.child.id(), ended, log })
 }
 
-async fn keep(out: impl AsyncRead + Unpin, log: Arc<Mutex<VecDeque<String>>>, used: Arc<Mutex<Instant>>) {
+async fn keep(out: impl AsyncRead + Unpin, log: Arc<Mutex<VecDeque<String>>>, used: Arc<Mutex<Used>>) {
     let mut lines = BufReader::new(out).lines();
     while let Ok(Some(line)) = lines.next_line().await {
-        if asked(&line)
-            && let Ok(mut used) = used.lock()
-        {
-            *used = Instant::now();
+        if let Ok(mut used) = used.lock() {
+            used.hear(&line);
         }
         if let Ok(mut log) = log.lock() {
             remember(&mut log, line);
@@ -226,10 +239,26 @@ mod tests {
     }
 
     #[test]
-    fn a_request_in_its_log_counts_as_use() {
-        assert!(asked("srv  log_server_r: request: POST /v1/chat/completions 127.0.0.1 200"));
-        assert!(asked("slot launch_slot_: id  0 | task 12 | processing task"));
-        assert!(!asked("main: server is listening on http://127.0.0.1:8080"));
+    fn a_request_in_its_log_counts_as_use_until_it_is_answered() {
+        let long = Duration::from_secs(1800);
+        let ago = Instant::now().checked_sub(long).unwrap();
+        let after = |lines: &[&str]| {
+            let mut used = Used { at: ago, busy: false };
+            for line in lines {
+                used.hear(line);
+                used.at = ago;
+            }
+            used.rested() >= long
+        };
+        let launch = "slot launch_slot_: id  0 | task 12 | processing task";
+        assert!(!after(&[launch]), "a long answer is no rest");
+        assert!(after(&[launch, "slot      release: id  0 | task 12 | stop processing: n_tokens = 9"]));
+        assert!(after(&[launch, "srv  log_server_r: request: POST /v1/chat/completions 127.0.0.1 200"]));
+        let mut used = Used { at: ago, busy: false };
+        used.hear("main: server is listening on http://127.0.0.1:8080");
+        assert!(used.rested() >= long);
+        used.hear("srv  log_server_r: request: POST /v1/chat/completions 127.0.0.1 200");
+        assert!(used.rested() < long);
         assert!(resting_too_long(Duration::from_secs(1800), Duration::from_secs(1800)));
         assert!(!resting_too_long(Duration::from_secs(60), Duration::from_secs(1800)));
     }

@@ -228,10 +228,12 @@ fn Tasks.set_template(mut t: Tasks, move it: TeamTemplate) needs { std.sys.Fs } 
     t.keep_templates()?
 }
 
-/// Threads that worked with it and find no other of that name keep its base.
-fn Tasks.remove_template(mut t: Tasks, name: str, project: Option<str>) needs { std.sys.Fs } fails { crucibled.Refusal } {
+/// Threads that worked with it and find no other of that name keep its base. `projects` has those of the threads.
+fn Tasks.remove_template(mut t: Tasks, name: str, project: Option<str>, projects: std.Map<str, str>) needs { std.sys.Fs } fails { crucibled.Refusal } {
     t.templates = t.templates.filter { it => !(it.name == name && it.project == project) }
-    if !t.templates.any({ it => it.name == name }) { t.templated.retain { _, it => it != name } }
+    for thread in t.templated.keys() {
+        if t.templated.get_cloned(thread) == Option.Some(name.clone()) && t.template(name, projects.get_cloned(thread)) is .None { let _ = t.templated.remove(thread) }
+    }
     t.keep_templates()?
 }
 

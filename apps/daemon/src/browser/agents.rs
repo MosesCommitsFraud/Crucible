@@ -479,12 +479,11 @@ impl Browsers {
                     arguments.get("seconds").and_then(Value::as_u64).unwrap_or(10).clamp(1, LONGEST);
                 let wanted = text(arguments, "text");
                 let found = tab.wait(wanted, Duration::from_secs(seconds)).await?;
-                let what =
-                    wanted.map_or_else(|| "The page has loaded".to_owned(), |it| format!("\"{it}\" shows"));
+                let what = |loaded: &str| wanted.map_or(loaded.to_owned(), |it| format!("\"{it}\" shows"));
                 Ok(if found {
-                    format!("{what}. {}.", tab.state().await)
+                    format!("{}. {}.", what("The page has loaded"), tab.state().await)
                 } else {
-                    format!("Not after {seconds} s: {}. {}.", what.to_lowercase(), tab.state().await)
+                    format!("Not after {seconds} s: {}. {}.", what("the page has loaded"), tab.state().await)
                 })
             }
             SCRIPT => {

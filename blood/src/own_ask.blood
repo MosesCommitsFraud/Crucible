@@ -75,7 +75,11 @@ pub fn ask(client: u64, asked: crucibled.messages.Asked, agents: crucibled.agent
                 if it.workers.len() != 4 { fail crucibled.invalid("malformed control message: the classes of four workers are missing") }
                 engine.own.tasks.set_template(it)?
             }
-            if asked.call == "remove_team_template" { engine.own.tasks.remove_template(m.field("name")?.as_str()?, m.opt_str("project")?)? }
+            if asked.call == "remove_team_template" {
+                let projects: std.Map<str, str> = std.Map.new()
+                for it in engine.own.tasks.templated.keys() { if project_of(engine, it) is .Some(project) { projects.insert(it.clone(), project) } }
+                engine.own.tasks.remove_template(m.field("name")?.as_str()?, m.opt_str("project")?, projects)?
+            }
             crucibled.messages.said(mut out, asked.id, "team_templates", [("templates", std.json.encode(engine.own.tasks.templates))])?
         },
         "pause_agents" => {

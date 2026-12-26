@@ -274,7 +274,7 @@ def repositories(d):
     for folder in ("node_modules/lib/.git", ".cache/.git", "plain/src", "packages/deep/two/.git"):
         os.makedirs(os.path.join(d.work, folder))
     d.write("linked/.git", "gitdir: elsewhere")
-    d.write("all.code-workspace", '// Mine\n{ "folders": [ { "path": "." }, { "path": "app" }, { "path": "../docs", /* a name */ "name": "Docs, all" }, { "path": "../gone" }, { "path": ".." }, ], }')
+    d.write("all.code-workspace", '// Mine\n{ "folders": [ { "path": "." }, { "path": "app" }, { "path": "../docs", /* a name */ "name": "Docs, all" }, { "path": "../gone" }, { "path": ".." }, { "path": %s, "name": "Whole" }, ], }' % json.dumps(os.path.join(d.work, "linked")))
     ask("project_folders", project=P)
     ask("project_folders", project=P, addresses=True)
     d.run(command="track_folders", project=P, folders=[{"path": os.path.join(d.top, "docs"), "name": "docs"}, {"path": os.path.join(d.top, "gone"), "name": "gone"}])

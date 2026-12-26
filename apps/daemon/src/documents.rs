@@ -103,7 +103,8 @@ fn paragraphs(xml: &str) -> String {
         match part {
             Part::Open(tag) => match tag.name {
                 // What was moved away, and what older programs show instead of the same thing before it.
-                "moveFrom" | "Fallback" => hidden += 1,
+                // Nor the places a paragraph sets for its tabs.
+                "moveFrom" | "Fallback" | "tabs" => hidden += 1,
                 "t" => words += 1,
                 "tc" => cells += 1,
                 "tab" if hidden == 0 && words == 0 => text.push('\t'),
@@ -111,7 +112,7 @@ fn paragraphs(xml: &str) -> String {
                 _ => {}
             },
             Part::Close(name) => match name {
-                "moveFrom" | "Fallback" => hidden = hidden.saturating_sub(1),
+                "moveFrom" | "Fallback" | "tabs" => hidden = hidden.saturating_sub(1),
                 "t" => words = words.saturating_sub(1),
                 "p" if hidden == 0 => text.push(if cells > 0 { ' ' } else { '\n' }),
                 "tc" => {

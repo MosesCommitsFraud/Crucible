@@ -102,7 +102,8 @@ priv fn server_tip(folder: str, branch: Option<str>) -> Option<str> needs { cruc
     let (remote, theirs, ours) = if said[0] == "" { ("origin", "refs/heads/$branch", "refs/remotes/origin/$branch") } else { (said[0].clone(), said[1].clone(), said[2].clone()) }
     if !crucibled.git.holds(folder, ["remote", "get-url", remote.clone()])? { return .None }
     // Without an answer, what is known from the last time has to do.
-    let _ = crucibled.git.run(folder, ["fetch", "--quiet", remote.clone(), "+$theirs:$ours"])?
+    let ask = crucibled.git.Ask { folder: folder.clone(), arguments: ["fetch", "--quiet", remote.clone(), "+$theirs:$ours"], patience: .Some(20_000) }
+    let _ = try { crucibled.git.one(ask)?.went() } catch { crucibled.Refusal { .. } => false }
     crucibled.git.found(folder, ["rev-parse", "--verify", "--quiet", "$ours^{commit}"])?
 }
 

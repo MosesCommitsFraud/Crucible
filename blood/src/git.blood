@@ -8,6 +8,8 @@ pub struct Ask {
     /// Besides what every call gets.
     pub environment: Vec<str> = [],
     pub input: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// In milliseconds, if somebody waits for it. Otherwise it gets as long as it may take.
+    pub patience: Option<u64> = .None,
 }
 
 pub shareable service Git {
@@ -108,6 +110,7 @@ pub layer Real(move installed: Installed): Git needs { crucibled.win.Sys, std.sy
         let orders: Vec<crucibled.win.Order> = []
         for it in asks {
             for argument in it.arguments { if slow.contains(argument) { longest = LONGEST_FOR_FILES } }
+            if it.patience is .Some(patience) { longest = patience }
             orders.push(installed.order(it))
         }
         try { crucibled.win.run(orders, crucibled.win.Limits { milliseconds: longest, bytes: most })? } catch {

@@ -268,7 +268,8 @@ def ends(d, w):
     w.open(7, PROJECT)
     w.watch(6, 6)
     w.ready(6)
-    w.list("there are five", count(5))
+    # What a shell is called comes a moment after it.
+    w.list("there are five", lambda now: count(5)(now) and all(it.get("title") for it in now))
     d.run(command="set_state", thread=LEFT, state="settled")
     w.list("a thread is done", count(4))
     d.run(command="set_state", thread=LEFT, state="archived")

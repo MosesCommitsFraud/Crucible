@@ -331,7 +331,7 @@ pub fn Hands.serve(mut h: Hands, mut terminals: crucibled.terminals.Terminals) {
 
 /// Lets the workers begin with what can be done now, and end what nobody waits for.
 pub fn Hands.give(mut h: Hands, jobs: std.sync.Channel<crucibled.desk.Job>, errands: std.sync.Channel<crucibled.errands.Errand>, stops: std.sync.Mutex<Vec<u64>>, common: crucibled.common.Common) needs { crucibled.win.Sys } {
-    stops.with { mut all => if all.len() != h.stopped.len() { all = h.stopped.clone() } }
+    stops.with { mut all => if all != h.stopped { all = h.stopped.clone() } }
     for job in move h.desk.next() { if job.work is .Hold { common.grant(job.number) } else { let _ = jobs.send(move job) } }
     while h.guides.len() > 0 && h.guiding < crucibled.guides.AT_ONCE {
         let next = h.guides.try_remove(0) ?? break

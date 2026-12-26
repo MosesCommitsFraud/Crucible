@@ -134,7 +134,7 @@ vms=no
 if command -v virsh >/dev/null 2>&1; then
   if out=$(§ list --all 2>&1); then
     vms=ok; echo "virsh|ok"
-    printf '%s\n' "$out" | awk 'NR>2 && NF>=3 {name=$2; $1=""; $2=""; sub(/^ +/, ""); print "vm|" name "|" $0}'
+    printf '%s\n' "$out" | awk 'NR>2 && NF>=3 {sub(/^ +/, ""); if (split($0, c, /  +/) > 2) {print "vm|" c[2] "|" c[3]; next} name=$2; $1=""; $2=""; sub(/^ +/, ""); print "vm|" name "|" $0}'
     § list --name 2>/dev/null | while IFS= read -r d; do
       [ -n "$d" ] || continue
       a=$(§); [ -n "$a" ] && echo "addr|$d|$a"

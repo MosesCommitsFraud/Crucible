@@ -98,10 +98,16 @@ test "a project has its own template before the one for all" {
         assert no(try { .Ok(tasks.set_template(TeamTemplate { name: " ", ..it.clone() })?) } catch { e => .Err(e) }) == "invalid"
         assert tasks.template("careful", .Some("here")) is .Some(own) && own.project == Option.Some("here")
         tasks.set_team(TOP, .None, .None, .Some("careful"))?
-        tasks.remove_template("careful", .None)?
+        // One of another project does not find the one that is left.
+        tasks.set_team("other", .None, .None, .Some("careful"))?
+        let projects: std.Map<str, str> = std.Map.new()
+        projects.insert(TOP.clone(), "here")
+        projects.insert("other", "there")
+        tasks.remove_template("careful", .None, projects)?
+        assert !tasks.templated.contains("other")
         let again = Tasks.open("C:\\data")
         assert again.templates.len() == 1 && again.templated.contains(TOP)
-        again.remove_template("careful", .Some("here"))?
+        again.remove_template("careful", .Some("here"), projects)?
         assert !again.templated.contains(TOP)
     }
 }

@@ -227,6 +227,8 @@ fn Touched.is_inside(t: Touched, folder: str) -> bool needs { std.sys.Fs } {
     for path in t.paths {
         // What is not there yet cannot go back up through a link either.
         for part in std.text.split(std.text.replace(path, "\\", "/"), "/") { if part == ".." { return false } }
+        // `D:it` is in the folder that somebody was in last on that drive.
+        if path.len() > 1 && path.byte(1) == ':' && !std.path.OsPath.from_str(path).is_absolute() { return false }
         let whole = if std.path.OsPath.from_str(path).is_absolute() || crucibled.speech.is_separator(path.byte(0)) { path.clone() } else { "$folder/$path" }
         let whole = std.sys.Fs.resolve(whole) catch { std.sys.IoError { .. } => return false }
         if whole != folder && crucibled.speech.inside(whole, folder) == whole { return false }
@@ -236,4 +238,14 @@ fn Touched.is_inside(t: Touched, folder: str) -> bool needs { std.sys.Fs } {
 
 test "addresses are paths" {
     assert local("file:///srv/a") == "/srv/a" && local("file:///C:/a") == "C:/a" && local("a/b") == "a/b"
+}
+
+test "a path on another drive is not in the folder" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("C:\\work")?
+        std.sys.Fs.write("C:\\work\\a", [])?
+        for (path, inside) in [("a", true), ("C:\\work\\a", true), ("D:evil.txt", false), ("C:a", false)] {
+            assert Touched { paths: [path.clone()] }.is_inside("C:\\work") == inside
+        }
+    }
 }

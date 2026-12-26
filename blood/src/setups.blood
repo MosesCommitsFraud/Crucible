@@ -201,6 +201,9 @@ priv fn Step.run(s: Step, name: str, line: str, move more: Vec<str>, results: st
                 if told + part.len() <= LONGEST_OUTPUT {
                     told += part.len()
                     crucibled.desk.tell(results, bell, s.number, .Append { id: id.clone(), text: std.text.from_utf8_lossy(part) })
+                } else {
+                    // What comes later would seem to follow on what was shown.
+                    told = LONGEST_OUTPUT
                 }
                 if output.len() > 2 * LONGEST_OUTPUT { output.consume(output.len() - LONGEST_OUTPUT) }
             }

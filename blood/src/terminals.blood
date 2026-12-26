@@ -724,4 +724,7 @@ priv fn Terminals.around(t: Terminals, place: Place, mut engine: crucibled.engin
     around
 }
 
-pub fn is_folder(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.kind == .Dir } catch { std.sys.IoError { .. } => false } }
+/// Also one that a link leads to.
+pub fn is_folder(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.kind == .Dir || std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.kind == .Dir } catch { std.sys.IoError { .. } => false }
+}

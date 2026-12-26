@@ -273,7 +273,8 @@ fn address(written: str) -> str {
     if std.text.contains(written, "://") || std.text.starts_with(written, "about:") || std.text.starts_with(written, "data:") { return written }
     let end = std.text.find_byte_from(written, 0, { it => it == '/' || it == '?' || it == '#' }) ?? written.len()
     let host = written[0..end]
-    let colon = std.text.rfind(host, ":") catch { std.NotFound { .. } => host.len() }
+    // An address like `[::1]` has colons without a port.
+    let colon = if std.text.ends_with(host, "]") { host.len() } else { std.text.rfind(host, ":") catch { std.NotFound { .. } => host.len() } }
     let name = host[0..colon].clone()
     let local = name == "localhost" || name == "127.0.0.1" || name == "[::1]" || name == "0.0.0.0" || std.text.ends_with(name, ".localhost")
     "${if local { "http" } else { "https" }}://$written"
@@ -295,6 +296,7 @@ priv fn file_address(path: str) -> str {
 test "a written address gets a scheme" {
     for (written, meant) in [
         ("localhost:3000", "http://localhost:3000"), (" 127.0.0.1:8080/api?x=1 ", "http://127.0.0.1:8080/api?x=1"),
+        ("[::1]/a:b", "http://[::1]/a:b"), ("[::1]:3000", "http://[::1]:3000"),
         ("app.localhost/", "http://app.localhost/"), ("example.com", "https://example.com"), ("http://example.com", "http://example.com"),
         ("about:blank", "about:blank"), (r"C:\my site\ä#1.html", "file:///C:/my%20site/%C3%A4%231.html"),
     ] { assert address(written) == meant }

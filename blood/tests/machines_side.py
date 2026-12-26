@@ -80,7 +80,7 @@ def virsh(arguments):
     if play and (play[0] in asked or play[0] == "all"):
         say("", 1, play[1])
     if asked[0] == "list":
-        say(" Id   Name      State\n--------------------------\n 1    builder   running\n -    win11     shut off\n 3    db        paused\n 4    odd       in shutdown\n\n")
+        say(" Id   Name      State\n--------------------------\n 1    builder   running\n -    win11     shut off\n 3    db        paused\n 4    odd       in shutdown\n -    my old pc   shut off\n\n")
     if asked[0] == "dominfo":
         say("Id:             1\nName:           x\nCPU(s):         4\nMax memory:     8388608 KiB\nUsed memory:    1 KiB\n" if asked[1] != "db" else "Name: db\n")
     if asked[0] == "snapshot-list":

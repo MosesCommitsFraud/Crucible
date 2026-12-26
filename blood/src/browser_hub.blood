@@ -317,6 +317,8 @@ priv fn Hub.lost(mut h: Hub, at: u64, common: crucibled.common.Common, boxes: Ve
     let conn = h.conns[at].id
     common.browser.kept.with { mut it => it.alive.retain { id => id != conn } }
     if h.conns[at].pipe.len() > 0 { h.conns[at].pipe[0].close() }
+    // Nobody is sent there any more.
+    h.conns[at].greeted = false
     let joining = std.mem.take(mut h.conns[at].joining)
     if joining != 0 { pass(boxes, joining, .Begun { why: .Some("could not reach the DevTools") }) }
     for (id, to) in std.mem.take(mut h.conns[at].asked) { pass(boxes, to, .Answer { id, text: AWAY, failed: true }) }

@@ -149,8 +149,8 @@ priv fn Flow.use_tab(mut f: Flow, b: Browsers, t: Way, name: str, arguments: std
             let seconds = std.num.clamp(crucibled.read.number(arguments, "seconds") ?? 10, 1, MOST_SECONDS)
             let wanted = crucibled.read.some(arguments, "text")
             let there = f.loaded(b, t, wanted ?? "", seconds * SECOND)
-            let what = if wanted is .Some(it) { "\"$it\" shows" } else { "The page has loaded" }
-            if there { "$what. ${f.state(b, t)}." } else { "Not after $seconds s: ${std.text.lower(what)}. ${f.state(b, t)}." }
+            let what = if wanted is .Some(it) { "\"$it\" shows" } else if there { "The page has loaded" } else { "the page has loaded" }
+            if there { "$what. ${f.state(b, t)}." } else { "Not after $seconds s: $what. ${f.state(b, t)}." }
         },
         "browser_script" => pretty(f.run(b, t, crucibled.read.some(arguments, "script") ?? fail crucibled.invalid("give the script"))?),
         "browser_console" => {

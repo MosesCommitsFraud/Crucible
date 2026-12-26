@@ -3480,7 +3480,10 @@ impl Worker {
             Message::TeamTemplates { change, reply } => {
                 let done = match change {
                     Some(TemplateChange::Set(template)) => self.templates.set(*template),
-                    Some(TemplateChange::Remove(name, project)) => self.templates.remove(&name, project),
+                    Some(TemplateChange::Remove(name, project)) => {
+                        let threads = &self.state.threads;
+                        self.templates.remove(&name, project, |it| threads.get(&it).and_then(|it| it.project))
+                    }
                     None => Ok(()),
                 };
                 let templates = self.templates.all().to_vec();

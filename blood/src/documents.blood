@@ -94,7 +94,8 @@ priv fn paragraphs(move xml: str) -> str {
         match part {
             .Open(tag) => match tag.name {
                 // What was moved away, and what older programs show instead of the same thing before it.
-                "moveFrom" | "Fallback" => { hidden += 1 },
+                // Nor the places a paragraph sets for its tabs.
+                "moveFrom" | "Fallback" | "tabs" => { hidden += 1 },
                 "t" => { words += 1 },
                 "tc" => { cells += 1 },
                 "tab" => if hidden == 0 && words == 0 { text.push("\t") },
@@ -102,7 +103,7 @@ priv fn paragraphs(move xml: str) -> str {
                 _ => (),
             },
             .Close(name) => match name {
-                "moveFrom" | "Fallback" => { hidden = hidden.saturating_sub(1) },
+                "moveFrom" | "Fallback" | "tabs" => { hidden = hidden.saturating_sub(1) },
                 "t" => { words = words.saturating_sub(1) },
                 "p" => if hidden == 0 { text.push(if cells > 0 { " " } else { "\n" }) },
                 "tc" => {
@@ -345,6 +346,8 @@ priv fn archive(files: Vec<(str, str)>) -> Vec<u8> {
 test "nothing that is broken in a document is more than unread" {
     let letter = archive([("word/document.xml", "<?xml?><w:p a='1'><w:t>Grüße &amp; <![CDATA[<x>]]></w:t><!-- ä --></w:p>"), ("word/comments.xml", "<w:t>1</w:t>")])
     assert text("a.docx", letter.clone()) == "Grüße & <x>\n\n1"
+    let tabbed = archive([("word/document.xml", "<w:p><w:pPr><w:tabs><w:tab w:val='left'/><w:tab/></w:tabs></w:pPr><w:t>a</w:t><w:tab/><w:t>b</w:t></w:p>")])
+    assert text("a.docx", tabbed) == "a\tb"
     let list = "<package><item id='a' href='%C3%A4%2'/><itemref idref='a'/></package>"
     let book = archive([("META-INF/container.xml", "<rootfile full-path='l'/>"), ("l", list), ("ä%2", "<p>Ä <b>b</b> </p>")])
     assert text("a.epub", book.clone()) == "Ä b"

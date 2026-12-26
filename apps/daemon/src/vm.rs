@@ -21,6 +21,8 @@ async fn virsh(arguments: &[&str], patience: Duration) -> Option<Result<String, 
     let uri = uri();
     let mut command = Command::new("virsh");
     command.arg("-c").arg(&uri).args(arguments).stdin(Stdio::null()).kill_on_drop(true);
+    // Its states are compared.
+    command.env("LC_ALL", "C");
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     match tokio::time::timeout(patience, command.output()).await {
@@ -134,19 +136,28 @@ fn rows(table: &str) -> impl Iterator<Item = &str> {
         .filter(|it| !it.trim().is_empty())
 }
 
+/// The columns of a row. Names may have spaces, so columns are apart by more than one, unless one is too long for that.
+fn columns(row: &str) -> Vec<String> {
+    let wide: Vec<_> = row.split("  ").map(str::trim).filter(|it| !it.is_empty()).collect();
+    if wide.len() > 2 {
+        return wide.into_iter().map(str::to_owned).collect();
+    }
+    row.split_whitespace().map(str::to_owned).collect()
+}
+
 /// From `virsh list --all`: ` 1    builder   running` or ` -    win11     shut off`.
 fn machines(table: &str) -> Vec<(String, VmState)> {
     rows(table)
         .filter_map(|row| {
-            let mut words = row.split_whitespace();
-            let (_, name) = (words.next()?, words.next()?);
-            let state = match words.collect::<Vec<_>>().join(" ").as_str() {
+            let columns = columns(row);
+            let name = columns.get(1)?.clone();
+            let state = match columns[2..].join(" ").as_str() {
                 "running" | "idle" => VmState::Running,
                 "paused" | "pmsuspended" => VmState::Paused,
                 "shut off" => VmState::Off,
                 _ => VmState::Other,
             };
-            Some((name.to_owned(), state))
+            Some((name, state))
         })
         .collect()
 }
@@ -185,9 +196,9 @@ fn addresses(table: &str) -> Vec<String> {
 fn snapshots(table: &str) -> Vec<String> {
     let mut all: Vec<(String, String)> = rows(table)
         .filter_map(|row| {
-            let words: Vec<&str> = row.split_whitespace().collect();
-            let made = words.get(1..3).map(|it| it.join(" ")).unwrap_or_default();
-            Some((made, (*words.first()?).to_owned()))
+            let columns = columns(row);
+            let made = columns.get(1..).map(|it| it.join(" ")).unwrap_or_default();
+            Some((made, columns.into_iter().next()?))
         })
         .collect();
     all.sort();
@@ -210,12 +221,19 @@ mod tests {
                 ("db".into(), VmState::Paused)
             ]
         );
+        let listed = " Id   Name         State\n-----------------------------\n 12   Windows 11   running\n -    my old pc    shut off\n 3    a-name-too-long-for-its-column shut off\n";
+        let found: Vec<_> = machines(listed);
+        assert_eq!(found[0], ("Windows 11".into(), VmState::Running));
+        assert_eq!(found[1], ("my old pc".into(), VmState::Off));
+        assert_eq!(found[2], ("a-name-too-long-for-its-column".into(), VmState::Off));
         assert!(machines(" Id   Name   State\n----------------------\n\n").is_empty());
         let info = "Id:             1\nName:           builder\nOS Type:        hvm\nState:          running\nCPU(s):         4\nMax memory:     8388608 KiB\nUsed memory:    8388608 KiB\n";
         assert_eq!(size(info), (4, 8 * 1024 * 1024 * 1024));
         assert_eq!(size("Name: x\n"), (0, 0));
         let listed = " Name     Creation Time               State\n---------------------------------------------------\n updated  2024-03-01 10:00:00 +0100   running\n clean    2024-01-01 10:00:00 +0100   shutoff\n";
         assert_eq!(snapshots(listed), ["clean", "updated"]);
+        let listed = " Name          Creation Time               State\n-----------------------------\n before 11     2024-03-01 10:00:00 +0100   running\n all is well   2024-01-01 10:00:00 +0100   shutoff\n";
+        assert_eq!(snapshots(listed), ["all is well", "before 11"]);
         let listed = " Name       MAC address          Protocol     Address\n-------------------------------------------------------\n vnet0      52:54:00:aa:bb:cc    ipv6         fe80::1/64\n vnet0      52:54:00:aa:bb:cc    ipv4         192.168.122.5/24\n";
         assert_eq!(addresses(listed), ["192.168.122.5", "fe80::1"]);
         assert!(addresses(" Name MAC address Protocol Address\n----\n\n").is_empty());

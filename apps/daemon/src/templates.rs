@@ -73,12 +73,18 @@ impl Templates {
         self.write()
     }
 
-    /// Threads that worked with it and find no other of that name keep its base, which the caller keeps.
-    pub fn remove(&mut self, name: &str, project: Option<ProjectId>) -> Result<(), Failure> {
+    /// Threads that worked with it and find no other of that name keep its base, which the caller keeps. `of` says in
+    /// which project a thread is.
+    pub fn remove(
+        &mut self,
+        name: &str,
+        project: Option<ProjectId>,
+        of: impl Fn(ThreadId) -> Option<ProjectId>,
+    ) -> Result<(), Failure> {
         self.kept.templates.retain(|it| !(it.name == name && it.project == project));
-        if !self.kept.templates.iter().any(|it| it.name == name) {
-            self.kept.threads.retain(|_, it| it != name);
-        }
+        let mut threads = std::mem::take(&mut self.kept.threads);
+        threads.retain(|thread, it| it != name || self.find(name, of(*thread)).is_some());
+        self.kept.threads = threads;
         self.write()
     }
 
@@ -118,12 +124,17 @@ mod tests {
         assert_eq!(templates.find("careful", None).unwrap().project, None);
         let thread = ThreadId::new();
         templates.choose(thread, Some("careful".into())).unwrap();
-        templates.remove("careful", None).unwrap();
+        // One of another project does not find the one that is left.
+        let other = ThreadId::new();
+        templates.choose(other, Some("careful".into())).unwrap();
+        let of = |it| (it == thread).then_some(project);
+        templates.remove("careful", None, of).unwrap();
+        assert!(!templates.threads().contains_key(&other));
         let again = Templates::open(&profile);
         assert_eq!(again.all().len(), 1);
         assert_eq!(again.threads().get(&thread).map(String::as_str), Some("careful"));
         let mut again = again;
-        again.remove("careful", Some(project)).unwrap();
+        again.remove("careful", Some(project), of).unwrap();
         assert!(again.threads().is_empty());
     }
 

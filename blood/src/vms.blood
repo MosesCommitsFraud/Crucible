@@ -39,14 +39,14 @@ priv fn uri(common: crucibled.common.Common) -> str {
     "qemu:///system"
 }
 
-/// Asks all of that at the same time. Each says what it printed, or what it said against it. None if there is no `virsh`.
+/// Asks all of that at the same time, in English, since its states are compared. Each says what it printed, or what it said against it. None if there is no `virsh`.
 priv fn virsh(common: crucibled.common.Common, asked: Vec<Vec<str>>, patience: u64) -> Option<Vec<(bool, str)>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let .Some(program) = crucibled.programs.find(common.places, "virsh") else { return .None }
     let to = uri(common)
     let orders = asked.map { it =>
         let arguments: Vec<str> = ["-c", to.clone()]
         arguments.append_cloned(it)
-        crucibled.win.Order { line: std.sys.win_build_command_line(program, arguments), folder: common.folder.clone(), environment: common.places.with([]), input: std.bytes.Bytes.new() }
+        crucibled.win.Order { line: std.sys.win_build_command_line(program, arguments), folder: common.folder.clone(), environment: common.places.with([("LC_ALL", "C")]), input: std.bytes.Bytes.new() }
     }
     let ran = crucibled.win.run_apart(orders, crucibled.win.Limits { milliseconds: patience, bytes: 16_777_216, each: true }) catch {
         crucibled.win.Refused { what, code } => return .Some(asked.map { _ => (false, "virsh: $what failed with $code") }),
@@ -169,11 +169,17 @@ priv fn quoted(name: str) -> str {
     all
 }
 
-/// The rows below the line of dashes, each in its words.
+/// The columns of a row. Names may have spaces, so columns are apart by more than one, unless one is too long for that.
+priv fn columns(row: str) -> Vec<str> {
+    let wide = std.text.split(row, "  ").map({ it => std.text.trim(it).clone() }).filter { it => it != "" }
+    if wide.len() > 2 { wide } else { std.text.split_whitespace(row) }
+}
+
+/// The rows below the line of dashes.
 priv fn rows(table: str) -> Vec<Vec<str>> {
     let (all, below): (Vec<Vec<str>>, bool) = ([], false)
     for it in std.text.lines(table) {
-        if below && std.text.trim(it) != "" { all.push(std.text.split_whitespace(it)) }
+        if below && std.text.trim(it) != "" { all.push(columns(it)) }
         if std.text.starts_with(std.text.trim_start(it), "---") { below = true }
     }
     all
@@ -232,7 +238,7 @@ priv fn addresses(table: str) -> Vec<str> {
 /// From `virsh snapshot-list`, oldest first: ` clean   2024-01-01 10:00:00 +0100   shutoff`.
 priv fn snapshots(table: str) -> Vec<str> {
     let all: Vec<(str, str)> = []
-    for words in rows(table) { all.push((if words.len() < 3 { "" } else { "${words[1]} ${words[2]}" }, words[0].clone())) }
+    for words in rows(table) { all.push((std.text.join(words[1..words.len()].to_vec(), " "), words[0].clone())) }
     all.sort_by_key { it => "${it.0}\u{0}${it.1}" }
     all.map { it => it.1.clone() }
 }
@@ -240,11 +246,15 @@ priv fn snapshots(table: str) -> Vec<str> {
 test "what virsh prints is read" {
     let listed = " Id   Name      State\n--------------------------\n 1    builder   running\n -    win11     shut off\n 3    db        paused\n\n"
     assert machines(listed) == [("builder", State.Running), ("win11", State.Off), ("db", State.Paused)]
+    let listed = " Id   Name         State\n-----------------------------\n 12   Windows 11   running\n -    my old pc    shut off\n 3    a-name-too-long-for-its-column shut off\n"
+    assert machines(listed) == [("Windows 11", State.Running), ("my old pc", State.Off), ("a-name-too-long-for-its-column", State.Off)]
     assert machines(" Id   Name   State\n----------------------\n\n").len() == 0
     let info = "Id:             1\nName:           builder\nOS Type:        hvm\nState:          running\nCPU(s):         4\nMax memory:     8388608 KiB\nUsed memory:    8388608 KiB\n"
     assert size(info) == (4u32, 8_589_934_592u64) && size("Name: x\n") == (0u32, 0u64)
     let listed = " Name     Creation Time               State\n---------------------------------------------------\n updated  2024-03-01 10:00:00 +0100   running\n clean    2024-01-01 10:00:00 +0100   shutoff\n"
     assert snapshots(listed) == ["clean", "updated"]
+    let listed = " Name          Creation Time               State\n-----------------------------\n before 11     2024-03-01 10:00:00 +0100   running\n all is well   2024-01-01 10:00:00 +0100   shutoff\n"
+    assert snapshots(listed) == ["all is well", "before 11"]
     let listed = " Name       MAC address          Protocol     Address\n-------------------------------------------------------\n vnet0      52:54:00:aa:bb:cc    ipv6         fe80::1/64\n vnet0      52:54:00:aa:bb:cc    ipv4         192.168.122.5/24\n"
     assert addresses(listed) == ["192.168.122.5", "fe80::1"]
     assert addresses(" Name MAC address Protocol Address\n----\n\n").len() == 0

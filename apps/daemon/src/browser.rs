@@ -505,7 +505,8 @@ pub fn address(written: &str) -> String {
         return written.to_owned();
     }
     let host = written.split(['/', '?', '#']).next().unwrap_or_default();
-    let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
+    // An address like `[::1]` has colons without a port.
+    let name = host.rsplit_once(':').filter(|_| !host.ends_with(']')).map_or(host, |(name, _)| name);
     let local =
         matches!(name, "localhost" | "127.0.0.1" | "[::1]" | "0.0.0.0") || name.ends_with(".localhost");
     format!("{}://{written}", if local { "http" } else { "https" })
@@ -973,6 +974,8 @@ mod tests {
         assert_eq!(address("localhost:3000"), "http://localhost:3000");
         assert_eq!(address(" 127.0.0.1:8080/api?x=1 "), "http://127.0.0.1:8080/api?x=1");
         assert_eq!(address("app.localhost/"), "http://app.localhost/");
+        assert_eq!(address("[::1]/a:b"), "http://[::1]/a:b");
+        assert_eq!(address("[::1]:3000"), "http://[::1]:3000");
         assert_eq!(address("example.com"), "https://example.com");
         assert_eq!(address("http://example.com"), "http://example.com");
         assert_eq!(address("about:blank"), "about:blank");

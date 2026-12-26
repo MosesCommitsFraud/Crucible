@@ -157,7 +157,7 @@ priv fn Llama.run(l: Llama, common: crucibled.common.Common, program: str, start
     let _ = l.outcomes.send("")
     if l.starts.is_closed() { bell.ring() }
     let rest = if start.idle_minutes is .Some(it) { it.to_u64() * 60_000 } else { 0 }
-    let (used, looked) = (crucibled.engine.now(), crucibled.engine.now())
+    let (used, looked, busy) = (crucibled.engine.now(), crucibled.engine.now(), false)
     let (out, errors, over) = (std.bytes.Bytes.new(), std.bytes.Bytes.new(), false)
     // What it started may hold its pipes open for longer.
     while !over {
@@ -171,15 +171,21 @@ priv fn Llama.run(l: Llama, common: crucibled.common.Common, program: str, start
                 l.ended(if code > 0x7FFF_FFFF { code.to_i64() - 0x1_0000_0000 } else { code.to_i64() })
                 over = true
             } else if it.key == process.output.key {
-                if read(mut process.output, it, mut out) && l.keep(mut out) { used = crucibled.engine.now() }
+                if read(mut process.output, it, mut out) && l.keep(mut out) is .Some(now) {
+                    used = crucibled.engine.now()
+                    busy = now
+                }
             } else if it.key == process.errors.key {
-                if read(mut process.errors, it, mut errors) && l.keep(mut errors) { used = crucibled.engine.now() }
+                if read(mut process.errors, it, mut errors) && l.keep(mut errors) is .Some(now) {
+                    used = crucibled.engine.now()
+                    busy = now
+                }
             } else { process.forget(it) }
         }
         let now = crucibled.engine.now()
         if over || rest == 0 || now.saturating_sub(looked) < LOOK { continue }
         looked = now
-        if now.saturating_sub(used) < rest { continue }
+        if busy || now.saturating_sub(used) < rest { continue }
         crucibled.log.note(common.log, "llama-server rested for ${rest / 60_000} minutes and stops")
         process.end()
         l.note("Crucible stopped it after ${rest / 60_000} minutes without a request.")
@@ -220,20 +226,23 @@ priv fn read(mut pipe: crucibled.win.Pipe, it: crucibled.win.Arrival, mut into: 
 }
 
 /// Moves the whole lines into the log. Says whether one of them is about a request.
-priv fn Llama.keep(l: Llama, mut said: std.bytes.Bytes) -> bool {
-    let asked = false
+priv fn Llama.keep(l: Llama, mut said: std.bytes.Bytes) -> Option<bool> {
+    let asked: Option<bool> = .None
     loop {
         let end = std.bytes.find_byte(said.view_of(), 0, said.len(), 10)
         if end >= said.len() { return asked }
         let line = std.text.trim_end(std.text.from_utf8_lossy(said.view_range(0, end))).clone()
         said.consume(end + 1)
-        if is_asked(line) { asked = true }
+        if begins(line) is .Some(it) { asked = .Some(it) }
         l.note(line)
     }
 }
 
-/// A line of llama-server's log that says it was asked something.
-priv fn is_asked(line: str) -> bool { std.text.contains(line, "request:") || std.text.contains(line, "slot launch") }
+/// Whether a line of llama-server's log says that it begins an answer, or that it is done with one.
+priv fn begins(line: str) -> Option<bool> {
+    if std.text.contains(line, "slot launch") { return .Some(true) }
+    if std.text.contains(line, "request:") || std.text.contains(line, "slot") && std.text.contains(line, " release:") { .Some(false) } else { .None }
+}
 
 priv fn Llama.note(l: Llama, line: str) {
     l.running.with { mut now =>
@@ -262,10 +271,11 @@ test "it listens on this computer only" {
     assert std.text.join(arguments(start), " ") == "-m m.gguf -c 8192 -ngl 999 --host 127.0.0.1 --port 8080"
 }
 
-test "a request in its log counts as use" {
-    assert is_asked("srv  log_server_r: request: POST /v1/chat/completions 127.0.0.1 200")
-    assert is_asked("slot launch_slot_: id  0 | task 12 | processing task")
-    assert !is_asked("main: server is listening on http://127.0.0.1:8080")
+test "a request in its log counts as use until it is answered" {
+    assert begins("slot launch_slot_: id  0 | task 12 | processing task") == Option.Some(true)
+    assert begins("slot      release: id  0 | task 12 | stop processing: n_tokens = 9") == Option.Some(false)
+    assert begins("srv  log_server_r: request: POST /v1/chat/completions 127.0.0.1 200") == Option.Some(false)
+    assert begins("main: server is listening on http://127.0.0.1:8080") is .None
 }
 
 test "its log keeps the last lines" {

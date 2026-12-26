@@ -327,8 +327,16 @@ pub fn put(folder: str, path: str, data: [u8]) needs { std.sys.Fs } fails { cruc
     make_room(path)?
     try {
         let file = std.sys.Fs.open(path, .ReadWriteCreateNew)?
-        defer std.sys.Fs.close_quiet(move file)
-        std.sys.Fs.write_all(file, data)?
+        // A part of it would seem to be all of it, and be in the way of the next try.
+        let failed: Option<std.sys.IoError> = try {
+            std.sys.Fs.write_all(file, data)?
+            .None
+        } catch { e => .Some(e) }
+        std.sys.Fs.close_quiet(move file)
+        if failed is .Some(e) {
+            std.sys.Fs.remove(path) catch { std.sys.IoError { .. } => () }
+            fail e
+        }
     } catch { std.sys.IoError { kind, .. } => fail blocked(kind) }
 }
 

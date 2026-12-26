@@ -22,7 +22,7 @@ class Server(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         HEARD.append((self.path, self.headers.get("Authorization"), self.headers.get("Accept")))
         window = {"id": "w", "label": "Week", "usedPercent": 42.5, "resetsAt": "2026-12-20T18:30:05.120+00:00"}
-        good = {"version": 1, "accounts": [{"id": "a", "label": "Mine", "windows": [window, {"id": "x", "label": " Day ", "usedPercent": 120}]}, {"id": "b", "label": "Other", "windows": []}]}
+        good = {"version": 1, "accounts": [{"id": "a", "label": "Mine", "windows": [window, {"id": "x", "label": " Day ", "usedPercent": 120, "resetsAt": 1766255405}]}, {"id": "b", "label": "Other", "windows": []}]}
         said = {"/good": good, "/wrong": {"version": 2, "accounts": []}, "/empty": {"version": 1, "accounts": [{"id": " ", "label": "x", "windows": []}]}, "/moved/": good}.get(self.path)
         if self.path == "/moved":
             self.send_response(302)

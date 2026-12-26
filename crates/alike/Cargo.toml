@@ -1,0 +1,32 @@
+[package]
+name = "crucible-alike"
+description = "Makes every selection of packages build the shared libraries with the same features"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Cargo gives a library only the features that the chosen packages ask for. `cargo test --workspace` and
+# `cargo build -p crucible-desktop` differed in one feature of `libc`, and that compiled all of Rune a second time.
+# What stands here is what the whole workspace asks for anyway, so nothing new gets into the programs.
+# `cargo xtask deps verify` finds what differs again.
+[dependencies]
+bytemuck = { workspace = true, features = ["extern_crate_alloc", "min_const_generics"] }
+libc = { workspace = true, features = ["extra_traits"] }
+memchr.workspace = true
+serde_core = { workspace = true, features = ["alloc", "result"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_IO", "Win32_Devices_Communication", "Win32_Foundation", "Win32_Networking_WinSock", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI_Shell"] }
+
+# For macros and build scripts, which Cargo counts apart.
+[build-dependencies]
+libc = { workspace = true, features = ["extra_traits"] }
+proc-macro2.workspace = true
+quote.workspace = true
+syn = { workspace = true, features = ["full"] }
+syn-2 = { workspace = true, features = ["derive", "full"] }
+
+[lints]
+workspace = true

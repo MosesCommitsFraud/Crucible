@@ -21,6 +21,10 @@ pub const SCENES: &[Scene] = &[
     ("harbor-usage-tokens", |app| used(app, Measure::Tokens)),
     ("harbor-usage-limits", limits),
     ("harbor-usage-prices", prices),
+    ("harbor-usage-year", |app| {
+        limits(app);
+        app.hear(News::GithubYear(Ok(year())));
+    }),
     ("harbor-usage-quotas", |app| {
         limits(app);
         app.hear(News::Quotas(None, Ok(quotas())));
@@ -106,6 +110,19 @@ fn used(app: &mut App, measure: Measure) {
     app.hear(News::Elsewhere(None, Ok(Elsewhere { records: records.to_vec(), uses })));
     app.measure(measure);
     app.page = Some(Page::Usage);
+}
+
+/// Busy weeks and quiet ones, until the day of the pictures.
+pub fn year() -> GithubYear {
+    let days: Vec<u64> = (0..366)
+        .map(|day: u64| {
+            let noise = day.wrapping_mul(2_654_435_761) % 97;
+            let busy = [2, 5, 9, 14, 6, 1, 0, 4, 11][(day / 17 % 9) as usize];
+            // The first day is a Sunday.
+            if (day % 7).is_multiple_of(6) { noise % 4 / 3 * 2 } else { noise * busy / 60 }
+        })
+        .collect();
+    GithubYear { login: "ada".into(), total: days.iter().sum(), first: "2025-12-21".into(), days }
 }
 
 /// One that says something and one that cannot be read.

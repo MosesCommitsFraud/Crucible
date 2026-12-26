@@ -28,7 +28,7 @@ use crate::model::{
 };
 use crate::model::{BrowserAct, BrowserTab};
 use crate::model::{FilePart, IgnoredFile};
-use crate::model::{ForgeHost, Publish, Published};
+use crate::model::{ForgeHost, GithubYear, Publish, Published};
 use crate::profiles::Cookies;
 use crate::pulls::PullQuery;
 use crate::secrets::{SecretReference, SecretStore, SecretStoreChange};
@@ -245,6 +245,8 @@ pub enum Call {
     },
     /// The servers a repository can be put on. Answered with [`Reply::ForgeHosts`].
     ForgeHosts,
+    /// What whoever is signed in did on GitHub during the last year. Answered with [`Reply::GithubYear`].
+    GithubYear,
     /// Makes a repository on a server and puts the thread's branch there. Answered with [`Reply::Published`].
     Publish {
         thread: ThreadId,
@@ -1388,6 +1390,9 @@ pub enum Reply {
     ForgeHosts {
         hosts: Vec<ForgeHost>,
     },
+    GithubYear {
+        year: GithubYear,
+    },
     Published {
         published: Published,
     },
@@ -2133,6 +2138,7 @@ mod tests {
             Call::Outgoing { thread, fetch: true },
             Call::CatchUp { thread },
             Call::ForgeHosts,
+            Call::GithubYear,
             Call::Publish {
                 thread,
                 publish: Publish {

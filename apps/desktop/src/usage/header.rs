@@ -183,6 +183,10 @@ fn computers(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         .key("prices")
         .lead(crate::pull_list::filters::sign(look, &icons::SLIDERS_HORIZONTAL));
     menu = menu.separator().item(prices.on_select(|app: &mut App| app.edit_prices(None)));
+    if app.has_year() {
+        let year = MenuItem::new(texts.github_year).key("year").checked(!app.spending.shown.without_year);
+        menu = menu.item(year.on_select(App::toggle_year));
+    }
     menu.build(&look.theme.kit, layer)
 }
 

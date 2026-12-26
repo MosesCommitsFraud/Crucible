@@ -418,6 +418,10 @@ pub struct RunDetail { pub jobs: Vec<Job> }
 @derive(std.Json, std.Eq, Copy)
 pub enum RunAct { RerunFailed, Rerun, Cancel }
 
+/// What somebody did on GitHub, day by day. The first day is such as `2025-12-21`, and the others follow without a gap.
+@derive(std.Json, std.Eq)
+pub struct GithubYear { pub login: str, pub total: u64, pub first: str, pub days: Vec<u64> }
+
 /// A server that a repository can be put on.
 @derive(std.Json, std.Eq)
 pub struct Host { pub kind: str, pub name: str, pub account: Option<str> = Option.None }

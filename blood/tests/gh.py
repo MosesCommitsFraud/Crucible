@@ -100,6 +100,9 @@ def graph():
     if "mutation" in query:
         return {"errors": [{"message": "Could not resolve"}]} if any(it in args for it in ("id=bad", "id=IC_bad")) else {"data": {}}
     remark = {"author": by("ada"), "url": "https://github.com/o/r/x", "viewerCanUpdate": True, "viewerCanReact": True, "reactionGroups": GROUPS}
+    if "contributionCalendar" in query:
+        weeks = [[("2025-12-21", 0), ("2025-12-22", 3)], [("2025-12-28", 12)], []]
+        return {"data": {"viewer": {"login": "ana", "contributionsCollection": {"contributionCalendar": {"totalContributions": 15, "weeks": [{"contributionDays": [{"date": day, "contributionCount": count} for day, count in it]} for it in weeks]}}}}}
     if "reviewThreads" in query:
         line = {"isResolved": False, "isOutdated": False, "diffSide": "RIGHT"}
         return {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": [

@@ -177,6 +177,7 @@ fn deed(call: &Call, texts: &Texts) -> Option<&'static str> {
         | Call::ChangesSince { .. }
         | Call::Outgoing { .. }
         | Call::ForgeHosts
+        | Call::GithubYear
         | Call::Pull { .. }
         | Call::Pulls { .. }
         | Call::PullDetail { .. }

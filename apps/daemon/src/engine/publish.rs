@@ -18,6 +18,11 @@ impl Engine {
         Ok(Reply::ForgeHosts { hosts: std::iter::once(github).chain(others).collect() })
     }
 
+    /// What whoever is signed in did on GitHub during the last year.
+    pub async fn github_year(&self) -> Answered {
+        Ok(Reply::GithubYear { year: forge::year().await? })
+    }
+
     pub async fn publish(&self, thread: ThreadId, asked: Publish) -> Answered {
         named(&asked)?;
         let (place, _held) = self.held(thread).await?;

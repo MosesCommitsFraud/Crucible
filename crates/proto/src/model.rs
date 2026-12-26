@@ -3041,6 +3041,18 @@ pub struct Touched {
     pub lines: Option<(u32, u32)>,
 }
 
+/// What somebody did on GitHub, day by day.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GithubYear {
+    pub login: String,
+    /// Of the whole year, as GitHub counts it.
+    pub total: u64,
+    /// The first day, such as `2025-12-21`. The others follow without a gap.
+    pub first: String,
+    /// How much it was on each day.
+    pub days: Vec<u64>,
+}
+
 /// A server that a repository can be put on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForgeHost {

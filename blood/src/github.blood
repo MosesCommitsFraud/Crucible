@@ -110,6 +110,28 @@ fn job(url: str) -> Option<str> {
 /// Asks who is signed in at GitHub.
 pub fn who(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucibled.forge.Start { start(common, repo, of(["api", "user", "--jq", ".login"])) }
 
+/// What somebody did during the last year, by weeks.
+const YEAR: str = "query=query{viewer{login contributionsCollection{contributionCalendar{totalContributions weeks{contributionDays{date contributionCount}}}}}}"
+
+/// What whoever is signed in did during the last year.
+pub fn year(common: crucibled.common.Common, repo: crucibled.forge.Repo) -> crucibled.forge.GithubYear needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    read_year(ask(common, repo, ["api", "graphql", "-f", YEAR.clone()])?) ?? fail crucibled.read.strange()
+}
+
+fn read_year(said: std.json.Value) -> Option<crucibled.forge.GithubYear> {
+    let calendar = "data.viewer.contributionsCollection.contributionCalendar"
+    let (first, days): (Option<str>, Vec<u64>) = (.None, [])
+    crucibled.read.each(said, "$calendar.weeks") { week =>
+        crucibled.read.each(week, "contributionDays") { day =>
+            if days.len() == 0 { first = crucibled.read.some(day, "date") }
+            days.push(crucibled.read.number(day, "contributionCount") ?? 0)
+        }
+    }
+    let .Some(first) = first else { return .None }
+    let .Some(login) = crucibled.read.some(said, "data.viewer.login") else { return .None }
+    .Some(crucibled.forge.GithubYear { login, total: crucibled.read.number(said, "$calendar.totalContributions") ?? 0, first, days })
+}
+
 test "what gh says is told in words of our own where there are any" {
     assert refusal("To get started with GitHub CLI, please run:  gh auth login").reason == Option.Some("no_forge_login")
     assert refusal("none of the git remotes configured for this repository point to a known GitHub host.").reason == Option.Some("no_forge")

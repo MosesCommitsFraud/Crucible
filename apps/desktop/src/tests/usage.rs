@@ -6,11 +6,12 @@ use std::sync::Arc;
 use crucible_agent::Provider;
 use crucible_agent::scripted::Scripted;
 use crucible_client::Profile;
-use crucible_proto::{Limit, ProjectId, SpentTurn, Using};
+use crucible_proto::{Limit, ProjectId, Reason, SpentTurn, Using};
 use rune::Key;
 
 use super::{Window, scene, texts, with_agent, with_daemon};
 use crate::app::App;
+use crate::link::News;
 use crate::others::Thing;
 use crate::overview;
 use crate::settings::{Language, Page};
@@ -809,4 +810,43 @@ fn a_time_without_any_use_says_so_once() {
     let window = tall("harbor-usage-none");
     assert!(window.shows(texts().no_activity));
     assert!(!there(&window, "/plot") && !there(&window, "/breakdown/table"));
+}
+
+#[test]
+fn the_year_on_github_names_its_days_and_can_be_hidden() {
+    let mut window = tall("harbor-usage-year");
+    let texts = texts();
+    let total = texts.contributions.replace("{n}", "");
+    assert!(there(&window, "/year/head/said") && window.shows(total.trim()));
+    let [x, y, ..] = window.rect("the days", |it| it.path.ends_with("/days") && it.role == "img");
+    // The Monday of the first week.
+    window.rt.pointer_move(x + 4.0, y + 18.0);
+    window.settle();
+    assert!(window.shows("2025 · "), "the day the pointer is on");
+    window.rt.pointer_move(x, y - 200.0);
+    window.settle();
+    assert!(!window.shows("2025 · "));
+
+    let toggle = |window: &mut Window| {
+        window.click("/usage-computers-trigger/computers");
+        window.settle();
+        window.press_on("the year", |it| {
+            it.role.starts_with("menuitem") && it.label.as_deref() == Some(texts.github_year)
+        });
+        window.settle();
+    };
+    toggle(&mut window);
+    assert!(!there(&window, "/year/head/said"));
+    toggle(&mut window);
+    assert!(there(&window, "/year/head/said"));
+
+    // Without a network it stays, without a sign-in it goes.
+    let hear = |window: &mut Window, reason: Reason| {
+        window.rt.update(move |app, _| app.hear(News::GithubYear(Err(reason.into()))));
+        window.settle();
+    };
+    hear(&mut window, Reason::Unknown);
+    assert!(there(&window, "/year/head/said"));
+    hear(&mut window, Reason::NoForgeLogin);
+    assert!(!there(&window, "/year/head/said"));
 }

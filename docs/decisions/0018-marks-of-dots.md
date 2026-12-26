@@ -71,5 +71,6 @@ As of 26 December 2026. Reason: Some concepts come from [Better T3](https://gith
 - A picture on its way is a field of squares in which light moves, in place of an empty area.
 - Whoever leaves a recording of ten seconds or more is asked first. A second Escape discards it.
 - Days of the user's own can be chosen for the usage, up to a year back. One day alone is shown by its hours. A time without any use says so once, instead of an empty chart above an empty table.
+- What the user did on GitHub during the last year stands at the end of the usage page, a square for each day. A stronger square is a day with more, by rank, so that one wild day does not make the others pale. It is there only if `gh` is signed in, and the menu of the environments hides it. It does not stand in the thread list, which stays as it is.
 - While the list is hidden, its button says how many threads in it wait for the user or have news, in the color of the most urgent one.
 - Beside a chat, pull requests and issues can be dragged out of their lists as well.

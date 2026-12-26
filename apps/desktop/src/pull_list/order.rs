@@ -10,6 +10,8 @@ use crucible_proto::{
 use serde::{Deserialize, Serialize};
 
 use super::need::Need;
+use super::query;
+use crate::checkout::reference::BETWEEN;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -120,13 +122,13 @@ pub struct Group<'a> {
 pub fn place(url: &str) -> (&str, &str) {
     let rest = url.split_once("://").map_or(url, |it| it.1);
     let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-    let ends = ["/pull/", "/-/merge_requests/"].into_iter().find_map(|it| path.split_once(it));
+    let ends = BETWEEN.into_iter().find_map(|it| path.split_once(it));
     (host, ends.map_or(path, |it| it.0))
 }
 
 /// The number in the address of a pull request.
 pub fn number(url: &str) -> Option<u64> {
-    let ends = ["/pull/", "/-/merge_requests/"].into_iter().find_map(|it| url.split_once(it));
+    let ends = BETWEEN.into_iter().find_map(|it| url.split_once(it));
     ends?.1.split(['/', '?', '#']).next()?.parse().ok()
 }
 
@@ -179,7 +181,7 @@ pub fn has_words(pull: &Pull, words: &str) -> bool {
     let (_, repository) = place(&pull.url);
     let said = format!("#{} {} {repository} {} {}", pull.number, pull.title, pull.branch, pull.author);
     let said = said.to_lowercase();
-    words.to_lowercase().split_whitespace().all(|it| said.contains(it))
+    query::terms(&words.to_lowercase()).iter().all(|it| said.contains(it))
 }
 
 /// What the words find in what the list shows is worth more than this. Otherwise they are in the description.
@@ -187,7 +189,8 @@ pub const ELSEWHERE: u8 = 10;
 
 /// How well the words fit.
 pub fn score(pull: &Pull, words: &str) -> u8 {
-    let words = words.trim().to_lowercase();
+    let terms = query::terms(&words.to_lowercase());
+    let words = terms.join(" ");
     if words.is_empty() {
         return 0;
     }
@@ -195,12 +198,12 @@ pub fn score(pull: &Pull, words: &str) -> u8 {
         return 100;
     }
     let title = pull.title.to_lowercase();
-    let mut single = words.split_whitespace();
+    let mut single = terms.iter();
     if title == words {
         90
     } else if title.contains(&words) {
         80
-    } else if single.clone().count() > 1 && single.clone().all(|it| title.contains(it)) {
+    } else if single.clone().count() > 1 && single.clone().all(|it| title.contains(it.as_str())) {
         70
     } else if pull.branch.to_lowercase().contains(&words) {
         60
@@ -208,7 +211,7 @@ pub fn score(pull: &Pull, words: &str) -> u8 {
         50
     } else if place(&pull.url).1.to_lowercase().contains(&words) {
         40
-    } else if single.any(|it| title.contains(it)) {
+    } else if single.any(|it| title.contains(it.as_str())) {
         30
     } else {
         ELSEWHERE
@@ -384,12 +387,21 @@ mod tests {
     }
 
     #[test]
+    fn words_in_quotes_are_looked_for_together() {
+        let pull = Pull { title: "Dark mode".into(), ..pull(1) };
+        assert!(has_words(&pull, "\"dark mode\"") && score(&pull, "\"dark mode\"") > ELSEWHERE);
+        assert!(!has_words(&pull, "\"mode dark\"") && has_words(&pull, "mode dark"));
+    }
+
+    #[test]
     fn the_address_says_where_it_is() {
         assert_eq!(place("https://github.com/o/r/pull/7"), ("github.com", "o/r"));
         assert_eq!(place("https://git.example.org"), ("git.example.org", ""));
         let theirs = "https://gitlab.example.org/a/b/c/-/merge_requests/12#note_3";
         assert_eq!((place(theirs), number(theirs)), (("gitlab.example.org", "a/b/c"), Some(12)));
         assert_eq!(number("https://github.com/o/r/pull/7/files"), Some(7));
+        let azure = "https://dev.azure.com/o/p/_git/r/pullrequest/7?_a=files";
+        assert_eq!((place(azure), number(azure)), (("dev.azure.com", "o/p/_git/r"), Some(7)));
         assert_eq!(number("https://github.com/o/r/issues/7"), None);
     }
 

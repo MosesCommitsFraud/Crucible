@@ -158,6 +158,8 @@ struct Answer {
     found: Option<PullsFound>,
     failed: Option<Failure>,
     asking: bool,
+    /// More than what is on its way were asked for meanwhile, so many.
+    wants: u16,
 }
 
 /// A link that may lead to a pull request here, which shows once the projects say where they come from.
@@ -321,10 +323,11 @@ impl App {
         let answers = self.pull_list.answers.entry(project).or_default();
         let at = answers.iter().position(|it| it.query == *query).unwrap_or_else(|| {
             let query = query.clone();
-            answers.push(Answer { query, most: 0, found: None, failed: None, asking: false });
+            answers.push(Answer { query, most: 0, found: None, failed: None, asking: false, wants: 0 });
             answers.len() - 1
         });
         let answer = &mut answers[at];
+        answer.wants = answer.wants.max(most);
         if !answer.asking {
             answer.asking = true;
             if let Some(link) = &self.link {
@@ -353,6 +356,8 @@ impl App {
         // The newest stands last, so that the oldest go first.
         let mut answer = answers.remove(at);
         (answer.asking, answer.most) = (false, asked.most);
+        let wants = std::mem::take(&mut answer.wants);
+        let more = wants > asked.most && found.is_ok();
         match found {
             Ok(found) => (answer.found, answer.failed) = (Some(found), None),
             Err(failure) => answer.failed = Some(failure),
@@ -362,6 +367,9 @@ impl App {
             && let Some(at) = answers.iter().position(|it| !it.asking && it.query != PullQuery::open())
         {
             answers.remove(at);
+        }
+        if more {
+            self.ask_for_pulls(project, &asked.query, wants);
         }
         let mut all = self.pull_list.answers.values().flatten();
         self.pull_list.refreshing &= all.any(|it| it.asking);
@@ -568,5 +576,32 @@ impl App {
         };
         let mut projects = overview::projects(self).into_iter().map(|it| it.id);
         projects.find(|it| home(*it) || listed(*it))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn more_is_asked_for_although_an_answer_was_on_its_way() {
+        let mut app = App::new();
+        (crate::demo::SCENES.iter().find(|it| it.0 == "harbor-pulls-page").unwrap().1)(&mut app);
+        let project = app.state.projects.values().find(|it| it.name == "harbor").unwrap().id;
+        let found = |more| Ok(PullsFound { pulls: Vec::new(), more });
+        let last = |app: &App| {
+            let it = app.pull_list.answers[&project].last().unwrap();
+            (PullsAsked { query: it.query.clone(), most: it.most }, it.asking)
+        };
+        app.look_at_pulls();
+        let few = PullsAsked { most: STEP, ..last(&app).0 };
+        app.pulls_known(project, few.clone(), found(true));
+        // The page asks again by itself, and then the user wants more.
+        app.look_at_pulls();
+        app.more_pulls();
+        app.pulls_known(project, few.clone(), found(true));
+        assert!(last(&app).1, "the rest is asked for");
+        app.pulls_known(project, PullsAsked { most: 2 * STEP, ..few }, found(false));
+        assert_eq!((last(&app).0.most, last(&app).1), (2 * STEP, false));
     }
 }

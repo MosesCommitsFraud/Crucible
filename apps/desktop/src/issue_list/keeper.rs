@@ -11,18 +11,18 @@ pub struct Keeper {
 }
 
 /// What stands between the address of a repository or a project and one of its issues.
-const BETWEEN: [&str; 4] = ["/-/issues/", "/-/work_items/", "/_workitems/", "/issues/"];
+const BETWEEN: [&str; 5] = ["/-/issues/", "/-/work_items/", "/_workitems/edit/", "/_workitems/", "/issues/"];
 
 /// The host and the repository, such as `github.com` and `owner/name`.
 pub fn place(url: &str) -> (&str, &str) {
     let rest = url.split_once("://").map_or(url, |it| it.1);
     let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-    (host, BETWEEN.into_iter().find_map(|it| path.split_once(it)).map_or(path, |it| it.0))
+    (host, BETWEEN.into_iter().find_map(|it| path.rsplit_once(it)).map_or(path, |it| it.0))
 }
 
 /// The number in the address of an issue.
 pub fn number(url: &str) -> Option<u64> {
-    let ends = BETWEEN.into_iter().find_map(|it| url.split_once(it))?.1;
+    let ends = BETWEEN.into_iter().find_map(|it| url.rsplit_once(it))?.1;
     ends.split(['/', '?', '#']).next()?.parse().ok()
 }
 
@@ -67,5 +67,12 @@ mod tests {
             named("code.example.org", "code.example.org")
         );
         assert_eq!(place("https://git.example.org/a/b/c/-/issues/12#note_3").1, "a/b/c");
+        for (url, repository) in [
+            ("https://dev.azure.com/o/p/_workitems/edit/9", "o/p"),
+            ("https://github.com/o/issues/issues/9", "o/issues"),
+            ("https://github.com/o/r/issues/9#issuecomment-1", "o/r"),
+        ] {
+            assert_eq!((place(url).1, number(url)), (repository, Some(9)));
+        }
     }
 }

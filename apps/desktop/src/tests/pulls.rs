@@ -338,6 +338,23 @@ fn a_link_to_a_pull_request_of_a_project_opens_it_here_if_the_user_likes_that() 
 }
 
 #[test]
+fn another_label_is_added_to_a_choice_between_two() {
+    let mut window = listed();
+    write(&mut window, "label:bug,docs");
+    window.click("/pulls-by-filters-trigger");
+    window.settle();
+    window.click_text(texts().filter_by_labels);
+    window.settle();
+    window.click("/label-api");
+    window.settle();
+    let labels = |window: &Window| window.rt.state.pull_list.wanted.traits.labels.clone();
+    assert_eq!(labels(&window), [vec!["bug", "docs"], vec!["api"]]);
+    window.click("/label-bug");
+    window.settle();
+    assert_eq!(labels(&window), [vec!["docs"], vec!["api"]]);
+}
+
+#[test]
 fn a_project_leads_to_its_own_pull_requests() {
     let mut window = Window::sized((1280.0, 820.0), |app| {
         *app = scene("harbor-pulls-page");

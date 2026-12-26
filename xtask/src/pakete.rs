@@ -159,8 +159,11 @@ pub(crate) fn path(path: &Path) -> Result<&str> {
 }
 
 pub(crate) fn run_in(dir: &Path, program: &str, args: &[&str]) -> Result<()> {
+    let mut command = Command::new(program);
+    // Development links with the linker of Rust, see .cargo/config.toml. What users get keeps the one of Microsoft.
+    command.env("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER", "link.exe");
     // What is only built here has no business with the key of the updates.
-    finish(program, Command::new(program).args(args).current_dir(dir).env_remove(crate::manifest::SEED))
+    finish(program, command.args(args).current_dir(dir).env_remove(crate::manifest::SEED))
 }
 
 pub(crate) fn finish(name: &str, command: &mut Command) -> Result<()> {

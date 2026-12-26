@@ -16,10 +16,12 @@ use crate::vms::Home;
 mod own;
 mod remote;
 mod view;
+mod wishes;
 
 pub use own::OwnScreens;
 pub use remote::{offer, put};
 pub use view::dialog;
+pub use wishes::{Wishes, group_of};
 
 /// The picture of the screen, which gets the keys.
 const PICTURE: &str = "machine-picture";
@@ -272,6 +274,7 @@ impl App {
             return;
         }
         let screen = Screen::new(home, shown, Arc::default(), Arc::default(), Pixels::new());
+        lock(&screen.live).remote.wishes = self.settings.screens;
         if self.reach_screen(&screen, false) {
             // It would lie on the picture.
             self.hosts.shown = false;

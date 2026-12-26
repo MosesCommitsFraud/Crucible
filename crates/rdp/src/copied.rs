@@ -82,6 +82,8 @@ fn with_returns(text: &str) -> String {
 struct Held {
     /// The last that was copied here, or that came from there and was put on the clipboard here.
     here: Copied,
+    /// The user wants two clipboards that know nothing of each other.
+    is_apart: bool,
     /// Whether the other computer knows of it.
     is_offered: bool,
     /// Whether the other computer can hear of something new.
@@ -99,11 +101,19 @@ impl Shelf {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub fn keep_apart(&self, is_apart: bool) {
+        let mut held = self.held();
+        held.is_apart = is_apart;
+        if is_apart {
+            held.here = Copied::default();
+        }
+    }
+
     /// Takes what is on the clipboard here. The formats, if the other computer has to hear of them.
     fn take(&self, copied: Copied) -> Option<Vec<ClipboardFormat>> {
         let mut held = self.held();
         // The same again is nothing new, or it came from there. What cannot go over leaves things as they are there.
-        if copied.is_empty() || held.here == copied {
+        if held.is_apart || copied.is_empty() || held.here == copied {
             return None;
         }
         held.here = copied;
@@ -125,7 +135,11 @@ impl Shelf {
     fn choose(&self, formats: &[ClipboardFormat]) -> Option<Id> {
         let wanted = [Id::CF_UNICODETEXT, Id::CF_DIBV5, Id::CF_DIB];
         let found = wanted.into_iter().find(|it| formats.iter().any(|format| format.id() == *it))?;
-        self.held().asked.push_back(found);
+        let mut held = self.held();
+        if held.is_apart {
+            return None;
+        }
+        held.asked.push_back(found);
         Some(found)
     }
 
@@ -215,7 +229,12 @@ impl CliprdrBackend for End {
         let (shelf, came) = (self.shelf.clone(), self.came.clone());
         std::thread::spawn(move || {
             if let Some(copied) = Copied::from_answer(format, &answer) {
-                shelf.held().here = copied.clone();
+                let mut held = shelf.held();
+                if held.is_apart {
+                    return;
+                }
+                held.here = copied.clone();
+                drop(held);
                 let _ = came.send(copied);
             }
         });
@@ -254,6 +273,19 @@ mod tests {
         shelf.take(text("between"));
         assert_eq!(ids(shelf.begin(true)), Some(vec![Id::CF_UNICODETEXT]));
         assert_eq!(ids(Shelf::default().begin(false)), Some(vec![]), "the channel waits for it");
+    }
+
+    #[test]
+    fn nothing_goes_over_while_they_are_kept_apart() {
+        let shelf = Shelf::default();
+        shelf.begin(true);
+        shelf.take(text("before"));
+        shelf.keep_apart(true);
+        assert_eq!(shelf.take(text("secret")), None);
+        assert!(shelf.held().here.answer(Id::CF_UNICODETEXT).is_error(), "nor what was offered before");
+        assert_eq!(shelf.choose(&[ClipboardFormat::new(Id::CF_UNICODETEXT)]), None);
+        shelf.keep_apart(false);
+        assert_eq!(ids(shelf.take(text("again"))), Some(vec![Id::CF_UNICODETEXT]));
     }
 
     #[test]

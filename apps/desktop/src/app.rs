@@ -1317,6 +1317,7 @@ impl App {
         if let Some(rest) = rest.into_iter().chain(aside.1).min() {
             tx.wake_after(Duration::from_millis(rest.max(1)));
         }
+        self.tell_screens_wishes();
         self.tell_own_screens();
         let problem = self.problem.is_some();
         self.seek_in_pull(tx);

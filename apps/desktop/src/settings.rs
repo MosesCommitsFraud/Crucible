@@ -201,6 +201,8 @@ pub struct Settings {
     pub opens_details: bool,
     /// How it looks.
     pub face: crate::info::face::Face,
+    /// How screens of other computers are shown.
+    pub screens: crate::screen::Wishes,
     /// The program that folders are opened in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor: Option<crate::files::EditorKind>,
@@ -305,6 +307,7 @@ impl Default for Settings {
             joins_projects: true,
             details: Default::default(),
             face: Default::default(),
+            screens: Default::default(),
             editor: None,
         }
     }

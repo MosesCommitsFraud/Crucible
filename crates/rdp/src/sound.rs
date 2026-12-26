@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -91,21 +92,23 @@ fn lock(queue: &Mutex<Queue>) -> MutexGuard<'_, Queue> {
 struct Speaker {
     formats: Vec<AudioFormat>,
     queue: Shared,
+    /// The user wants to hear nothing.
+    is_muted: Arc<AtomicBool>,
     /// Ends the sound once it is dropped. None until something is played.
     open: Option<SyncSender<()>>,
 }
 
 /// The channel for it on servers before Windows 8 and some for Linux.
-pub fn fixed() -> Rdpsnd {
-    Rdpsnd::new(speaker())
+pub fn fixed(is_muted: &Arc<AtomicBool>) -> Rdpsnd {
+    Rdpsnd::new(speaker(is_muted))
 }
 
 /// The one that newer ones want.
-pub fn dynamic() -> RdpsndDvc {
-    RdpsndDvc::new(speaker())
+pub fn dynamic(is_muted: &Arc<AtomicBool>) -> RdpsndDvc {
+    RdpsndDvc::new(speaker(is_muted))
 }
 
-fn speaker() -> Box<Speaker> {
+fn speaker(is_muted: &Arc<AtomicBool>) -> Box<Speaker> {
     let formats = RATES.map(|rate| AudioFormat {
         format: WaveFormat::PCM,
         n_channels: CHANNELS,
@@ -115,7 +118,12 @@ fn speaker() -> Box<Speaker> {
         bits_per_sample: 16,
         data: None,
     });
-    Box::new(Speaker { formats: formats.into(), queue: Shared::default(), open: None })
+    Box::new(Speaker {
+        formats: formats.into(),
+        queue: Shared::default(),
+        is_muted: is_muted.clone(),
+        open: None,
+    })
 }
 
 impl RdpsndClientHandler for Speaker {
@@ -128,6 +136,9 @@ impl RdpsndClientHandler for Speaker {
     }
 
     fn wave(&mut self, format: &AudioFormat, _: u32, data: Cow<'_, [u8]>) {
+        if self.is_muted.load(Ordering::Relaxed) {
+            return;
+        }
         lock(&self.queue).add(format.n_samples_per_sec, &data);
         if self.open.is_none() {
             let (open, over) = sync_channel(0);

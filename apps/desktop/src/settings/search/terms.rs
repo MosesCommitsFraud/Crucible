@@ -514,9 +514,10 @@ const PAGES: &[(Page, &str, &str)] = &[
     (
         Page::Machines,
         "server home lab ssh wake on lan wol mac libvirt virsh vm virtual machine windows guest agents access \
-         exec power",
+         exec power screen rdp vnc sound audio clipboard copy paste scale resolution",
         "server heimserver homelab ssh wake on lan wol mac libvirt virsh vm virtuelle maschine windows gast \
-         agents zugriff befehle einschalten",
+         agents zugriff befehle einschalten bildschirm rdp vnc ton audio zwischenablage kopieren einfügen \
+         vergrößerung auflösung",
     ),
     (
         Page::Shortcuts,

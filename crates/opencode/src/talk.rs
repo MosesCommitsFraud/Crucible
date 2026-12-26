@@ -1,6 +1,7 @@
 //! What the server of OpenCode 2 is asked and tells, as provider events. Does no input or output, so recorded
 //! sessions can be replayed.
 
+mod script;
 mod session;
 
 use std::collections::{HashMap, HashSet};
@@ -17,6 +18,8 @@ use serde_json::{Value, json};
 
 use crate::http::{Ask, escape};
 use crate::parts::{self, Field};
+
+use script::{EXECUTE, Key, Script};
 
 /// The most that is kept of sessions nobody knows yet.
 const STRANGERS: usize = 1024;
@@ -46,6 +49,8 @@ enum About {
     Form {
         path: String,
     },
+    /// What this command of a script said.
+    Said(String),
     Nothing,
 }
 
@@ -66,6 +71,12 @@ struct Asked {
     fields: Option<Vec<Field>>,
     /// The call it is about.
     call: Option<String>,
+    /// What it wants to do, with what, and how that is shown.
+    action: String,
+    resources: Vec<String>,
+    title: String,
+    /// It was told again with a better title.
+    again: bool,
 }
 
 pub struct Talk {
@@ -85,7 +96,12 @@ pub struct Talk {
     interrupted: bool,
     writing: HashMap<String, (ItemId, String)>,
     /// By session and call.
-    calls: HashMap<(String, String), (ItemId, Tool)>,
+    calls: HashMap<Key, (ItemId, Tool)>,
+    scripts: HashMap<Key, Script>,
+    /// Scripts that go on without the turn.
+    jobs: HashMap<String, Tool>,
+    /// What came of them, by the message that tells the agent.
+    results: HashMap<String, Tool>,
     /// The sessions of subagents, by the call that began them.
     children: HashMap<String, String>,
     /// What came from sessions nobody knows yet.
@@ -95,6 +111,8 @@ pub struct Talk {
     plan: Option<ItemId>,
     trouble: Option<ItemId>,
     requests: HashMap<String, Asked>,
+    /// Those that were told again may still be on the way while the user answers, so they are closed once more.
+    answered: HashMap<String, RequestId>,
     declined: HashSet<String>,
     background: Vec<Background>,
     usage: Usage,
@@ -125,12 +143,16 @@ impl Talk {
             interrupted: false,
             writing: HashMap::new(),
             calls: HashMap::new(),
+            scripts: HashMap::new(),
+            jobs: HashMap::new(),
+            results: HashMap::new(),
             children: HashMap::new(),
             strangers: Vec::new(),
             surrounded: HashSet::new(),
             plan: None,
             trouble: None,
             requests: HashMap::new(),
+            answered: HashMap::new(),
             declined: HashSet::new(),
             background: Vec::new(),
             usage: Usage::default(),
@@ -221,12 +243,20 @@ impl Talk {
 
     pub fn answer(&mut self, native: &str, answer: &Answer) -> Vec<Ask> {
         let Some(asked) = self.requests.remove(native) else { return Vec::new() };
+        if asked.again {
+            self.answered.insert(native.into(), asked.id);
+        }
         let Some(fields) = asked.fields else {
             let path = asked.path + "/reply";
             let Answer::Deny { reason } = answer else {
                 return vec![self.ask(About::Nothing, "POST", path, Some(json!({ "decision": "once" })))];
             };
-            self.declined.extend(asked.call);
+            if let Some(call) = asked.call {
+                if let Some(script) = self.scripts.get_mut(&(asked.session.clone(), call.clone())) {
+                    script.refused.push(asked.action);
+                }
+                self.declined.insert(call);
+            }
             let reason = match reason.trim() {
                 "" => "The user declined this. Do not try it again; go on without it or ask how to proceed.",
                 reason => reason,
@@ -270,6 +300,10 @@ impl Talk {
         if self.children.contains_key(id) {
             return vec![self.ask(About::Nothing, "POST", format!("/api/session/{id}/interrupt"), None)];
         }
+        if self.jobs.contains_key(id) {
+            let path = format!("/api/experimental/job/{}/cancel", escape(id, ""));
+            return vec![self.ask(About::Nothing, "POST", path, None)];
+        }
         vec![self.ask(About::Nothing, "DELETE", format!("/api/shell/{}", escape(id, "")), None)]
     }
 
@@ -289,7 +323,14 @@ impl Talk {
             "command.updated" => step.replies.push(self.ask(About::Commands, "GET", "/api/command", None)),
             "skill.updated" => step.replies.push(self.ask(About::Skills, "GET", "/api/skill", None)),
             "model.updated" => step.replies.push(self.ask(About::Models, "GET", "/api/model", None)),
-            "shell.exited" | "shell.deleted" => self.over(text(&data["id"]), &mut step),
+            "shell.created" => self.command_begins(&data["info"]),
+            "shell.exited" => {
+                self.command_ends(data, &mut step);
+                self.over(text(&data["id"]), &mut step);
+            }
+            "shell.deleted" => self.over(text(&data["id"]), &mut step),
+            "session.created" => self.session_begins(data, &mut step),
+            "experimental.job.updated" => self.job_changes(&data["info"], &mut step),
             "permission.asked" => self.permission(data, &mut step),
             "permission.replied" => self.settled(text(&data["requestID"]), &mut step),
             "form.created" => self.form(&data["form"], &mut step),
@@ -311,6 +352,7 @@ impl Talk {
 
     fn ours(&mut self, kind: &str, data: &Value, step: &mut Step<Ask>) {
         match kind {
+            "session.inbox.enqueued" => self.job_ends(data, step),
             "session.inbox.delivered" => self.delivered(text(&data["inboxID"]), step),
             "session.execution.started" => self.running = true,
             "session.execution.succeeded" => self.ended(Ended::Finished, step),
@@ -389,6 +431,11 @@ impl Talk {
 
     /// The user's message has arrived.
     fn delivered(&mut self, message: &str, step: &mut Step<Ask>) {
+        if let Some(tool) = self.results.remove(message) {
+            self.work(step);
+            step.events.push(ProviderEvent::Item { id: ItemId::new(), kind: ItemKind::Tool(tool) });
+            return;
+        }
         let ours = |it: &Turn| !it.taken && it.message.as_deref() == Some(message);
         if !self.turn.as_ref().is_some_and(ours) {
             return;
@@ -466,6 +513,7 @@ impl Talk {
         }
         let session = self.native.as_deref().unwrap_or_default();
         self.calls.retain(|(it, _), _| it != session);
+        self.scripts.retain(|(it, _), _| it != session);
         self.plan = None;
         self.trouble = None;
         self.declined.clear();
@@ -544,6 +592,9 @@ impl Talk {
             if name == "question" {
                 return;
             }
+            if name == EXECUTE {
+                self.scripts.insert(key.clone(), Script::new(parent.clone()));
+            }
             let tool = Tool {
                 call: call.into(),
                 name: name.into(),
@@ -566,9 +617,20 @@ impl Talk {
         let metadata = &data["metadata"];
         parts::details(tool, metadata, &self.spec.workdir);
         match kind {
-            "session.tool.called" => parts::call(tool, &data["input"], &self.spec.workdir),
+            "session.tool.called" => {
+                parts::call(tool, &data["input"], &self.spec.workdir);
+                if tool.name == EXECUTE {
+                    tool.title = script::title(text(&data["input"]["code"]));
+                }
+            }
             "session.tool.success" => {
-                tool.state = ToolState::Done;
+                let declined = self.declined.remove(call);
+                tool.state = match metadata["error"] == true && tool.name == EXECUTE {
+                    // Only this says that a script failed.
+                    true if declined => ToolState::Cancelled,
+                    true => ToolState::Failed,
+                    false => ToolState::Done,
+                };
                 // It only says that the edit worked.
                 if tool.diff.is_none() {
                     tool.output = parts::output(&data["content"]);
@@ -581,24 +643,40 @@ impl Talk {
             }
             _ => {}
         }
-        let (id, tool) = (*id, tool.clone());
-        if matches!(kind, "session.tool.success" | "session.tool.failed") {
+        let (id, mut tool) = (*id, tool.clone());
+        let over = matches!(kind, "session.tool.success" | "session.tool.failed");
+        if over {
             self.calls.remove(&key);
+        }
+        if self.scripts.contains_key(&key) {
+            if kind == "session.tool.durable" {
+                self.script_runs(&key, text(&data["data"]["runID"]));
+            }
+            self.script(&key, metadata, step);
+            if over {
+                self.script_ends(&key, &mut tool, metadata["jobID"].as_str(), step);
+            }
         }
         if tool != before {
             step.events.push(ProviderEvent::Item { id, kind: ItemKind::Tool(tool.clone()) });
         }
+        self.follow(&tool, metadata, kind == "session.tool.success", step);
+    }
+
+    /// Shows the list of things to do, and knows the subagent or the command that a call began.
+    fn follow(&mut self, tool: &Tool, metadata: &Value, done: bool, step: &mut Step<Ask>) {
+        let call = &*tool.call;
         if tool.class == ToolClass::Todo && metadata["todos"].is_array() {
             let id = *self.plan.get_or_insert_with(ItemId::new);
             step.events.push(ProviderEvent::Item { id, kind: checklist(&metadata["todos"]) });
         }
         if let Some(child) = metadata["sessionID"].as_str().filter(|_| tool.class == ToolClass::Task) {
-            if kind == "session.tool.success" && metadata["status"] == "running" {
+            if done && metadata["status"] == "running" {
                 self.goes_on(child, call, &tool.title, ToolClass::Task, step);
             }
             self.adopt(child, call, step);
         }
-        if let Some(shell) = metadata["shellID"].as_str().filter(|_| kind == "session.tool.success") {
+        if let Some(shell) = metadata["shellID"].as_str().filter(|_| done) {
             let over =
                 ["exit", "signal"].iter().any(|it| !metadata[*it].is_null()) || metadata["timeout"] == true;
             if !over {
@@ -648,28 +726,32 @@ impl Talk {
         let call = text(&data["source"]["id"]);
         let action = text(&data["action"]);
         let resources = data["resources"].as_array().into_iter().flatten().filter_map(Value::as_str);
-        let resources = resources.collect::<Vec<_>>().join(", ");
-        let known = self.calls.get(&(session.to_owned(), call.to_owned())).map(|(_, tool)| tool);
+        let resources: Vec<String> = resources.map(str::to_owned).collect();
+        let key = (session.to_owned(), call.to_owned());
+        let known = self.calls.get(&key).map(|(_, tool)| tool);
         // A call may need more than one permission, and only the resources tell them apart.
         let same = known.filter(|it| it.name == action || parts::class(action) == it.class);
-        let title = same.map(|it| it.title.clone()).filter(|it| !it.is_empty()).unwrap_or(resources);
+        let title = same.map(|it| it.title.clone()).filter(|it| !it.is_empty());
         let class = same.map_or_else(|| parts::class(action), |it| it.class);
-        let input = known.map(|it| it.input.clone()).unwrap_or_default();
-        let kind = RequestKind::Permission {
-            tool: action.into(),
-            class,
-            title,
-            input,
-            // What it calls always outlives the session.
-            lasting: false,
-            always: None,
+        // A script goes on without the turn, but what it asks still names its call.
+        let by_script = known.map_or(!call.is_empty(), |it| it.name == EXECUTE && action != EXECUTE);
+        let (title, input) = if by_script {
+            self.asked_by_script(&key, action, &resources, &data["metadata"]["input"])
+        } else {
+            let input = known.map(|it| it.input.clone()).unwrap_or_default();
+            (title.unwrap_or_else(|| resources.join(", ")), input)
         };
+        let kind = permission(action, class, title.clone(), input);
         let asked = Asked {
             id: RequestId::new(),
             session: session.into(),
             path: format!("/api/session/{session}/permission/{native}"),
             fields: None,
             call: (!call.is_empty()).then(|| call.to_owned()),
+            action: action.into(),
+            resources,
+            title,
+            again: false,
         };
         self.open(native, asked, kind, step);
     }
@@ -683,8 +765,17 @@ impl Talk {
                 .push(self.withdraw(&path, "Crucible cannot show this form. Ask in the chat instead."));
             return;
         };
-        let asked =
-            Asked { id: RequestId::new(), session: session.into(), path, fields: Some(fields), call: None };
+        let asked = Asked {
+            id: RequestId::new(),
+            session: session.into(),
+            path,
+            fields: Some(fields),
+            call: None,
+            action: String::new(),
+            resources: Vec::new(),
+            title: String::new(),
+            again: false,
+        };
         self.open(native, asked, RequestKind::Question { questions }, step);
     }
 
@@ -696,10 +787,15 @@ impl Talk {
 
     /// The request needs no answer any more.
     fn settled(&mut self, native: &str, step: &mut Step<Ask>) {
-        if let Some(asked) = self.requests.remove(native) {
-            step.events.push(ProviderEvent::RequestClosed { id: asked.id });
-        }
+        let open = self.requests.remove(native).map(|it| it.id);
+        let id = open.or_else(|| self.answered.remove(native));
+        step.events.extend(id.map(|id| ProviderEvent::RequestClosed { id }));
     }
+}
+
+fn permission(tool: &str, class: ToolClass, title: String, input: Value) -> RequestKind {
+    // What it calls always outlives the session, so nothing lasts.
+    RequestKind::Permission { tool: tool.into(), class, title, input, lasting: false, always: None }
 }
 
 /// Whether an event about a subagent matters, even when it is only known later.

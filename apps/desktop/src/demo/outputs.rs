@@ -1,4 +1,4 @@
-//! An open step of which only the end is there so far.
+//! Open steps: one of which only the end is there so far, and a script with what it did.
 
 use crucible_proto::*;
 
@@ -12,7 +12,56 @@ pub const SCENES: &[Scene] = &[
         let (thread, item) = short(app);
         app.hear(News::Output(thread, item, Err(Failure::new(FailureKind::Internal, "disk I/O error"))));
     }),
+    ("script", |app| script(app, ToolState::Done)),
+    ("script-failed", |app| script(app, ToolState::Failed)),
+    ("script-running", |app| script(app, ToolState::Running)),
 ];
+
+/// A script with its calls right after it, in a turn that goes on.
+fn script(app: &mut App, state: ToolState) {
+    super::conversation(app, TurnState::Running);
+    let thread = app.open.expect("it is shown");
+    let (turns, mut items) = (app.chat.turns().to_vec(), app.chat.items().to_vec());
+    let code = "// Find every caller of the old name and rename it\nconst found = [];\nfor await (const file of new Bun.Glob(\"src/**/*.rs\").scan(\".\")) {\n  const { content } = await tools.read({ path: file });\n  if (content.includes(\"flush_all\")) found.push(file);\n}\nfor (const path of found) {\n  await tools.edit({ path, oldString: \"flush_all\", newString: \"flush\", replaceAll: true });\n}\nconst tested = await tools.shell({ command: \"cargo test log\" });\nreturn { found, exitCode: tested.exitCode };";
+    let result = match state {
+        ToolState::Done => "{\"found\":[\"src/log/writer.rs\"],\"exitCode\":0}",
+        ToolState::Failed => "Error: cargo is not there\n    at <program>:10:28",
+        _ => "",
+    };
+    items.retain(|it| !matches!(&it.kind, ItemKind::Tool(it) if it.class != ToolClass::Edit));
+    let is_edit = |it: &Item| matches!(it.kind, ItemKind::Tool(_));
+    let at = items.iter().position(is_edit).expect("something was changed");
+    let turn = items[0].turn;
+    let tool = |name: &str, class, title: &str, output: &str, state| Item {
+        id: ItemId::new(),
+        thread,
+        turn,
+        started: None,
+        ended: None,
+        kind: ItemKind::Tool(Tool {
+            call: title.into(),
+            name: name.into(),
+            class,
+            title: title.into(),
+            input: if name == "execute" { serde_json::json!({ "code": code }) } else { Default::default() },
+            output: output.into(),
+            diff: None,
+            state,
+            parent: None,
+            images: Vec::new(),
+        }),
+    };
+    let title = "Find every caller of the old name and rename it";
+    let calls = [
+        tool("execute", ToolClass::Other, title, result, state),
+        tool("glob", ToolClass::Search, "src/**/*.rs", "", ToolState::Done),
+        tool("read", ToolClass::Read, "src/log/writer.rs", "", ToolState::Done),
+        tool("shell", ToolClass::Command, "cargo test log", "test log::keeps_last_lines ... ok", state),
+    ];
+    items.splice(at..at, calls);
+    app.chat.show(thread, Conversation { seq: 1, turns, items, left_out: Default::default() });
+    app.chat.open_all();
+}
 
 fn short(app: &mut App) -> (ThreadId, ItemId) {
     super::conversation(app, TurnState::Finished);

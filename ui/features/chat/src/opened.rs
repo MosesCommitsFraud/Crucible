@@ -11,6 +11,8 @@ use crate::{Mark, progress};
 
 /// The most of a tool's output that is laid out. The rest is still in the daemon.
 const SHOWN_OUTPUT: usize = 20_000;
+/// How high the script that a tool ran gets before it scrolls.
+const SCRIPT: f32 = 200.0;
 /// How high it gets before it scrolls, unless the user made it higher or lower,
 const OUTPUT: f32 = 256.0;
 /// which is so high at least and at most.
@@ -79,9 +81,15 @@ impl<S: 'static> Rows<'_, S> {
                 .child(text("$").font(font).color(theme.muted).a11y_hidden())
                 .child(code(&tool.title, theme.text).key("line").grow(1.0).shrink().min_w(0.0))
         });
+        // What a script does stands above what came of it. Its title is only the first line.
+        let script = script(tool).map(|it| {
+            let shown = code(it[..it.floor_char_boundary(SHOWN_OUTPUT)].trim(), theme.text);
+            let within = col().w_full().px(12.0).py(6.0).child(shown);
+            col().key("script").w_full().max_h(SCRIPT).scroll(ScrollSpec::default()).child(within)
+        });
         let line = theme.t.border;
         let said = (!shown.is_empty()).then(|| {
-            let edge = if command.is_some() { 1.0 } else { 0.0 };
+            let edge = if command.is_some() || script.is_some() { 1.0 } else { 0.0 };
             let high = self.chat.heights.get(&id).copied().unwrap_or(OUTPUT);
             col()
                 .key("said")
@@ -100,7 +108,7 @@ impl<S: 'static> Rows<'_, S> {
         });
         let handle = (shown.lines().count() as f32 * font.line_height > OUTPUT).then(|| self.height_of(id));
         let images = (!tool.images.is_empty()).then(|| self.given(state, &tool.images));
-        let output = self.boxed().key(format!("output-{id}")).children(command);
+        let output = self.boxed().key(format!("output-{id}")).children(command).children(script);
         let output = output.children(self.rest_failed(id)).children(said);
         output.children(handle).children(images)
     }
@@ -243,6 +251,12 @@ impl<S: 'static> Rows<'_, S> {
             .cursor(Cursor::Pointer)
             .on_press(move |state: &mut S, tx: &mut Tx| follow(state, Link::File(place.clone()), tx))
     }
+}
+
+/// The script that a tool ran, if it runs scripts.
+pub(crate) fn script(tool: &Tool) -> Option<&str> {
+    let code = tool.input["code"].as_str().filter(|it| !it.trim().is_empty())?;
+    (tool.class == ToolClass::Other).then_some(code)
 }
 
 /// The last `limit` bytes of `text`, from a whole line on if there is one.

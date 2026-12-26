@@ -6,6 +6,8 @@ use crucible_proto::{Blob, McpSetup, Mode, Point, ServerState};
 
 use super::*;
 
+mod scripts;
+
 fn spec() -> SessionSpec {
     SessionSpec {
         thread: "t".into(),

@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import queue
+import re
 import socket
 import sys
 import threading
@@ -14,6 +15,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from noting import ARGUMENTS, note, started
 
+SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "crates", "opencode", "src", "talk", "scripts.json")
 KEPT = os.path.join(os.path.dirname(os.environ["STAND_IN_NOTES"]), "sessions")
 IS = os.environ.get("STAND_IN_IS", "")
 started("OPENCODE_CONFIG_CONTENT", "OPENCODE_PERMISSION", "OPENCODE_SERVER_PASSWORD")
@@ -205,6 +207,31 @@ def may(id, action, call=None, *resources):
     return said
 
 
+def script(name):
+    """Tells what OpenCode really said of a script, see the tests in Rust. The turn is still open if it returns True."""
+    with open(SCRIPTS, encoding="utf-8") as file:
+        run = json.dumps(json.load(file)[name])
+    short = name.replace(" ", "")
+    own = lambda found: session["id"] if found[0] == "ses_1" else "%s_%s_%s" % (found[1], short, found[2])
+    run = json.loads(re.sub(r"\b(ses|msg|call|cm|per|sh)_(\d+)\b", own, run))
+    *run, last = run[next(at for at, it in enumerate(run) if it["type"] == "session.inbox.delivered") + 1:]
+    for it in run:
+        kind, data = it["type"], it["data"]
+        if kind == "permission.asked":
+            waiting[data["id"]] = queue.Queue()
+        tell(kind, **data)
+        if kind == "permission.asked":
+            waiting[data["id"]].get()
+        elif kind == "shell.exited":
+            # What it said is asked for now.
+            time.sleep(0.2)
+        elif kind == "session.execution.succeeded" and data["sessionID"] == session["id"]:
+            time.sleep(0.4)
+    if last["type"] == "session.execution.succeeded":
+        return True
+    tell(last["type"], **last["data"])
+
+
 def form(id, title, *fields):
     said = ask(id, "form.created", form={"id": id, "sessionID": session["id"], "title": title, "fields": list(fields)})
     if said:
@@ -220,6 +247,22 @@ def turn(text):
     """What a message brings about. The turn is still open if it returns True."""
     if text == "tools":
         tools()
+    elif text == "script on":
+        step()
+        id = begins("execute", {"code": "\n// Counts for long\nreturn 1"})
+        ends(id, "It goes on", metadata={"jobID": "cm_on"})
+        words("It counts.")
+    elif text == "script with much":
+        step()
+        id = begins("execute", {"code": "for (const it of all) await tools.read({ path: it })"})
+        calls = [{"tool": "read", "status": "completed", "input": {"path": "%d.txt" % it}} for it in range(60)]
+        calls += [{"tool": "edit", "status": "completed", "input": {"path": "./src/a.txt"}}, {"tool": "patch", "status": "completed", "input": {"patchText": "*** Update File: b.txt"}},
+                  {"tool": "question", "status": "completed"}, {"tool": "fetch", "status": "error", "input": {"url": "https://example.com"}}]
+        files = [change(it, "modified", "@@ -1 +1 @@\n-a\n+b\n") for it in ("src/a.txt", "b.txt", "c.txt")]
+        ends(id, "all", metadata={"toolCalls": calls, "files": files})
+        words("Read.")
+    elif text.startswith("script "):
+        return script(text[len("script "):])
     elif text == "ask":
         step()
         id = begins("shell", {"command": "rm -r x"})
@@ -399,8 +442,14 @@ def reply(method, path, body):
         return 200, {"data": [{"id": "pdf", "name": "PDF files", "description": "Reads"}, {"id": "review", "name": "Review"}]}
     if path == "/api/mcp":
         return 200, {"data": [{"name": "docs", "status": {"status": "connected"}}, {"name": "later", "status": {"status": "pending"}}, {"name": "new", "status": {"status": "strange"}}]}
+    if path.startswith("/api/experimental/job/"):
+        info = {"kind": "codemode", "id": path.split("/")[-2], "status": "cancelled"}
+        threading.Timer(0.05, tell, ("experimental.job.updated",), {"info": info}).start()
+        return 204, None
     if path.startswith("/api/experimental/"):
         return 204, None
+    if path.startswith("/api/shell/") and path.endswith("/output"):
+        return 200, {"data": {"output": path.split("/")[-2] + " spoke\r\n", "truncated": False}}
     if path.startswith("/api/shell/"):
         threading.Timer(0.05, tell, ("shell.deleted",), {"id": path.split("/")[-1]}).start()
         return 204, None
@@ -408,7 +457,7 @@ def reply(method, path, body):
         make(body)
         return 200, about()
     parts = path.split("/")[3:]
-    if not session or not session["id"] == parts[0]:
+    if not session or not session["id"] == parts[0] and not parts[0].startswith("ses_subagents"):
         if parts[0].endswith("_late"):
             threading.Timer(0.05, tell, ("session.execution.interrupted",), {"sessionID": parts[0]}).start()
             return 200, {"interrupted": True}

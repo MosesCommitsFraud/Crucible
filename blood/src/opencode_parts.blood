@@ -23,12 +23,16 @@ fn details(mut tool: crucibled.model.Tool, metadata: std.json.DocNode, workdir: 
     let names: Vec<str> = []
     for i in 0..files.len() {
         let .Some(it) = files.at(i) else { continue }
-        diffs.push(changed(it, workdir))
+        diffs.push(diff_of(it, workdir))
         names.push(crucibled.speech.inside(text(it, "file"), workdir))
     }
-    if diffs == "" { return }
+    if diffs != "" { keep_diff(mut tool, names, diffs) }
+}
+
+/// Shows a call as the changes to these files.
+fn keep_diff(mut tool: crucibled.model.Tool, names: Vec<str>, diffs: str) {
     if tool.title == "" { tool.title = std.text.join(names, ", ") }
-    tool.diff = .Some(diffs)
+    tool.diff = .Some(diffs.clone())
     // The input repeats the change.
     let input = crucibled.wire.parsed(tool.input.clone())
     if input.root().is_object() {
@@ -38,7 +42,7 @@ fn details(mut tool: crucibled.model.Tool, metadata: std.json.DocNode, workdir: 
 }
 
 /// One file's change, from the line that names it on.
-priv fn changed(file: std.json.DocNode, workdir: str) -> str {
+fn diff_of(file: std.json.DocNode, workdir: str) -> str {
     let patch = text(file, "patch")
     let from = std.text.find(patch, "@@ ") catch { std.NotFound { .. } => return "" }
     let to = patch.len()

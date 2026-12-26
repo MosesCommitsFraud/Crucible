@@ -61,14 +61,17 @@ enum About {
     Interrupt,
     /// A form took this answer, or not.
     Form { path: str },
+    /// What this command of a script said.
+    Said { shell: str },
     Nothing,
 }
 
 /// The turn the user waits for. `message` is the name its message goes by, which a command has not.
 struct Turn { message: str, taken: bool }
 
-/// Something the user is asked. `path` is where the answer goes.
-priv struct Asked { native: str, id: str, session: str, path: str, form: bool, fields: Vec<Field>, call: str }
+/// Something the user is asked. `path` is where the answer goes. The rest is what it wants to do, with what, how that is
+/// shown, and whether it was told again with a better title.
+struct Asked { native: str, id: str, session: str, path: str, form: bool, fields: Vec<Field>, call: str, action: str, resources: Vec<str>, title: str, again: bool }
 
 priv struct Writing { name: str, id: str, text: str, thinking: bool }
 
@@ -97,6 +100,11 @@ pub struct OpenCode {
     interrupted: bool,
     priv writing: Vec<Writing>,
     priv calls: Vec<Call>,
+    scripts: Vec<Script>,
+    /// Scripts that go on without the turn.
+    jobs: Vec<(str, crucibled.model.Tool)>,
+    /// What came of them, by the message that tells the agent.
+    results: Vec<(str, crucibled.model.Tool)>,
     priv children: Vec<Child>,
     /// What came from sessions nobody knows yet: the session and the event.
     priv strangers: Vec<(str, str)>,
@@ -104,7 +112,10 @@ pub struct OpenCode {
     surrounded: Vec<str>,
     priv plan: Option<str>,
     priv trouble: Option<str>,
-    priv requests: Vec<Asked>,
+    requests: Vec<Asked>,
+    /// Those that were told again may still be on the way while the user answers, so they are closed once more: their
+    /// names there and here.
+    priv answered: Vec<(str, str)>,
     /// Calls the user did not allow.
     priv declined: Vec<str>,
     priv background: Vec<crucibled.model.Background>,
@@ -123,7 +134,7 @@ pub struct OpenCode {
 pub fn OpenCode.new(spec: crucibled.speech.Spec) -> OpenCode {
     OpenCode {
         spec: spec.clone(), now: 0, last: 0, asked: [], begun: false, native: .None, settings: [], ready: false, early: [], turn: .None, own: .None, running: false,
-        interrupted: false, writing: [], calls: [], children: [], strangers: [], surrounded: [], plan: .None, trouble: .None, requests: [], declined: [], background: [],
+        interrupted: false, writing: [], calls: [], scripts: [], jobs: [], results: [], children: [], strangers: [], surrounded: [], plan: .None, trouble: .None, requests: [], answered: [], declined: [], background: [],
         used: crucibled.model.Usage.new(), context: .None, windows: [], model: "", said: .None, commands: [], skills: [],
     }
 }
@@ -209,6 +220,7 @@ pub fn OpenCode.steer(mut c: OpenCode, mut ids: crucibled.model.Ids, mut out: st
 pub fn OpenCode.answer(mut c: OpenCode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) {
     let .Some(at) = c.requests.find_index { it => it.native == native } else { return }
     let .Some(asked) = c.requests.try_remove(at) else { return }
+    if asked.again { c.answered.push((asked.native.clone(), asked.id.clone())) }
     let why = if answer is .Deny { reason } { std.text.trim(reason).clone() } else { "" }
     if asked.form {
         if answer is .Choices { choices } {
@@ -221,7 +233,10 @@ pub fn OpenCode.answer(mut c: OpenCode, mut ids: crucibled.model.Ids, mut out: s
         let _ = c.ask(.Nothing, "POST", "${asked.path}/reply", "{\"decision\":\"once\"}", mut out)
         return
     }
-    if asked.call != "" { c.declined.push(asked.call.clone()) }
+    if asked.call != "" {
+        if c.script_at(asked.session, asked.call) is .Some(at) { c.scripts[at].refused.push(asked.action.clone()) }
+        c.declined.push(asked.call.clone())
+    }
     if why == "" { why = "The user declined this. Do not try it again; go on without it or ask how to proceed." }
     let reason = std.json.encode(why)
     // The call only fails, so the reason has to come on its own. Without one here, the whole turn would stop.
@@ -240,7 +255,9 @@ pub fn OpenCode.interrupt(mut c: OpenCode, mut ids: crucibled.model.Ids, mut out
 }
 
 pub fn OpenCode.stop_background(mut c: OpenCode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) {
-    let _ = if c.children.any({ it => it.session == task }) { c.ask(.Nothing, "POST", "/api/session/$task/interrupt", "", mut out) } else {
+    let _ = if c.children.any({ it => it.session == task }) { c.ask(.Nothing, "POST", "/api/session/$task/interrupt", "", mut out) } else if c.jobs.any({ it => it.0 == task }) {
+        c.ask(.Nothing, "POST", "/api/experimental/job/${crucibled.http.escape(task, "")}/cancel", "", mut out)
+    } else {
         c.ask(.Nothing, "DELETE", "/api/shell/${crucibled.http.escape(task, "")}", "", mut out)
     }
 }
@@ -294,7 +311,17 @@ priv fn OpenCode.event(mut c: OpenCode, event: std.json.DocNode, mut ids: crucib
         "command.updated" => { let _ = c.ask(.Commands, "GET", "/api/command", "", mut out) },
         "skill.updated" => { let _ = c.ask(.Skills, "GET", "/api/skill", "", mut out) },
         "model.updated" => { let _ = c.ask(.Models, "GET", "/api/model", "", mut out) },
-        "shell.exited" | "shell.deleted" => c.over(text(data, "id"), mut step),
+        "shell.created" => c.command_begins(data.get("info") ?? nothing.root()),
+        "shell.exited" => {
+            c.command_ends(data, mut out)
+            c.over(text(data, "id"), mut step)
+        },
+        "shell.deleted" => c.over(text(data, "id"), mut step),
+        "session.created" => c.session_begins(data, mut ids, mut step),
+        "experimental.job.updated" => {
+            let job = data.get("info")
+            if crucibled.speech.some(job, "kind") == "codemode" && crucibled.speech.some(job, "status") != "running" { c.over(crucibled.speech.some(job, "id"), mut step) }
+        },
         "permission.asked" => c.permission(data, mut ids, mut step),
         "permission.replied" => c.settled(text(data, "requestID"), mut step),
         "form.created" => c.form(data.get("form") ?? nothing.root(), mut ids, mut out, mut step),
@@ -318,7 +345,8 @@ priv fn lasts(kind: str) -> bool {
 
 priv fn OpenCode.ours(mut c: OpenCode, kind: str, data: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
     match kind {
-        "session.inbox.delivered" => c.delivered(text(data, "inboxID"), mut step),
+        "session.inbox.enqueued" => c.job_ends(data, mut step),
+        "session.inbox.delivered" => c.delivered(text(data, "inboxID"), mut ids, mut step),
         "session.execution.started" => c.running = true,
         "session.execution.succeeded" => c.ended(.Finished, mut out, mut step),
         "session.execution.interrupted" => c.ended(.Stopped, mut out, mut step),
@@ -377,7 +405,12 @@ priv fn OpenCode.childs(mut c: OpenCode, kind: str, session: str, data: std.json
 }
 
 /// The user's message has arrived.
-priv fn OpenCode.delivered(mut c: OpenCode, message: str, mut step: crucibled.speech.Step) {
+priv fn OpenCode.delivered(mut c: OpenCode, message: str, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    if (c.results.find_index { it => it.0 == message }) is .Some(at) {
+        c.work(mut ids, mut step)
+        if c.results.try_remove(at) is .Some(it) { step.heard.push(.Item { id: ids.next(), kind: .Tool(it.1.clone()) }) }
+        return
+    }
     let ours = c.turn is .Some(turn) && !turn.taken && turn.message != "" && turn.message == message
     if !ours { return }
     if c.own is .Some(_) { c.end_own(.Finished, mut step) }
@@ -434,6 +467,7 @@ priv fn OpenCode.close(mut c: OpenCode, mut step: crucibled.speech.Step) {
     for it in move std.mem.take(mut c.writing) { if it.thinking { step.heard.push(.Item { id: it.id.clone(), kind: .Thinking { text: it.text.clone(), done: true } }) } }
     let session = c.native ?? ""
     c.calls = (move std.mem.take(mut c.calls)).filter { it => it.session != session }
+    c.scripts = (move std.mem.take(mut c.scripts)).filter { it => it.session != session }
     c.plan = .None
     c.trouble = .None
     c.declined = []
@@ -511,6 +545,10 @@ priv fn OpenCode.tool(mut c: OpenCode, kind: str, data: std.json.DocNode, parent
         let name = text(data, "name")
         // Its form says the same.
         if name == "question" { return }
+        if name == EXECUTE {
+            c.scripts = (move std.mem.take(mut c.scripts)).filter { it => it.session != session || it.call != call }
+            c.scripts.push(Script.new(session, call, parent))
+        }
         let tool = crucibled.model.Tool { call: call.clone(), class: class(name), parent: parent.clone(), ..crucibled.wire.blank(name) }
         let id = ids.next()
         step.heard.push(.Item { id: id.clone(), kind: .Tool(tool.clone()) })
@@ -529,9 +567,13 @@ priv fn OpenCode.tool(mut c: OpenCode, kind: str, data: std.json.DocNode, parent
     if kind == "session.tool.called" {
         let input = data.get("input") ?? nothing.root()
         tool.input = crucibled.speech.written(input)
-        tool.title = crucibled.wire.title(input, c.spec.workdir)
+        tool.title = if tool.name == EXECUTE { script_title(text(input, "code")) } else { crucibled.wire.title(input, c.spec.workdir) }
     } else if done {
-        tool.state = .Done
+        let declined = c.declined.find_index { it => it == call }
+        if declined is .Some(it) { let _ = c.declined.try_remove(it) }
+        // Only this says that a script failed.
+        let failed = tool.name == EXECUTE && crucibled.speech.is_true(metadata, "error")
+        tool.state = if !failed { .Done } else if declined is .Some(_) { .Cancelled } else { .Failed }
         // It only says that the edit worked.
         if tool.diff is .None { tool.output = output(data) }
     } else if kind == "session.tool.failed" {
@@ -541,8 +583,20 @@ priv fn OpenCode.tool(mut c: OpenCode, kind: str, data: std.json.DocNode, parent
         tool.state = if stopped || declined is .Some(_) { .Cancelled } else { .Failed }
         tool.output = crucibled.speech.clip(crucibled.speech.some(data.get("error"), "message"))
     }
-    if done || kind == "session.tool.failed" { let _ = c.calls.try_remove(at) } else { c.calls[at].tool = tool.clone() }
+    let over = done || kind == "session.tool.failed"
+    if over { let _ = c.calls.try_remove(at) } else { c.calls[at].tool = tool.clone() }
+    if c.script_at(session, call) is .Some(at) {
+        if kind == "session.tool.durable" { c.scripts[at].run = crucibled.speech.some(data.get("data"), "runID") }
+        c.script(session, call, metadata, mut ids, mut step)
+        if over { c.script_ends(session, mut tool, text(metadata, "jobID"), mut ids, mut step) }
+    }
     if std.json.encode(tool) != before { step.heard.push(.Item { id, kind: .Tool(tool.clone()) }) }
+    c.follow(tool, metadata, done, mut ids, mut step)
+}
+
+/// Shows the list of things to do, and knows the subagent or the command that a call began.
+fn OpenCode.follow(mut c: OpenCode, tool: crucibled.model.Tool, metadata: std.json.DocNode, done: bool, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let call = tool.call.clone()
     if tool.class == .Todo && metadata.get("todos") is .Some(todos) && todos.is_array() {
         let id = c.plan.clone() ?? ids.next()
         c.plan = .Some(id.clone())
@@ -562,7 +616,7 @@ priv fn OpenCode.tool(mut c: OpenCode, kind: str, data: std.json.DocNode, parent
 }
 
 /// From now on this session is known as the subagent of `call`.
-priv fn OpenCode.adopt(mut c: OpenCode, child: str, call: str, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+fn OpenCode.adopt(mut c: OpenCode, child: str, call: str, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
     if (c.children.find_index { it => it.session == child }) is .Some(at) { c.children[at].call = call.clone() } else { c.children.push(Child { session: child.clone(), call: call.clone() }) }
     let known: Vec<str> = []
     let others: Vec<(str, str)> = []
@@ -574,14 +628,14 @@ priv fn OpenCode.adopt(mut c: OpenCode, child: str, call: str, mut ids: crucible
     }
 }
 
-priv fn OpenCode.goes_on(mut c: OpenCode, id: str, call: str, title: str, class: crucibled.model.ToolClass, mut step: crucibled.speech.Step) {
+fn OpenCode.goes_on(mut c: OpenCode, id: str, call: str, title: str, class: crucibled.model.ToolClass, mut step: crucibled.speech.Step) {
     if c.background.any({ it => it.id == id }) { return }
     c.background.push(crucibled.model.Background { id: id.clone(), call: .Some(call.clone()), file: .None, title: title.clone(), class, since: c.now })
     step.heard.push(.Background { tasks: c.background.clone() })
 }
 
 /// Something in the background has ended.
-priv fn OpenCode.over(mut c: OpenCode, id: str, mut step: crucibled.speech.Step) {
+fn OpenCode.over(mut c: OpenCode, id: str, mut step: crucibled.speech.Step) {
     let .Some(at) = c.background.find_index { it => it.id == id } else { return }
     let _ = c.background.try_remove(at)
     step.heard.push(.Background { tasks: c.background.clone() })
@@ -591,21 +645,30 @@ priv fn OpenCode.permission(mut c: OpenCode, data: std.json.DocNode, mut ids: cr
     let (native, session) = (text(data, "id"), text(data, "sessionID"))
     let call = crucibled.speech.some(data.get("source"), "id")
     let action = text(data, "action")
-    let title = std.text.join(crucibled.speech.strings(data, "resources"), ", ")
+    let resources = crucibled.speech.strings(data, "resources")
+    let title = std.text.join(resources, ", ")
     let class = class(action)
     let input = "null"
+    // A script goes on without the turn, but what it asks still names its call.
+    let by_script = call != ""
     if (c.calls.find_index { it => it.session == session && it.name == call }) is .Some(at) {
         let tool = c.calls[at].tool.clone()
         input = tool.input.clone()
+        by_script = tool.name == EXECUTE && action != EXECUTE
         // A call may need more than one permission, and only the resources tell them apart.
         if tool.name == action || class == tool.class {
             if tool.title != "" { title = tool.title.clone() }
             class = tool.class
         }
     }
+    if by_script {
+        let (named, given) = c.asked_by_script(session, call, data)
+        title = named
+        input = given
+    }
     // What it calls always outlives the session, so nothing lasts.
-    let kind = crucibled.model.RequestKind.Permission { tool: action, class, title, input, lasting: false }
-    c.open(Asked { native: native.clone(), id: "", session: session.clone(), path: "/api/session/$session/permission/$native", form: false, fields: [], call }, kind, mut ids, mut step)
+    let kind = crucibled.model.RequestKind.Permission { tool: action.clone(), class, title: title.clone(), input, lasting: false }
+    c.open(Asked { native: native.clone(), id: "", session: session.clone(), path: "/api/session/$session/permission/$native", form: false, fields: [], call, action, resources, title, again: false }, kind, mut ids, mut step)
 }
 
 priv fn OpenCode.form(mut c: OpenCode, form: std.json.DocNode, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, mut step: crucibled.speech.Step) {
@@ -613,7 +676,7 @@ priv fn OpenCode.form(mut c: OpenCode, form: std.json.DocNode, mut ids: crucible
     let path = "/api/session/$session/form/$native"
     let .Some(found) = questions(form) else { return c.withdraw(path, "Crucible cannot show this form. Ask in the chat instead.", mut out) }
     let Questions { questions, fields } = move found
-    c.open(Asked { native, id: "", session, path, form: true, fields, call: "" }, .Question { questions }, mut ids, mut step)
+    c.open(Asked { native, id: "", session, path, form: true, fields, call: "", action: "", resources: [], title: "", again: false }, .Question { questions }, mut ids, mut step)
 }
 
 priv fn OpenCode.open(mut c: OpenCode, move asked: Asked, kind: crucibled.model.RequestKind, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
@@ -627,7 +690,10 @@ priv fn OpenCode.open(mut c: OpenCode, move asked: Asked, kind: crucibled.model.
 
 /// The request needs no answer any more.
 priv fn OpenCode.settled(mut c: OpenCode, native: str, mut step: crucibled.speech.Step) {
-    let .Some(at) = c.requests.find_index { it => it.native == native } else { return }
+    let .Some(at) = c.requests.find_index { it => it.native == native } else {
+        if (c.answered.find_index { it => it.0 == native }) is .Some(at) && c.answered.try_remove(at) is .Some(it) { step.heard.push(.RequestClosed { id: it.1.clone() }) }
+        return
+    }
     if c.requests.try_remove(at) is .Some(it) { step.heard.push(.RequestClosed { id: it.id.clone() }) }
 }
 

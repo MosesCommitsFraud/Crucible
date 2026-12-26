@@ -30,7 +30,7 @@ Both daemons get the same tasks, in real repositories and with real shells, and 
 | `state.py` | Commands without agents, also after being killed in the middle of the work | 24 |
 | `agent.py`, `follows.py` | Claude Code: approvals, questions, plans, queue, goals, workflows | 676 and 354 |
 | `choices.py`, `words.py`, `guides.py`, `local.py` | Choices for new threads, written titles and texts, guides to pull requests, models on the computer | 171, 104, 18 and 84 |
-| `codex.py`, `opencode.py`, `muse.py`, `pi.py` | The other providers | 1,103, 847, 619 and 693 |
+| `codex.py`, `opencode.py`, `muse.py`, `pi.py` | The other providers | 1,103, 1,156, 619 and 693 |
 | `acp.py` | Grok, Kiro, Factory, Antigravity and a custom agent | 478 to 593 per agent |
 | `accounts.py`, `quotas.py`, `installs.py`, `running.py` | Accounts, limits, new versions, running servers | 63, 64, 114 and 14 |
 | `starting.py` | A window that is there before the agents have answered: it is told once their models are known, and has them at once after the next start | no comparison |

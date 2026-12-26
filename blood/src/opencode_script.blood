@@ -1,0 +1,429 @@
+/// What a script of the tool `execute` does. OpenCode tells all calls of a script at once, and all of them again when one
+/// changes. They are shown right after the script, as if the agent had made them itself. As in Rust
+/// (`crates/opencode/src/talk/script.rs`).
+namespace crucibled.opencode
+
+/// The tool that runs scripts.
+const EXECUTE: str = "execute"
+/// So many calls of a script are shown. What changes a file or starts a subagent always is.
+priv const SHOWN: u64 = 50
+/// The most that is asked for of what a command said, in bytes.
+priv const SAID: u64 = 1048576
+
+/// `parent` is the subagent it runs in, `run` what its run is called.
+struct Script {
+    session: str, call: str, parent: Option<str>, run: str,
+    calls: Vec<Inner>,
+    /// The changes to files, and the call that made each. All of one file are told as one.
+    files: Vec<Change>,
+    commands: Vec<Ran>,
+    /// Subagents that came before their call, and what they are called.
+    early: Vec<(str, str)>,
+    /// What the user did not allow.
+    refused: Vec<str>,
+    /// How it ended. Nothing more comes of a call that still runs then.
+    end: Option<crucibled.model.ToolState>,
+}
+
+/// One call. `told` is what the server said of it, `tool`, `status`, `input` and `metadata` are parts of that. `taken` says
+/// that a subagent is known to be of it, and `last` is how it was shown last.
+struct Inner {
+    id: str, told: str, tool: str, name: str, class: crucibled.model.ToolClass, status: str, input: str, metadata: str,
+    shown: bool, refused: bool, taken: bool, last: str,
+}
+
+struct Change { file: str, diff: str, by: Option<u64> }
+
+/// What a command says is not told with its call, so it is asked for.
+struct Ran { shell: str, line: str, call: Option<u64>, exit: Option<i64>, said: Option<str> }
+
+fn Script.new(session: str, call: str, parent: Option<str>) -> Script {
+    Script { session: session.clone(), call: call.clone(), parent: parent.clone(), run: "", calls: [], files: [], commands: [], early: [], refused: [], end: .None }
+}
+
+/// The name that a call would have if the agent had made it itself.
+priv fn called(tool: str, method: str) -> str {
+    if tool == "Bun" && method == "file" { return "read" }
+    if tool == "Bun" && method == "write" { return "write" }
+    if tool == "Bun" && (method == "Glob" || method == "glob") { return "glob" }
+    match tool {
+        "fetch" => "webfetch",
+        "agent" | "agent.start" => "subagent",
+        // The tools of a server begin with its name.
+        _ => std.text.replace(tool, ".", "_"),
+    }
+}
+
+/// `search` looks for tools.
+priv fn class_of(name: str) -> crucibled.model.ToolClass { if name == "search" { .Search } else { class(name) } }
+
+/// Whether a permission for `action` is one that the tool asks for.
+priv fn is_about(action: str, name: str) -> bool { action == name || class_of(action) == class_of(name) && class_of(action) != .Other }
+
+/// How a script begins, which is often a word about what it does.
+fn script_title(code: str) -> str {
+    // Texts it works with may stand before it: from `// @input: name <<'END'` to a line `END`.
+    let line = ""
+    let end = ""
+    let inside = false
+    for it in std.text.lines(code) {
+        let it = std.text.trim(it)
+        if inside { inside = it != end } else if std.text.starts_with(it, "// @input:") && std.text.contains(it, "<<") {
+            let parts = std.text.split(it, "<<")
+            end = std.text.trim(std.text.replace(std.text.replace(parts[parts.len() - 1], "'", ""), "\"", ""))
+            inside = true
+        } else if line == "" { line = it }
+    }
+    if line == "" { line = crucibled.speech.first_line(code) }
+    let from = 0u64
+    while from < line.len() && (line.byte(from) == '/' || line.byte(from) == '*' || line.byte(from) == ' ') { from += 1 }
+    line[from..line.len()].clone()
+}
+
+priv fn title_of(input: str, workdir: str) -> str {
+    let doc = crucibled.wire.parsed(input)
+    let title = crucibled.wire.title(doc.root(), workdir)
+    for key in ["label", "prompt"] { if title == "" { title = crucibled.speech.first_line(text(doc.root(), key)) } }
+    title
+}
+
+priv fn even(path: str, workdir: str) -> str {
+    let path = std.text.replace(crucibled.speech.inside(path, workdir), "\\", "/")
+    while std.text.starts_with(path, "./") { path = path[2..path.len()].clone() }
+    path
+}
+
+/// Whether a call with this input changed the file.
+priv fn changes(input: str, file: str, workdir: str) -> bool {
+    let doc = crucibled.wire.parsed(input)
+    let file_there = even(file, workdir)
+    if doc.root().get("path") is .Some(it) && it.as_str() is .Some(it) && even(it, workdir) == file_there { return true }
+    let patch = text(doc.root(), "patchText")
+    patch != "" && (std.text.contains(patch, file_there) || std.text.contains(patch, file))
+}
+
+/// Takes in how far its calls are, and returns those that changed.
+priv fn Script.hear(mut s: Script, metadata: std.json.DocNode, workdir: str, mut ids: crucibled.model.Ids) -> Vec<u64> {
+    let changed: Vec<u64> = []
+    if metadata.get("toolCalls") is .Some(all) && all.is_array() {
+        for place in 0..all.len() {
+            let .Some(it) = all.at(place) else { continue }
+            let input = if it.get("input") is .Some(input) { crucibled.speech.written(input) } else { "null" }
+            let tool = text(it, "tool")
+            let name = called(tool, crucibled.speech.some(it.get("input"), "method"))
+            let class = class_of(name)
+            if place == s.calls.len() {
+                let always = class == .Edit || class == .Task
+                // Its form says the same, and the list of things to do has a place of its own.
+                let elsewhere = name == "question" || class == .Todo
+                let count = 0u64
+                for known in s.calls { if known.shown { count += 1 } }
+                s.calls.push(Inner { id: ids.next(), told: "", tool: "", name: "", class, status: "", input: "", metadata: "null", shown: !elsewhere && (always || count < SHOWN), refused: false, taken: false, last: "" })
+            }
+            let told = crucibled.speech.written(it)
+            if s.calls[place].told == told { continue }
+            let status = text(it, "status")
+            if status == "error" && s.calls[place].status != "error" {
+                let refused = s.takes_refusal(name)
+                s.calls[place].refused = refused
+            }
+            s.calls[place].told = told
+            s.calls[place].tool = tool
+            s.calls[place].name = name
+            s.calls[place].class = class
+            s.calls[place].status = status
+            s.calls[place].input = input
+            s.calls[place].metadata = if it.get("metadata") is .Some(it) { crucibled.speech.written(it) } else { "null" }
+            changed.push(place)
+        }
+    }
+    s.assign()
+    if metadata.get("files") is .Some(all) && all.is_array() {
+        s.files = []
+        for i in 0..all.len() { if all.at(i) is .Some(it) { s.files.push(Change { file: text(it, "file"), diff: diff_of(it, workdir), by: .None }) } }
+    }
+    for i in 0..s.files.len() {
+        let owner = s.owner(s.files[i].file, workdir)
+        s.files[i].by = owner
+    }
+    changed
+}
+
+/// Of several calls that change one file, the first one has the change.
+priv fn Script.owner(s: Script, file: str, workdir: str) -> Option<u64> {
+    for i in 0..s.calls.len() {
+        let it = s.calls[i]
+        if it.class == .Edit && it.status != "error" && it.status != "interrupted" && changes(it.input, file, workdir) { return .Some(i) }
+    }
+    .None
+}
+
+/// Whether a call failed because the user did not allow it. Each refusal is of one call.
+priv fn Script.takes_refusal(mut s: Script, name: str) -> bool {
+    // It can also have been about where the call went.
+    let .Some(at) = s.refused.find_index { it => is_about(it, name) || it == "external_directory" } else { return false }
+    s.refused.try_remove(at) is .Some(_)
+}
+
+/// Finds the calls of the commands.
+priv fn Script.assign(mut s: Script) {
+    for at in 0..s.commands.len() {
+        if s.commands[at].call is .Some(_) { continue }
+        let line = s.commands[at].line.clone()
+        let found: Option<u64> = .None
+        for place in 0..s.calls.len() {
+            if found is .Some(_) || s.calls[place].class != .Command || s.commands.any({ it => it.call == Option.Some(place) }) { continue }
+            let input = crucibled.wire.parsed(s.calls[place].input)
+            if text(input.root(), "command") == line { found = .Some(place) }
+        }
+        s.commands[at].call = found
+    }
+}
+
+/// Whether the words of a command that is over are still to come.
+priv fn Script.awaits(s: Script, place: u64) -> bool {
+    s.calls[place].status == "completed" && s.commands.any({ it => it.call == Option.Some(place) && it.said is .None })
+}
+
+priv fn Script.awaits_any(s: Script) -> bool {
+    for place in 0..s.calls.len() { if s.calls[place].shown && s.awaits(place) { return true } }
+    false
+}
+
+priv fn Script.tool(s: Script, place: u64, workdir: str) -> crucibled.model.Tool {
+    let it = s.calls[place]
+    let state: crucibled.model.ToolState = match it.status {
+        "completed" => if s.awaits(place) { .Running } else { .Done },
+        "error" => if it.refused { .Cancelled } else { .Failed },
+        "interrupted" => .Cancelled,
+        _ => s.end ?? .Running,
+    }
+    let output = ""
+    if (s.commands.find_index { it => it.call == Option.Some(place) }) is .Some(at) && s.commands[at].said is .Some(said) {
+        output = std.text.trim_end(said)
+        // As OpenCode says it of a command that the agent runs itself.
+        if s.commands[at].exit is .Some(exit) && exit != 0 { output = if output == "" { "Exit code: $exit" } else { "$output\nExit code: $exit" } }
+    }
+    let tool = crucibled.model.Tool { call: "${s.call}/$place", class: it.class, title: title_of(it.input, workdir), input: it.input.clone(), output, state, parent: s.parent.clone(), ..crucibled.wire.blank(it.name) }
+    let (names, diffs) = s.changed_by(.Some(place), workdir)
+    if diffs != "" { keep_diff(mut tool, names, diffs) }
+    tool
+}
+
+/// The files that a call changed and how, or those that belong to none.
+priv fn Script.changed_by(s: Script, place: Option<u64>, workdir: str) -> (Vec<str>, str) {
+    let names: Vec<str> = []
+    let diffs = ""
+    for it in s.files {
+        if it.by != place { continue }
+        names.push(crucibled.speech.inside(it.file, workdir))
+        diffs.push(it.diff)
+    }
+    (names, diffs)
+}
+
+/// Shows what is new about its calls.
+priv fn Script.show(mut s: Script, workdir: str, mut step: crucibled.speech.Step) {
+    for place in 0..s.calls.len() {
+        if !s.calls[place].shown { continue }
+        let tool = s.tool(place, workdir)
+        let now = std.json.encode(tool)
+        if s.calls[place].last == now { continue }
+        s.calls[place].last = now
+        step.heard.push(.Item { id: s.calls[place].id.clone(), kind: .Tool(tool) })
+    }
+}
+
+/// The call that a subagent belongs to. `last` says that no more calls come.
+priv fn Script.of_subagent(mut s: Script, name: str, last: bool) -> Option<u64> {
+    let found: Option<u64> = .None
+    for exact in [true, false] {
+        for place in 0..s.calls.len() {
+            let it = s.calls[place]
+            if found is .Some(_) || it.taken || it.tool != "agent" && it.tool != "agent.start" { continue }
+            let input = crucibled.wire.parsed(it.input)
+            let label = crucibled.speech.first_line(text(input.root(), "label"))
+            if if exact { label == crucibled.speech.first_line(name) } else { last || label == "" } { found = .Some(place) }
+        }
+    }
+    if found is .Some(place) { s.calls[place].taken = true }
+    found
+}
+
+/// The call that asks for this, if there is only one that can: its title and input.
+priv fn Script.asking(s: Script, action: str, resources: Vec<str>, workdir: str) -> Option<(str, str)> {
+    let found: Option<(str, str)> = .None
+    for it in s.calls {
+        if it.status != "running" || !is_about(action, it.name) { continue }
+        let input = crucibled.wire.parsed(it.input)
+        let command = text(input.root(), "command")
+        let title = title_of(it.input, workdir)
+        if !resources.all({ it => it == "*" || title == it || std.text.contains(command, it) }) { continue }
+        if found is .Some(_) { return .None }
+        found = .Some((title, it.input.clone()))
+    }
+    if found is .Some(it) && it.0 == "" { return .None }
+    found
+}
+
+fn OpenCode.script_at(c: OpenCode, session: str, call: str) -> Option<u64> { c.scripts.find_index { it => it.session == session && it.call == call } }
+
+/// The script tells how far its calls are.
+fn OpenCode.script(mut c: OpenCode, session: str, call: str, metadata: std.json.DocNode, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let .Some(at) = c.script_at(session, call) else { return }
+    let workdir = c.spec.workdir.clone()
+    let changed = c.scripts[at].hear(metadata, workdir, mut ids)
+    c.scripts[at].show(workdir, mut step)
+    let told: Vec<(crucibled.model.Tool, str)> = []
+    for place in changed { told.push((c.scripts[at].tool(place, workdir), c.scripts[at].calls[place].metadata.clone())) }
+    for (tool, metadata) in told {
+        let doc = crucibled.wire.parsed(metadata)
+        c.follow(tool, doc.root(), tool.state == .Done, mut ids, mut step)
+    }
+    c.place_subagents(session, call, false, mut ids, mut step)
+    c.name_requests(session, call, mut step)
+}
+
+/// The script is over, or goes on without the turn if it has a `job`.
+fn OpenCode.script_ends(mut c: OpenCode, session: str, mut tool: crucibled.model.Tool, job: str, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let call = tool.call.clone()
+    c.place_subagents(session, call, true, mut ids, mut step)
+    let .Some(at) = c.script_at(session, call) else { return }
+    let workdir = c.spec.workdir.clone()
+    c.scripts[at].end = .Some(if tool.state == .Done { .Done } else { .Cancelled })
+    if job != "" { c.scripts[at].commands = [] }
+    c.scripts[at].show(workdir, mut step)
+    // Changes that belong to no call, so that none is lost.
+    let (names, diffs) = c.scripts[at].changed_by(.None, workdir)
+    if diffs != "" {
+        let other = crucibled.model.Tool { call: "$call/files", class: .Edit, state: .Done, parent: tool.parent.clone(), ..crucibled.wire.blank("edit") }
+        keep_diff(mut other, names, diffs)
+        step.heard.push(.Item { id: ids.next(), kind: .Tool(other) })
+    }
+    let hidden = 0u64
+    for it in c.scripts[at].calls { if !it.shown && it.name != "question" && it.name != "todowrite" { hidden += 1 } }
+    if hidden > 0 {
+        let more = "[$hidden more calls of this script are not shown one by one]"
+        tool.output = if std.text.trim(tool.output) == "" { more } else { "${tool.output}\n\n$more" }
+    }
+    if !c.scripts[at].awaits_any() { let _ = c.scripts.try_remove(at) }
+    if job != "" {
+        c.goes_on(job, call, tool.title, .Command, mut step)
+        c.jobs.push((job.clone(), tool.clone()))
+    }
+}
+
+fn OpenCode.command_begins(mut c: OpenCode, info: std.json.DocNode) {
+    let of = info.get("metadata")
+    let .Some(at) = c.script_at(crucibled.speech.some(of, "sessionID"), crucibled.speech.some(of, "callID")) else { return }
+    c.scripts[at].commands.push(Ran { shell: text(info, "id"), line: text(info, "command"), call: .None, exit: .None, said: .None })
+    c.scripts[at].assign()
+}
+
+/// Asks for what a command of a script said.
+fn OpenCode.command_ends(mut c: OpenCode, data: std.json.DocNode, mut out: std.bytes.Bytes) {
+    let shell = text(data, "id")
+    for at in 0..c.scripts.len() {
+        let .Some(it) = c.scripts[at].commands.find_index { it => it.shell == shell } else { continue }
+        c.scripts[at].commands[it].exit = if data.get("exit") is .Some(it) { it.as_i64() } else { .None }
+        let _ = c.ask(.Said { shell: shell.clone() }, "GET", "/api/shell/${crucibled.http.escape(shell, "")}/output?limit=$SAID", "", mut out)
+        return
+    }
+}
+
+fn OpenCode.command_said(mut c: OpenCode, shell: str, said: str, mut step: crucibled.speech.Step) {
+    let workdir = c.spec.workdir.clone()
+    for at in 0..c.scripts.len() {
+        let .Some(it) = c.scripts[at].commands.find_index { it => it.shell == shell } else { continue }
+        c.scripts[at].commands[it].said = .Some(crucibled.speech.clip(said))
+        c.scripts[at].show(workdir, mut step)
+        if c.scripts[at].end is .Some(_) && !c.scripts[at].awaits_any() { let _ = c.scripts.try_remove(at) }
+        return
+    }
+}
+
+/// A session begins. One that a script started with `agent()` is a subagent of that call.
+fn OpenCode.session_begins(mut c: OpenCode, data: std.json.DocNode, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let child = text(data, "sessionID")
+    let of: Option<std.json.DocNode> = if data.get("metadata") is .Some(it) { it.get("codemodeAgent") } else { .None }
+    let run = crucibled.speech.some(of, "runID")
+    if run == "" { return }
+    if (c.scripts.find_index { it => it.run == run }) is .Some(at) {
+        c.scripts[at].early.push((child, text(data, "title")))
+        let (session, call) = (c.scripts[at].session.clone(), c.scripts[at].call.clone())
+        c.place_subagents(session, call, false, mut ids, mut step)
+    } else if (c.jobs.find_index { it => it.0 == run }) is .Some(at) {
+        let call = c.jobs[at].1.call.clone()
+        c.adopt(child, call, mut ids, mut step)
+    }
+}
+
+priv fn OpenCode.place_subagents(mut c: OpenCode, session: str, call: str, last: bool, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
+    let .Some(at) = c.script_at(session, call) else { return }
+    let early = std.mem.take(mut c.scripts[at].early)
+    for (child, name) in move early {
+        let place = c.scripts[at].of_subagent(name, last)
+        if place is .Some(place) { c.adopt(child, "$call/$place", mut ids, mut step) } else if last { c.adopt(child, call, mut ids, mut step) } else { c.scripts[at].early.push((child, name)) }
+    }
+}
+
+/// What a request of a script is about: the call that asks, if it is known by now, else what the request says.
+fn OpenCode.asked_by_script(c: OpenCode, session: str, call: str, data: std.json.DocNode) -> (str, str) {
+    let action = text(data, "action")
+    let resources = crucibled.speech.strings(data, "resources")
+    if c.script_at(session, call) is .Some(at) && c.scripts[at].asking(action, resources, c.spec.workdir) is .Some(known) { return known }
+    let named: Vec<str> = []
+    for it in resources { if it != "*" { named.push(it.clone()) } }
+    let input: Option<std.json.DocNode> = if data.get("metadata") is .Some(it) { it.get("input") } else { .None }
+    let given = if input is .Some(it) { crucibled.speech.written(it) } else { "null" }
+    if named.len() > 0 { return (std.text.join(named, ", "), given) }
+    let all: Vec<(str, str)> = if input is .Some(it) && it.is_object() { crucibled.wire.fields(it) } else { [] }
+    // By name, as in Rust.
+    all.sort_by_key { it => it.0.clone() }
+    (if all.len() > 0 { crucibled.wire.object(all) } else { action }, given)
+}
+
+/// A request often comes before the script tells of the call that asks, which says more.
+priv fn OpenCode.name_requests(mut c: OpenCode, session: str, call: str, mut step: crucibled.speech.Step) {
+    let .Some(at) = c.script_at(session, call) else { return }
+    for i in 0..c.requests.len() {
+        if c.requests[i].session != session || c.requests[i].call != call { continue }
+        let .Some(known) = c.scripts[at].asking(c.requests[i].action, c.requests[i].resources, c.spec.workdir) else { continue }
+        let (title, input) = move known
+        if title == c.requests[i].title { continue }
+        c.requests[i].title = title.clone()
+        c.requests[i].again = true
+        let action = c.requests[i].action.clone()
+        let kind = crucibled.model.RequestKind.Permission { tool: action.clone(), class: class(action), title, input, lasting: false }
+        step.heard.push(.RequestOpened { id: c.requests[i].id.clone(), native: c.requests[i].native.clone(), kind })
+    }
+}
+
+/// A script that went on by itself has a result. It is shown once the agent hears of it.
+fn OpenCode.job_ends(mut c: OpenCode, inbox: std.json.DocNode, mut step: crucibled.speech.Step) {
+    let .Some(item) = inbox.get("item") else { return }
+    let .Some(payload) = item.get("payload") else { return }
+    let about = payload.get("metadata")
+    if crucibled.speech.some(about, "source") != "codemode" { return }
+    let job = crucibled.speech.some(about, "jobID")
+    let .Some(at) = c.jobs.find_index { it => it.0 == job } else { return }
+    let .Some(known) = c.jobs.try_remove(at) else { return }
+    let (_, tool) = move known
+    let said = text(payload, "text")
+    if std.text.starts_with(said, "<background-result") && std.text.contains(said, ">\n") {
+        let parts = std.text.splitn(said, ">\n", 2)
+        said = std.text.trim_end(parts[1])
+        let end = "</background-result>"
+        if std.text.ends_with(said, end) { said = said[0..said.len() - end.len()].clone() }
+    }
+    let state: crucibled.model.ToolState = match crucibled.speech.some(about, "state") {
+        "completed" => .Done,
+        "cancelled" => .Cancelled,
+        _ => .Failed,
+    }
+    tool.call = "${tool.call}/result"
+    tool.output = crucibled.speech.clip(std.text.trim_end(said))
+    tool.state = state
+    c.results.push((text(inbox, "inboxID"), tool))
+    c.over(job, mut step)
+}

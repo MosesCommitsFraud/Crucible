@@ -46,6 +46,8 @@ cargo xtask deps verify
 cargo xtask beitraege
 ```
 
+`python tools/evals/run.py` measures how well an agent does in this repository, for changes to `AGENTS.md`. It uses your plan, see [its page](../tools/evals/README.md).
+
 CI builds and tests on Windows, Linux and macOS. The tests use no quota. Checks with a real model are marked `ignored` and only run by hand.
 
 Commits never name an agent as author or co-author. `cargo xtask beitraege` checks this and also finds paths from your home folder.

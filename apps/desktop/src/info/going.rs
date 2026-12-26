@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crucible_kit::{KeepsFocus, Look, so_far, working};
+use crucible_kit::{Dots, KeepsFocus, Look, so_far, working};
 use crucible_proto::{Background, ItemId, Time};
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, Tx, col, icon, row, text};
@@ -25,6 +25,7 @@ struct Going {
     time: Option<String>,
     /// The subagent that it is, whose work a press shows.
     helper: Option<ItemId>,
+    does: Dots,
     stop: Box<dyn Fn(&mut App)>,
 }
 
@@ -65,6 +66,7 @@ fn going(app: &App, look: &Look) -> Vec<Going> {
             of_agent: true,
             time: (task.since > 0).then(|| so_far(look.texts, app.now.saturating_sub(task.since))),
             helper: app.helper_of(task),
+            does: app.does_of(task),
             stop: Box::new(move |app| app.stop_background(id.clone())),
         }
     });
@@ -77,6 +79,7 @@ fn going(app: &App, look: &Look) -> Vec<Going> {
             of_agent: false,
             time: None,
             helper: None,
+            does: Dots::Busy,
             stop: Box::new(move |app| app.end_program(&it)),
         }
     });
@@ -197,9 +200,12 @@ fn served(app: &App, going: Going, look: &Look) -> Vec<El> {
 
 fn other(going: Going, look: &Look) -> El {
     let t = &look.theme.t;
-    let Going { key, name, time, helper, stop: end, .. } = going;
-    let mark =
-        row().key("sign").size(size::ICON, size::ICON).center().child(working(look, t.muted_foreground));
+    let Going { key, name, time, helper, does, stop: end, .. } = going;
+    let mark = row()
+        .key("sign")
+        .size(size::ICON, size::ICON)
+        .center()
+        .child(does.live(size::ICON, t.muted_foreground));
     let line = bare(mark)
         .child(super::lines::name(&name, look).grow(1.0).shrink())
         .children(time.map(|it| text(it).key("time").font(font::TINY).color(t.muted_foreground)));

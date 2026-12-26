@@ -153,16 +153,16 @@ pub fn short(app: &App, look: &Look) -> Vec<El> {
         if matches!(at, At::Works | At::Asks(_)) || turn.is_some_and(|it| it.started >= since) {
             let took = turn.map(|it| it.ended.unwrap_or(app.now).saturating_sub(it.started));
             let provider = app.account_of(thread).map(|it| it.provider.clone());
-            all.push((thread.id.to_string(), thread.title.clone(), provider, at, took));
+            all.push((thread.id.to_string(), thread.title.clone(), provider, (at, Dots::Busy), took));
         }
     }
     // What goes on in the background has its lines already.
     let background = app.thread().map_or(&[][..], |it| &it.background);
     let own = app.chat.agents(app.now);
     let own = own.iter().filter(|it| background.iter().all(|task| task.call.as_deref() != Some(it.call)));
-    all.extend(
-        own.map(|it| (it.call.to_owned(), it.task.to_owned(), provider.clone(), of_tool(it.state), it.took)),
-    );
+    all.extend(own.map(|it| {
+        (it.call.to_owned(), it.task.to_owned(), provider.clone(), (of_tool(it.state), it.does), it.took)
+    }));
     let count = all.len();
     let shown = if count > SHORT { SHORT - 1 } else { SHORT };
     let open = |app: &mut App| app.show_beside(Tab::Subagents);
@@ -181,7 +181,7 @@ pub fn short(app: &App, look: &Look) -> Vec<El> {
 }
 
 /// How long it took, and as a sign how it stands.
-fn short_state(at: At, took: Option<Time>, look: &Look) -> El {
+fn short_state((at, does): (At, Dots), took: Option<Time>, look: &Look) -> El {
     let (t, texts) = (&look.theme.t, look.texts);
     let took = took.map(|it| {
         let said = text(so_far(texts, it)).key("took");
@@ -191,7 +191,7 @@ fn short_state(at: At, took: Option<Time>, look: &Look) -> El {
         row().size(12.0, 12.0).role("img").label(says).child(dots.still(12.0, ink))
     };
     let sign = match at {
-        At::Works => spinner(look, 12.0, t.foreground).label(texts.agent_runs),
+        At::Works => row().role("img").label(texts.agent_runs).child(does.live(12.0, t.foreground)),
         At::Asks(what) => of(Dots::Asks, t.warning_foreground, what),
         At::Done => of(Dots::Done, t.muted_foreground, texts.agent_ran),
         At::Failed => of(Dots::Failed, t.destructive, texts.failed),
@@ -390,15 +390,23 @@ fn task(app: &App, thread: &Thread, at: At, deep: usize, look: &Look) -> El {
 fn helper(agent: &Agent<'_>, provider: Option<&str>, look: &Look) -> El {
     let (at, item) = (of_tool(agent.state), agent.item);
     let step = agent.step.map(|it| small(it.to_owned(), look).key("step").truncate().shrink());
+    let does = (at == At::Works).then(|| agent.does.live(12.0, look.theme.t.info).key("does").a11y_hidden());
     let face = face(provider, at, look);
-    let line = line(face, agent.task, trailing(at, agent.took, look), step.into_iter().collect(), 0, look)
-        .key(format!("agent-{}", agent.call))
-        .hover(look.theme.t.accent.alpha(look.theme.t.accent.a * 0.6))
-        .cursor(Cursor::Pointer)
-        .focusable(true)
-        .role("button")
-        .label(look.texts.open_task.replacen("{}", agent.task, 1))
-        .help(agent.task.to_owned())
-        .on_press(move |app: &mut App| app.open_helper(item));
+    let line = line(
+        face,
+        agent.task,
+        trailing(at, agent.took, look),
+        does.into_iter().chain(step).collect(),
+        0,
+        look,
+    )
+    .key(format!("agent-{}", agent.call))
+    .hover(look.theme.t.accent.alpha(look.theme.t.accent.a * 0.6))
+    .cursor(Cursor::Pointer)
+    .focusable(true)
+    .role("button")
+    .label(look.texts.open_task.replacen("{}", agent.task, 1))
+    .help(agent.task.to_owned())
+    .on_press(move |app: &mut App| app.open_helper(item));
     carries(line, Carried::Helper(item, agent.task.to_owned()), look)
 }

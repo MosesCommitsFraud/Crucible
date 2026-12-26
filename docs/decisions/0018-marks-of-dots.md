@@ -12,6 +12,7 @@ As of 26 December 2026. Reason: Some concepts come from [Better T3](https://gith
 **Derived:**
 
 - The way of the light says what is being done: around the edge while thinking, from left to right while reading and searching, upwards while changing something, outwards while waiting for others. A command is a prompt whose cursor comes and goes slowly. Where it is not said what goes on, several ways follow one another.
+- A subagent is not shown as one that is waited for where it stands in a line of its own, such as in the thread details. Its light says what it does itself, and between two steps it thinks.
 - Once a step is over, its dots stand still as a small picture. A step that failed is a cross in the color for errors.
 - Dots sit on whole points and are equally sharp. A dot lights up fast and goes out slowly, and none goes out completely. All share one clock, so that one that takes the place of another goes on where that was.
 - With less motion they are only the picture.
@@ -25,7 +26,7 @@ As of 26 December 2026. Reason: Some concepts come from [Better T3](https://gith
 
 - Every account has a card of its own below the name of its provider. In it is a thick bar of small squares, which dissolves where the level ends, with a thin mark where even consumption would be. When it resets stands in the bar, on the side that is free.
 - What is left or used stands above it in large type. The other windows stand below it, smaller, with the same bar.
-- The thread details show the same bar in small.
+- The thread details show the same bar in small, that of the context too: its parts keep their shades, and the last one dissolves. Otherwise the card stays as it was (asked for by the user, 26 December 2026).
 
 ## Dictation
 

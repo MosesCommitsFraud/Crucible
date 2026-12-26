@@ -9,7 +9,7 @@ pub fn act_on_pull(common: crucibled.common.Common, repo: crucibled.forge.Repo, 
             let said = ask(common, repo, ["pr", "view", "$number", "--json", FIELDS])?
             let .Some(pull) = read(said) else { fail crucibled.read.strange() }
             if pull.branch == "" { fail crucibled.read.strange() }
-            return delete_branch(common, repo, pull.branch)?
+            return delete_branch(common, repo, number, pull.branch)?
         },
         .Revert => {
             let query = "query=mutation($$id: ID!) { revertPullRequest(input: {pullRequestId: $$id}) { clientMutationId } }"
@@ -80,11 +80,23 @@ fn asked(number: u64, it: crucibled.forge.PullAct) -> Option<Asked> {
     .Some(Asked { arguments, input })
 }
 
-/// Deletes a branch of the repository, unless pull requests that are open go into it.
-fn delete_branch(common: crucibled.common.Common, repo: crucibled.forge.Repo, branch: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
-    let onto = ask(common, repo, ["pr", "list", "--base", branch.clone(), "--state", "open", "--json", "number"])?
+/// Where the branch of a pull request is, none for this repository. A fork may have one that is called like one here.
+priv fn fork(said: std.json.Value) -> Option<str> fails { crucibled.Refusal } {
+    let .Some(it) = crucibled.read.at(said, "isCrossRepository") else { fail crucibled.read.strange() }
+    let .Some(foreign) = it.as_bool() else { fail crucibled.read.strange() }
+    if !foreign { return .None }
+    let (owner, name) = (crucibled.read.text(said, "headRepositoryOwner.login"), crucibled.read.text(said, "headRepository.name"))
+    if owner == "" || name == "" { fail crucibled.read.strange() }
+    .Some("$owner/$name")
+}
+
+/// Deletes the branch of a pull request, unless others that are open go into it.
+fn delete_branch(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, branch: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let fork = fork(ask(common, repo, ["pr", "view", "$number", "--json", "isCrossRepository,headRepository,headRepositoryOwner"])?)?
+    let path = crucibled.read.in_path(branch)
+    let onto = if fork is .Some(it) { ask(common, repo, ["api", "repos/$it/pulls?state=open&base=$path"])? } else { ask(common, repo, ["pr", "list", "--base", branch.clone(), "--state", "open", "--json", "number"])? }
     if !onto.is_array() || onto.len() > 0 { fail crucibled.invalid("other pull requests go into $branch") }
-    act(common, repo, ["api", "-X", "DELETE", "repos/{owner}/{repo}/git/refs/heads/${crucibled.read.in_path(branch)}"], "")?
+    act(common, repo, ["api", "-X", "DELETE", "repos/${fork ?? "{owner}/{repo}"}/git/refs/heads/$path"], "")?
 }
 
 /// Says something about it. Elsewhere than on GitHub an issue may have the same number.
@@ -269,6 +281,7 @@ fn review_input(head: str, verdict: crucibled.forge.Verdict, body: str, remarks:
 /// What a pull request changes, as Git writes it, or only what one of its commits changes.
 pub fn diff(common: crucibled.common.Common, repo: crucibled.forge.Repo, number: u64, commit: Option<str>) -> crucibled.scratch.Changes
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    if commit is .Some(it) && !crucibled.git.is_id(it) { fail crucibled.read.strange() }
     let asked: Vec<str> = if commit is .Some(it) { ["api", "repos/{owner}/{repo}/commits/$it", "-H", "Accept: application/vnd.github.diff"] } else { ["pr", "diff", "$number", "--color", "never"] }
     let ran = gh(common, repo, [of(asked)])
     let said = heard(ran[0])?
@@ -377,4 +390,14 @@ pub fn branch_of(common: crucibled.common.Common, repo: crucibled.forge.Repo, nu
 /// The tag stays, since other things may point to it.
 pub fn delete_release(common: crucibled.common.Common, repo: crucibled.forge.Repo, tag: str) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     act(common, repo, ["release", "delete", tag.clone(), "--yes"], "")?
+}
+
+priv fn home_of(said: str) -> str { try { fork(crucibled.read.json(said, "gh")?)? ?? "here" } catch { crucibled.Refusal { .. } => "unknown" } }
+
+test "the branch of a fork is not taken for one of the repository" {
+    assert home_of("{\"isCrossRepository\":true,\"headRepository\":{\"name\":\"r\"},\"headRepositoryOwner\":{\"login\":\"eve\"}}") == "eve/r"
+    assert home_of("{\"isCrossRepository\":false,\"headRepository\":{\"name\":\"r\"},\"headRepositoryOwner\":{\"login\":\"o\"}}") == "here"
+    // A fork that is gone, and an answer that does not say it.
+    assert home_of("{\"isCrossRepository\":true,\"headRepository\":null,\"headRepositoryOwner\":{\"login\":\"eve\"}}") == "unknown"
+    assert home_of("{}") == "unknown"
 }

@@ -295,16 +295,19 @@ async fn a_new_worktree_gets_a_branch_with_a_name_that_fits() {
     let second = yard.thread(made_up, "say one").await;
     assert_eq!(second.branch.as_deref(), Some("crucible/fix-the-login-2"));
     // Those that say more than words of the message stay.
-    let issue = yard.thread(|end| format!("crucible/issue-7-crash-{end}"), "say one").await;
+    let issue = yard.thread(|end| format!("crucible/issue-7-crash-{end}"), "Issue #7: Crash\nsay one").await;
     let chosen = yard.thread(|_| "mine".into(), "say one").await;
     assert!(issue.branch.unwrap().starts_with("crucible/issue-7-crash-"));
     assert_eq!(chosen.branch.as_deref(), Some("mine"));
-    assert_eq!(yard.branches().lines().count(), 5, "with main, and nothing is left over");
+    // The pull request would close an issue that has nothing to do with it.
+    let words = yard.thread(|end| format!("crucible/issue-2-of-{end}"), "Issue 2 of the list\nsay one").await;
+    assert_eq!(words.branch.as_deref(), Some("crucible/fix-the-login-3"));
+    assert_eq!(yard.branches().lines().count(), 6, "with main, and nothing is left over");
     // Later messages find the worktree and its name.
     let asked = |yard: &Yard| yard.place.asked().iter().filter(|it| it.purpose == Purpose::Branch).count();
     let before = asked(&yard);
     yard.say(first.id, "say two").await;
-    assert_eq!((before, asked(&yard)), (2, 2));
+    assert_eq!((before, asked(&yard)), (3, 3));
 }
 
 #[tokio::test]
@@ -419,7 +422,7 @@ async fn a_pull_request_is_described_by_what_its_branch_changes() {
     git(&yard.root, &["commit", "--quiet", "--message", "Add a form"]);
     git(&yard.root, &["remote", "add", "origin", &server.to_string_lossy()]);
     git(&yard.root, &["push", "--quiet", "origin", "main"]);
-    let thread = yard.thread(|end| format!("crucible/issue-7-page-{end}"), "say one").await;
+    let thread = yard.thread(|end| format!("crucible/issue-7-page-{end}"), "Issue #7: Page\nsay one").await;
     let tree = Path::new(&thread.workdir);
     let commit = |content: &str, title: &str| {
         std::fs::write(tree.join("page"), content).unwrap();
@@ -437,11 +440,14 @@ async fn a_pull_request_is_described_by_what_its_branch_changes() {
     assert_eq!((title.as_str(), body.as_str()), ("Add a page", "Closes #7\n\n## Why\nIt was missing."));
     let asked = yard.place.asked().into_iter().rfind(|it| it.purpose == Purpose::Pull).unwrap().prompt.text;
     assert!(asked.contains("change request template:\n## Why\n<!-- say it -->"), "{asked}");
-    assert!(asked.contains("USER:\nsay one\n\nASSISTANT:\none") && asked.contains("Base branch: main\n"));
+    assert!(
+        asked.contains("USER:\nIssue #7: Page\nsay one\n\nASSISTANT:\n")
+            && asked.contains("Base branch: main\n")
+    );
     assert!(asked.contains(" Begin\n\nDiff stat:\n page | 1 +") && asked.contains("+hello"));
 
     commit("secret", "Go on");
-    assert_eq!(words().await, ("say one".into(), "Closes #7\n\n- Begin\n- Go on".into()));
+    assert_eq!(words().await, ("Issue #7: Page".into(), "Closes #7\n\n- Begin\n- Go on".into()));
 }
 
 #[tokio::test(start_paused = true)]

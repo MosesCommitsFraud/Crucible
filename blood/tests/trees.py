@@ -133,6 +133,12 @@ def simple(d, plain):
         at = d.new(**more)
         d.work_in(at)
         d.looks(at, name)
+    # It follows none, but the server has one of its name.
+    d.git("branch", "--no-track", "alone", "main")
+    run("-C", clone, "push", "-q", "origin", "main:alone")
+    at = d.new(branch="s6", base="alone")
+    d.work_in(at)
+    d.looks(at, "a base that follows none")
     d.git("fetch", "-q")
     d.git("branch", "known")
     for branch in ("pushed", "known"):

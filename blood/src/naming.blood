@@ -35,15 +35,28 @@ pub fn issue(branch: str) -> Option<u64> {
 }
 
 /// Whether nobody chose this name: a client made it up from the first message. One that says which issue it is for stays as
-/// it is, because the pull request closes that one.
-pub fn made_up(branch: str, thread: str) -> bool {
+/// it is, because the pull request closes that one. `Issue 2 of the list` makes the same name, but means none.
+pub fn made_up(branch: str, thread: str, said: str) -> bool {
     let .Some(rest) = after(branch, OWN) else { return false }
-    std.text.ends_with(rest, thread[thread.len() - 6..thread.len()]) && issue(branch) is .None
+    if !std.text.ends_with(rest, thread[thread.len() - 6..thread.len()]) { return false }
+    if issue(branch) is .Some(it) { !is_about(said, it) } else { true }
+}
+
+/// Whether a message begins the way the clients begin the one for an issue.
+priv fn is_about(said: str, issue: u64) -> bool {
+    let .Some(rest) = after(std.text.trim(said), "Issue #$issue") else { return false }
+    rest == "" || !std.text.is_ascii_digit(rest.byte(0))
+}
+
+/// A name that nobody can take for one of an issue.
+priv fn without_issue(name: str) -> str {
+    if issue(name) is .None { return name.clone() }
+    "$OWN${after(name, "${OWN}issue-") ?? name}"
 }
 
 /// The made up name with the prefix that the user chose, which stays if no model can say it better.
 pub fn plain(branch: str, w: crucibled.writing.Writing) -> str {
-    if w.naming == "prefix" && after(branch, OWN) is .Some(rest) { prefixed(w.prefix, rest) } else { branch.clone() }
+    without_issue(if w.naming == "prefix" && after(branch, OWN) is .Some(rest) { prefixed(w.prefix, rest) } else { branch.clone() })
 }
 
 /// The name a model wrote, the way the user wants names to be.
@@ -51,7 +64,7 @@ pub fn written(answer: str, w: crucibled.writing.Writing) -> Option<str> {
     // Of the user's own, Git says whether it is one.
     let name = if w.naming == "own" { std.text.trim(answer) } else { fragment(answer) }
     if name == "" { return .None }
-    .Some(if w.naming == "prefix" { prefixed(w.prefix, name) } else { name })
+    .Some(if w.naming == "own" { name } else { without_issue(if w.naming == "prefix" { prefixed(w.prefix, name) } else { name }) })
 }
 
 /// Whether there is no such branch yet.
@@ -79,9 +92,18 @@ test "the user says how branches are named" {
 test "only a made up name is replaced" {
     let (thread, other) = ("01900000-0000-7000-8000-00000abcdef1", "01900000-0000-7000-8000-00000abcdef2")
     let own = "crucible/fix-it-bcdef1"
-    assert made_up(own, thread) && !made_up(own, other)
-    for it in ["crucible/issue-7-crash-bcdef1", "task/fix-bcdef1", "main"] { assert !made_up(it, thread) }
-    assert made_up("crucible/issue-tracker-bcdef1", thread)
+    assert made_up(own, thread, "") && !made_up(own, other, "")
+    for it in ["crucible/issue-7-crash-bcdef1", "task/fix-bcdef1", "main"] { assert !made_up(it, thread, "Issue #7: Crash") }
+    assert made_up("crucible/issue-tracker-bcdef1", thread, "Issue tracker")
     assert issue("crucible/issue-7-crash") == Option.Some(7u64) && issue("feature/issue-7-x") is .None && issue("crucible/issue-7") is .None
     assert plain(own, ways("prefix", "me")) == "me/fix-it-bcdef1" && plain(own, ways("kind", "me")) == own
+}
+
+test "words of a message are no issue" {
+    let (thread, own) = ("01900000-0000-7000-8000-00000abcdef1", "crucible/issue-2-of-the-list-bcdef1")
+    assert made_up(own, thread, "Issue 2 of the list: the menu flickers") && made_up(own, thread, "Issue #21: Crash") && !made_up(own, thread, "Issue #2")
+    // The prefix is the same unless the user chose another.
+    for naming in ["prefix", "kind"] { assert issue(plain(own, ways(naming, "crucible"))) is .None }
+    assert written("Issue 2 menu", ways("prefix", "crucible")) == Option.Some("crucible/2-menu")
+    assert written("Issue 2 menu", ways("prefix", "me")) == Option.Some("me/issue-2-menu")
 }

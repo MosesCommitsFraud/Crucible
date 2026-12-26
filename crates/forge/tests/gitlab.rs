@@ -47,6 +47,7 @@ impl Server {
 fn node(number: u64, state: &str) -> Value {
     json!({
         "iid": number.to_string(), "title": "Fix it", "state": state, "draft": false, "sourceBranch": "fix",
+        "sourceProjectId": 1, "targetProjectId": 1,
         "webUrl": format!("https://gitlab.work.org/team/app/-/merge_requests/{number}"),
         "targetBranch": "main", "diffHeadSha": "abc", "conflicts": false, "author": { "username": "anna" },
         "updatedAt": "2026-12-20T09:03:12Z", "mergedAt": null, "approved": true,
@@ -57,7 +58,10 @@ fn node(number: u64, state: &str) -> Value {
 
 #[tokio::test]
 async fn the_open_one_of_a_branch_comes_first_and_counts_its_jobs() {
-    let all = json!({ "data": { "project": { "mergeRequests": { "nodes": [node(9, "closed"), node(7, "opened")] } } } });
+    // A fork has a branch of that name too.
+    let mut theirs = node(8, "opened");
+    theirs["sourceProjectId"] = 2.into();
+    let all = json!({ "data": { "project": { "mergeRequests": { "nodes": [node(9, "closed"), theirs, node(7, "opened")] } } } });
     let count = |it: u64| json!({ "count": it });
     let jobs = json!({ "passed": count(3), "failed": count(1), "all": count(6) });
     let jobs = json!({ "data": { "project": { "mergeRequest": { "headPipeline": jobs } } } });

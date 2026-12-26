@@ -96,7 +96,7 @@ pub fn Agents.describing(a: Agents, mut engine: crucibled.engine.Engine, thread:
 pub fn Agents.naming(a: Agents, engine: crucibled.engine.Engine, thread: str, text: str, attachments: Vec<crucibled.model.Attachment>) -> Option<crucibled.writing.Naming> {
     let of = engine.state.threads.get_view(thread)?.it
     if of.native is .Some(_) || of.origin is .Some(_) || std.text.trim(text) == crucibled.state.COMPACT { return .None }
-    if !crucibled.names.made_up(of.branch.clone()?, thread) { return .None }
+    if !crucibled.names.made_up(of.branch.clone()?, thread, text) { return .None }
     .Some(crucibled.writing.Naming { said: text.clone(), attachments: attachments.clone(), writing: engine.choices.writing.of(of.project), author: a.author(engine, thread, true) })
 }
 

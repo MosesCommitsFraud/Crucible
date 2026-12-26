@@ -146,7 +146,7 @@ pub fn Engine.move_to(mut e: Engine, thread: str, project: Option<str>) needs { 
     let .Some(kept) = e.state.threads.get_view(thread) else { fail crucibled.Refusal.because(.NoThread) }
     let it = kept.it.clone()
     // It works for another thread, in the folder of that one.
-    if it.side is .Some(_) { fail crucibled.conflict("this thread stays where the other one is") }
+    if it.side is .Some(_) || crucibled.own.is_given(e, thread) { fail crucibled.conflict("this thread stays where the other one is") }
     if e.state.works(thread) { fail crucibled.Refusal.because(.Running) }
     let there = crucibled.terminals.is_folder(it.workdir)
     let folder = if project is .Some(project) {

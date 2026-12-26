@@ -13,7 +13,8 @@ use crate::storage::refused;
 pub async fn take(folder: &Path, number: u64, switch: bool) -> Result<String, Failure> {
     let detail = detail(folder, number).await?;
     let branch = detail.pull.map(|it| it.branch).filter(|it| !it.is_empty()).ok_or(Reason::Unknown)?;
-    let foreign = detail.merge.is_some_and(|it| it.foreign);
+    // One of another repository may be called like one that is here, so it must be known.
+    let foreign = detail.merge.ok_or(Reason::Unknown)?.foreign;
     let (from, own) = if foreign {
         let from = match Forge::of(folder).await {
             Some(it) => it.pull_ref(number).ok_or(Reason::Unknown)?,

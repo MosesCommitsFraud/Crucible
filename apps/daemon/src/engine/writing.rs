@@ -309,7 +309,7 @@ impl Worker {
     pub(super) fn naming(&self, thread: ThreadId, text: &str, attachments: &[Attachment]) -> Option<Naming> {
         let of = self.state.threads.get(&thread)?;
         let first = of.native.is_none() && of.origin.is_none() && text.trim() != COMPACT;
-        if !first || !writing::branch::made_up(of.branch.as_ref()?, thread) {
+        if !first || !writing::branch::made_up(of.branch.as_ref()?, thread, text) {
             return None;
         }
         Some(Naming {

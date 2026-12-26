@@ -37,10 +37,14 @@ impl GitLab {
     pub async fn pull(&self, branch: &str) -> Result<Option<Pull>, Failure> {
         let asked = format!(
             "query($path: ID!, $branch: String!) {{ project(fullPath: $path) {{ \
-             mergeRequests(sourceBranches: [$branch], sort: UPDATED_DESC, first: 20) {{ nodes {{ {FIELDS} }} }} }} }}"
+             mergeRequests(sourceBranches: [$branch], sort: UPDATED_DESC, first: 20) {{ nodes {{ {FIELDS} \
+             sourceProjectId targetProjectId }} }} }} }}"
         );
         let said = self.query(&asked, json!({ "branch": branch })).await?;
-        let mut all: Vec<Pull> = list(&said["mergeRequests"]["nodes"]).iter().filter_map(pull).collect();
+        let all = list(&said["mergeRequests"]["nodes"]).iter();
+        // One from elsewhere may have a branch of the same name.
+        let all = all.filter(|it| it["sourceProjectId"] == it["targetProjectId"]);
+        let mut all: Vec<Pull> = all.filter_map(pull).collect();
         all.sort_by_key(|it| !matches!(it.state, PullState::Open | PullState::Draft));
         let Some(mut pull) = all.into_iter().next() else { return Ok(None) };
         // Without them its pipeline counts as one check.

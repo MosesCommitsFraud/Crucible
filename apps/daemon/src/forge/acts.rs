@@ -27,7 +27,7 @@ pub async fn act_on_pull(folder: &Path, number: u64, act: &PullAct) -> Result<()
     if let PullAct::DeleteBranch = act {
         let said = ask(folder, &["pr", "view", &number.to_string(), "--json", FIELDS]).await?;
         let branch = read(&said).map(|it| it.branch).filter(|it| !it.is_empty()).ok_or(Reason::Unknown)?;
-        return delete_branch(folder, &branch).await;
+        return delete_branch(folder, number, &branch).await;
     }
     match act {
         PullAct::Revert => return revert(folder, number).await,

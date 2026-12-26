@@ -303,20 +303,40 @@ pub async fn merge_on_page(
     if let MergeAct::Merge { delete: true, .. } = what
         && !pull.branch.is_empty()
         // It is merged. A branch that stays is no reason to say otherwise.
-        && let Err(error) = delete_branch(folder, &pull.branch).await
+        && let Err(error) = delete_branch(folder, number, &pull.branch).await
     {
         log::warn!("the branch of #{number} stays: {}", error.message);
     }
     Ok(())
 }
 
-/// Deletes a branch of the repository, unless pull requests that are open go into it.
-async fn delete_branch(folder: &Path, branch: &str) -> Result<(), Failure> {
-    let onto = ["pr", "list", "--base", branch, "--state", "open", "--json", "number"];
-    if ask(folder, &onto).await?.as_array().is_none_or(|it| !it.is_empty()) {
+/// Where the branch of a pull request is, `None` for this repository. A fork may have one that is called like one here.
+fn fork(said: &Value) -> Result<Option<String>, Failure> {
+    if said["isCrossRepository"].as_bool().ok_or(Reason::Unknown)? {
+        let (owner, name) = (&said["headRepositoryOwner"]["login"], &said["headRepository"]["name"]);
+        let known = |it: &Value| it.as_str().filter(|it| !it.is_empty()).map(str::to_owned);
+        let (owner, name) = known(owner).zip(known(name)).ok_or(Reason::Unknown)?;
+        return Ok(Some(format!("{owner}/{name}")));
+    }
+    Ok(None)
+}
+
+/// Deletes the branch of a pull request, unless others that are open go into it.
+async fn delete_branch(folder: &Path, number: u64, branch: &str) -> Result<(), Failure> {
+    let whose = "isCrossRepository,headRepository,headRepositoryOwner";
+    let fork = fork(&ask(folder, &["pr", "view", &number.to_string(), "--json", whose]).await?)?;
+    let onto = match &fork {
+        Some(fork) => {
+            let path = format!("repos/{fork}/pulls?state=open&base={}", in_path(branch));
+            ask(folder, &["api", &path]).await?
+        }
+        None => ask(folder, &["pr", "list", "--base", branch, "--state", "open", "--json", "number"]).await?,
+    };
+    if onto.as_array().is_none_or(|it| !it.is_empty()) {
         return Err(Failure::new(FailureKind::Invalid, format!("other pull requests go into {branch}")));
     }
-    let path = format!("repos/{{owner}}/{{repo}}/git/refs/heads/{}", in_path(branch));
+    let at = fork.as_deref().unwrap_or("{owner}/{repo}");
+    let path = format!("repos/{at}/git/refs/heads/{}", in_path(branch));
     act_on(folder, &["api", "-X", "DELETE", &path]).await
 }
 
@@ -1020,6 +1040,15 @@ mod tests {
         assert_eq!(squash, "pr|merge|372|--squash|--match-head-commit|c0ffee|--body|* One");
         let rebase = merging(&pull, "c0ffee", Merging::Rebase, None).join("|");
         assert_eq!(rebase, "pr|merge|372|--rebase|--match-head-commit|c0ffee");
+    }
+
+    #[test]
+    fn the_branch_of_a_fork_is_not_taken_for_one_of_the_repository() {
+        let said = |foreign: bool, name: Value| json!({ "isCrossRepository": foreign, "headRepository": name, "headRepositoryOwner": { "login": "eve" } });
+        assert_eq!(fork(&said(true, json!({ "name": "r" }))).unwrap().as_deref(), Some("eve/r"));
+        assert_eq!(fork(&said(false, json!({ "name": "r" }))).unwrap(), None);
+        // A fork that is gone, and an answer that does not say it.
+        assert!(fork(&said(true, Value::Null)).is_err() && fork(&json!({})).is_err());
     }
 
     #[test]

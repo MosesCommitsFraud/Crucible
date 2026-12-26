@@ -94,7 +94,8 @@ priv fn server_tip(folder: str, branch: Option<str>) -> Option<str> needs { cruc
     let on: Option<str> = if branch is .Some(_) { branch.clone() } else { crucibled.git.found(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"])? }
     let .Some(branch) = move on else { return .None }
     let format = "--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)%00"
-    let said = crucibled.git.names(crucibled.git.run(folder, ["for-each-ref", format, "refs/heads/$branch"])?.whole_text()?)
+    // Without one it follows, all of them are empty.
+    let said = std.text.split(crucibled.git.run(folder, ["for-each-ref", format, "refs/heads/$branch"])?.whole_text()?, "\0")
     if said.len() < 3 { return .None }
     // It follows another branch here.
     if said[0] == "." { return .None }

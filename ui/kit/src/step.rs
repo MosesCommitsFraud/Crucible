@@ -1,19 +1,19 @@
 use rune::{Cursor, El, IntoPressHandler, icon, row, text};
 
-use crate::{Dots, Look, shimmer};
+use crate::{Look, shimmer};
 use crucible_theme::{font, icons, size};
 
-/// Between the sign of a step and its words.
+/// Between the words of a step and what stands behind them.
 const GAP: f32 = 10.0;
 
-/// One line for something the agent did, or for several things together, which may open to show more.
+/// One line for something the agent did, or for several things together, which may open to show more. It has no sign:
+/// its words say what it is, and light goes through them while it runs.
 pub struct Step<'a> {
-    /// Which kind of work it is. Its light goes out once the step is over.
-    pub does: Dots,
     pub words: &'a str,
     /// It goes on right now.
     pub running: bool,
-    pub failed: bool,
+    /// What is said behind the words if it failed.
+    pub failed: Option<String>,
     /// When it was, for whoever asks.
     pub when: Option<String>,
     /// It is brighter than the others, because it is what matters now.
@@ -25,22 +25,12 @@ pub struct Step<'a> {
 }
 
 impl Step<'_> {
-    /// From the edge of a step to its sign, and to what opens below it.
+    /// From the edge of a step to its words, and to what opens below it.
     pub const EDGE: f32 = 4.0;
     pub const INNER_EDGE: f32 = 4.0;
 
     pub fn build<M>(self, look: &Look, on_press: impl IntoPressHandler<M>) -> El {
         let theme = &look.theme;
-        let (does, ink) = match (self.failed, self.running) {
-            (true, _) => (Dots::Failed, theme.t.destructive),
-            (_, true) => (self.does, theme.text),
-            _ => (self.does, theme.muted),
-        };
-        let sign = if self.running && !self.failed {
-            does.live(size::ICON, ink)
-        } else {
-            does.still(size::ICON, ink)
-        };
         let words = if self.running {
             shimmer(look, self.words, font::CHAT).key("words")
         } else {
@@ -61,6 +51,13 @@ impl Step<'_> {
         let when = self.when.map(|it| {
             text(it).key("when").font(font::SMALL).color(theme.muted).group_opacity(0.0, 1.0).a11y_hidden()
         });
+        let label = match &self.failed {
+            Some(_) => look.texts.tool_failed.replace("{}", self.words),
+            None => self.words.into(),
+        };
+        let failed = self.failed.map(|it| {
+            text(it).key("failed").font(font::SMALL).color(theme.t.destructive_foreground).a11y_hidden()
+        });
         let line = row()
             .w_full()
             .h(if self.inner { size::STEP - 4.0 } else { size::STEP })
@@ -70,12 +67,18 @@ impl Step<'_> {
             .center_y()
             .radius(6.0)
             .hover_group()
-            .child(sign.key("sign"))
-            .child(row().key("line").grow(1.0).min_w(0.0).child(words.truncate().shrink()))
+            .child(
+                row()
+                    .key("line")
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(GAP)
+                    .center_y()
+                    .child(words.truncate().shrink())
+                    .children(failed),
+            )
             .children(when)
             .children(chevron.map(El::a11y_hidden));
-        let label =
-            if self.failed { look.texts.tool_failed.replace("{}", self.words) } else { self.words.into() };
         let Some(open) = self.open else { return line.label(label) };
         line.role("button")
             .label(label)

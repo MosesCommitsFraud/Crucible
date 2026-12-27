@@ -13,10 +13,20 @@ As of 26 December 2026. Reason: Some concepts come from [Better T3](https://gith
 
 - The way of the light says what is being done: around the edge while thinking, from left to right while reading and searching, upwards while changing something, outwards while waiting for others. A command is a prompt whose cursor comes and goes slowly. Where it is not said what goes on, several ways follow one another.
 - A subagent is not shown as one that is waited for where it stands in a line of its own, such as in the thread details. Its light says what it does itself, and between two steps it thinks.
-- Once a step is over, its dots stand still as a small picture. A step that failed is a cross in the color for errors.
+- Where a state stays beside its line, such as at the subagents in the thread details, the dots stand still as a small picture once the work is over. One that failed is a cross in the color for errors.
 - Dots sit on whole points and are equally sharp. A dot lights up fast and goes out slowly, and none goes out completely. All share one clock, so that one that takes the place of another goes on where that was.
 - With less motion they are only the picture.
 - Icons for things, such as files, folders and providers, stay ours.
+
+## Steps in the conversation
+
+**Decided:** The steps in the conversation have no signs. A sign for every command and every file said nothing there. What runs right now has its sign in the pill (asked for by the user, 27 December 2026).
+
+**Derived:**
+
+- The words say what a step was. While it runs, light goes through them.
+- A step that failed says so behind its words, in the color for errors. Several steps in one line say how many of them failed.
+- This also holds for subagents, what they did, and workflows.
 
 ## Limits
 

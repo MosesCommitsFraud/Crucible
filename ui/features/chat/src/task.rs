@@ -1,12 +1,12 @@
 //! A subagent: what it was asked, what it did and what it came back with.
 
-use crucible_kit::{Button, Dots, Kind, Size, Step};
+use crucible_kit::{Button, Kind, Size, Step};
 use crucible_proto::{ItemId, ItemKind, ToolState};
 use crucible_theme::{font, size};
 use rune::{El, Tx, col, row, text};
 
 use crate::progress::came_back;
-use crate::steps::dots;
+use crate::steps::INDENT;
 use crate::view::Rows;
 
 impl<S: 'static> Rows<'_, S> {
@@ -18,10 +18,9 @@ impl<S: 'static> Rows<'_, S> {
         let open = readable && self.chat.is_open(&key, false);
         let runs = |it: &ItemId| self.tool_of(*it).is_some_and(|it| it.state == ToolState::Running);
         let head = Step {
-            does: Dots::Wait,
             words: if tool.title.is_empty() { &tool.name } else { &tool.title },
             running: tool.state == ToolState::Running || children.iter().any(runs),
-            failed: tool.state == ToolState::Failed,
+            failed: self.failed(tool.state == ToolState::Failed),
             when: self.at(id),
             bright: false,
             inner: false,
@@ -38,7 +37,7 @@ impl<S: 'static> Rows<'_, S> {
             let steps = col().key("steps").w_full().children(steps);
             col().gap(8.0).child(steps).children(answer).child(row().child(open.key("open")))
         });
-        self.opening(head, key, body, 26.0)
+        self.opening(head, key, body, INDENT)
     }
 
     /// One thing it did. Where that was about a file, it leads there.
@@ -52,7 +51,6 @@ impl<S: 'static> Rows<'_, S> {
         let tool = self.tool_of(id)?;
         let words = text(self.label(id)).key("words").font(font::CHAT).color(theme.muted).truncate().shrink();
         let line = row().key(id.to_string()).w_full().h(size::STEP - 4.0).gap(8.0).center_y();
-        let line = line.child(dots(tool.class).still(14.0, theme.muted));
         Some(match self.file_of(tool) {
             Some(path) => self.leads(line.child(words.group_color(theme.text)), path),
             None => line.child(words),

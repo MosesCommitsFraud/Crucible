@@ -36,10 +36,9 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
     let file = row().key("file").gap(8.0).center_y().children(file_name(look, "src/log/writer.rs"));
     let step = |key: &str, running: bool, failed: bool| {
         let step = Step {
-            does: Dots::Command,
             words: "Ran 2 commands",
             running,
-            failed,
+            failed: failed.then(|| look.texts.failed.to_owned()),
             when: Some("10:04 PM".into()),
             bright: false,
             inner: false,
@@ -54,7 +53,6 @@ pub fn page(app: &App, look: &Look) -> Option<El> {
             Dots::Work,
             Dots::Command,
             Dots::Wait,
-            Dots::Several,
             Dots::Done,
             Dots::Failed,
             Dots::Asks,

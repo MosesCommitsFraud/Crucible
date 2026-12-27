@@ -1625,7 +1625,7 @@ fn a_low_window_keeps_what_a_popup_holds_inside_it() {
         ("info-menu", "info-menu-content", &["/info"]),
         ("palette", "palette-dialog", &["/entries"]),
         // The fields scroll, and what saves them stays in sight.
-        ("setup-found", "setup-dialog-dialog", &["/fields", "/buttons"]),
+        ("setup-found", "setup-dialog-dialog", &["/scrolls", "/buttons"]),
         ("sign-in", "sign-in-dialog-dialog", &["/screen-place"]),
     ];
     let (wide, high) = crate::settings::SMALLEST;

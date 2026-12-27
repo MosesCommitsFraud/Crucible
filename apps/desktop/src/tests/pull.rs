@@ -277,6 +277,10 @@ fn a_pull_request_of_somebody_else_is_approved_from_its_head() {
     window.click("/acts/approve");
     window.settle();
     assert!(window.shows(texts.approve_sure) && window.rt.state.pulls.approval == Approval::None);
+    // The second half of a double click answers nothing.
+    window.click("/acts/approve");
+    window.settle();
+    assert!(window.shows(texts.approve_sure) && window.rt.state.pulls.approval == Approval::None);
 
     // It is said until the pull request was read again, which knows of the review.
     let (project, number) = viewed(&window);

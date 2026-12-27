@@ -5,11 +5,11 @@ pub mod project;
 use crucible_kit::{Look, button};
 use crucible_proto::{Failure, ThreadId};
 use crucible_theme::font;
-use rune::{El, col, row, spacer, text};
-use rune_kit::Dialog;
+use rune::{El, col, text};
 
 use crate::app::{App, Notice};
 use crate::branch;
+use crate::sheet::Sheet;
 
 impl App {
     /// Not while the agent works.
@@ -76,33 +76,13 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
     };
     let enabled = app.can_move_thread(thread.id);
     let close = |app: &mut App| app.moving = None;
-    let buttons = row()
-        .key("buttons")
-        .w_full()
-        .gap(8.0)
-        .child(button(look, texts.cancel, false, true, close).key("cancel"))
-        .child(spacer())
-        .child(
-            button(look, texts.move_clean, false, enabled, |app: &mut App| app.move_thread(false))
-                .key("clean"),
-        )
-        .child(
-            button(look, texts.move_with_changes, true, enabled, |app: &mut App| app.move_thread(true))
-                .key("act"),
-        );
-    let body = col()
-        .w_full()
-        .gap(16.0)
-        .child(text(why).key("why").font(font::UI).color(theme.text).wrap())
-        .child(text(texts.move_detail).key("what").font(font::UI).color(theme.muted).wrap())
-        .child(buttons);
-    let dialog = Dialog::new("move", title)
-        .layer_margin(crucible_theme::size::DIALOG_MARGIN)
-        .open(true)
-        .width(520.0)
-        .fit()
-        .body_padded(true)
-        .on_close(close)
-        .child(body);
-    crate::sheet::over(dialog, look, layer);
+    let buttons = vec![
+        button(look, texts.cancel, false, true, close).key("cancel"),
+        button(look, texts.move_clean, false, enabled, |app: &mut App| app.move_thread(false)).key("clean"),
+        button(look, texts.move_with_changes, true, enabled, |app: &mut App| app.move_thread(true))
+            .key("act"),
+    ];
+    let body = text(texts.move_detail).key("what").font(font::UI).color(theme.muted).wrap();
+    let body = Some(col().w_full().child(body));
+    Sheet { key: "move", title, why: &why, width: 520.0, body, buttons, back: close }.long(look, layer);
 }

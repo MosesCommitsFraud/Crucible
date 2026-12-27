@@ -26,12 +26,11 @@ const LIKE: &str =
 pub fn dialog(app: &App, adding: &Adding, look: &Look, wide: f32, layer: &mut Vec<El>) {
     let (t, texts) = (&look.theme.t, look.texts);
     let title = text(texts.add_a_theme).key("title").font(font::DIALOG).color(t.foreground).role("heading");
-    let close = Button::sign(&icons::X, texts.close).kind(Kind::Ghost).build(look, leave).key("close").pin(
-        None,
-        Some(8.0),
-        Some(8.0),
-        None,
-    );
+    let close = Button::sign(&icons::X, texts.close)
+        .kind(Kind::GhostMuted)
+        .build(look, leave)
+        .key("close")
+        .pin(None, Some(8.0), Some(8.0), None);
     let body = match &adding.twins {
         Some(twins) => asked(twins, look),
         None => {
@@ -117,7 +116,6 @@ fn files(app: &App, adding: &Adding, look: &Look) -> El {
         })
         .child(words)
         .child(choose);
-    let cancel = Button::new(texts.cancel).kind(Kind::Ghost).build(look, leave).key("cancel");
     let add = Button::new(texts.add_theme)
         .kind(Kind::Main)
         .glyph(&icons::PLUS)
@@ -140,7 +138,7 @@ fn files(app: &App, adding: &Adding, look: &Look) -> El {
                 .child(text(texts.theme_json).font(font::UI_MEDIUM).color(t.foreground))
                 .child(field(app, adding, look)),
         )
-        .child(row().key("buttons").w_full().gap(8.0).justify_end().child(cancel).child(add))
+        .child(row().key("buttons").w_full().gap(8.0).justify_end().child(add))
 }
 
 /// Where the text of a theme is written or pasted.
@@ -208,9 +206,9 @@ fn asked(twins: &Twins, look: &Look) -> El {
         .w_full()
         .gap(8.0)
         .flex_wrap()
-        .child(button("update", texts.update_existing, Kind::Main, |app| app.settle_twins(true)))
+        .justify_end()
+        .child(button("back", texts.back, Kind::Outline, back))
         .child(button("both", texts.keep_both, Kind::Outline, |app| app.settle_twins(false)))
-        .child(button("back", texts.back, Kind::Ghost, back))
-        .child(button("cancel", texts.cancel, Kind::Ghost, leave));
+        .child(button("update", texts.update_existing, Kind::Main, |app| app.settle_twins(true)));
     col().key("twins").w_full().gap(12.0).child(about).child(buttons)
 }

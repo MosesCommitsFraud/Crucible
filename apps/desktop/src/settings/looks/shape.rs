@@ -86,7 +86,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         buttons: vec![reset, done],
         back: close,
     }
-    .closable(look, layer);
+    .bare(look, layer);
 }
 
 fn face(app: &App, look: &Look) -> El {

@@ -23,6 +23,8 @@ pub struct Releases {
     pub detail: Option<(String, Result<ReleaseDetail, Failure>)>,
     /// Asked once whether it should really go.
     pub deleting: bool,
+    /// When that was asked.
+    asked: crucible_proto::Time,
     pub form: Form,
     /// What the forge said to the last change, while it is in sight.
     pub failed: Option<Failure>,
@@ -226,8 +228,12 @@ impl App {
     }
 
     fn delete_release(&mut self) {
+        let now = (self.clock)();
         if !self.releases.deleting {
-            self.releases.deleting = true;
+            (self.releases.deleting, self.releases.asked) = (true, now);
+            return;
+        }
+        if self.releases.busy || now.saturating_sub(self.releases.asked) < crate::pulls::TWICE {
             return;
         }
         if let (Some(project), Some(tag), Some(link)) = (self.releases.of, &self.releases.viewing, &self.link)

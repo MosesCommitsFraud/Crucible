@@ -101,7 +101,6 @@ fn a_theme_that_is_there_is_replaced_or_stays() {
     let moos =
         |more: &[&str]| std::iter::once("Moos").chain(more.iter().copied()).map(str::to_owned).collect();
     assert_eq!(again("#201418", "back"), (moos(&[]), "#101418".into(), true));
-    assert_eq!(again("#201418", "cancel"), (moos(&[]), "#101418".into(), false));
     assert_eq!(again("#201418", "update"), (moos(&[]), "#201418".into(), false));
     assert_eq!(again("#301418", "both"), (moos(&["Moos (1)"]), "#201418".into(), false));
 }

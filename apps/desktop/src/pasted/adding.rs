@@ -147,7 +147,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
     let problem = app.new_key_problem(adding.name.text.trim()).map(|it| said(it(texts), t.muted_foreground));
     let name = col().key("name").w_full().gap(6.0).child(named(texts.name)).child(name).children(problem);
     let back = |app: &mut App| app.pasted.adding = None;
-    let cancel = Button::new(texts.cancel).kind(Kind::GhostMuted).build(look, back).key("cancel");
+    let cancel = Button::new(texts.cancel).kind(Kind::Outline).build(look, back).key("cancel");
     let act = Button::new(texts.add_to_message).kind(Kind::Main).enabled(app.can_keep_new_key(adding));
     Sheet {
         key: "add-key",
@@ -158,5 +158,5 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         buttons: vec![cancel, act.build(look, App::keep_new_key).key("act")],
         back,
     }
-    .closable(look, layer);
+    .bare(look, layer);
 }

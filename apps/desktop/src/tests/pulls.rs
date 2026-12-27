@@ -103,7 +103,12 @@ fn the_button_of_a_line_merges_with_a_second_press_and_moves_nothing() {
     assert!(window.rt.state.pulls.viewing.is_none(), "the line itself was not pressed");
     let of = (project(&window, "harbor"), 41);
     assert!(!window.rt.state.pull_list.quick.merges(of));
+    // The second half of a double click answers nothing.
+    window.press_on("merge", button);
+    window.frame();
+    assert_eq!(said(&window), Some(format!("{} #41", texts.merge_sure)));
     // With no daemon nothing is merged, but it was asked for.
+    window.rt.state.clock = || (scene("harbor-pulls-page").clock)() + crate::pulls::TWICE;
     window.press_on("merge", button);
     window.frame();
     assert_ne!(said(&window), Some(format!("{} #41", texts.merge_sure)));

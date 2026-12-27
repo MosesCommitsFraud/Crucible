@@ -12,6 +12,10 @@ It is an estimate at API prices, not a bill. [More about cost](usage.md#cost-and
 
 Yes. The agents keep running in the [daemon](background.md). They pause when the computer goes to sleep.
 
+### Can an agent go on while my computer is off?
+
+Yes, on another computer or in a virtual machine there. You can [move a thread](other-computers.md#continue-a-thread-elsewhere) that has already begun.
+
 ### Why does Windows or macOS warn me on the first start?
 
 The packages are not signed with a certificate from Microsoft or Apple. [What to do](install.md#warning-on-the-first-start)

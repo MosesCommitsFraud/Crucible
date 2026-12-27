@@ -85,6 +85,8 @@ As of 20 December 2026. Reason: Projects and threads should also run on another 
 
 **Decided** (Plan 7.9): libvirt, screen over VNC through SSH, permissions for agents per machine and VM off by default.
 
+Since 27 December 2026, VMs from templates and machines with hypr-rdp show their screen over RDP, a VM of a machine is an environment with one press, and threads move there and back. Where that differs from what stands below, [the page on virtual machines](../vms.md) applies.
+
 **Derived:**
 
 - The daemon asks `virsh` and needs no library for it. Without anything specified, `qemu:///system` applies, `LIBVIRT_DEFAULT_URI` changes that. If `virsh` is not there, the window shows no VMs for this computer.
@@ -119,4 +121,4 @@ A machine is a server that the user looks after from one of their computers. Unl
 
 - Packages that bring the daemon for Linux.
 - Suggesting the matching project at the target by the address of the repository, instead of only when there is a single project.
-- VNC with a password and more economical encodings than raw pixels. Windows guests with a daemon, permissions for agents per machine and VM (#28).
+- More economical encodings than raw pixels for VNC.

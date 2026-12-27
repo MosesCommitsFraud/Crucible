@@ -1,13 +1,13 @@
 # 0018: Marks of dots
 
-As of 26 December 2026. Reason: Some concepts come from [Better T3](https://github.com/paolo-auletta/better-t3). Its thread list does not, ours stays, and so do our icons. Where this document contradicts [0006](0006-usage.md) or [0016](0016-composer-and-pill.md), this one applies.
+As of 26 December 2026. Reason: Some concepts come from [Better T3](https://github.com/paolo-auletta/better-t3). The layout of its thread list does not, ours stays, and so do our icons. Where this document contradicts [0004](0004-depth-and-color.md), [0006](0006-usage.md), [0016](0016-composer-and-pill.md) or [0017](0017-quiet-controls.md), this one applies.
 
 - **Decided** means: explicitly asked for.
 - **Derived** means: concluded from that. May be adjusted without a new question of principle.
 
 ## Work
 
-**Decided:** Everything that is under way is shown by nine dots through which light goes, in the whole app (asked for by the user, 26 December 2026). There is no turning ring any more.
+**Decided:** Everything that is under way is shown by nine dots through which light goes, in the whole app (asked for by the user, 26 December 2026). There is no turning ring any more, in no form of the thread list either. Only the light around the tile of a project stays.
 
 **Derived:**
 

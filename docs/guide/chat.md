@@ -27,6 +27,14 @@ These commands come from Crucible. The agent adds its own.
 
 Drag pictures and files into the composer, or attach them with the paper clip. `Ctrl+S` puts a draft aside.
 
+### Drag into the message
+
+You can also drag in what Crucible shows: links, files, threads, subagents, pictures, pull requests and issues. The message then names them, so that the agent knows what you mean. Files, threads and tools each have their own color there.
+
+### Point at something
+
+Open a picture, a PDF or a page of HTML and press the button with the dashed square, or `P` in an enlarged picture. Draw a box and say what you mean. Your words go into the message together with the place.
+
 ## Model and effort
 
 ![The model picker above the composer](../images/models.webp)
@@ -58,6 +66,8 @@ For questions, choose an answer or write your own.
 
 A new message redirects the agent as soon as its current step is done. `Ctrl+Enter` puts the message in the queue instead. Settings › Chat sets which of the two is the default. `Esc` stops the agent while the composer is empty.
 
+Moving dots show that work is going on, and how they move says what is being done, such as thinking, reading or changing something. Once the agent is done, only its answer stays open. What it said and did on the way is folded behind "Worked for".
+
 ## Subagents
 
 ![Subagents beside the chat, one of them waiting for an approval](../images/subagents.webp)
@@ -70,6 +80,6 @@ With **Team**, the agent hands out work by itself. "Frugal", "Balanced" and "Tho
 
 ![A running recording, shown as a wave of dots in the composer](../images/dictation.webp)
 
-The microphone next to the send button, or `Ctrl+Shift+D`, starts and ends a recording. While you speak, a wave at the lower edge of the message follows your voice, and your words come out of it. They get more exact as you go on. You can edit them at any time: what you change stays as it is. `Esc` discards the recording and takes its words out again. Your speech is turned into text on your computer and never leaves it.
+The microphone next to the send button, or `Ctrl+Shift+D`, starts and ends a recording. While you speak, a wave at the lower edge of the message follows your voice, and your words come out of it. They get more exact as you go on. You can edit them at any time: what you change stays as it is. `Esc` discards the recording and takes its words out again. From ten seconds on, Crucible asks first. Your speech is turned into text on your computer and never leaves it.
 
 The first time, Crucible downloads a speech model for this (2.4 GB). It understands 14 languages. Voice input does not work on Windows with an ARM processor yet.

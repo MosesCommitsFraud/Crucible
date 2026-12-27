@@ -10,6 +10,7 @@ Your projects are on the far left. Click one to see only its threads. Click the 
 
 - A ring turning around a tile means an agent is working there.
 - The sign on its corner shows what matters most: a thread needs you, has failed or is done.
+- If you hide the thread list, its button says how many threads wait for you or have news.
 - Drag tiles to sort them. Right-click one to open the project's menu.
 
 If you do not want the bar, turn it off under Settings › General.
@@ -25,7 +26,7 @@ If you do not want the bar, turn it off under Settings › General.
 | **Project folder** | You want to see the changes in your folder right away. |
 | **New worktree** | Several agents should not get in each other's way. The thread gets its own folder and its own branch. |
 
-You can move a thread between the project folder and a worktree later, from its menu. Uncommitted changes can come along.
+You can move a thread between the project folder and a worktree later, from its menu. Uncommitted changes can come along. It can also [continue on another computer](other-computers.md#continue-a-thread-elsewhere) or in a virtual machine.
 
 ## Give one task to several models
 

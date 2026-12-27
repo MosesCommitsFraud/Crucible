@@ -50,6 +50,28 @@ fn a_row_says_what_its_thread_waits_for() {
     assert_eq!(said(&window, "Rewrite the quickstart"), "fieldnotes · main");
 }
 
+/// Whether a row has a sign for its state before its title.
+fn signed(window: &Window, title: &str) -> bool {
+    has(window, &format!("/{}/mark/glyph", titled(&window.rt.state, title).id))
+}
+
+#[test]
+fn a_row_has_the_sign_of_its_state_and_none_for_old_news() {
+    let mut window = window("harbor-flat");
+    for title in ["Rate limit", "Speed up zsh", "Upgrade to Node", "Rewrite the quickstart", "Dark mode"] {
+        assert!(signed(&window, title), "{title}");
+    }
+    assert!(!signed(&window, "Fix the flaky"), "nothing happens in it");
+    window.rt.update(|app, _| {
+        app.clock = || NOW;
+        app.note_use();
+        app.clock = || NOW + 12 * HOUR;
+        app.note_use();
+    });
+    window.settle();
+    assert!(!signed(&window, "Rewrite the quickstart") && signed(&window, "Upgrade to Node"));
+}
+
 #[test]
 fn what_waits_comes_before_what_has_news() {
     let app = scene("harbor-flat");

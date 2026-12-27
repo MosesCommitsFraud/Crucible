@@ -6,15 +6,19 @@
 
 ## Limits
 
-At the top is, for each provider, the time window that runs out first: how much is left and when it resets. The mark in the bar shows where it would be with even use. If the bar ends to the left of the mark, the limit will not last at this pace.
+At the top is a card for each account. It shows how much is left of each time window, such as the week and the session, and when it resets. The mark in the bar shows where it would be with even use. If the bar ends to the left of the mark, the limit will not last at this pace.
 
-When a limit has 20% or less left, the bottom of the sidebar says so too.
+The bottom of the sidebar shows what is left of your subscriptions, and warns you when a limit has 20% or less left.
 
 ## Cost and tokens
 
 The cost is an estimate at API prices. With a subscription you do not pay it, it only shows what the work was worth. If Crucible knows no price for a model, it says "Unpriced".
 
-Below you see how much each model and day used. Choose the period at the top right.
+Below you see how much each model and day used. Choose the period at the top right. **Custom range** opens a calendar for days of your own, up to a year back.
+
+## Year on GitHub
+
+At the end of the page is what you did on GitHub in the last year, a square for each day. It needs [`gh`](https://cli.github.com/) to be signed in. You can hide it in the menu of the environments at the top.
 
 ## Work outside Crucible
 

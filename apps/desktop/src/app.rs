@@ -1384,6 +1384,7 @@ impl App {
         self.keep_pulls(now, tx);
         self.keep_queues(now, tx);
         self.keep_issues(now, tx);
+        self.keep_live(now, tx);
         self.keep_ahead(now, tx);
         self.keep_peek(now, tx);
         self.keep_news(now, tx);
@@ -1605,7 +1606,7 @@ impl App {
             News::Pulls(project, asked, found) => {
                 self.saw_pulls(found.as_ref().map_or(&[], |it| &it.pulls));
                 self.namable_pulls(project, &asked, &found);
-                self.graph_pulls_known(project, &found);
+                self.graph_pulls_known(project, &asked, &found);
                 self.pulls_known(project, asked, found);
             }
             News::PullDetail(project, number, result) => {
@@ -1613,6 +1614,7 @@ impl App {
                 self.saw_pull(project, &result);
                 self.quick_detail_known((project, number), &result);
                 self.linked_pull_known(project, number, &result);
+                self.live_detail_known((project, number), &result);
                 self.pull_detail_known(project, number, result);
             }
             News::PullKinds(project, number, kinds) => self.pull_kinds_known((project, number), kinds),
@@ -1624,6 +1626,9 @@ impl App {
                 self.pull_artifacts_known((project, number), &page, found);
             }
             News::PullDiff(project, number, commit, found) => {
+                if commit.is_none() {
+                    self.live_diff_known((project, number), &found);
+                }
                 self.pull_diff_known(project, number, commit.as_deref(), found);
             }
             News::PullActed(project, number, act, done) => self.pull_acted(project, number, &act, done),
@@ -1907,6 +1912,7 @@ impl App {
             && !turn.state.is_active()
         {
             self.came_to_rest(turn.thread);
+            self.live_worked(turn.thread);
         }
         // What it used is known now, and the list says so at its next look.
         if matches!(&event, Event::Turn(it) if !it.state.is_active()) {

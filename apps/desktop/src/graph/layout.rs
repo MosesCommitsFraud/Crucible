@@ -16,6 +16,8 @@ pub struct Stand<'a> {
     pub usual: bool,
     /// It is over, and what only it has is left out.
     pub hidden: bool,
+    /// It goes on up to now, so its lane is its own above its last commit too.
+    pub on: bool,
     /// The commit that brought in all of it as one. Git knows nothing of that.
     pub squashed: Option<&'a str>,
 }
@@ -44,6 +46,8 @@ pub struct Line {
     pub from: Option<Dot>,
     /// It goes on before what is known.
     pub open: bool,
+    /// It goes on above its newest commit.
+    pub on: bool,
 }
 
 /// Where the work of one line comes into another.
@@ -152,6 +156,7 @@ impl Layout {
         let mut edges: Vec<(usize, usize, bool)> = squashes.collect();
         edges.extend(merges);
 
+        let on = |it: &Draft| it.branch.is_some_and(|it| branches[it].on);
         let spans: Vec<Span> = drafts
             .iter()
             .enumerate()
@@ -162,7 +167,8 @@ impl Layout {
                     Some(parent) => place(parent).filter(|it| !gone[*it]).unwrap_or(commits.len()),
                     None => last + 1,
                 };
-                Span { top: joins.chain([it.commits[0]]).min().unwrap_or(last), end }
+                let top = joins.chain([it.commits[0]]).min().unwrap_or(last);
+                Span { top: if on(it) { 0 } else { top }, end }
             })
             .collect();
 
@@ -227,7 +233,8 @@ impl Layout {
                 let open = parent.is_some() && from.is_none();
                 let branch = drafts[draft].branch;
                 let (lane, tone) = (first.lane, tones[draft]);
-                Some((line, Line { branch, lane, tone, first: first.row, last: last.row, from, open }))
+                let on = on(&drafts[draft]);
+                Some((line, Line { branch, lane, tone, first: first.row, last: last.row, from, open, on }))
             })
             .collect();
         lines.sort_by_key(|it| it.0);
@@ -250,6 +257,12 @@ impl Layout {
         let mut all = vec![Vec::new(); self.rows.len()];
         for (line, it) in self.lines.iter().enumerate() {
             let lane = it.lane;
+            if it.on {
+                for row in &mut all[..it.first] {
+                    row.extend([Piece::Up { lane, line }, Piece::Down { lane, line }]);
+                }
+                all[it.first].push(Piece::Up { lane, line });
+            }
             for row in it.first..it.last {
                 all[row].push(Piece::Down { lane, line });
                 all[row + 1].push(Piece::Up { lane, line });

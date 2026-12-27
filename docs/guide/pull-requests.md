@@ -30,6 +30,10 @@ If one has conflicts, failed checks or was changed after you queued it, the queu
 
 This is Crucible's own queue. It needs no merge queue on GitHub.
 
+## Live map
+
+On the page of a project, **History › Live** shows who works on what right now. Above the line "Now" are the open pull requests, below it the threads at work and what happened last. Press a pull request to see its files and checks, and to merge it. The map keeps itself up to date while you look at it.
+
 ## A pull request
 
 ![Description, reviewers, checks and activity of a pull request](../images/pull-request.webp)

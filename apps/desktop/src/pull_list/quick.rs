@@ -157,6 +157,9 @@ impl App {
         if here {
             self.swept(of, done.is_ok());
         }
+        if let (Ok(()), Some(state)) = (done, state) {
+            self.live_changed(of, state);
+        }
         if !here || self.pulls.viewing == Some(of) {
             return;
         }

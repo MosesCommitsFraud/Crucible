@@ -155,6 +155,18 @@ pub fn button(app: &App, need: Need, of: Of, look: &Look) -> Option<El> {
     Some(if merges || sure { place } else { shows(place, 0.0, 1.0) })
 }
 
+/// The button that merges it, where it always stands. It asks once more, as the one in a line does.
+pub fn merge(app: &App, of: Of, look: &Look) -> El {
+    let (texts, merges) = (look.texts, app.pull_list.quick.merges(of));
+    let words = if app.sure_to_merge(of) { texts.merge_sure } else { texts.merge };
+    let said = format!("{words} #{}", of.1);
+    let button = Button::new(words).said(&said).kind(Kind::Main).size(Size::Xs);
+    let button = button.enabled(!app.pull_list.quick.does(of));
+    let button =
+        if merges { button.before(spinner(look, 12.0, look.theme.t.primary_foreground)) } else { button };
+    button.build(look, move |app: &mut App, tx: &mut Tx| app.merge_from_line(of, tx))
+}
+
 /// The one that is merged with a second press, and when the first was.
 pub type Sure = Option<(Of, Time)>;
 

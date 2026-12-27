@@ -106,7 +106,7 @@ impl App {
         self.ask_ahead(of, now);
     }
 
-    fn ask_ahead(&mut self, of: LinkKey, now: Time) {
+    pub fn ask_ahead(&mut self, of: LinkKey, now: Time) {
         let viewing = if of.issue { self.issues.viewing } else { self.pulls.viewing };
         let at = if of.issue {
             self.ahead.issues.iter().find(|it| it.0 == of).map(|it| it.1)

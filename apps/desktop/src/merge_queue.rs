@@ -71,7 +71,8 @@ impl App {
     fn queue_places(&self) -> Vec<ProjectId> {
         let viewed = self.pulls.viewing.map(|it| it.0).filter(|_| self.board.is_none());
         let listed = (self.board == Some(Board::Pulls)).then(|| self.pull_places());
-        listed.into_iter().flatten().chain(viewed).collect()
+        let live = self.history_project().filter(|_| self.sees_live());
+        listed.into_iter().flatten().chain(viewed).chain(live).collect()
     }
 
     /// Asks for the queues in sight again and again.

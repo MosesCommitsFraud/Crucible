@@ -148,7 +148,7 @@ pub fn age(at: Time, app: &App, look: &Look) -> El {
 
 /// What lines of both lists have in common: how high they are, and how they show what the pointer is on.
 pub fn shell(of: LinkKey, said: String, shown: bool, look: &Look) -> El {
-    let veil = |share: f32| look.theme.t.foreground.alpha(share);
+    let calm = &look.theme.calm;
     let face = row()
         .key(crate::ahead::line(of))
         .on_hover_change(move |app: &mut App, inside, _: &mut Tx| app.point_ahead(of, inside))
@@ -164,7 +164,7 @@ pub fn shell(of: LinkKey, said: String, shown: bool, look: &Look) -> El {
         .a11y_selected(shown)
         .focusable(true)
         .focus_ring(1.0, -1.0, look.focus);
-    if shown { face.fill(veil(0.07)) } else { face.hover(veil(0.04)) }
+    if shown { face.fill(calm.held) } else { face.hover(calm.rest) }
 }
 
 /// The lines of a list, of which only those in sight are drawn.

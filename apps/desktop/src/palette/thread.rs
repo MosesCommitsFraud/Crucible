@@ -243,7 +243,7 @@ pub fn settling(app: &App, id: ThreadId, texts: &Texts) -> Vec<Item> {
 pub fn goals(app: &App, id: ThreadId) -> Vec<Item> {
     let goals = app.goals(&app.home_of(Thing::Thread(id))).into_iter().enumerate();
     let item = |(at, it): (usize, Shown)| {
-        let item = Item::act(&format!("goal-{at}"), it.picture, it.name, move |app, _, _| {
+        let item = Item::act(format!("goal-{at}"), it.picture, it.name, move |app, _, _| {
             app.open(id);
             app.continue_on(id, it.goal.clone());
         });

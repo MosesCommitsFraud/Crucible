@@ -4106,6 +4106,8 @@ texts! {
     vm_changing: "Im Wechsel", "Changing";
     vm_start: "Starten", "Start";
     vm_work_on: "Darauf arbeiten: als Rechner hinzufügen", "Work on it: add it as a computer";
+    vm_join: "Als Rechner hinzufügen", "Add as an environment";
+    vm_joined: "Unter Rechner zeigen", "Show under Environments";
     vm_screen: "Bildschirm", "Screen";
     vm_screen_connecting: "Verbinde mit dem Bildschirm …", "Connecting to the screen …";
     screens: "Bildschirme über RDP", "Screens over RDP";

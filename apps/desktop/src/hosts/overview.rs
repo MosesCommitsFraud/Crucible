@@ -329,6 +329,7 @@ fn line(
                 .on_select(this.ask(act(VmPower::PowerOff))),
         ];
         groups.insert(0, items);
+        groups.extend(super::within::item(this, vm, running, texts).map(|it| vec![it]));
         let still = matches!(doing, Some(Doing::Creating | Doing::Deleting));
         let free = !busy && !still;
         head = head

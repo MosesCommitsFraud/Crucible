@@ -176,6 +176,8 @@ memory back after a look. Both work under the lock that all changes to copies ta
 - The menu of a thread lists computers, VMs and templates directly. What is off is started first.
 - **Built:** the daemon is found, set up and updated over SSH on Windows as well, also through the computer that a VM runs
   on. It goes on when the connection ends.
+- **Built:** a VM of this computer's machines is an environment with one press. Its address is `@machine/vm`, and the window
+  asks the daemon for the way there (`way_in`) before each new attempt.
 - Sign-ins on a copy: sign in there, or keep that VM for longer.
 
 **Done when:** a thread moves into a Windows VM and goes on there while the first computer is off.

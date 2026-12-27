@@ -6,7 +6,7 @@
 
 mod windows;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -14,6 +14,7 @@ use std::process::{Output, Stdio};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
+use crucible_proto::machine::WayIn;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
@@ -32,9 +33,14 @@ pub(crate) const OWN_TROUBLE: i32 = 255;
 
 /// The computers that turned out to have Windows, as they are written.
 static WINDOWS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+/// The ways into the machines that the daemon here looks after, by what [`Host::machine`] writes.
+static WAYS: LazyLock<Mutex<HashMap<String, WayIn>>> = LazyLock::new(Mutex::default);
 
 /// `name`, `user@name` or either with `:port`. The name may be one from the user's SSH settings. Computers to go
 /// through on the way stand before it, each with a comma, as `ssh -J` takes them: `server,user@192.168.122.5`.
+///
+/// `@machine` or `@machine/vm` is one that the daemon here looks after. It knows the way, which may change: a virtual
+/// machine gets another address, and a name goes to another one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Host {
     name: String,
@@ -126,6 +132,13 @@ impl std::fmt::Display for Host {
 impl Host {
     /// Nothing that `ssh` or a shell would read as something else.
     pub fn parse(said: &str) -> Option<Self> {
+        if let Some(place) = said.trim().strip_prefix('@') {
+            let (machine, vm) = place.split_once('/').map_or((place, None), |(it, vm)| (it, Some(vm)));
+            let good = |it: &str| {
+                !it.is_empty() && it.chars().all(|it| it.is_ascii_alphanumeric() || "-_".contains(it))
+            };
+            return (good(machine) && vm.is_none_or(good)).then(|| Self::machine(machine, vm));
+        }
         let mut parts: Vec<&str> = said.trim().split(',').map(str::trim).collect();
         let last = parts.pop()?;
         if parts.len() > MOST_JUMPS {
@@ -134,6 +147,24 @@ impl Host {
         let jumps =
             parts.into_iter().map(|it| Self::one(it).map(|it| it.to_string())).collect::<Option<_>>()?;
         Some(Self { jumps, ..Self::one(last)? })
+    }
+
+    /// A machine that the daemon here looks after, or one of its virtual machines, by their ids.
+    pub fn machine(machine: &str, vm: Option<&str>) -> Self {
+        let name = vm.map_or_else(|| format!("@{machine}"), |vm| format!("@{machine}/{vm}"));
+        Self { name, port: None, jumps: Vec::new() }
+    }
+
+    /// The ids of the machine and the virtual machine, for one that the daemon here looks after.
+    pub fn place(&self) -> Option<(&str, Option<&str>)> {
+        let place = self.name.strip_prefix('@')?;
+        Some(place.split_once('/').map_or((place, None), |(it, vm)| (it, Some(vm))))
+    }
+
+    /// From now on this way leads there, also for whoever has a [`Route`] already. Says whether it is another one.
+    pub fn goes(&self, way: WayIn) -> bool {
+        let mut ways = WAYS.lock().unwrap_or_else(PoisonError::into_inner);
+        ways.insert(self.name.clone(), way.clone()).as_ref() != Some(&way)
     }
 
     fn one(said: &str) -> Option<Self> {
@@ -151,7 +182,7 @@ impl Host {
 
     /// The call of `ssh` that runs `line` there. Keys that were confirmed in Crucible are in `known`.
     fn ssh(&self, known: &Path, line: &str) -> Vec<OsString> {
-        let mut call = settings(known);
+        let mut call = if self.place().is_some() { settings_within() } else { settings(known) };
         self.named(&mut call);
         call.push(line.into());
         call
@@ -160,13 +191,22 @@ impl Host {
     /// The call of `ssh` whose input and output go to `port` there, as only programs on that computer reach it.
     /// Nothing runs there, and what the user's own settings forward is left out.
     pub fn dial(&self, known: &Path, port: u16) -> Vec<OsString> {
-        let mut call = settings(known);
+        let mut call = if self.place().is_some() { settings_within() } else { settings(known) };
         call.extend(["-W".into(), format!("localhost:{port}").into()]);
         self.named(&mut call);
         call
     }
 
     fn named(&self, call: &mut Vec<OsString>) {
+        if self.place().is_some() {
+            let ways = WAYS.lock().unwrap_or_else(PoisonError::into_inner);
+            // Without a way `ssh` says that there is no computer with such a name.
+            let (options, target) =
+                ways.get(&self.name).map_or((&[][..], &self.name), |it| (&it.options, &it.target));
+            call.extend(options.iter().map(Into::into));
+            call.extend(["--".into(), target.into()]);
+            return;
+        }
         if !self.jumps.is_empty() {
             call.extend(["-J".into(), self.jumps.join(",").into()]);
         }
@@ -259,6 +299,10 @@ impl Host {
 
     /// Asks the computer for its keys. Who answers is not certain, so the user has to compare them.
     pub async fn keys(&self, known: &Path) -> Result<Keys, Trouble> {
+        if self.place().is_some() {
+            // The daemon keeps those of virtual machines, and the user confirmed that of the machine.
+            return Err(Trouble::Unknown);
+        }
         if let Some(through) = self.through() {
             // The last computer on the way sees this one, and asks it in its place.
             let (name, port) = (self.name.rsplit('@').next().unwrap_or(&self.name), self.port.unwrap_or(22));
@@ -294,6 +338,11 @@ impl Host {
 }
 
 /// `ssh` as it is always called: it asks nothing, trusts nobody new and forwards nothing by itself.
+/// For a machine that the daemon here looks after, whose way brings all else.
+fn settings_within() -> Vec<OsString> {
+    ["ssh", "-T", "-x", "-o", "ClearAllForwardings=yes"].map(Into::into).into()
+}
+
 fn settings(known: &Path) -> Vec<OsString> {
     // Backslashes would be read as something else inside of the quotes.
     let known = known.to_string_lossy().replace('\\', "/");
@@ -509,8 +558,22 @@ mod tests {
         assert_eq!((host.name.as_str(), host.port), ("anna@server.lan", Some(2222)));
         assert_eq!(host.to_string(), "anna@server.lan:2222");
         assert!(Host::parse("build-1").is_some() && Host::parse("ssh://server/").is_some());
-        for bad in ["", "-oProxyCommand=x", "a@-b", "a b", "a;b", "a@b@c", "a:0", "a:x", "@a", "a'b", "$(a)"]
-        {
+        for bad in [
+            "",
+            "-oProxyCommand=x",
+            "a@-b",
+            "a b",
+            "a;b",
+            "a@b@c",
+            "a:0",
+            "a:x",
+            "@",
+            "@a b",
+            "@/a",
+            "@a/",
+            "a'b",
+            "$(a)",
+        ] {
             assert!(Host::parse(bad).is_none(), "{bad}");
         }
     }
@@ -538,6 +601,28 @@ mod tests {
         for bad in [",a", "a,,b", "a,-J,b", "a,b c,d", "a,b,c,d,e"] {
             assert!(Host::parse(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_machine_is_reached_the_way_that_its_daemon_says() {
+        let vm = Host::parse(" @atlas/rob ").unwrap();
+        assert_eq!((vm.to_string().as_str(), vm.place()), ("@atlas/rob", Some(("atlas", Some("rob")))));
+        assert_eq!(Host::parse("@atlas").unwrap().place(), Some(("atlas", None)));
+        assert_eq!(Host::parse("anna@atlas").unwrap().place(), None);
+        for bad in ["@", "@/rob", "@atlas/", "@atlas/a/b", "@at las", "@-oX=y;", "gate,@atlas"] {
+            assert!(Host::parse(bad).is_none(), "{bad}");
+        }
+        let call = |line: &str| {
+            let call = vm.ssh(Path::new("known"), line);
+            call.iter().map(|it| it.to_str().unwrap().to_owned()).collect::<Vec<_>>()
+        };
+        assert!(call("true").ends_with(&["--".into(), "@atlas/rob".into(), "true".into()]));
+        let way = |address: &str| WayIn { options: vec!["-p".into(), "2222".into()], target: address.into() };
+        assert!(vm.goes(way("bob@10.0.0.8")) && !vm.goes(way("bob@10.0.0.8")));
+        assert!(call("true").ends_with(&["-p", "2222", "--", "bob@10.0.0.8", "true"].map(String::from)));
+        assert!(!call("true").iter().any(|it| it.contains("known")), "the daemon keeps its keys elsewhere");
+        assert!(vm.goes(way("bob@10.0.0.9")));
+        assert!(vm.dial(Path::new("known"), 80).ends_with(&["--", "bob@10.0.0.9"].map(OsString::from)));
     }
 
     #[test]

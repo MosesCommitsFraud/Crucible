@@ -66,6 +66,15 @@ A template is a VM with Windows and everything you need installed. Crucible make
 - Crucible only deletes VMs that were made from a template. The template itself stays off while there are any.
 - Agents may create and delete VMs if you allow it, up to a number and size that you set. They only change those that an agent made, and you are asked before one is deleted.
 
+### Threads in a VM
+
+Open the menu of a running VM and choose **Add as an environment**. Threads can then run in it as on any other computer,
+and they go on there while this one is off. Crucible finds the way by itself, also when the VM gets another address.
+
+- New threads only start there when you choose it. **Load balancing** can change that.
+- Sign in to your agents there first. A new VM brings the programs, but no sign-ins.
+- When a VM is deleted, it leaves the environments as well.
+
 ### Sharing memory between VMs
 
 If there is not enough memory for a VM, Crucible looks which of the running ones have more than they need, and asks whether

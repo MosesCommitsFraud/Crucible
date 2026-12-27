@@ -56,6 +56,26 @@ priv fn Machines.keep_password(mut m: Machines, id: str, vm: str, password: str)
     m.change_copy(id, vm, .Some(CopyOf { password: .Some(Password.Is(password.clone())), ..copy }))
 }
 
+/// How `ssh` here gets into a machine or one of its virtual machines: what stands before `--`, and the name after it.
+@derive(std.Json, std.Eq)
+pub struct WayIn { pub options: Vec<str>, pub target: str }
+
+/// How a window on this computer gets in by itself. A copy that is still being set up has the key of its template, so
+/// nobody goes there yet.
+pub fn way_for(common: crucibled.common.Common, spot: Spot) -> WayIn needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+    let machine = get(common, spot.machine)?
+    let .Some(id) = spot.vm else { return said_way(way_to(machine, 10)) }
+    let none = crucibled.Refusal.because(.NoAnswer)
+    let vm = machine.vm(id) ?? fail crucibled.Refusal.because(.NoMachine)
+    if vm.copy is .Some(copy) && !copy.ready { fail none }
+    let .Some(guest) = vm.guest.clone() else { fail none }
+    // It may have another address since the last start.
+    let found: Option<str> = if guest.address is .Some(_) { .None } else { address(tell(common, machine, address_line(machine, vm), SCREEN)?) }
+    said_way(way_inside(machine, vm, found, 10) ?? fail none)
+}
+
+priv fn said_way(way: Way) -> WayIn { WayIn { options: way.options.clone(), target: way.target.clone() } }
+
 /// A connection to the RDP server there, with nothing said yet.
 pub fn desktop(common: crucibled.common.Common, spot: Spot, port: u16) -> Line needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let (_, way) = end(common, spot)?

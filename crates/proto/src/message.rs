@@ -13,7 +13,7 @@ use crate::guides::GuideNow;
 use crate::hosts::HostSeen;
 use crate::ids::{CommandId, HandoverId, ItemId, ProjectId, RequestId, TerminalId, ThreadId};
 use crate::issues::IssueQuery;
-use crate::machine::{Desktop, Machine, MachineAct, MachineNow, MachineSeen};
+use crate::machine::{Desktop, Machine, MachineAct, MachineNow, MachineSeen, WayIn};
 use crate::model::{
     Account, AccountSetup, AgentSession, AgentSessions, Attachment, Blamed, Branched, Broken, Changes,
     ClassModel, Cloning, Command, Compared, Content, Conversation, Discussing, Elsewhere, Event, Files,
@@ -1080,6 +1080,12 @@ pub enum Call {
         machine: String,
         vm: Option<String>,
     },
+    /// Asks how `ssh` gets into a machine or one of its virtual machines, so that a window on the same computer can
+    /// reach the daemon there. Answered with [`Reply::WayIn`], or refused as long as nobody knows an address.
+    WayIn {
+        machine: String,
+        vm: Option<String>,
+    },
     /// Passes a connection to that server through `channel`, like [`Call::WatchScreen`]. The window signs in.
     WatchDesktop {
         machine: String,
@@ -1558,6 +1564,7 @@ pub enum Reply {
     },
     MachineSeen(Box<MachineSeen>),
     Desktop(Desktop),
+    WayIn(WayIn),
     Browser {
         tabs: Vec<BrowserTab>,
         /// The tab that was just opened, to be shown.
@@ -2125,6 +2132,7 @@ mod tests {
             },
             Call::WatchMachineScreen { machine: "atlas".into(), vm: Some("win".into()), channel: 5 },
             Call::OpenDesktop { machine: "atlas".into(), vm: None },
+            Call::WayIn { machine: "atlas".into(), vm: Some("win".into()) },
             Call::WatchDesktop { machine: "atlas".into(), vm: None, port: 3389, channel: 5 },
             Call::Power { restart: true },
             Call::SwitchPlugin { account: "claude-1".into(), plugin: "notes@market".into(), on: false },

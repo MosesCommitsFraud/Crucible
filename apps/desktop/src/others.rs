@@ -207,11 +207,16 @@ impl App {
     }
 
     pub fn leave_machine(&mut self) {
-        let Some(address) = self.others.removing.take() else { return };
-        self.disconnect(&address);
-        self.others.all.retain(|it| it.address != address);
+        if let Some(address) = self.others.removing.take() {
+            self.leave_environment(&address);
+        }
+    }
+
+    pub(crate) fn leave_environment(&mut self, address: &Arc<str>) {
+        self.disconnect(address);
+        self.others.all.retain(|it| it.address != *address);
         // Added again it begins anew.
-        self.change_own(&Some(address), |it| *it = Default::default());
+        self.change_own(&Some(address.clone()), |it| *it = Default::default());
     }
 
     /// Ends the connection. What is there leaves the window and goes on there.
@@ -285,6 +290,12 @@ impl App {
             Update::Disconnected { reason } => {
                 other.reach = Reach::Lost(reason);
                 other.tries += 1;
+                // A virtual machine may have another address when it is back.
+                if let Some((link, host)) =
+                    self.link.as_ref().zip(Host::parse(address).filter(|it| it.place().is_some()))
+                {
+                    link.ask_way(host);
+                }
                 self.renewal_goes_on(address, None);
             }
             Update::Terminals { terminals } => self.terminals_of(Some(address), terminals),
@@ -454,6 +465,7 @@ impl App {
     pub fn join_now(&mut self) {
         if let Some(host) = self.joins() {
             self.others.joining = None;
+            self.first_within(&host);
             self.join(vec![host.to_string()]);
         }
     }

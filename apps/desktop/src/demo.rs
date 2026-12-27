@@ -2615,6 +2615,7 @@ pub const HISTORY: [(&str, &str, &str, Time, &[&str]); 5] = [
 fn history(app: &mut App) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").id;
     app.new_thread(Some(project));
+    app.show_graph(crate::graph::Shown::This);
     app.list_on_page(Listed::History);
     // The newest merges a branch that began before the second.
     const PARENTS: [&[usize]; 5] = [&[1, 2], &[3], &[3], &[4], &[]];

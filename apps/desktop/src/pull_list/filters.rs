@@ -22,6 +22,7 @@ pub const FILTERS: usize = 1;
 pub const STATE: usize = 2;
 pub const PART: usize = 3;
 pub const HOST: usize = 4;
+const GRAPH: usize = 5;
 
 /// How many labels are chosen at most, and how many people are offered.
 const LABELS: usize = 10;
@@ -191,6 +192,14 @@ fn project_choices(app: &App, look: &Look) -> Vec<Choice> {
         page.project = None;
     });
     std::iter::once(every).chain(all).collect()
+}
+
+/// The menu with the projects, of which the graph shows one.
+pub fn graph_project(app: &App, shown: ProjectId, face: El, look: &Look, layer: &mut Vec<El>) -> El {
+    // The first one stands for all of them.
+    let mut choices: Vec<Choice> = project_choices(app, look).into_iter().skip(1).collect();
+    choices.iter_mut().for_each(|it| it.on = it.key == shown.to_string());
+    simple(app, look, layer, (GRAPH, look.texts.filter_by_project), face, choices)
 }
 
 fn machine_choices(app: &App, look: &Look) -> Vec<Choice> {

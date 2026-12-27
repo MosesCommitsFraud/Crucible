@@ -23,11 +23,15 @@ pub mod layout;
 pub mod live;
 
 use draw::{Doing, Node};
-use layout::{Layout, Stand};
+use layout::{Gone, Layout, Stand};
 
-/// How many commits are asked for, and how many pull requests of each kind.
+/// How many commits are asked for, and how many pull requests that wait.
 pub const MOST: u16 = 200;
 const PULLS: u16 = 100;
+/// About as many that ended as there are commits, one less than two pages of GitHub. They are asked for once, and
+/// after that only what ended last.
+const ENDED: u16 = 199;
+const LAST: u16 = 50;
 /// More branches beside each other nobody can follow.
 const LANES: usize = 8;
 
@@ -35,9 +39,9 @@ const LANES: usize = 8;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Shown {
     /// The commits of the branch that is checked out.
-    #[default]
     This,
     /// Those of all branches.
+    #[default]
     All,
     /// What goes on right now, and what came last.
     Live,
@@ -82,6 +86,49 @@ impl Standing<'_> {
     }
 }
 
+/// A pull request that came in as one commit, and whose branch is gone.
+pub struct Landed<'a> {
+    pub pull: &'a Pull,
+    pub way: Gone,
+}
+
+/// What Git has forgotten: branches that were squashed and deleted. The forge knows where they began.
+pub fn landed<'a>(commits: &[Logged], pulls: &'a [Pull], all: &[Standing]) -> Vec<Landed<'a>> {
+    let at: HashMap<&str, usize> = commits.iter().enumerate().map(|(at, it)| (it.id.as_str(), at)).collect();
+    let before: Vec<Option<usize>> =
+        commits.iter().map(|it| at.get(it.parents.first()?.as_str()).copied()).collect();
+    // Forges put the number behind the title.
+    let number = |it: &Logged| it.title.strip_suffix(')')?.rsplit_once("(#")?.1.parse::<u64>().ok();
+    let named: HashMap<u64, usize> =
+        commits.iter().enumerate().filter_map(|(at, it)| Some((number(it)?, at))).collect();
+    // Those that are still here have a line with their commits.
+    let drawn: Vec<&str> = all
+        .iter()
+        .filter(|it| at.contains_key(it.branch.tip.as_str()))
+        .filter_map(|it| it.squashed)
+        .collect();
+    let oldest = commits.iter().map(|it| it.at).min().unwrap_or_default();
+    let of = |pull: &'a Pull| {
+        let known = pull.landed.as_deref().and_then(|it| at.get(it).copied());
+        let into = known.or_else(|| named.get(&pull.number).copied())?;
+        // Git knows the way of a real merge itself.
+        if commits[into].parents.len() != 1 || drawn.contains(&commits[into].id.as_str()) {
+            return None;
+        }
+        let earlier = || std::iter::successors(before[into], |it| before[*it]);
+        let began = pull.began.as_deref();
+        let from = earlier().find(|it| began == Some(commits[*it].id.as_str()));
+        // One that began at another branch, or nobody knows where, was there at the latest when it was opened.
+        let opened = || earlier().find(|it| commits[*it].at <= pull.created);
+        let from = from.or_else(|| if pull.created < oldest { None } else { opened().or(before[into]) });
+        Some(Landed { pull, way: Gone { into, from } })
+    };
+    let mut found: Vec<_> = pulls.iter().filter(|it| it.state == PullState::Merged).filter_map(of).collect();
+    found.sort_by_key(|it| (it.way.into, it.pull.number));
+    found.dedup_by_key(|it| it.way.into);
+    found
+}
+
 /// The name of a branch without that of the server it is on.
 fn own_name(branch: &Branched) -> &str {
     let without = || branch.name.split_once('/').map(|it| it.1);
@@ -91,12 +138,17 @@ fn own_name(branch: &Branched) -> &str {
 impl App {
     /// Asks for the branches if they are in sight.
     pub fn look_at_graph(&mut self) {
-        let graph = &self.history.graph;
-        if graph.shown == Shown::This || self.history.file.is_some() || graph.asking {
+        let shown = self.graph_shown();
+        if shown == Shown::This || self.history.file.is_some() || self.history.graph.asking {
             return;
         }
         self.ask_for_graph();
         self.ask_for_graph_pulls();
+    }
+
+    /// The page of the pull requests always shows what is live.
+    fn graph_shown(&self) -> Shown {
+        if self.sees_pull_graph() { Shown::Live } else { self.history.graph.shown }
     }
 
     fn ask_for_graph(&mut self) {
@@ -116,9 +168,13 @@ impl App {
         if !live.awaited.is_empty() {
             return;
         }
-        for query in [PullQuery::open(), PullQuery::ended()] {
-            live.awaited.push(query.clone());
-            link.pulls(project, PullsAsked { query, most: PULLS });
+        let ended = |most| PullsAsked { query: PullQuery { began: true, ..PullQuery::ended() }, most };
+        let open = PullsAsked { query: PullQuery::open(), most: PULLS };
+        // What ended last comes sooner than all of them.
+        let whole = (!live.whole).then(|| ended(ENDED));
+        for asked in [open, ended(LAST)].into_iter().chain(whole) {
+            live.awaited.push(asked.clone());
+            link.pulls(project, asked);
         }
         live.asked_pulls = now;
     }
@@ -133,9 +189,9 @@ impl App {
         if self.history_project() != Some(project) {
             return;
         }
-        let graph = &mut self.history.graph;
         // What is live is asked for often, and does not show what takes longer.
-        let live = graph.shown == Shown::Live;
+        let live = self.graph_shown() == Shown::Live;
+        let graph = &mut self.history.graph;
         graph.asking = !lines && found.is_ok() && !live;
         match found {
             Ok(mut found) => {
@@ -175,13 +231,24 @@ impl App {
         if self.history_project() != Some(project) {
             return;
         }
-        if asked.most == PULLS {
-            self.history.graph.live.awaited.retain(|it| *it != asked.query);
-        }
+        let live = &mut self.history.graph.live;
+        live.awaited.retain(|it| it != asked);
+        live.whole |= found.is_ok() && asked.query.began && asked.most == ENDED;
         let Ok(found) = found else { return };
         let pulls = &mut self.history.graph.pulls;
-        pulls.retain(|it| !found.pulls.iter().any(|new| new.number == it.number));
-        pulls.extend(found.pulls.iter().cloned());
+        for new in &found.pulls {
+            let mut new = new.clone();
+            if let Some(at) = pulls.iter().position(|it| it.number == new.number) {
+                // Most lists do not say where a branch began, and that does not change.
+                let old = pulls.swap_remove(at);
+                new.began = new.began.or(old.began);
+                new.landed = new.landed.or(old.landed);
+                if asked.query.began {
+                    new.checks = old.checks;
+                }
+            }
+            pulls.push(new);
+        }
         self.live_pulls_known();
     }
 
@@ -237,7 +304,7 @@ pub fn list(app: &App, look: &Look) -> Vec<El> {
     if !search.is_empty() {
         // Lines only join up in the whole list.
         let some = found.commits.iter().filter(|it| history::sought(it, search));
-        let some: Vec<El> = some.map(|it| line(app, it, of(it), None, look)).collect();
+        let some: Vec<El> = some.map(|it| line(app, it, of(it), None, None, look)).collect();
         return if some.is_empty() { vec![hint(texts.nothing_found, look)] } else { some };
     }
     let stands: Vec<_> = all
@@ -250,7 +317,9 @@ pub fn list(app: &App, look: &Look) -> Vec<El> {
             on: false,
         })
         .collect();
-    let layout = Layout::new(&found.commits, &stands, LANES);
+    let landed = landed(&found.commits, &app.history.graph.pulls, &all);
+    let gone: Vec<Gone> = landed.iter().map(|it| it.way).collect();
+    let layout = Layout::new(&found.commits, &stands, &gone, LANES);
     let rows = layout.rows.iter().zip(&layout.dots).zip(layout.pieces()).map(|((at, dot), pieces)| {
         let commit = &found.commits[*at];
         let node = if of(commit).iter().any(|it| it.branch.here) {
@@ -261,14 +330,24 @@ pub fn list(app: &App, look: &Look) -> Vec<El> {
             Node::Commit
         };
         let graph = draw::row(pieces, *dot, node, &layout, look);
-        line(app, commit, of(commit), Some((graph, layout.lines[dot.line].tone)), look)
+        let came = landed.iter().position(|it| it.way.into == *at);
+        let came = came.map(|at| (landed[at].pull, layout.sides[at].map(|it| draw::ink(it.tone, look))));
+        line(app, commit, of(commit), Some((graph, layout.lines[dot.line].tone)), came, look)
     });
     let left_out = layout.left_out.len() + stands.iter().filter(|it| it.hidden).count();
     let left_out = (left_out > 0).then(|| hint(&(texts.branches_left_out)(left_out), look));
     rows.chain(left_out).collect()
 }
 
-fn line(app: &App, commit: &Logged, tips: &[&Standing], graph: Option<(El, usize)>, look: &Look) -> El {
+/// `came` is the pull request that the commit brought in, with the colour of its way.
+fn line(
+    app: &App,
+    commit: &Logged,
+    tips: &[&Standing],
+    graph: Option<(El, usize)>,
+    came: Option<(&Pull, Option<rune::Color>)>,
+    look: &Look,
+) -> El {
     let theme = &look.theme;
     let small = |it: String| text(it).font(font::SMALL).color(theme.muted);
     let ink = graph.as_ref().filter(|_| !tips.is_empty()).map(|it| draw::ink(it.1, look));
@@ -296,6 +375,8 @@ fn line(app: &App, commit: &Logged, tips: &[&Standing], graph: Option<(El, usize
         .gap(10.0)
         .center_y()
         .child(small(about).key("about").truncate().shrink())
+        .children(came.map(|(pull, ink)| live::pill(&pull.branch, ink.unwrap_or(theme.muted), look)))
+        .children(came.zip(app.history_project()).map(|(it, project)| badge(it.0, project, "landed", look)))
         .children(tips.iter().flat_map(|it| stands(app, it, look)));
     let id = commit.id.clone();
     row()
@@ -316,6 +397,28 @@ fn line(app: &App, commit: &Logged, tips: &[&Standing], graph: Option<(El, usize
         .child(col().key("words").grow(1.0).min_w(0.0).child(first).child(second))
 }
 
+/// Opens a pull request, and says how it stands.
+fn badge(pull: &Pull, project: ProjectId, key: &str, look: &Look) -> El {
+    let theme = &look.theme;
+    let (glyph, color, mark, label) = pull::signs(pull, look);
+    let number = pull.number;
+    row()
+        .key(key.to_owned())
+        .h(size::TARGET)
+        .gap(4.0)
+        .center_y()
+        .radius(size::SMALL_RADIUS)
+        .hover_fill(theme.calm.held)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .on_press(move |app: &mut App| app.go_to_pull(project, number))
+        .child(icon(glyph, SIGN).color(color).a11y_hidden())
+        .child(text(format!("#{number}")).font(font::even(font::SMALL)).color(theme.muted))
+        .children(mark)
+}
+
 /// How a branch stands to the usual one, its pull request and the threads that work on it.
 fn stands(app: &App, it: &Standing, look: &Look) -> Vec<El> {
     let (theme, texts, branch) = (&look.theme, look.texts, it.branch);
@@ -323,24 +426,7 @@ fn stands(app: &App, it: &Standing, look: &Look) -> Vec<El> {
     let key = |what: &str| format!("{what}-{}", branch.name);
     let mut all = Vec::new();
     if let Some((pull, project)) = it.pull.zip(app.history_project()) {
-        let (glyph, color, mark, label) = pull::signs(pull, look);
-        let number = pull.number;
-        let badge = row()
-            .key(key("pull"))
-            .h(size::TARGET)
-            .gap(4.0)
-            .center_y()
-            .radius(size::SMALL_RADIUS)
-            .hover_fill(theme.calm.held)
-            .cursor(Cursor::Pointer)
-            .role("button")
-            .label(label)
-            .focusable(true)
-            .on_press(move |app: &mut App| app.go_to_pull(project, number))
-            .child(icon(glyph, SIGN).color(color).a11y_hidden())
-            .child(small(format!("#{number}"), theme.muted))
-            .children(mark);
-        all.push(badge);
+        all.push(badge(pull, project, &key("pull"), look));
     }
     let ahead = branch.ahead.zip(branch.behind).filter(|it| !branch.usual && *it != (0, 0));
     all.extend(ahead.map(|(ahead, behind)| {

@@ -11,7 +11,7 @@ New here? Start with [Install and first start](guide/install.md).
 | [Projects and threads](guide/threads.md) | project bar, worktrees, snooze, settle |
 | [Chat](guide/chat.md) | composer, dragging and pointing, permissions, approvals, subagents, voice input |
 | [Changes](guide/changes.md) | diffs, comments, commits, history and branches, going back |
-| [Pull requests and issues](guide/pull-requests.md) | lists, merge queue, live map, review, checks, inbox |
+| [Pull requests and issues](guide/pull-requests.md) | lists, merge queue, graph, review, checks, inbox |
 | [Terminal, files and browser](guide/tools.md) | everything beside the chat, and MCP servers |
 | [Usage](guide/usage.md) | limits, cost, tokens and your year on GitHub |
 | [Other computers](guide/other-computers.md) | work over SSH, servers and VMs, their screens, moving threads |

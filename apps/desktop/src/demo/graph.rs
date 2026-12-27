@@ -19,6 +19,10 @@ pub const SCENES: &[Scene] = &[
         live(app);
         open(app);
     }),
+    ("harbor-pulls-graph", |app| {
+        live(app);
+        squashed(app);
+    }),
     ("harbor-live-quiet", |app| {
         live(app);
         let project = app.history_project();
@@ -100,6 +104,57 @@ fn live(app: &mut App) {
         (pull.created, pull.updated) = (NOW - hours * HOUR, NOW - hours * HOUR);
         (pull.added, pull.removed, pull.review) = (added, removed, review);
     }
+}
+
+/// Id, title, hours ago, branch, and where that began.
+const SQUASHED: [(&str, &str, u64, &str, &str); 9] = [
+    ("5a09", "Keep the search open while it loads (#35)", 54, "fix/search-closes", "5a07"),
+    ("5a08", "Show who changed a note last (#34)", 57, "feat/last-editor", "5a03"),
+    ("5a07", "Ask the server once for all notes (#33)", 60, "perf/one-request", "5a05"),
+    ("5a06", "Undo more than one step (#32)", 66, "feat/undo", "5a02"),
+    ("5a05", "Name the sizes of the grid (#31)", 71, "chore/grid", "5a04"),
+    ("5a04", "Fix the colour of links at night (#30)", 75, "fix/links-at-night", "5a02"),
+    ("5a03", "Move the settings into one page (#29)", 80, "feat/settings-page", "5a01"),
+    ("5a02", "Count words while typing (#28)", 90, "feat/word-count", "5a01"),
+    ("5a01", "Start without a network (#27)", 99, "feat/offline-start", "0b0b"),
+];
+
+/// The page of the pull requests, with branches that were squashed and deleted.
+fn squashed(app: &mut App) {
+    let project = app.history_project().expect("it is shown");
+    let mut found = app.history.graph.known.clone().and_then(Result::ok).expect("it is known");
+    let mut pulls = Vec::new();
+    for (at, (short, title, hours, branch, began)) in SQUASHED.into_iter().enumerate() {
+        let before = SQUASHED.get(at + 1).map_or("5a00", |it| it.0);
+        found.commits.push(Logged {
+            id: id(short),
+            title: title.into(),
+            author: ["mia", "jonas", "lena"][at % 3].into(),
+            at: NOW - hours * HOUR,
+            refs: Vec::new(),
+            tags: Vec::new(),
+            parents: vec![id(before)],
+        });
+        pulls.push(Pull {
+            number: 35 - at as u64,
+            title: title.into(),
+            branch: branch.into(),
+            base: "main".into(),
+            state: PullState::Merged,
+            created: NOW - (hours + 1) * HOUR,
+            began: Some(id(began)),
+            landed: Some(id(short)),
+            ..Pull::default()
+        });
+    }
+    if let Some(it) = found.commits.iter_mut().find(|it| it.id == id("a6f0")) {
+        it.parents = vec![id("5a09")];
+    }
+    app.show_pulls_of(project);
+    app.show_pull_graph(true);
+    app.graph_known(project, false, Ok(found));
+    let asked = PullsAsked { query: PullQuery { began: true, ..PullQuery::ended() }, most: 50 };
+    app.graph_pulls_known(project, &asked, &Ok(PullsFound { pulls, more: false }));
 }
 
 fn open(app: &mut App) {

@@ -151,6 +151,64 @@ fn everything_on_the_map_has_a_name_and_takes_the_keyboard() {
 }
 
 #[test]
+fn the_page_of_the_pull_requests_turns_into_a_graph() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("harbor-pulls-page"));
+    window.settle();
+    assert!(!window.rt.state.sees_live());
+    window.click_text(texts.as_graph);
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.sees_live() && app.history_project() == app.pull_graph_project());
+    assert!(!window.shows(texts.pulls_reviewing));
+    let project = app.history_project().unwrap();
+    window.rt.update(|app, _| app.graph_known(project, false, Ok(Found::default())));
+    window.settle();
+    assert!(window.shows(texts.right_now));
+    window.click_text(texts.as_list);
+    window.settle();
+    assert!(!window.rt.state.sees_live() && window.shows(texts.pulls_reviewing));
+}
+
+#[test]
+fn branches_that_were_squashed_have_a_way_and_open_their_pull_request() {
+    let mut window = Window::sized((1280.0, 2400.0), |app| *app = scene("harbor-pulls-graph"));
+    window.settle();
+    assert!(window.shows("feat/undo") && window.shows("feat/last-editor"));
+    let app = &window.rt.state;
+    let found = app.history.graph.known.clone().unwrap().unwrap();
+    let all = app.standings(&found);
+    let landed = crate::graph::landed(&found.commits, &app.history.graph.pulls, &all);
+    let of = |number: u64| landed.iter().find(|it| it.pull.number == number).map(|it| it.way);
+    let at = |short: &str| found.commits.iter().position(|it| it.id == short.repeat(10));
+    // It went past others, the oldest began before all that is known, and one that is still here has its own line.
+    assert_eq!(of(34).map(|it| (Some(it.into), it.from)), Some((at("5a08"), at("5a03"))));
+    assert_eq!((of(27).unwrap().from, of(38)), (None, None));
+    let project = app.history_project().unwrap();
+    window.click_text("Undo more than one step (#32)");
+    window.settle();
+    assert_eq!(window.rt.state.pulls.viewing, Some((project, 32)));
+    // Other lists do not say where a branch began, and nothing is lost by that.
+    let asked = crate::link::PullsAsked { query: crucible_proto::PullQuery::ended(), most: 7 };
+    let bare = crucible_proto::Pull { number: 34, state: PullState::Merged, ..Default::default() };
+    let found = crate::link::PullsFound { pulls: vec![bare], more: false };
+    window.rt.update(|app, _| app.graph_pulls_known(project, &asked, &Ok(found)));
+    let pulls = &window.rt.state.history.graph.pulls;
+    assert!(pulls.iter().any(|it| it.number == 34 && it.began.is_some() && it.landed.is_some()));
+}
+
+#[test]
+fn a_commit_opens_from_the_graph_of_the_pull_requests() {
+    let mut window = Window::sized((1280.0, 2400.0), |app| *app = scene("harbor-pulls-graph"));
+    window.settle();
+    window.click_text("Limit how often the search is asked");
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.board.is_none() && app.history.viewing.is_some());
+    assert!(window.rt.elements().iter().any(|it| it.path.contains("/commit-page/")));
+}
+
+#[test]
 fn an_empty_repository_and_one_without_a_forge_are_live_too() {
     let texts = texts();
     let mut window = live("harbor-live-quiet");

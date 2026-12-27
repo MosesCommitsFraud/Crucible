@@ -150,6 +150,13 @@ const FILES: crucible_diff::Access<App> = crucible_diff::Access {
     fetch: None,
 };
 
+impl History {
+    /// Nothing is known of the project yet.
+    pub fn of(project: Option<ProjectId>, shown: Shown) -> Self {
+        Self { of: project, graph: Graph { shown, ..Graph::default() }, ..Self::default() }
+    }
+}
+
 impl App {
     /// Asks for the history if it is in sight. What is known of another project is gone then.
     pub fn look_at_history(&mut self) {
@@ -159,8 +166,7 @@ impl App {
         }
         if self.history.of != project {
             let search = std::mem::take(&mut self.history.search);
-            let graph = Graph { shown: self.history.graph.shown, ..Graph::default() };
-            self.history = History { of: project, search, graph, ..History::default() };
+            self.history = History { search, ..History::of(project, self.history.graph.shown) };
         }
         self.look_at_graph();
         if let (Some(project), Some(link)) = (project, &self.link)
@@ -257,6 +263,15 @@ impl App {
         (self.history.blaming, self.history.blame) = (false, None);
         self.history.asking = false;
         self.look_at_history();
+    }
+
+    /// Shows a commit on the page with the history, from wherever the graph is.
+    pub fn visit_commit(&mut self, id: String) {
+        if self.board.is_some() {
+            self.new_thread(self.history.of);
+            self.list_on_page(Listed::History);
+        }
+        self.view_commit(id);
     }
 
     pub fn view_commit(&mut self, id: String) {

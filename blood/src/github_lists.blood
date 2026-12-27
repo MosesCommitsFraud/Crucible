@@ -36,7 +36,8 @@ pub fn pulls(common: crucibled.common.Common, repo: crucibled.forge.Repo, query:
     let pulls: Vec<crucibled.forge.Pull> = []
     for it in said { if read(it) is .Some(pull) { pulls.push(crucibled.forge.Pull {
         checks: counted(it), created: crucibled.read.at_time(it, "createdAt") ?? 0, labels: labels(it, "labels.nodes"), mine: viewer != "" && author(it) == viewer,
-        asked: all || asked.contains(pull.number), private, ..pull.clone(),
+        asked: all || asked.contains(pull.number), private,
+        began: began(it), landed: crucibled.read.some(it, "mergeCommit.oid"), ..pull.clone(),
     }) } }
     (pulls, more)
 }
@@ -62,8 +63,12 @@ fn pull_search(query: crucibled.forge.PullQuery) -> str {
     std.text.join(said.filter { it => it != "" }, " ")
 }
 
-/// What the list shows of each. Its checks are only counted, as there may be dozens of each.
-priv const SHOWN: str = "fragment It on PullRequest { number title url state isDraft mergedAt closedAt createdAt updatedAt baseRefName headRefOid headRefName mergeable additions deletions reviewDecision author { login } labels(first: 50) { nodes { name color description } } statusCheckRollup { contexts(first: 1) { checkRunCountsByState { state count } statusContextCountsByState { state count } } } }"
+/// What the list shows of each.
+priv const SHOWN: str = "number title url state isDraft mergedAt closedAt createdAt updatedAt baseRefName headRefOid headRefName mergeable additions deletions reviewDecision author { login } labels(first: 50) { nodes { name color description } }"
+/// Its checks are only counted, as there may be dozens of each.
+priv const CHECKS: str = "statusCheckRollup { contexts(first: 1) { checkRunCountsByState { state count } statusContextCountsByState { state count } } }"
+/// Where a branch began, and what became of it. The checks are left out then, as both together take too long.
+priv const LINES: str = "mergeCommit { oid } commits(first: 1) { nodes { commit { parents(first: 1) { nodes { oid } } } } }"
 /// The server gives no more in one go.
 priv const PAGE: u64 = 100
 
@@ -77,7 +82,7 @@ priv fn page(common: crucibled.common.Common, repo: crucibled.forge.Repo, place:
     if after is .Some(it) {
         given.push(", $$after: String!")
         texts.push("after=$it")
-    } else {
+    } else if !query.began {
         let also: Vec<(str, str)> = []
         if query.role != Option.Some(crucibled.forge.PullRole.Reviewer) { also.push(("asked", "review-requested:@me")) }
         if query.role != Option.Some(crucibled.forge.PullRole.Author) && query.traits.author is .None { also.push(("own", "author:@me")) }
@@ -92,11 +97,17 @@ priv fn page(common: crucibled.common.Common, repo: crucibled.forge.Repo, place:
     arguments.append_move(["-F", "first=$first"])
     // Raw, since `gh` puts names of its own into what looks like a place for them.
     for it in texts { arguments.append_move(["-f", it.clone()]) }
-    arguments.append_move(["-f", "query=query($given) { $WHERE $asked} $SHOWN"])
+    arguments.append_move(["-f", "query=query($given) { $WHERE $asked} fragment It on PullRequest { $SHOWN ${if query.began { LINES } else { CHECKS }} }"])
     ask(common, repo, arguments)?
 }
 
 priv fn part(name: str, after: str) -> str { "$name: search(type: ISSUE, query: $$$name, first: $$first$after) { nodes { ...It } pageInfo { hasNextPage endCursor } } " }
+
+/// The commit before the first one of the branch.
+fn began(said: std.json.Value) -> Option<str> {
+    let commits = crucibled.read.all(said, "commits.nodes") { it => Option.Some(crucibled.read.all(it, "commit.parents.nodes") { it => crucibled.read.some(it, "oid") }) }
+    if commits.len() > 0 && commits[0].len() > 0 { .Some(commits[0][0].clone()) } else { .None }
+}
 
 priv fn nodes(said: std.json.Value, name: str) -> Vec<std.json.Value> { crucibled.read.all(said, "data.$name.nodes") { it => Option.Some(it.clone()) } }
 
@@ -274,6 +285,12 @@ test "checks are counted by how they stand" {
     let runs = "{\"state\":\"SUCCESS\",\"count\":40},{\"state\":\"SKIPPED\",\"count\":2},{\"state\":\"FAILURE\",\"count\":1},{\"state\":\"TIMED_OUT\",\"count\":1},{\"state\":\"QUEUED\",\"count\":3},{\"state\":\"WAITING\",\"count\":1}"
     let all = counted(json_of("{\"statusCheckRollup\":{\"contexts\":{\"checkRunCountsByState\":[$runs],\"statusContextCountsByState\":[{\"state\":\"ERROR\",\"count\":1},{\"state\":\"EXPECTED\",\"count\":1}]}}}"))
     assert all.passed == 42 && all.failed == 3 && all.pending == 5 && counted(json_of("{}")).passed == 0
+}
+
+test "a branch began before its first commit" {
+    let said = json_of("{\"commits\":{\"nodes\":[{\"commit\":{\"parents\":{\"nodes\":[{\"oid\":\"a1\"}]}}}]}}")
+    assert began(said) == Option.Some("a1")
+    assert began(json_of("{\"commits\":{\"nodes\":[]}}")) is .None && began(json_of("{}")) is .None
 }
 
 test "only the server of a company is named" {

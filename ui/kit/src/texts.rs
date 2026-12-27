@@ -604,6 +604,9 @@ texts! {
     no_pulls_for_project: "Für dieses Projekt gibt es keine Pull Requests.", "Pull requests are not available for this project.";
     no_pulls_why: "Hier erscheinen die Pull Requests aus allen Projekten.", "Pull requests from every project in this workspace appear here.";
     saved_pull_views: "Gespeicherte Ansichten der Pull Requests", "Saved pull request views";
+    pulls_as: "Darstellung der Pull Requests", "How pull requests are shown";
+    as_graph: "Graph", "Graph";
+    open_pull_graph: "Git-Graph öffnen", "Open Git graph";
     save_pull_view: "Ansicht speichern", "Save PR view";
     rename_pull_view: "Ansicht umbenennen", "Rename PR view";
     example_pull_view: "PRs, die mein Review brauchen", "PRs Requesting My Review";

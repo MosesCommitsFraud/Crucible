@@ -38,6 +38,9 @@ pub struct Pull {
     pub mine: bool = false,
     pub asked: bool = false,
     pub private: bool = false,
+    /// The commit its branch began at, and the one that brought it into its base, if that was asked for.
+    @std.Json(omit_empty: true) pub began: Option<str> = Option.None,
+    @std.Json(omit_empty: true) pub landed: Option<str> = Option.None,
 }
 
 pub fn Pull.is_open(p: Pull) -> bool { p.state == .Open || p.state == .Draft }
@@ -266,6 +269,8 @@ pub struct PullQuery {
     pub role: Option<PullRole> = Option.None,
     pub words: str = "",
     pub traits: PullTraits = PullTraits { labels: [], without: [] },
+    /// Also where their branches began and what they became, but not their checks.
+    pub began: bool = false,
 }
 
 pub fn PullQuery.new(which: PullWhich) -> PullQuery { PullQuery { which: .Some(which) } }

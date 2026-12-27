@@ -63,6 +63,8 @@ pub enum View {
     Snooze(ThreadId),
     Settling(ThreadId),
     Copies(ThreadId),
+    /// Where it can go on.
+    Goals(ThreadId),
     Themes,
     Brightness,
     /// On which computer a project is added.
@@ -131,6 +133,7 @@ fn list(app: &App, view: View, texts: &Texts) -> Group {
         }
         View::Snooze(id) => (texts.snooze, thread::snoozes(app, id, texts)),
         View::Settling(id) => (texts.auto_settle, thread::settling(app, id, texts)),
+        View::Goals(id) => (texts.continue_on, thread::goals(app, id)),
         View::Copies(id) => (texts.copy, thread::copies(app, id, texts)),
         View::Themes => (texts.change_theme, places::themes(app, texts)),
         View::Brightness => (texts.change_brightness, places::brightness(app, texts)),

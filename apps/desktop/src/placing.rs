@@ -7,7 +7,7 @@ pub mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crucible_proto::{Cloning, Defaults, Failure, IgnoredFile, ProjectFolder, ProjectId, Reason};
+use crucible_proto::{Cloning, Defaults, Failure, IgnoredFile, ProjectFolder, ProjectId, Reason, ThreadId};
 use rune::{TextEdit, Tx};
 
 use crate::app::App;
@@ -45,6 +45,8 @@ pub struct Placing {
     /// Those that are cloned as soon as the project is there.
     begun: Vec<Cloning>,
     pub problem: Option<String>,
+    /// The thread that is to go there once the project does.
+    pub then: Option<ThreadId>,
 }
 
 /// Nearly everybody needs these on another computer as well.
@@ -200,6 +202,7 @@ impl App {
             left: BTreeSet::new(),
             begun: Vec::new(),
             problem: None,
+            then: None,
         });
         if let Some(link) = &self.link {
             link.clonable(project);
@@ -316,6 +319,9 @@ impl App {
                 failed.iter().map(|it| format!("{}: {}", it.path, said(&it.why, texts))).collect();
             self.say(title, Some(lines.join("\n")), Tone::Warning);
         }
+        if let Some(thread) = placing.then.filter(|it| self.open == Some(*it) && self.handing.is_none()) {
+            return self.hand_over_to(thread, placing.to);
+        }
         // The new thread it was asked for from goes along, unless the user is somewhere else by now.
         if self.open.is_none() && self.project() == Some(placing.project) {
             self.choose_project(Some(project));
@@ -348,6 +354,7 @@ mod tests {
             left: BTreeSet::new(),
             begun: Vec::new(),
             problem: None,
+            then: None,
         }
     }
 

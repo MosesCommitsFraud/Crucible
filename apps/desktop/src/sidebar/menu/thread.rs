@@ -8,6 +8,7 @@ use rune_kit::{MenuEntry, MenuItem, context_menu};
 
 use super::{Submenu, apart, harmful, item, marked, more, snooze};
 use crate::app::App;
+use crate::others::Thing;
 use crate::overview::{self, Shelf, shelf};
 use crate::picker::Wish;
 use crate::settings::Page;
@@ -118,8 +119,18 @@ fn changing(app: &App, thread: &Thread, look: &Look) -> Vec<MenuItem> {
         lines.push(does(move_to, id, App::ask_to_relocate));
     }
     if app.can_hand_over(id) {
-        let there = item(look, &icons::HAND_OVER, texts.continue_elsewhere, "hand-over");
-        lines.push(does(there, id, App::ask_to_hand_over));
+        let goals = app.goals(&app.home_of(Thing::Thread(id))).into_iter().enumerate();
+        let goals = goals.map(|(at, it)| {
+            let line = item(look, it.picture, it.name, &format!("goal-{at}"));
+            let line = it.first.into_iter().fold(line, MenuItem::shortcut);
+            MenuEntry::item(line.on_select(move |app: &mut App| {
+                app.close_menu();
+                app.open(id);
+                app.continue_on(id, it.goal.clone());
+            }))
+        });
+        let there = item(look, &icons::HAND_OVER, texts.continue_on, "hand-over");
+        lines.push(more(app, there, Submenu::Goals, goals.collect()));
     }
     if app.can_become_project(id) {
         let busy = app.state.active_turn(id).is_some();

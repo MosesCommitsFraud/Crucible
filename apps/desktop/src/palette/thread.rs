@@ -7,6 +7,8 @@ use crucible_theme::icons;
 use super::View;
 use super::items::{End, Item};
 use crate::app::App;
+use crate::handing::fetch::Shown;
+use crate::others::Thing;
 use crate::overview::{self, Shelf, shelf};
 use crate::picker::Wish;
 use crate::reference::Reference;
@@ -127,7 +129,7 @@ pub fn items(app: &App, thread: &Thread, texts: &Texts) -> Vec<Item> {
         items.push(does("move-to", &icons::FOLDER, texts.move_to_project, id, App::ask_to_relocate));
     }
     if app.can_hand_over(id) {
-        let there = does("hand-over", &icons::HAND_OVER, texts.continue_elsewhere, id, App::ask_to_hand_over);
+        let there = Item::opens("hand-over", &icons::HAND_OVER, texts.continue_on, View::Goals(id));
         items.push(there.also(&[texts.hand_over_thread]));
     }
     if let Some(project) = overview::project(app, thread) {
@@ -235,6 +237,19 @@ pub fn settling(app: &App, id: ThreadId, texts: &Texts) -> Vec<Item> {
         item.end(if chosen { End::Current } else { End::Nothing })
     };
     vec![way("as-settings-say", texts.as_settings_say, true, !stays), way("never", texts.never, false, stays)]
+}
+
+/// Where it can go on.
+pub fn goals(app: &App, id: ThreadId) -> Vec<Item> {
+    let goals = app.goals(&app.home_of(Thing::Thread(id))).into_iter().enumerate();
+    let item = |(at, it): (usize, Shown)| {
+        let item = Item::act(&format!("goal-{at}"), it.picture, it.name, move |app, _, _| {
+            app.open(id);
+            app.continue_on(id, it.goal.clone());
+        });
+        it.first.into_iter().fold(item, Item::about)
+    };
+    goals.map(item).collect()
 }
 
 /// What can be taken from it.

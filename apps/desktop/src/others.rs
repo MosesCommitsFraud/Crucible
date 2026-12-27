@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use crucible_client::ssh::{Found, Host, Keys, Trouble, program_for};
 use crucible_client::{Route, Update};
@@ -423,7 +424,7 @@ impl App {
         let (Some(joining), Some(link)) = (&mut self.others.joining, &self.link) else { return };
         joining.step = match host {
             Some(host) => {
-                link.look(host);
+                link.look(host, Duration::ZERO);
                 Step::Looking
             }
             None => Step::Wrong,
@@ -431,7 +432,7 @@ impl App {
     }
 
     pub fn looked(&mut self, host: &Host, result: Result<Found, Trouble>) {
-        if self.joins().as_ref() != Some(host) {
+        if self.place_looked(host, &result) || self.joins().as_ref() != Some(host) {
             return;
         }
         let step = match result {

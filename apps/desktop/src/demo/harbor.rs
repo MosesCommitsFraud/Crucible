@@ -1926,7 +1926,7 @@ fn titled(app: &App, title: &str) -> Option<ThreadId> {
 }
 
 /// The menu of a thread that is not open, where a press on its row opens it.
-fn thread_menu(app: &mut App, submenu: Option<Submenu>) {
+pub fn thread_menu(app: &mut App, submenu: Option<Submenu>) {
     show(app, "Sync offline edits on reconnect");
     app.list.menu =
         titled(app, "Fix the flaky checkout test").map(|it| (it, PointerPress { x: 119.0, y: 352.0 }));

@@ -2,16 +2,18 @@
 //! runs and tells everything there is to know.
 
 use crucible_proto::machine::*;
-use crucible_proto::{Failure, Reason, SecretReference, Terms, TurnState, WorkOn};
+use crucible_proto::{Failure, Reason, SecretReference, Terms, ThreadId, TurnState, WorkOn};
 use rune::TextEdit;
 
 use super::{NOW, Scene};
 use crate::app::App;
+use crate::handing::fetch::{Fetching, Place, Stage};
 use crate::hosts::{Asked, At, Draft, Field, Inside, Making, ScreenAt, Tested, VmDraft, VmField};
 use crate::others::Reach;
 use crate::screen::{Screen, Shown};
 use crate::secrets::Source;
 use crate::settings::Page;
+use crate::sidebar::Submenu;
 
 const GB: u64 = 1024 * 1024 * 1024;
 
@@ -98,6 +100,30 @@ pub const SCENES: &[Scene] = &[
         show(app, vec![home, atlas]);
         app.page = None;
     }),
+    ("continue-on", |app| {
+        super::harbor::thread_menu(app, Some(Submenu::Goals));
+        app.hosts.known.insert(None, vec![with_copies(), asleep()]);
+    }),
+    ("continue-on-dialog", |app| {
+        let Some(thread) = goes_on(app) else { return };
+        app.ask_to_hand_over(thread);
+        if let Some(handing) = &mut app.handing {
+            handing.fetch = Some(Place::Template("atlas".into(), "bob".into()));
+        }
+    }),
+    ("continue-on-making", |app| {
+        let Some(thread) = goes_on(app) else { return };
+        let place = Place::Template("atlas".into(), "bob".into());
+        let stage = Stage::Making { before: Vec::new() };
+        app.fetching.push(Fetching { thread, place, stage });
+        app.hosts.pressed(None, "atlas/+", MachineAct::Look);
+    }),
+    ("continue-on-failed", |app| {
+        let Some(thread) = goes_on(app) else { return };
+        let why = app.settings.texts(app.language.as_deref()).because_machine_full;
+        let place = Place::Vm("atlas".into(), "bobby".into());
+        app.fetching.push(Fetching { thread, place, stage: Stage::Failed(why.into()) });
+    }),
     ("work-on", |app| {
         workable(app);
         app.new_thread(app.state.projects.keys().next().copied());
@@ -180,6 +206,15 @@ fn filled() -> Draft {
         }
     }
     draft
+}
+
+/// A thread at rest, with machines that it could go on at.
+fn goes_on(app: &mut App) -> Option<ThreadId> {
+    super::machines(app);
+    app.hosts.known.insert(None, vec![with_copies(), asleep()]);
+    let thread = super::resting(app)?;
+    app.open(thread);
+    Some(thread)
 }
 
 fn vm(id: &str, name: &str) -> MachineVm {

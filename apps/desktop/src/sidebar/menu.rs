@@ -28,6 +28,8 @@ pub enum Submenu {
     Snooze,
     Settling,
     Copy,
+    /// Where it can go on.
+    Goals,
 }
 
 /// The field a thread is renamed in.

@@ -146,7 +146,8 @@ impl App {
             WATCHED
         } else if known.peek().is_none() {
             return;
-        } else if known.any(|it| it.doing.is_some() || !it.vms_doing.is_empty()) {
+        } else if !self.fetching.is_empty() || known.any(|it| it.doing.is_some() || !it.vms_doing.is_empty())
+        {
             CHANGING
         } else {
             KNOWN
@@ -183,7 +184,12 @@ impl App {
                 Asked::Save | Asked::Test => self.tested(asked == Asked::Save, Tested::Failed(failure)),
                 Asked::Act(place) if self.copy_stays(&home, &place, &failure) => {}
                 Asked::Act(place) if self.asks_to_share(&home, &place, act, &failure) => {}
-                Asked::Act(place) => self.problem = Some(self.told_who_needs(&home, &place, failure)),
+                Asked::Act(place) => {
+                    let failure = self.told_who_needs(&home, &place, failure);
+                    if home.is_some() || !self.fetch_failed(&place, &failure) {
+                        self.problem = Some(failure);
+                    }
+                }
                 Asked::Remove => self.problem = Some(failure),
             },
         }

@@ -509,9 +509,16 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, goals: Goals
     let .Some(kept) = s.threads.get_view(id) else { return d }
     let thread = kept.it.clone()
     let works = s.active_turn(id)
+    // What goes on in the background stays in the turn in which it began.
+    let place = if works is .Some(it) { it.id.clone() } else { "" }
+    if heard is .Item { id: it, kind } {
+        if s.open_items.get_view(it) is .Some(before) && before.thread == id { place = before.turn.clone() } else if s.turn_of_helper(thread, kind) is .Some(of) { place = of }
+    }
+    let busy = works is .Some(it) && it.id == place
     // It works, so it has read the message that told it.
     let reads = match heard {
-        .Working | .Item { .. } => true,
+        .Item { .. } => busy,
+        .Working => true,
         .TurnEnded { how, .. } => how is .Finished,
         _ => false,
     }
@@ -534,16 +541,13 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, goals: Goals
         .Working => running(mut d, works),
         .Item { id: it, kind } => {
             let known = s.open_items.get_view(it)
-            let of = if works is .Some(of) { of.id.clone() } else { "" }
-            // A workflow goes on when its turn is over.
-            if known is .Some(before) && kind is .Flow(_) { of = before.turn.clone() }
-            if of == "" { return d }
-            running(mut d, works)
+            if place == "" { return d }
+            if busy { running(mut d, works) }
             let open = kind.is_open()
             let since: Option<u64> = if open { .Some(now) } else { .None }
             let started = if known is .Some(before) { before.started } else { since }
             let ended: Option<u64> = if known is .Some(_) && !open { .Some(now) } else { .None }
-            item(mut d, crucibled.model.Item { id: it, thread: id.clone(), turn: of, started, ended, kind })
+            item(mut d, crucibled.model.Item { id: it, thread: id.clone(), turn: place, started, ended, kind })
         },
         .Read => {
             // Their ids count up with the time.
@@ -552,7 +556,7 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, goals: Goals
             if first is .Some(it) { item(mut d, crucibled.model.Item { ended: .Some(now), ..it }) }
         },
         .Append { id: it, text } => {
-            if works is .Some(_) && text != "" { d.events.push(crucibled.model.Event.Append { thread: id.clone(), item: it, text }) }
+            if (works is .Some(_) || s.open_items.contains(it)) && text != "" { d.events.push(crucibled.model.Event.Append { thread: id.clone(), item: it, text }) }
         },
         .RequestOpened { id: request, native, kind } => {
             // One without a turn is of what still works in the background, and belongs to the last one.
@@ -628,7 +632,13 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, goals: Goals
                 task.since = now
                 for before in thread.background { if before.id == task.id { task.since = before.since } }
             }
-            if thread.background != tasks { record(mut d, crucibled.model.Thread { background: tasks, ..thread }) }
+            if thread.background == tasks { return d }
+            // Nobody tells any more how that ends what a subagent left behind.
+            let active = if works is .Some(of) { of.id.clone() } else { "" }
+            s.open_items.for_each { _, it =>
+                if it.thread == id && it.turn != active && it.kind.parent() is .Some(call) && !s.goes_on(id, tasks, call) { item(mut d, it.clone().closed(.Interrupted, now)) }
+            }
+            record(mut d, crucibled.model.Thread { background: tasks, ..thread })
         },
         .Goal { goal } => {
             if thread.goal != goal { record(mut d, crucibled.model.Thread { goal, ..thread }) }
@@ -679,7 +689,7 @@ priv fn outcome(of: crucibled.model.Turn, how: Ended) -> (crucibled.model.TurnSt
     }
 }
 
-/// Closes everything the turn left open. Only a finished turn lets the next queued message start.
+/// Closes what the turn left open, unless it goes on in the background. Only a finished turn lets the next queued message start.
 priv fn State.end_turn(
     s: State,
     mut d: Decision,
@@ -697,7 +707,9 @@ priv fn State.end_turn(
     let unread: Vec<crucibled.model.Queued> = []
     let unsaid: Vec<str> = []
     s.open_items.for_each { _, it =>
-        if it.thread == thread.id && !(it.kind is .Flow(_)) {
+        // So do workflows, and what subagents do that go on in the background.
+        let stays = it.kind is .Flow(_) || it.kind.parent() is .Some(call) && s.goes_on(thread.id, thread.background, call)
+        if it.thread == thread.id && !stays {
             if it.is_unread() && it.kind is .User { text, attachments } {
                 unsaid.push(it.id.clone())
                 unread.push(crucibled.model.Queued { turn: "", text: text.clone(), attachments: attachments.clone() })

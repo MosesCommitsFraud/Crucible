@@ -77,7 +77,7 @@ impl Chat {
 
     /// What the agent writes at the moment.
     fn newest_text(&self) -> Option<(ItemId, &str)> {
-        let last = self.conversation.as_ref()?.1.items.last().filter(|_| self.working())?;
+        let last = self.newest().filter(|_| self.working())?;
         match &last.kind {
             ItemKind::Text { text } => Some((last.id, text)),
             _ => None,

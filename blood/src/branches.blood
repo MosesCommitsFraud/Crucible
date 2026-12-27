@@ -107,7 +107,7 @@ fn State.fork(s: State, now: u64, mut ids: crucibled.model.Ids, id: str, from: s
     for one in around.items {
         let .Some(of) = known.get_cloned(one.turn) else { continue }
         // What still goes on does so there, and nobody would tell of its end here.
-        let it = if one.kind is .Flow(_) && one.ended is .None { one.clone().closed(.Interrupted, now) } else { one.clone() }
+        let it = if one.kind.is_open() && one.ended is .None { one.clone().closed(.Interrupted, now) } else { one.clone() }
         item(mut d, crucibled.model.Item { id: ids.next(), thread: id.clone(), turn: of, ..it })
     }
     d
@@ -150,7 +150,7 @@ fn State.link(s: State, now: u64, id: str, project: str, item: str) -> Decision 
 }
 
 /// What follows from a decision: a turn that begins while another thread works in the same folder shares what changes
-/// there, and so does the other one. Workflows end with the session they are in.
+/// there, and so does the other one. Workflows and subagents end with the session they are in.
 pub fn State.finished(s: State, now: u64, move d: Decision) -> Decision {
     let others: Vec<crucibled.model.Event> = []
     let over: Vec<str> = []
@@ -171,7 +171,9 @@ pub fn State.finished(s: State, now: u64, move d: Decision) -> Decision {
     if over.len() == 0 { return d }
     let ended: Vec<crucibled.model.Event> = []
     s.open_items.for_each { _, it =>
-        if it.kind is .Flow(_) && over.contains(it.thread) { ended.push(crucibled.model.Event.Item(it.clone().closed(.Interrupted, now))) }
+        // The end of a turn closes its own.
+        let told = d.events.any { event => event is .Item(told) && told.id == it.id }
+        if it.kind.is_open() && over.contains(it.thread) && !told { ended.push(crucibled.model.Event.Item(it.clone().closed(.Interrupted, now))) }
     }
     if ended.len() == 0 { return d }
     // Before a turn that they are in is cut out.

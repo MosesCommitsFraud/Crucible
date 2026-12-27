@@ -240,6 +240,15 @@ pub fn ItemKind.is_open(k: ItemKind) -> bool {
     }
 }
 
+/// The call of the subagent that did or said this.
+pub fn ItemKind.parent(k: ItemKind) -> Option<str> {
+    match k {
+        .Tool(it) => it.parent.clone(),
+        .Said { parent, .. } => .Some(parent.clone()),
+        _ => .None,
+    }
+}
+
 /// With streamed text behind what it has.
 pub fn ItemKind.with(move k: ItemKind, more: str) -> ItemKind {
     match move k {

@@ -685,8 +685,8 @@ impl Translator {
             self.asks.clear();
         }
         self.rested = None;
-        // Calls that are still open go on in the background or were cut off; the daemon closes them.
-        self.calls.clear();
+        // Calls that are still open were cut off, and the daemon closes them. Only subagents may go on.
+        self.keep_calls_of_helpers();
         self.aside.clear();
         self.usage.limits = self.limits.clone();
         let usage = Some(std::mem::take(&mut self.usage));
@@ -699,6 +699,25 @@ impl Translator {
         if finished {
             self.wait_for_halted(step);
         }
+    }
+
+    /// Forgets all calls but those of subagents that work in the background.
+    fn keep_calls_of_helpers(&mut self) {
+        let calls = std::mem::take(&mut self.calls);
+        let goes_on = |tool: &Tool| {
+            let mut above = tool.parent.as_deref();
+            // A circle must not hold it up.
+            for _ in 0..64 {
+                let Some(call) = above else { return false };
+                if self.tasks.iter().any(|it| it.call.as_deref() == Some(call)) {
+                    return true;
+                }
+                above = calls.get(call).and_then(|it| it.1.parent.as_deref());
+            }
+            false
+        };
+        let left = calls.iter().filter(|it| goes_on(&it.1.1)).map(|it| (it.0.clone(), it.1.clone()));
+        self.calls = left.collect();
     }
 
     fn full(&self) -> Option<Context> {

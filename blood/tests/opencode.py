@@ -136,6 +136,20 @@ def story(d):
     d.send(three, "hang up")
     d.look(three)
 
+    # What a subagent does in the background goes on after the turn, and ends as it really did.
+    seven = d.make("opencode", 7)
+    d.send(seven, "helps")
+    d.look(seven)
+    d.send(seven, "helps on")
+    d.until(lambda: not d.threads[seven].get("background"), "the subagent is done")
+    d.look(seven)
+    d.send(seven, "helps")
+    d.run(command="stop_background", thread=seven, id=d.threads[seven]["background"][0]["id"])
+    d.until(lambda: not d.threads[seven].get("background"), "the subagent was stopped")
+    d.send(seven, "helps")
+    d.send(seven, "crash")
+    d.look(seven)
+
     # The session is gone altogether.
     four = d.make("opencode", 4, mode="read_only")
     d.send(four, "Which colour?")

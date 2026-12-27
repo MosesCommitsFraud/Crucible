@@ -735,6 +735,209 @@ fn a_workflow_goes_on_after_its_turn_until_the_session_is_over() {
     assert!(ended.is_some() && world.state.open_items.is_empty());
 }
 
+/// A step of the call `parent`, or one of the agent itself.
+fn call(name: &str, parent: Option<&str>, class: ToolClass, state: ToolState) -> ItemKind {
+    let ItemKind::Tool(it) = tool(state) else { unreachable!() };
+    ItemKind::Tool(Tool { call: name.into(), class, parent: parent.map(str::to_owned), ..it })
+}
+
+fn helpers(calls: &[&str]) -> ProviderEvent {
+    let task = |it: &&str| Background {
+        id: format!("task-{it}"),
+        call: Some((*it).into()),
+        file: None,
+        title: "Look".into(),
+        class: ToolClass::Task,
+        since: 0,
+    };
+    ProviderEvent::Background(calls.iter().map(task).collect())
+}
+
+/// The items of a decision, with the state of those that are calls.
+fn told(decision: &Decision) -> Vec<(ItemId, TurnId, Option<ToolState>)> {
+    let items = decision.events.iter().filter_map(|it| match it {
+        Event::Item(item) => Some(item),
+        _ => None,
+    });
+    let state = |it: &ItemKind| if let ItemKind::Tool(it) = it { Some(it.state) } else { None };
+    items.map(|it| (it.id, it.turn, state(&it.kind))).collect()
+}
+
+/// A subagent that goes on in the background, with a step that runs. The turn it began in is over.
+fn helped() -> (World, TurnId, ItemId) {
+    let mut world = World::new();
+    world.send("go");
+    let turn = world.state.turns[&world.thread].id;
+    let task = |state| call("task", None, ToolClass::Task, state);
+    let (id, step) = (ItemId::new(), ItemId::new());
+    world.report(ProviderEvent::Item { id, kind: task(ToolState::Running) });
+    let kind = call("step", Some("task"), ToolClass::Command, ToolState::Running);
+    world.report(ProviderEvent::Item { id: step, kind });
+    world.report(ProviderEvent::Item { id, kind: task(ToolState::Done) });
+    world.report(helpers(&["task"]));
+    world.report(finished());
+    (world, turn, step)
+}
+
+#[test]
+fn a_step_of_a_subagent_in_the_background_ends_as_it_really_did() {
+    let mut world = World::new();
+    world.send("go");
+    let turn = world.state.turns[&world.thread].id;
+    let (own, step, other, deep) = (ItemId::new(), ItemId::new(), ItemId::new(), ItemId::new());
+    let running = ToolState::Running;
+    let report = |world: &mut World, id, kind| world.report(ProviderEvent::Item { id, kind });
+    for name in ["task", "waits"] {
+        report(&mut world, ItemId::new(), call(name, None, ToolClass::Task, ToolState::Done));
+    }
+    report(&mut world, own, call("own", None, ToolClass::Command, running));
+    report(&mut world, step, call("step", Some("task"), ToolClass::Command, running));
+    report(&mut world, other, call("other", Some("waits"), ToolClass::Command, running));
+    // A subagent of that subagent, for which it waits.
+    let nested = ItemId::new();
+    report(&mut world, nested, call("nested", Some("task"), ToolClass::Task, running));
+    report(&mut world, deep, call("deep", Some("nested"), ToolClass::Command, running));
+    world.report(helpers(&["task"]));
+
+    let over = world.report(finished());
+    let done = Some(ToolState::Done);
+    assert_eq!(told(&over).len(), 2, "{over:?}");
+    assert!(told(&over).contains(&(own, turn, done)) && told(&over).contains(&(other, turn, done)));
+    let rested = (world.record().clone(), world.state.turns[&world.thread].clone());
+
+    let more = world.report(ProviderEvent::Append { id: step, text: "one line".into() });
+    assert!(matches!(&more.events[..], [Event::Append { item, .. }] if *item == step));
+    let failed = report(&mut world, step, call("step", Some("task"), ToolClass::Command, ToolState::Failed));
+    assert_eq!(told(&failed), [(step, turn, Some(ToolState::Failed))]);
+    let Event::Item(item) = &failed.events[0] else { panic!("{failed:?}") };
+    assert!(item.started.is_some() && item.ended == Some(world.now));
+    // It goes on with new ones, also deeper down.
+    let next = ItemId::new();
+    let begun = report(&mut world, next, call("next", Some("nested"), ToolClass::Read, running));
+    assert_eq!(told(&begun), [(next, turn, Some(running))]);
+    let said = ItemKind::Said { text: "Found it.".into(), parent: "task".into() };
+    assert_eq!(told(&report(&mut world, ItemId::new(), said)).len(), 1);
+    // The turn stays as it ended, and so does the thread.
+    assert_eq!((world.record(), &world.state.turns[&world.thread]), (&rested.0, &rested.1));
+    // The agent itself, and a subagent that ended with the turn, have nothing more to say.
+    let late = call("own", None, ToolClass::Command, ToolState::Failed);
+    assert_eq!(report(&mut world, own, late), Decision::default());
+    let late = call("other", Some("waits"), ToolClass::Command, ToolState::Failed);
+    assert_eq!(report(&mut world, other, late), Decision::default());
+
+    // What it leaves behind is closed, for nobody will tell of it.
+    let over = world.report(helpers(&[]));
+    let closed = told(&over);
+    assert_eq!(closed.len(), 3, "{closed:?}");
+    for left in [nested, deep, next] {
+        assert!(closed.contains(&(left, turn, Some(ToolState::Cancelled))), "{closed:?}");
+    }
+    assert!(world.state.open_items.is_empty());
+    let late = call("step", Some("task"), ToolClass::Command, running);
+    assert_eq!(report(&mut world, ItemId::new(), late), Decision::default());
+}
+
+#[test]
+fn late_steps_stay_in_the_turn_of_their_subagent() {
+    let (mut world, first, step) = helped();
+    world.state.threads.get_mut(&world.thread).unwrap().restored = true;
+    world.send("and this");
+    let second = world.state.turns[&world.thread].id;
+    let new = ItemId::new();
+    let kind = |name, state| call(name, Some("task"), ToolClass::Command, state);
+    let begun = world.report(ProviderEvent::Item { id: new, kind: kind("new", ToolState::Running) });
+    assert_eq!(told(&begun), [(new, first, Some(ToolState::Running))]);
+    // It says nothing about the agent, which has not begun with the new message.
+    assert!(world.turn() == TurnState::Starting && world.record().restored);
+    world.report(ProviderEvent::Working);
+    let ended = world.report(ProviderEvent::Item { id: step, kind: kind("step", ToolState::Done) });
+    assert_eq!(told(&ended), [(step, first, Some(ToolState::Done))]);
+
+    // One that it starts in the background itself belongs there as well.
+    let task = |state| call("inner", Some("task"), ToolClass::Task, state);
+    let inner = ItemId::new();
+    world.report(ProviderEvent::Item { id: inner, kind: task(ToolState::Running) });
+    world.report(ProviderEvent::Item { id: inner, kind: task(ToolState::Done) });
+    world.report(helpers(&["task", "inner"]));
+    let over = world.report(finished());
+    assert!(told(&over).is_empty(), "{over:?}");
+    let over = world.report(helpers(&["inner"]));
+    assert_eq!(told(&over), [(new, first, Some(ToolState::Cancelled))]);
+    let kind = call("deep", Some("inner"), ToolClass::Read, ToolState::Running);
+    let begun = world.report(ProviderEvent::Item { id: ItemId::new(), kind });
+    assert_eq!(told(&begun)[0].1, first);
+    assert_ne!(first, second);
+}
+
+#[test]
+fn a_subagent_goes_on_when_only_the_turn_is_stopped() {
+    let (mut world, first, step) = helped();
+    world.send("and this");
+    let own = ItemId::new();
+    let kind = call("own", None, ToolClass::Command, ToolState::Running);
+    world.report(ProviderEvent::Item { id: own, kind });
+    world.run(Command::Stop { thread: world.thread });
+    let over = world.report(ProviderEvent::TurnEnded { how: Ended::Stopped, usage: None });
+    assert_eq!(
+        told(&over).iter().map(|it| (it.0, it.2)).collect::<Vec<_>>(),
+        [(own, Some(ToolState::Cancelled))]
+    );
+    let kind = call("step", Some("task"), ToolClass::Command, ToolState::Done);
+    let ended = world.report(ProviderEvent::Item { id: step, kind });
+    assert_eq!(told(&ended), [(step, first, Some(ToolState::Done))]);
+}
+
+#[test]
+fn nothing_of_a_subagent_runs_longer_than_its_session() {
+    let cancelled = Some(ToolState::Cancelled);
+    let closes = |world: &World, decision: &Decision, step, turn| {
+        assert_eq!(
+            told(decision).iter().filter(|it| it.0 == step).collect::<Vec<_>>(),
+            [&(step, turn, cancelled)]
+        );
+        assert!(world.state.open_items.values().all(|it| it.id != step), "{decision:?}");
+    };
+    // The process is gone, at rest and during another turn.
+    let (mut world, turn, step) = helped();
+    let over = world.report(ProviderEvent::Exited { error: None });
+    closes(&world, &over, step, turn);
+    let (mut world, turn, step) = helped();
+    world.send("and this");
+    let over = world.report(ProviderEvent::Exited { error: None });
+    closes(&world, &over, step, turn);
+    // The daemon starts anew.
+    let (mut world, turn, step) = helped();
+    let over = world.input(Input::Recover).unwrap();
+    closes(&world, &over, step, turn);
+    // A new session begins, or the turn is taken back. Then it is closed before it is cut out.
+    let (mut world, turn, step) = helped();
+    let thread = world.thread;
+    let (text, attachments, delivery) = ("new".into(), Vec::new(), Delivery::Fresh);
+    let over = world.run(Command::Send { thread, text, attachments, delivery });
+    closes(&world, &over, step, turn);
+    let (mut world, turn, step) = helped();
+    world.state.threads.get_mut(&world.thread).unwrap().rewound = Some(Rewound { turn, to: None });
+    let over = world.send("again");
+    closes(&world, &over, step, turn);
+    assert!(matches!(over.events[0], Event::Item(_)));
+    // Deleting the thread leaves nothing.
+    let (mut world, ..) = helped();
+    world.run(Command::DeleteThread { thread: world.thread });
+    assert_eq!(world.state, State::default());
+}
+
+#[test]
+fn a_late_step_goes_on_in_the_thread_and_not_in_its_fork() {
+    let (mut world, mut conversation) = talked(&["one"]);
+    let thread = world.thread;
+    let (id, turn) = (ItemId::new(), conversation.turns[0].id);
+    let kind = call("step", Some("task"), ToolClass::Command, ToolState::Running);
+    conversation.items.push(Item { id, thread, turn, started: Some(1), ended: None, kind });
+    let fork = Command::Fork { id: ThreadId::new(), thread, before: None, branch: None, side: false };
+    let forked = world.input(within(fork, &conversation)).unwrap();
+    assert!(told(&forked).iter().any(|it| it.2 == Some(ToolState::Cancelled)), "{forked:?}");
+}
+
 #[test]
 fn the_user_decides_when_crucible_tidies_up() {
     let mut world = World::new();

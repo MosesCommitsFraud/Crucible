@@ -92,10 +92,8 @@ impl Chat {
     /// The same for one turn, with how many lines that were.
     pub fn changed_in(&self, turn: TurnId) -> Changed<'_> {
         let mut changed = Changed::default();
-        // Those of a turn stand together, and the last one is asked for most.
-        let items =
-            self.items().iter().rev().skip_while(|it| it.turn != turn).take_while(|it| it.turn == turn);
-        for item in items {
+        // What a subagent did in the background may stand behind later turns.
+        for item in self.items().iter().rev().filter(|it| it.turn == turn) {
             let ItemKind::Tool(tool) = &item.kind else { continue };
             if tool.class != ToolClass::Edit || tool.state != ToolState::Done {
                 continue;
@@ -235,6 +233,12 @@ impl Chat {
         let left_out = &self.conversation.as_ref()?.1.left_out;
         let left_out = items.iter().filter_map(|it| Some((it.id, *left_out.get(&it.id)?))).collect();
         Some(Conversation { seq: 0, turns: vec![turn], items, left_out, earlier: None })
+    }
+
+    /// The last thing said or done in the newest turn.
+    pub(crate) fn newest(&self) -> Option<&Item> {
+        let turn = self.last_turn()?.id;
+        self.items().iter().rev().find(|it| it.turn == turn)
     }
 
     /// Only those of this turn, if it is given.

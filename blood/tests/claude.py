@@ -182,6 +182,45 @@ def background():
     result()
 
 
+helper = None
+
+
+def helps():
+    """A subagent that goes on in the background, with a command that still runs when the turn is over."""
+    global helper
+    helper = new("helper")
+    end(begin(), [call(0, helper, "Agent", {"description": "Look around", "prompt": "Look", "run_in_background": True})])
+    say(type="system", subtype="task_started", task_id="of " + helper, tool_use_id=helper)
+    say(type="system", subtype="background_tasks_changed", tasks=[{"task_id": "of " + helper, "task_type": "local_agent", "description": "Look around"}])
+    answered(helper, "It works in the background.")
+    step(1)
+    speak("It looks around.")
+    result()
+
+
+def step(at, said=None):
+    """What the subagent does: a command that begins, or what came of it."""
+    id = "%s step %d" % (helper, at)
+    if said is None:
+        content = [{"type": "tool_use", "id": id, "name": "Bash", "input": {"command": "make %d" % at}}]
+        return say(type="assistant", parent_tool_use_id=helper, message={"id": new("sub"), "model": MODEL, "content": content})
+    say(type="user", parent_tool_use_id=helper, message={"content": [{"type": "tool_result", "tool_use_id": id, "content": said, "is_error": True}]})
+
+
+def helps_on():
+    """The next turn, while the subagent goes on. Its last command never tells how it ended."""
+    speak("Meanwhile.")
+    step(1, "Exit code 1\nIt is broken")
+    step(2)
+    say(type="assistant", parent_tool_use_id=helper, message={"id": new("sub"), "model": MODEL, "content": [{"type": "text", "text": "I go on."}]})
+    speak("That was mine.")
+    result()
+    time.sleep(0.2)
+    step(2, "Exit code 2")
+    step(3)
+    say(type="system", subtype="background_tasks_changed", tasks=[])
+
+
 def request(**what):
     """Asks for something of its own, and says what was answered."""
     id = new("request")
@@ -365,6 +404,10 @@ def message(line):
         result()
     elif first == "serve":
         background()
+    elif first == "helps":
+        helps()
+    elif first == "helps on":
+        helps_on()
     elif first == "asks later":
         # What works in the background needs leave, and Claude only waits for it.
         background()

@@ -210,6 +210,24 @@ fn a_script_that_goes_on_says_later_what_came_of_it() {
 }
 
 #[test]
+fn a_subagent_goes_on_with_its_script() {
+    let mut talk = script("return await agent(\"Look\", { label: \"look\" })");
+    let calls = json!([{ "tool": "agent", "status": "running", "input": { "label": "look" } }]);
+    tell(&mut talk, "session.tool.durable", json!({ "id": "c1", "data": { "runID": "cm_1" } }));
+    progress(&mut talk, calls.clone());
+    let made = json!({ "sessionID": "ses_2", "title": "look", "metadata": { "codemodeAgent": { "runID": "cm_1" } } });
+    tell(&mut talk, "session.created", made);
+    tell(&mut talk, "session.execution.started", json!({ "sessionID": "ses_2" }));
+    let mut seen = Seen::default();
+    let moved = json!({ "id": "c1", "metadata": { "jobID": "cm_1", "toolCalls": calls } });
+    seen.take(tell(&mut talk, "session.tool.success", moved).events);
+    let calls: Vec<_> = seen.background.iter().filter_map(|it| it.call.as_deref()).collect();
+    assert_eq!(calls, ["c1", "c1/0"]);
+    seen.take(tell(&mut talk, "session.execution.succeeded", json!({ "sessionID": "ses_2" })).events);
+    assert_eq!(seen.background.iter().map(|it| it.id.as_str()).collect::<Vec<_>>(), ["cm_1"]);
+}
+
+#[test]
 fn a_script_in_the_background_can_be_stopped() {
     let mut talk = script("// Counts\nreturn 1");
     let mut seen = Seen::default();

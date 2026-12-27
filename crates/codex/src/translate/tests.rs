@@ -427,6 +427,56 @@ fn commands_and_agents_that_outlive_their_turn_are_background_work() {
 }
 
 #[test]
+fn an_agent_goes_on_after_the_turn_that_began_it() {
+    let mut codex = working();
+    let of_agent = |codex: &mut Translator, method: &str, mut params: Value| {
+        params["threadId"] = "other".into();
+        read(codex, json!({ "method": method, "params": params })).events
+    };
+    let turn = |id: &str| json!({ "turn": { "id": id } });
+    let spawn = json!({ "type": "collabAgentToolCall", "tool": "spawnAgent", "id": "s1", "status": "completed",
+        "prompt": "Look for it.\nCarefully.", "receiverThreadIds": ["other"] });
+    note(&mut codex, "item/completed", json!({ "item": spawn }));
+    assert_eq!(of_agent(&mut codex, "turn/started", turn("o1")), []);
+    let command = |status: &str| json!({ "item": { "type": "commandExecution", "id": "c1", "command": "ls", "status": status } });
+    let begun = of_agent(&mut codex, "item/started", command("inProgress"));
+    let ProviderEvent::Item { id, .. } = begun[0] else { panic!("{begun:?}") };
+
+    let step = complete(&mut codex, "u1", "completed");
+    let [ProviderEvent::Background(beyond), ProviderEvent::TurnEnded { .. }] = &step.events[..] else {
+        panic!("{step:?}")
+    };
+    let task = &beyond[0];
+    assert_eq!(
+        (task.id.as_str(), task.call.as_deref(), task.title.as_str()),
+        ("other", Some("s1"), "Look for it.")
+    );
+    let ended = of_agent(&mut codex, "item/completed", command("failed"));
+    assert!(matches!(ended[0], ProviderEvent::Item { id: it, .. } if it == id), "{ended:?}");
+    assert_eq!(tool(&ended[0]).state, ToolState::Failed);
+
+    // What it asks is answered, also now.
+    let params = json!({ "threadId": "other", "command": "rm a" });
+    let request = json!({ "id": 7, "method": "item/commandExecution/requestApproval", "params": params });
+    let [ProviderEvent::RequestOpened { id: opened, .. }] = read(&mut codex, request).events[..] else {
+        panic!("nobody is asked")
+    };
+    let resolved = of_agent(&mut codex, "serverRequest/resolved", json!({ "requestId": 7 }));
+    assert_eq!(resolved, [ProviderEvent::RequestClosed { id: opened }]);
+
+    let (method, params) = asked(&codex.stop_background("other")[0]);
+    assert_eq!(
+        (method.as_str(), &params["threadId"], &params["turnId"]),
+        ("turn/interrupt", &json!("other"), &json!("o1"))
+    );
+    assert_eq!(of_agent(&mut codex, "turn/completed", turn("o1")), [ProviderEvent::Background(Vec::new())]);
+    assert!(!codex.busy() && codex.stop_background("other").is_empty());
+    // It is given more to do while the agent that began it rests.
+    let again = of_agent(&mut codex, "turn/started", turn("o2"));
+    assert!(matches!(&again[..], [ProviderEvent::Background(it)] if it[0].id == "other"), "{again:?}");
+}
+
+#[test]
 fn what_an_agent_of_codex_does_belongs_to_the_call_that_began_it() {
     let mut codex = working();
     let of_agent =

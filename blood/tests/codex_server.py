@@ -204,6 +204,47 @@ CHANGES = [{"path": "src/a.txt", "kind": {"type": "update", "move_path": None}, 
            {"path": "from.txt", "kind": {"type": "update", "move_path": "to.txt"}, "diff": "@@ -1 +1 @@\n-a\n+b\n\n\nMoved to: to.txt"}]
 
 
+helper = None
+
+
+def helps():
+    """An agent that goes on, with a command that still runs when the turn is over."""
+    global helper
+    helper = new("helper")
+    it = {"type": "collabAgentToolCall", "id": "spawns " + helper, "tool": "spawnAgent", "prompt": "Look around.\nEverywhere.", "receiverThreadIds": [helper]}
+    item(False, **it, status="inProgress")
+    of_helper("turn/started", turn={"id": "of " + helper})
+    item(True, **it, status="completed")
+    step(1)
+    speak("It looks around.")
+
+
+def of_helper(method, **params):
+    say(method=method, params={"threadId": helper, **params})
+
+
+def step(at, code=None):
+    """What the agent does: a command that begins, or what came of it."""
+    it = {"type": "commandExecution", "id": "step %d" % at, "command": "bash -lc 'make %d'" % at, "commandActions": []}
+    if code is None:
+        return of_helper("item/started", item={**it, "status": "inProgress"})
+    of_helper("item/completed", item={**it, "status": "failed", "aggregatedOutput": "It is broken", "exitCode": code})
+
+
+def helps_on():
+    """The next turn, while the agent goes on. Its last command never tells how it ended."""
+    speak("Meanwhile.")
+    step(1, 1)
+    step(2)
+    of_helper("item/completed", item={"type": "agentMessage", "id": "words", "text": "I go on."})
+    speak("That was mine.")
+    end()
+    time.sleep(0.2)
+    step(2, 2)
+    step(3)
+    of_helper("turn/completed", turn={"id": "of " + helper, "status": "completed"})
+
+
 def tools():
     think("**Looking**\nat it", "And then \u00e4\u4e2d\U0001f600")
     think()
@@ -338,6 +379,10 @@ def message(line):
         time.sleep(0.2)
         begin()
         speak("It has ended.")
+    elif first == "helps":
+        helps()
+    elif first == "helps on":
+        helps_on()
     elif first == "steer":
         speak("Waiting.")
         more = hear()
@@ -407,6 +452,9 @@ def main():
         line = hear()
         if line.get("method") in ("turn/start", "thread/compact/start"):
             message(line)
+        elif line.get("method") == "turn/interrupt" and line["params"]["threadId"] == helper:
+            say(id=line["id"], result={})
+            of_helper("turn/completed", turn={"id": line["params"]["turnId"], "status": "interrupted"})
         elif line.get("method") in ("turn/steer", "turn/interrupt"):
             say(id=line["id"], error={"code": -32600, "message": "no active turn"})
         else:

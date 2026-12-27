@@ -13,7 +13,7 @@ use crucible_proto::{
 use serde::{Deserialize, Serialize};
 
 use crate::provider::{Ended, ProviderEvent};
-use crate::state::{State, closed, is_open};
+use crate::state::{State, closed, is_open, parent};
 
 const TITLE_LENGTH: usize = 60;
 /// All links are sent with every change of their thread.
@@ -227,12 +227,12 @@ impl State {
     pub fn decide(&self, context: Context, input: Input) -> Decided {
         let mut decision = self.decided(context, input)?;
         self.mark_shared(&mut decision);
-        self.end_flows(context.now, &mut decision);
+        self.end_late(context.now, &mut decision);
         Ok(decision)
     }
 
-    /// A workflow goes on in the background, until its session is over.
-    fn end_flows(&self, now: Time, decision: &mut Decision) {
+    /// A workflow or a subagent goes on in the background, until its session is over.
+    fn end_late(&self, now: Time, decision: &mut Decision) {
         let over = |event: &Event| match event {
             Event::Thread(it) => {
                 self.threads.get(&it.id).is_some_and(|old| old.generation != it.generation).then_some(it.id)
@@ -240,10 +240,18 @@ impl State {
             _ => None,
         };
         let over: Vec<_> = decision.events.iter().filter_map(over).collect();
-        let flows = self.open_items.values().filter(|it| matches!(it.kind, ItemKind::Flow(_)));
-        let flows = flows.filter(|it| over.contains(&it.thread));
-        let ended: Vec<_> =
-            flows.map(|it| Event::Item(closed(it.clone(), TurnState::Interrupted, now))).collect();
+        if over.is_empty() {
+            return;
+        }
+        // The end of a turn closes its own.
+        let told = |it: &Item| {
+            decision.events.iter().any(|event| matches!(event, Event::Item(told) if told.id == it.id))
+        };
+        let late = self.open_items.values().filter(|it| over.contains(&it.thread) && is_open(&it.kind));
+        let ended: Vec<_> = late
+            .filter(|it| !told(it))
+            .map(|it| Event::Item(closed(it.clone(), TurnState::Interrupted, now)))
+            .collect();
         // Before a turn that they are in is cut out.
         decision.events.splice(0..0, ended);
     }
@@ -1054,7 +1062,7 @@ impl State {
         let items = conversation.items.into_iter().filter_map(|it| {
             let turn = *turns.get(&it.turn)?;
             // What still goes on does so there, and nobody would tell of its end here.
-            let goes_on = matches!(it.kind, ItemKind::Flow(_)) && it.ended.is_none();
+            let goes_on = is_open(&it.kind) && it.ended.is_none();
             let it = if goes_on { closed(it, TurnState::Interrupted, context.now) } else { it };
             Some(Event::Item(Item { id: ItemId::new(), thread: id, turn, ..it }))
         });
@@ -1160,9 +1168,20 @@ impl State {
             return decision;
         };
         let turn = self.active_turn(id);
+        // What goes on in the background stays in the turn in which it began.
+        let place = match &event {
+            ProviderEvent::Item { id: item, kind } => {
+                let known = self.open_items.get(item).filter(|it| it.thread == id).map(|it| it.turn);
+                known.or_else(|| self.turn_of_helper(thread, kind)).or(turn.map(|it| it.id))
+            }
+            _ => None,
+        };
         // It works, so it has read the message that told it.
-        let works = matches!(event, ProviderEvent::Working | ProviderEvent::Item { .. })
-            || matches!(event, ProviderEvent::TurnEnded { how: Ended::Finished, .. });
+        let works = match &event {
+            ProviderEvent::Item { .. } => turn.is_some_and(|it| Some(it.id) == place),
+            ProviderEvent::Working | ProviderEvent::TurnEnded { how: Ended::Finished, .. } => true,
+            _ => false,
+        };
         // Nothing but the request to sum up is in that message.
         let knows = works && turn.is_some_and(|it| !it.compacts);
         let told = Thread {
@@ -1189,9 +1208,8 @@ impl State {
             ProviderEvent::Working => running(&mut decision, turn),
             ProviderEvent::Item { id: item, kind } => {
                 let before = self.open_items.get(&item);
-                let flow = before.filter(|_| matches!(kind, ItemKind::Flow(_)));
-                let Some(of) = flow.map(|it| it.turn).or(turn.map(|it| it.id)) else { return decision };
-                running(&mut decision, turn);
+                let Some(of) = place else { return decision };
+                running(&mut decision, turn.filter(|_| works));
                 let open = is_open(&kind);
                 decision.events.push(Event::Item(Item {
                     id: item,
@@ -1210,7 +1228,7 @@ impl State {
                 decision.events.extend(read.map(Event::Item));
             }
             ProviderEvent::Append { id: item, text } => {
-                if turn.is_some() && !text.is_empty() {
+                if (turn.is_some() || self.open_items.contains_key(&item)) && !text.is_empty() {
                     decision.events.push(Event::Append { thread: id, item, text });
                 }
             }
@@ -1303,6 +1321,14 @@ impl State {
                     task.since = before.map_or(context.now, |it| it.since);
                 }
                 if thread.background != background {
+                    // Nobody tells any more how that ends what a subagent left behind.
+                    let left = self.open_items.values().filter(|it| {
+                        it.thread == id
+                            && turn.is_none_or(|turn| turn.id != it.turn)
+                            && parent(&it.kind).is_some_and(|it| !self.goes_on(id, &background, it))
+                    });
+                    let left = left.map(|it| closed(it.clone(), TurnState::Interrupted, context.now));
+                    decision.events.extend(left.map(Event::Item));
                     decision.events.push(Event::Thread(Thread { background, ..thread.clone() }));
                 }
             }
@@ -1340,7 +1366,7 @@ impl State {
         decision
     }
 
-    /// Closes everything the turn left open. Only a finished turn lets the next queued message start.
+    /// Closes what the turn left open, unless it goes on in the background. Only a finished turn lets the next queued message start.
     fn end_turn(
         &self,
         decision: &mut Decision,
@@ -1357,7 +1383,12 @@ impl State {
             self.close_requests(decision, thread.id);
         }
         let open = self.open_items.values().filter(|item| item.thread == thread.id);
-        let open = open.filter(|it| !matches!(it.kind, ItemKind::Flow(_)));
+        // So do workflows, and what subagents do that go on in the background.
+        let stays = |it: &Item| {
+            let helps = |it: &str| self.goes_on(thread.id, &thread.background, it);
+            matches!(it.kind, ItemKind::Flow(_)) || parent(&it.kind).is_some_and(helps)
+        };
+        let open = open.filter(|it| !stays(it));
         let (unread, open): (Vec<_>, Vec<_>) = open.partition(|it| it.unread());
         decision.events.extend(open.into_iter().map(|item| Event::Item(closed(item.clone(), state, now))));
         // One about the goal is what the turn was stopped for, so it comes before anything else.

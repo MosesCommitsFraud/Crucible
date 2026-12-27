@@ -1,7 +1,7 @@
 //! Everyone who works for a thread, in a tab beside it.
 
 use crucible_client::Update;
-use crucible_proto::{Event, ItemKind, Thread, ThreadId, ToolState, TurnState};
+use crucible_proto::{Event, Item, ItemId, ItemKind, Thread, ThreadId, ToolState, TurnState};
 use rune::Key;
 
 use super::{Window, scene, texts};
@@ -128,6 +128,46 @@ fn a_press_on_a_running_subagent_shows_its_work() {
         assert_eq!(app.panel.shown, Tab::Helper(item), "{line}");
         assert!(app.panel.open && window.shows(texts().runs_on_its_own));
     }
+}
+
+#[test]
+fn a_subagent_that_goes_on_after_its_turn_is_shown_live() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-left-behind"));
+    window.settle();
+    // Its call has long given an answer, but it works, and that is what everyone who counts them hears.
+    let app = &window.rt.state;
+    let item = app.chat.call("toolu_review").unwrap().0;
+    assert!(app.busy_helpers().is_some());
+    assert!(app.helpers().contains(&("toolu_review".into(), true)));
+    assert!(window.shows("drain( in packages") && window.shows(texts().agent_runs));
+    // The agent itself is at something else.
+    assert!(window.shows("I look for its words."));
+
+    window.click("/agent-toolu_review");
+    window.settle();
+    assert_eq!(window.rt.state.panel.shown, Tab::Helper(item));
+    let state = |window: &Window| window.rt.state.helper.chat.last_turn().unwrap().state;
+    assert_eq!(state(&window), TurnState::Running);
+
+    // What comes later is seen there at once, and so is the end.
+    window.rt.update(|app, _| {
+        let last = app.chat.items().last().unwrap().clone();
+        let kind = ItemKind::Said { text: "Both are safe.".into(), parent: "toolu_review".into() };
+        let said = Item { id: ItemId::new(), started: None, kind, ..last.clone() };
+        let mut done = last;
+        let ItemKind::Tool(tool) = &mut done.kind else { panic!("{done:?}") };
+        (tool.state, done.ended) = (ToolState::Done, Some(app.now));
+        let mut thread = app.thread().unwrap().clone();
+        thread.background.retain(|it| it.id != "b2");
+        for (seq, event) in [(300, Event::Item(said)), (301, Event::Item(done)), (302, Event::Thread(thread))]
+        {
+            app.hear(Update::Event { seq, event }.into());
+        }
+    });
+    window.settle();
+    assert!(window.shows("Both are safe."));
+    assert_eq!(state(&window), TurnState::Finished);
+    assert!(window.rt.state.busy_helpers().is_none());
 }
 
 #[test]

@@ -1904,7 +1904,11 @@ impl App {
         {
             link.tasks(self.others.homes.of(Thing::Thread(it.id)).as_deref());
         }
-        if let Event::Item(Item { thread, kind: ItemKind::Tool(tool), .. }) = &event {
+        // What a subagent does since an older turn is not what the agent is at.
+        let newest = |it: &Item| self.state.turns.get(&it.thread).is_none_or(|turn| turn.id == it.turn);
+        if let Event::Item(item @ Item { thread, kind: ItemKind::Tool(tool), .. }) = &event
+            && newest(item)
+        {
             self.list.steps.insert(*thread, tool.title.clone());
         }
         if let Event::Item(item) = &event {

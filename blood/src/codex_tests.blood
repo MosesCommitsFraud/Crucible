@@ -444,6 +444,39 @@ test "commands and agents that outlive their turn are background work" {
     assert !talk.codex.busy()
 }
 
+priv fn of_agent(method: str, params: str) -> str {
+    "{\"method\":\"$method\",\"params\":{\"threadId\":\"other\",$params}}"
+}
+
+priv fn lists(status: str) -> str {
+    "\"item\":{\"type\":\"commandExecution\",\"id\":\"c1\",\"command\":\"ls\",\"status\":\"$status\"}"
+}
+
+test "an agent goes on after the turn that began it" {
+    let talk = working()
+    let _ = talk.note("item/completed", "\"item\":{\"type\":\"collabAgentToolCall\",\"tool\":\"spawnAgent\",\"id\":\"s1\",\"status\":\"completed\",\"prompt\":\"Look for it.\\nNow.\",\"receiverThreadIds\":[\"other\"]}")
+    assert talk.read(of_agent("turn/started", "\"turn\":{\"id\":\"o1\"}")).heard.len() == 0
+    let begun = talk.read(of_agent("item/started", lists("inProgress")))
+    let id = if begun.heard[0] is .Item { id, .. } { id.clone() } else { "" }
+    let over = talk.ends("u1", "completed")
+    assert over.heard.len() == 2 && over.heard[1] is .TurnEnded { .. }
+    assert over.heard[0] is .Background { tasks } && tasks[0].id == "other" && tasks[0].call == Option.Some("s1") && tasks[0].title == "Look for it."
+    let ended = talk.read(of_agent("item/completed", lists("failed")))
+    assert ended.heard[0] is .Item { id: it, .. } && it == id && ended.tool(0).state == .Failed
+    // What it asks is answered, also now.
+    assert talk.read("{\"id\":7,\"method\":\"item/commandExecution/requestApproval\",\"params\":{\"threadId\":\"other\",\"command\":\"rm a\"}}").shown() == "asks 7"
+    assert talk.read(of_agent("serverRequest/resolved", "\"requestId\":7")).shown() == "asks no longer"
+    let out = std.bytes.Bytes.new()
+    talk.codex.stop_background(mut talk.ids, mut out, "other")
+    let sent = lines_of(out)
+    assert field(sent[0], ["method"]) == "\"turn/interrupt\"" && field(sent[0], ["params", "threadId"]) == "\"other\"" && field(sent[0], ["params", "turnId"]) == "\"o1\""
+    let done = talk.read(of_agent("turn/completed", "\"turn\":{\"id\":\"o1\"}"))
+    assert done.heard.len() == 1 && done.heard[0] is .Background { tasks } && tasks.len() == 0 && !talk.codex.busy()
+    // It is given more to do while the agent that began it rests.
+    let again = talk.read(of_agent("turn/started", "\"turn\":{\"id\":\"o2\"}"))
+    assert again.heard.len() == 1 && again.heard[0] is .Background { tasks } && tasks[0].id == "other"
+}
+
 test "what an agent of Codex does belongs to the call that began it" {
     let talk = working()
     let said = "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"other\",\"item\":{\"type\":\"agentMessage\",\"id\":\"m1\",\"text\":\"Nothing found.\"}}}"

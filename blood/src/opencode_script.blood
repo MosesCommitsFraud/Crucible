@@ -306,10 +306,17 @@ fn OpenCode.script_ends(mut c: OpenCode, session: str, mut tool: crucibled.model
         let more = "[$hidden more calls of this script are not shown one by one]"
         tool.output = if std.text.trim(tool.output) == "" { more } else { "${tool.output}\n\n$more" }
     }
+    // The subagents that it waits for go on with it.
+    let helpers: Vec<(str, str, str)> = []
+    for place in 0..c.scripts[at].calls.len() {
+        let inner = "$call/$place"
+        if c.helper_of(inner) is .Some(child) { helpers.push((child, inner, c.scripts[at].tool(place, workdir).title.clone())) }
+    }
     if !c.scripts[at].awaits_any() { let _ = c.scripts.try_remove(at) }
     if job != "" {
-        c.goes_on(job, call, tool.title, .Command, mut step)
+        c.goes_on(task(job, call, tool.title, .Command), mut step)
         c.jobs.push((job.clone(), tool.clone()))
+        for (child, inner, title) in helpers { c.helper_goes_on(child, inner, title, mut step) }
     }
 }
 

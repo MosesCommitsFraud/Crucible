@@ -195,6 +195,68 @@ fn a_subagent_keeps_its_steps_and_is_never_grouped() {
     assert_eq!(talk.rows(), [Row::Since(turn), Row::Task(task, vec![inside]), Row::Steps(vec![outside])]);
 }
 
+/// Two turns, and a subagent of the first one that goes on during the second. With its steps, the early and the late one.
+fn left_behind() -> (Talk, ItemId, [ItemId; 2]) {
+    let mut talk = Talk::new();
+    let first = talk.turn(TurnState::Finished);
+    talk.add(user("one"));
+    let task = talk.add(ItemKind::Tool(tool("task", ToolClass::Task, ToolState::Done)));
+    let step = |name: &str, state| {
+        ItemKind::Tool(Tool { parent: Some("task".into()), ..tool(name, ToolClass::Command, state) })
+    };
+    let early = talk.add(step("early", ToolState::Failed));
+    talk.add(answer("It looks around"));
+    talk.turn(TurnState::Running);
+    talk.add(user("two"));
+    talk.add(answer("Meanwhile"));
+    let late = talk.add(step("late", ToolState::Running));
+    talk.conversation.items.last_mut().unwrap().turn = first;
+    (talk, task, [early, late])
+}
+
+#[test]
+fn what_a_subagent_does_later_stands_with_it_and_not_in_the_next_turn() {
+    let (mut talk, task, steps) = left_behind();
+    let (first, second) = (talk.conversation.turns[0].id, talk.conversation.turns[1].id);
+    let ids: Vec<_> = talk.conversation.items.iter().map(|it| it.id).collect();
+    let before = [Row::User(ids[0]), Row::Task(task, steps.to_vec()), Row::Answer(ids[3])];
+    let now = [Row::User(ids[4]), Row::Since(second), Row::Answer(ids[5])];
+    assert_eq!(talk.rows(), [&before[..], &now].concat());
+    let last = rows(&talk.conversation, Calls::Zen, None, true);
+    assert_eq!(last, [&before[..1], &before[2..], &now[..1], &[Row::Working(second)]].concat());
+
+    // It says nothing of what the agent itself is at, or writes.
+    let mut chat = Chat::default();
+    chat.show(talk.thread, talk.conversation.clone());
+    assert_eq!(chat.newest().map(|it| it.id), Some(ids[5]));
+    assert_eq!(chat.doing(&ENGLISH), None);
+    assert_eq!(chat.remarks().count(), 0);
+    let silent = talk.conversation.items.remove(5);
+    assert_eq!(talk.rows().last(), Some(&Row::Working(second)));
+
+    // The end of a long conversation may begin after the call that began it.
+    talk.conversation.items.push(silent);
+    let [end, _] = talk.split(4);
+    let shown = rows(&end, Calls::All, None, false);
+    assert_eq!(shown, now);
+    assert!(end.items.iter().any(|it| it.turn == first));
+}
+
+#[test]
+fn what_a_subagent_changes_later_counts_to_the_turn_it_began_in() {
+    let (mut talk, task, steps) = left_behind();
+    let (first, second) = (talk.conversation.turns[0].id, talk.conversation.turns[1].id);
+    let edit = Tool { parent: Some("task".into()), ..tool("edit", ToolClass::Edit, ToolState::Done) };
+    talk.add(ItemKind::Tool(edit));
+    talk.conversation.items.last_mut().unwrap().turn = first;
+    let mut chat = Chat::default();
+    chat.show(talk.thread, talk.conversation.clone());
+    assert_eq!(chat.changed_in(first).files.len(), 1);
+    assert_eq!(chat.changed_in(second).files.len(), 0);
+    let work = chat.of_agent(task, true).unwrap();
+    assert!(steps.iter().all(|id| work.items.iter().any(|it| it.id == *id)));
+}
+
 #[test]
 fn a_silent_turn_shows_that_it_works_and_a_failed_one_that_it_failed() {
     let mut talk = Talk::new();

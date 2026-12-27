@@ -218,7 +218,7 @@ impl<S: 'static> Rows<'_, S> {
     /// `last` says that nothing of the same turn comes after it.
     pub(crate) fn answer(&self, state: &S, id: ItemId, last: bool) -> El {
         let Some(Item { kind: ItemKind::Text { text }, turn, .. }) = self.chat.item(id) else { return col() };
-        let streaming = self.chat.working() && self.chat.items().last().is_some_and(|it| it.id == id);
+        let streaming = self.chat.working() && self.chat.newest().is_some_and(|it| it.id == id);
         let seen = self.chat.shown_of(id, text);
         let (style, found) = (self.look.theme.markdown(), self.chat.found_in(id));
         let shown = self.written(&id.to_string(), seen, streaming, style, None, found);

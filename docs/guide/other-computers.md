@@ -80,6 +80,8 @@ and they go on there while this one is off. Crucible finds the way by itself, al
 
 ### Continue a thread elsewhere
 
+![The menu of a thread: a machine will be woken, a VM started, and a new one made](../images/continue-on.webp)
+
 Right-click a thread and choose **Continue on**. The list shows your environments, and also the machines, VMs and templates
 under **Machines** that are not ready yet. Beside those stands what happens first: a machine is woken, a VM is started, and
 a new VM is made from a template. Crucible is set up there if it is missing.

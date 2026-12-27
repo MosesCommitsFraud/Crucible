@@ -22,6 +22,12 @@ Crucible always offers the next step. If you leave the message empty, a model wr
 
 If the change is on the default branch, Crucible asks first and offers a separate branch.
 
+## History and branches
+
+![All branches of a project as a graph, with their pull requests and threads](../images/branches.webp)
+
+The page of a project has a **History**. **This branch** lists the commits of the branch that is checked out. **All branches** draws all of them as a graph. Each branch shows its pull request, how many commits it is ahead of the default branch and behind it, and the threads that work on it. **Live** is the [live map](pull-requests.md#live-map).
+
 ## Go back to an earlier state
 
 Crucible saves the state of your files before every turn. The menu of your message has **Bring the files back to before this message**. You see what will change first.

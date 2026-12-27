@@ -20,6 +20,8 @@ Settings › Source control & issues shows whether everything was found. For Git
 
 **Needs you** comes first, with the reason in each row: conflicts, failed checks, a requested review or "Ready to merge". Point at a row to see the matching button.
 
+The lists show at once what Crucible heard last, also after a restart, and are refreshed behind that.
+
 ## Merge queue
 
 ![Three pull requests in the merge queue, of which one is merged](../images/merge-queue.webp)
@@ -32,6 +34,8 @@ This is Crucible's own queue. It needs no merge queue on GitHub.
 
 ## Live map
 
+![The live map of a project: open pull requests above the line "Now", threads and commits below it](../images/live.webp)
+
 On the page of a project, **History › Live** shows who works on what right now. Above the line "Now" are the open pull requests, below it the threads at work and what happened last. Press a pull request to see its files and checks, and to merge it. The map keeps itself up to date while you look at it.
 
 ## A pull request
@@ -41,6 +45,8 @@ On the page of a project, **History › Live** shows who works on what right now
 One sentence below the title says where it stands. Below it are the summary, timeline, code and checks. You can comment on lines, submit a review, check out the branch and merge.
 
 If a commit was added since the page loaded, GitHub refuses the merge. So you never merge something you have not seen.
+
+Edits and answers you began stay when you leave the page or restart Crucible.
 
 ## Review guide
 

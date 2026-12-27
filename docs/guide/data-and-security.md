@@ -10,6 +10,7 @@ Conversations, settings and file states are in the [data folder](background.md#w
 |---|---|---|
 | your agent's provider | your conversation and what the agent reads | while it works, through its own program |
 | GitHub, GitLab, Azure DevOps | requests and your actions | when you work with pull requests and issues |
+| GitHub | a request for your contributions of the last year | when you open usage, `gh` is signed in and the year is not hidden |
 | GitHub | a check for a new version | shortly after the start and every four hours |
 | GitHub | a request for a public price list, with nothing about you | when the price of a model is missing |
 | makers of the agents | a check for new versions of their programs | when that check is turned on |
@@ -34,7 +35,8 @@ Do not write passwords and keys in the chat. `/secret` hands them over outside t
 
 - Only your user can reach the daemon, through a pipe or a socket. It opens no port.
 - The daemon only hands out files of a thread's own folder. Your window reads a file outside of it by itself, once you click a link to it.
-- Crucible reaches other computers only over SSH. It never accepts an unknown key without your confirmation.
+- Crucible reaches other computers only over SSH, also their screens. It never accepts an unknown key without your confirmation.
+- While the screen of a machine is open over RDP and you use it, what runs there can read your clipboard. You can [turn that off](other-computers.md#screens).
 
 ## Updates
 

@@ -8,6 +8,7 @@ use crucible_proto::machine::Desktop as SignIn;
 use crucible_rdp::{Button, Copied, Desktop, Login, Room, Seen};
 use rune::{ClipboardContent, ClipboardImage, PhysicalInput, PhysicalKeyCode, Tx};
 
+use super::fetched::Files;
 use super::wishes::{Place, Wishes};
 use super::{Line, Live, Screen, Shows, lock, send};
 
@@ -28,6 +29,9 @@ pub struct Remote {
     /// Where it is shown.
     pub place: Option<Place>,
     pub wishes: Wishes,
+    /// The files that were copied there last, and those that wait until they are here.
+    pub files: Option<Files>,
+    pub(super) next: Option<Files>,
     /// Whether it has the keyboard, as far as its window goes.
     pub(super) has_keys: bool,
 }
@@ -48,6 +52,8 @@ pub enum Then {
     Show(u32, u32, Vec<u8>),
     /// Somebody copied this there.
     Copied(Copied),
+    /// Something else is said above the picture.
+    Said,
     /// It is over, and [`Live::ended`] says why.
     Over,
     /// There never was a picture. The plain screen may still have one.
@@ -71,6 +77,7 @@ pub fn take(
         }
         ScreenBytes::End(said) => {
             it.remote.desktop = None;
+            (it.remote.files, it.remote.next) = (None, None);
             it.remote.turn += 1;
             let over = end(&mut it, said);
             drop(it);
@@ -98,9 +105,32 @@ pub fn take(
                         it.remote.drew = true;
                         Then::Show(width, height, rgba)
                     }
-                    Seen::Copied(copied) => Then::Copied(copied),
+                    Seen::Copied(copied) => {
+                        if !copied.files.is_empty() && it.remote.done(true) {
+                            it.remote.fetch();
+                        }
+                        Then::Copied(copied)
+                    }
+                    Seen::Files(offer) => {
+                        if it.remote.offered(offer) {
+                            it.remote.fetch();
+                        }
+                        Then::Said
+                    }
+                    Seen::Fetched(bytes) => {
+                        it.remote.came(bytes);
+                        Then::Said
+                    }
+                    Seen::NotFetched(why) => {
+                        eprintln!("copied files did not come: {why}");
+                        if it.remote.done(false) {
+                            it.remote.fetch();
+                        }
+                        Then::Said
+                    }
                     Seen::Ended(why) => {
                         it.remote.desktop = None;
+                        (it.remote.files, it.remote.next) = (None, None);
                         end(&mut it, why)
                     }
                 };
@@ -129,6 +159,9 @@ fn end(live: &mut Live, why: Option<String>) -> Then {
 
 /// Puts on the clipboard here what was copied there.
 pub fn put(copied: Copied, tx: &mut Tx) {
+    if !copied.files.is_empty() {
+        return tx.copy_rich(ClipboardContent::new(copied.text).with_files(copied.files));
+    }
     match copied.png.and_then(ClipboardImage::from_png) {
         Some(image) => tx.copy_rich(ClipboardContent::new(copied.text).with_image(image)),
         None => tx.copy(copied.text),
@@ -158,7 +191,7 @@ pub fn offer<S: Shows>(state: &mut S, tx: &mut Tx) {
     }
     tx.read_clipboard(|state: &mut S, content, _| {
         let png = content.image().map(|it| it.png().into());
-        let copied = Copied { text: content.text().to_owned(), png };
+        let copied = Copied { text: content.text().to_owned(), png, files: content.files().to_vec() };
         if let Some(screen) = state.screen() {
             screen.with_desktop(|it, _| it.offer(copied));
         }

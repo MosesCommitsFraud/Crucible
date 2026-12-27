@@ -103,12 +103,25 @@ pub enum Connection {
 /// A conversation that was asked for. Events that arrive before it may be newer than it is.
 pub struct Loading {
     pub thread: ThreadId,
+    /// It is shown already, and all of it is asked for, so that nothing goes until the new one is there.
+    pub anew: bool,
     pub missed: Vec<(u64, Event)>,
 }
 
 impl Loading {
     pub fn new(thread: ThreadId) -> Self {
-        Self { thread, missed: Vec::new() }
+        Self { thread, anew: false, missed: Vec::new() }
+    }
+
+    /// Asks for the conversation of a thread, for a chat that may show it already.
+    pub fn ask(link: Option<&Link>, chat: &Chat, thread: ThreadId) -> Self {
+        let anew = chat.thread() == Some(thread);
+        match link {
+            Some(link) if anew => link.reload(thread),
+            Some(link) => link.open(thread),
+            None => {}
+        }
+        Self { anew, ..Self::new(thread) }
     }
 }
 
@@ -1332,6 +1345,7 @@ impl App {
         self.keep_prefetch(now);
         self.keep_heard(now);
         self.fetch_outputs();
+        self.fetch_earlier();
         let forgot = self.forget_notice(now, tx)
             | self.keep_shifts(now, tx)
             | self.keep_away(now, tx)
@@ -1475,6 +1489,8 @@ impl App {
             News::Conversation(thread, conversation) => self.loaded(thread, conversation),
             // Only a window can copy, see above.
             News::ToCopy(..) | News::Copied(_) => {}
+            News::Reloaded(thread, parts) => self.reloaded(thread, parts),
+            News::Earlier(thread, before, part) => self.earlier_came(thread, before, part),
             News::Output(thread, item, output) => self.output_came(thread, item, &output),
             News::Accounts(accounts) => self.accounts_known(accounts),
             News::Other(address, update) => self.hear_other(&address, *update),
@@ -1855,6 +1871,8 @@ impl App {
         if self.aside.loading.is_some() {
             self.load_aside_again(machine);
         }
+        self.chat.ask_earlier_again();
+        self.aside.chat.ask_earlier_again();
     }
 
     /// Everything about a computer was said anew.
@@ -1955,17 +1973,35 @@ impl App {
     }
 
     pub fn loaded(&mut self, thread: ThreadId, conversation: Conversation) {
-        if self.loading.as_ref().is_none_or(|it| it.thread != thread) {
-            return match self.aside_waits_for(thread) {
-                true => self.aside_loaded(thread, conversation),
-                false => self.came_ahead(thread, conversation),
-            };
+        if self
+            .loading
+            .as_ref()
+            .is_some_and(|it| it.thread == thread && (!it.anew || conversation.earlier.is_none()))
+        {
+            self.show_loaded(vec![conversation]);
+        } else if self.aside_waits_for(thread, false) {
+            self.aside_loaded(vec![conversation]);
+        } else {
+            self.came_ahead(thread, conversation);
         }
+    }
+
+    /// All of a conversation that is shown already.
+    pub fn reloaded(&mut self, thread: ThreadId, parts: Vec<Conversation>) {
+        if self.loading.as_ref().is_some_and(|it| it.thread == thread && it.anew) {
+            self.show_loaded(parts);
+        } else if self.aside_waits_for(thread, true) {
+            self.aside_loaded(parts);
+        }
+    }
+
+    fn show_loaded(&mut self, parts: Vec<Conversation>) {
         let Some(loading) = self.loading.take() else { return };
+        let thread = loading.thread;
         let new = self.chat.thread() != Some(thread);
         self.chat.ask_again();
         self.helper.chat.ask_again();
-        self.chat.show(thread, conversation);
+        self.chat.show_parts(thread, parts);
         if new {
             self.return_to_bookmark(thread);
         }
@@ -1974,6 +2010,7 @@ impl App {
         }
         self.look_at_helper();
         self.arrived();
+        self.fetch_earlier();
     }
 
     /// Whether the open thread's files may differ after this.
@@ -2219,10 +2256,7 @@ impl App {
         if self.takes_ahead(thread) {
             return;
         }
-        self.loading = Some(Loading::new(thread));
-        if let Some(link) = &self.link {
-            link.open(thread);
-        }
+        self.loading = Some(Loading::ask(self.link.as_ref(), &self.chat, thread));
     }
 
     /// What was written for a thread that is gone.
@@ -2246,7 +2280,7 @@ impl App {
 
     /// The conversation of a thread, to be pasted elsewhere. One that is not open is loaded first.
     pub fn copy_thread(&mut self, thread: ThreadId, tx: &mut Tx) {
-        if self.chat.thread() == Some(thread) && !self.chat.items().is_empty() {
+        if self.chat.thread() == Some(thread) && self.chat.is_whole() && !self.chat.items().is_empty() {
             let items = self.chat.items().to_vec();
             self.copy_items(thread, &items, tx);
         } else if let Some(link) = &self.link {

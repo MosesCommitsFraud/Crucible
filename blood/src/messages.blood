@@ -186,30 +186,37 @@ pub fn answer(asked: Asked, about: About, terminals: u64, mut engine: crucibled.
     } else if asked.call == "conversation" {
         let thread = crucibled.model.id(asked.message.field("thread")?.as_str()?)?
         if !engine.state.threads.contains(thread) { fail crucibled.Refusal.because(.NoThread) }
-        let crucibled.store.Conversation { turns, items } = engine.conversation(thread)?
         let short = asked.message.bool_or("short", false)?
-        let left_out: Vec<(str, u64)> = []
+        let part = if asked.message.bool_or("parts", false)? { engine.part(thread, asked.message.opt_u64("before")?, short)? } else {
+            let crucibled.store.Conversation { turns, items } = engine.conversation(thread)?
+            let left_out: Vec<(str, u64)> = []
+            if short {
+                for at in 0..items.len() {
+                    if crucibled.short.cut(items[at])? is .Some((it, id, whole)) {
+                        items[at] = it
+                        left_out.push((id, whole))
+                    }
+                }
+            }
+            crucibled.store.Part { turns, items, left_out, earlier: .None }
+        }
         let l = Letter.reply(mut out, id, "conversation")
         l.w.field_u64("seq", engine.seq())
         l.w.key("turns")
         l.w.begin_array()
-        for it in turns { l.w.raw(it)? }
+        for it in part.turns { l.w.raw(it)? }
         l.w.end_array()
         l.w.key("items")
         l.w.begin_array()
-        for it in items {
-            if short && crucibled.short.cut(it)? is .Some((it, id, whole)) {
-                l.w.raw(it)?
-                left_out.push((id, whole))
-            } else { l.w.raw(it)? }
-        }
+        for it in part.items { l.w.raw(it)? }
         l.w.end_array()
-        if left_out.len() > 0 {
+        if part.left_out.len() > 0 {
             l.w.key("left_out")
             l.w.begin_object()
-            for (id, whole) in left_out { l.w.field_u64(id, whole) }
+            for (id, whole) in part.left_out { l.w.field_u64(id, whole) }
             l.w.end_object()
         }
+        if part.earlier is .Some(it) { l.w.field_u64("earlier", it) }
         l.respond(mut out)
     } else if asked.call == "output" {
         let output = engine.output(asked.message.field("thread")?.as_str()?, asked.message.field("item")?.as_str()?)?

@@ -7,7 +7,10 @@ use std::time::Duration;
 use crucible_client::connection::{Reader, Writer, greet};
 use crucible_client::transport::Listener;
 use crucible_client::{Client, ClientError, Profile, Update};
-use crucible_proto::{Call, Channel, ClientMessage, Event, Frame, Hello, ProjectId, ServerMessage};
+use crucible_proto::message::Outcome;
+use crucible_proto::{
+    Call, Channel, ClientMessage, Event, Frame, Hello, ItemId, ProjectId, Reply, ServerMessage, ThreadId,
+};
 
 async fn soon<F: Future>(future: F) -> F::Output {
     tokio::time::timeout(Duration::from_secs(20), future).await.expect("it took too long")
@@ -68,4 +71,42 @@ fn removed(seq: u64, gone: ProjectId) -> String {
     let event = Event::ProjectRemoved(gone);
     let message = ServerMessage::Event { seq, event: Box::new(event) };
     String::from_utf8(Frame::control(&message).unwrap().payload).unwrap()
+}
+
+#[tokio::test]
+async fn a_message_may_be_longer_than_a_frame() {
+    let long = "long ".repeat(4_000_000);
+    for joins in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = Profile::new(dir.path().join("data"));
+        std::fs::create_dir_all(profile.data()).unwrap();
+        let mut listener = Listener::bind(&profile.endpoint()).unwrap();
+        let (client, _updates) = Client::start(&profile, "test");
+        let mut hello = Hello::new("another", "9");
+        if !joins {
+            // As one from before this was possible.
+            hello.capabilities.remove("long");
+        }
+        let (mut reader, mut writer, ..) =
+            soon(async { greet(listener.accept().await.unwrap(), &hello, false).await.unwrap() }).await;
+        let subscribed: ClientMessage = soon(reader.next()).await.unwrap().unwrap().parse().unwrap();
+        assert!(matches!(subscribed.call, Call::Subscribe { .. }));
+
+        let (thread, item) = (ThreadId::new(), ItemId::new());
+        let answer = async {
+            let asked: ClientMessage = reader.next().await.unwrap().unwrap().parse().unwrap();
+            let reply = Reply::Output { output: long.clone() };
+            let answer = ServerMessage::Response { id: asked.id, result: Outcome::Ok(reply) };
+            writer.send(&Frame::control(&answer).unwrap()).await.is_ok()
+        };
+        let (reply, sent) = soon(async {
+            tokio::select! {
+                both = async { tokio::join!(client.call(Call::Output { thread, item }), answer) } => (Some(both.0), both.1),
+                () = tokio::time::sleep(Duration::from_secs(if joins { 15 } else { 1 })) => (None, false),
+            }
+        })
+        .await;
+        assert_eq!(sent, joins);
+        assert_eq!(reply.is_some_and(|it| it == Ok(Reply::Output { output: long.clone() })), joins);
+    }
 }

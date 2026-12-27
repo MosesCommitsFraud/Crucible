@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crucible_proto::{Conversation, Event, ItemId, ItemKind, ThreadId, Tool, ToolClass, ToolState, TurnId};
+use crucible_proto::{
+    Conversation, Event, Item, ItemId, ItemKind, ThreadId, Tool, ToolClass, ToolState, TurnId,
+};
 
 use crate::state::append;
 
@@ -58,11 +60,15 @@ const END: usize = 1024;
 /// Leaves out what makes a conversation long and is only seen once its step is opened. Nothing else changes.
 pub fn shorten(conversation: &mut Conversation) {
     for item in &mut conversation.items {
-        let ItemKind::Tool(tool) = &mut item.kind else { continue };
-        let Some(end) = end(tool).map(str::to_owned) else { continue };
-        conversation.left_out.insert(item.id, tool.output.len() as u64);
-        tool.output = end;
+        conversation.left_out.extend(shorten_item(item).map(|it| (item.id, it)));
     }
+}
+
+/// The same for one item. Says how long all of its output is if only the end is left.
+pub fn shorten_item(item: &mut Item) -> Option<u64> {
+    let ItemKind::Tool(tool) = &mut item.kind else { return None };
+    let end = end(tool)?.to_owned();
+    Some(std::mem::replace(&mut tool.output, end).len() as u64)
 }
 
 /// The end of what a tool gave back, from a whole line on if there is one. `None` if all of it is wanted: what still runs

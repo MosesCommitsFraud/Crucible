@@ -45,6 +45,8 @@ const INCREMENTAL: u32 = 2;
 const SPARE: u32 = 1000;
 /// How many events a reconnecting client can catch up on.
 const EVENT_WINDOW: u64 = 20_000;
+/// A part of a conversation is full with so many bytes. The item that fills it is still in it, however long it is.
+const FULL: usize = 512 * 1024;
 /// More than this is not sent again to a client that was away. The state of everything is a fraction of it.
 const MOST_MISSED: usize = 4_000_000;
 /// How long a command can be repeated and still gets its first answer.
@@ -259,14 +261,43 @@ impl Store {
     }
 
     pub fn conversation(&self, thread: ThreadId) -> Result<Conversation> {
-        let turns: Vec<Turn> =
-            self.of_thread("SELECT data FROM turns WHERE thread = ?1 AND cut = 0 ORDER BY position", thread)?;
         Ok(Conversation {
             seq: self.last_seq()?,
-            turns,
+            turns: self.turns(thread)?,
             items: self.items(thread)?,
             ..Conversation::default()
         })
+    }
+
+    /// As much of it as fills one part: its end, or what is before a place in it. What makes it long is left out if it
+    /// is to be `short`.
+    pub fn part(&self, thread: ThreadId, before: Option<u64>, short: bool) -> Result<Conversation> {
+        let turns = if before.is_none() { self.turns(thread)? } else { Vec::new() };
+        let mut part = Conversation { seq: self.last_seq()?, turns, ..Conversation::default() };
+        let before = before.and_then(|it| i64::try_from(it).ok()).unwrap_or(i64::MAX);
+        let mut query = self.db.prepare_cached(
+            "SELECT position, data FROM items WHERE thread = ?1 AND position < ?2 ORDER BY position DESC",
+        )?;
+        let mut rows = query.query(params![thread.to_string(), before])?;
+        let (mut size, mut first) = (0, 0);
+        while let Some(row) = rows.next()? {
+            if size >= FULL {
+                part.earlier = Some(first);
+                break;
+            }
+            first = row.get(0)?;
+            let data: String = row.get(1)?;
+            let mut item: Item = serde_json::from_str(&data)?;
+            let mut length = data.len();
+            if short && let Some(whole) = crucible_core::shorten_item(&mut item) {
+                length = json(&item)?.len();
+                part.left_out.insert(item.id, whole);
+            }
+            size += length;
+            part.items.push(item);
+        }
+        part.items.reverse();
+        Ok(part)
     }
 
     /// One of the items of a thread.
@@ -297,6 +328,10 @@ impl Store {
         });
         let waiting = threads.into_iter().flat_map(|it| it.queue).map(|it| it.attachments);
         Ok(sent.chain(waiting).chain(tools).flatten().map(|it| it.path).chain(pages).collect())
+    }
+
+    fn turns(&self, thread: ThreadId) -> Result<Vec<Turn>> {
+        self.of_thread("SELECT data FROM turns WHERE thread = ?1 AND cut = 0 ORDER BY position", thread)
     }
 
     fn items(&self, thread: ThreadId) -> Result<Vec<Item>> {

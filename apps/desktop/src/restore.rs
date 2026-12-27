@@ -62,6 +62,10 @@ impl App {
 
     /// Asks what has changed since the turn began. The answer opens the dialog, or a new thread.
     pub fn go_back(&mut self, turn: TurnId) {
+        if !self.chat.is_whole() && self.chat.said(turn).is_none() {
+            // What was said there is still to come, and is written anew then.
+            return;
+        }
         if let (Some(thread), Some(link)) = (self.open, &self.link) {
             link.changes_since(thread, Kept::Before { turn });
         }

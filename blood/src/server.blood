@@ -8,6 +8,11 @@ struct Client {
     /// What still has to be written, from `sent` on.
     out: std.bytes.Bytes,
     sent: u64,
+    /// Whether it puts together long messages that come in several frames, and up to where there are only such.
+    splits: bool,
+    cut: u64,
+    /// Where the last answer ends.
+    owed: u64,
     greeted: bool,
     /// The number of the last event it was told, if it subscribed.
     told: Option<u64>,
@@ -40,7 +45,8 @@ priv fn Client.hear(mut c: Client, common: crucibled.common.Common, about: cruci
             // Also if it does not fit, so that the other side can say why.
             crucibled.messages.greeting(hello, mut c.out)
             let agreed = hello.agree(theirs)?
-            c.decoder.set_limit(agreed.max_payload)
+            c.splits = agreed.capabilities.contains("long")
+            c.decoder.agree(agreed.max_payload, c.splits)
             c.shows = agreed.capabilities.contains("terminals")
             c.asks_again = agreed.capabilities.contains("accounts")
             c.greeted = true
@@ -50,6 +56,7 @@ priv fn Client.hear(mut c: Client, common: crucibled.common.Common, about: cruci
         let asked = crucibled.messages.read(c.decoder.payload(found))?
         let ends = asked.call == "shutdown"
         c.answer(asked, c.decoder.payload(found), common, about, false, mut agents, mut terminals, mut screens, mut port, mut hands, mut engine)
+        c.owed = c.out.len()
         if ends || engine.broken { return .ShutDown }
     }
     .GoOn
@@ -123,8 +130,9 @@ priv fn Client.again(mut c: Client, payload: [u8], for_git: bool, common: crucib
     crucibled.messages.refuse(mut c.out, id, refused)
 }
 
-/// So much may wait for a client that does not read. After that, it is told that it missed something.
-priv const MOST_WAITING: u64 = 16_777_216
+/// So much may wait for a client that does not read, beside what it asked for. After that, it is told that it missed
+/// something. One message alone may be longer than a frame, and the next ones should still reach it.
+priv const MOST_WAITING: u64 = 67_108_864
 
 /// So much of what a client has got already may stay.
 priv const READ_AWAY: u64 = 1_048_576
@@ -134,7 +142,7 @@ priv fn Client.tell(mut c: Client, news: [crucibled.store.Numbered]) needs { cru
     let .Some(told) = c.told else { return }
     for it in news {
         if it.seq <= told { continue }
-        if c.out.len() - c.sent > MOST_WAITING {
+        if c.out.len() - std.num.max(c.sent, c.owed) > MOST_WAITING {
             crucibled.messages.lagged(mut c.out)
             c.told = .None
             break
@@ -156,13 +164,19 @@ fn Client.write(mut c: Client) needs { crucibled.win.Sys } {
     if c.sent == c.out.len() {
         c.out.clear()
         c.sent = 0
+        c.cut = 0
+        c.owed = 0
         return
     }
     // A screen that moves all the time never lets it get empty.
     if c.sent > READ_AWAY {
         c.out.consume(c.sent)
+        c.cut -= c.sent
+        c.owed = std.num.max(c.owed, c.sent) - c.sent
         c.sent = 0
     }
+    if c.splits { crucibled.frame.split(mut c.out, c.cut, crucibled.frame.MAX_PAYLOAD) }
+    c.cut = c.out.len()
     if !c.pipe.write(c.out.view_range(c.sent, c.out.len())) { c.pipe.close() }
 }
 
@@ -432,6 +446,9 @@ fn welcome(mut listener: crucibled.win.Listener, mut port: crucibled.win.Port, m
         decoder: crucibled.frame.Decoder.new(crucibled.frame.HANDSHAKE_LIMIT),
         out: std.bytes.Bytes.new(),
         sent: 0,
+        splits: false,
+        cut: 0,
+        owed: 0,
         greeted: false,
         told: .None,
         leaving: false,

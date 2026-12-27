@@ -4,6 +4,7 @@ mod asking;
 mod attached;
 mod bookmark;
 mod callout;
+mod earlier;
 mod excerpt;
 mod filling;
 mod find;
@@ -57,6 +58,8 @@ pub use view::{After, Around, GUTTER, transcript};
 #[derive(Default)]
 pub struct Chat {
     conversation: Option<(ThreadId, Conversation)>,
+    /// What of it is still to come.
+    earlier: Option<earlier::Earlier>,
     /// Where each item is in the conversation.
     places: HashMap<ItemId, usize>,
     rows: Vec<Row>,
@@ -78,8 +81,7 @@ pub struct Chat {
     /// The end of the conversation is out of sight.
     far: bool,
     calls: Calls,
-    /// The row to begin with, and how far from the top.
-    begins: Option<(String, f32)>,
+    begins: Option<bookmark::Begin>,
     /// The text that is being written, once one keeps an eye on it.
     writing: Option<pace::Writing>,
     marks: minimap::Marks,
@@ -127,7 +129,13 @@ impl Chat {
         self.place.unwrap_or("transcript")
     }
 
-    pub fn show(&mut self, thread: ThreadId, mut conversation: Conversation) {
+    pub fn show(&mut self, thread: ThreadId, conversation: Conversation) {
+        self.show_parts(thread, vec![conversation]);
+    }
+
+    /// The same for one that came in several parts, the end first.
+    pub fn show_parts(&mut self, thread: ThreadId, parts: Vec<Conversation>) {
+        let (mut conversation, parts) = crucible_core::join(parts, thread);
         if self.thread() != Some(thread) {
             let sought = self.sought.take().filter(|it| it.0 == thread);
             let finding = self.finding.take().filter(|it| it.begins_in(thread));
@@ -136,6 +144,7 @@ impl Chat {
         }
         self.keep_fetched(&mut conversation);
         self.conversation = Some((thread, conversation));
+        self.earlier = parts.map(earlier::Earlier::new);
         self.refresh(None);
         self.uncover();
     }
@@ -209,16 +218,18 @@ impl Chat {
     /// Scrolls to what is sought, once it can be shown. To be called whenever something is new.
     pub fn arrive(&mut self, tx: &mut Tx) {
         let (here, place) = (self.thread(), self.place());
-        if let Some((row, at)) = self.begins.take()
+        if let Some((row, at)) = self.begins()
             && self.sought.is_none()
         {
             tx.scroll_key_to(format!("{place}/{row}"), at);
         }
+        let whole = self.is_whole();
         let row =
             |item: ItemId| self.rows.iter().find(|it| it.holds(item)).map_or(item.to_string(), Row::key);
         if let Some((thread, item, there)) = &mut self.sought
             && !*there
             && here == Some(*thread)
+            && (whole || self.places.contains_key(item))
         {
             *there = true;
             tx.scroll_center_in_instant(place, row(*item));
@@ -279,7 +290,11 @@ impl Chat {
             Event::Append { thread: of, item, .. } if of == thread => Some(*item),
             _ => return false,
         };
-        crucible_core::fold(conversation, &[(seq, event.clone())], *thread);
+        match &mut self.earlier {
+            Some(earlier) => earlier.parts.apply(conversation, seq, event, *thread),
+            None => crucible_core::fold(conversation, &[(seq, event.clone())], *thread),
+        }
+        self.forget_parts();
         // Streamed text changes one row's content, not which rows there are.
         if !matches!(event, Event::Append { .. }) {
             self.refresh(item);
@@ -301,25 +316,31 @@ impl Chat {
 
     fn refresh(&mut self, changed: Option<ItemId>) {
         let Some((_, conversation)) = &self.conversation else { return };
-        if changed.is_none() || self.places.len() != conversation.items.len() {
-            self.places =
-                conversation.items.iter().enumerate().map(|(place, item)| (item.id, place)).collect();
-        }
+        let same = changed.is_some() && self.places.len() == conversation.items.len();
         let changed = match changed {
-            Some(id) => {
-                self.places.get(&id).map(|place| &conversation.items[*place..=*place]).unwrap_or_default()
-            }
-            None => &conversation.items[..],
+            Some(id) => vec![id],
+            None => conversation.items.iter().map(|it| it.id).collect(),
         };
-        for item in changed {
-            if let ItemKind::Tool(tool) = &item.kind
-                && let Some(patch) = &tool.diff
-            {
-                self.diffs.entry(item.id).or_default().set_files(diff::parse(patch));
-            }
+        if !same {
+            self.place_items();
         }
+        self.read_diffs(&changed);
         self.arrange();
         self.search();
+    }
+
+    /// Notes where each item is.
+    fn place_items(&mut self) {
+        self.places = self.items().iter().enumerate().map(|(place, item)| (item.id, place)).collect();
+    }
+
+    fn read_diffs(&mut self, of: &[ItemId]) {
+        for id in of {
+            if let Some(patch) = self.tool(*id).and_then(|it| it.diff.as_deref()) {
+                let files = diff::parse(patch);
+                self.diffs.entry(*id).or_default().set_files(files);
+            }
+        }
     }
 
     fn arrange(&mut self) {
@@ -331,7 +352,7 @@ impl Chat {
         let conversation = left.as_ref().unwrap_or(whole);
         let of = |id: ItemId| Some(conversation.items[*self.places.get(&id)?].turn);
         let opened = |key: &str| self.is_open(key, false);
-        let rows = rows::rows(conversation, self.calls, self.held_back());
+        let rows = rows::rows(conversation, self.calls, self.held_back(), self.is_whole());
         // Where only the answers are shown, there is nothing left to fold up.
         self.rows = match self.calls {
             Calls::Zen => rows,
@@ -381,7 +402,9 @@ impl Chat {
 
     /// Whether the agent can go on from before this turn.
     pub fn can_go_on(&self, turn: TurnId) -> bool {
-        self.conversation.as_ref().is_some_and(|it| crucible_core::can_go_on(&it.1.turns, turn))
+        // What was said there is written anew, so it has to be there.
+        let there = self.is_whole() || self.said(turn).is_some();
+        there && self.conversation.as_ref().is_some_and(|it| crucible_core::can_go_on(&it.1.turns, turn))
     }
 
     pub fn turns(&self) -> &[crucible_proto::Turn] {

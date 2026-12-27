@@ -2469,6 +2469,10 @@ pub struct Conversation {
     /// who asked for a [`short`](crate::Call::Conversation::short) one. [`Call::Output`](crate::Call::Output) has the rest.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub left_out: BTreeMap<ItemId, u64>,
+    /// There is more before the first of these items, and this is the place to ask for it with. Only for those who
+    /// asked for [`parts`](crate::Call::Conversation::parts). A part that is not the end has no turns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier: Option<u64>,
 }
 
 /// A provider account as the user can choose it.

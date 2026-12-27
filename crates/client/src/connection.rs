@@ -3,7 +3,7 @@
 use std::io;
 
 use crucible_proto::frame::{HANDSHAKE_LIMIT, MAX_PAYLOAD};
-use crucible_proto::hello::Agreed;
+use crucible_proto::hello::{Agreed, LONG};
 use crucible_proto::{Decoder, Frame, FrameError, Hello, Incompatible};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
 
@@ -26,6 +26,8 @@ pub struct Writer<S> {
     stream: WriteHalf<S>,
     buffer: Vec<u8>,
     limit: u32,
+    /// Whether the other side puts together what takes several frames.
+    joins: bool,
 }
 
 impl<S: AsyncRead> Reader<S> {
@@ -47,7 +49,7 @@ impl<S: AsyncRead> Reader<S> {
 impl<S: AsyncWrite> Writer<S> {
     pub async fn send(&mut self, frame: &Frame) -> Result<(), ConnectionError> {
         self.buffer.clear();
-        frame.encode(self.limit, &mut self.buffer)?;
+        frame.encode(self.limit, self.joins, &mut self.buffer)?;
         self.stream.write_all(&self.buffer).await?;
         Ok(self.stream.flush().await?)
     }
@@ -61,7 +63,7 @@ pub async fn greet<S: AsyncRead + AsyncWrite>(
 ) -> Result<(Reader<S>, Writer<S>, Hello, Agreed), ConnectionError> {
     let (read, write) = tokio::io::split(stream);
     let mut reader = Reader { stream: read, decoder: Decoder::new(HANDSHAKE_LIMIT) };
-    let mut writer = Writer { stream: write, buffer: Vec::new(), limit: HANDSHAKE_LIMIT };
+    let mut writer = Writer { stream: write, buffer: Vec::new(), limit: HANDSHAKE_LIMIT, joins: false };
     let hello = Frame::control(ours)?;
     if client {
         writer.send(&hello).await?;
@@ -73,7 +75,8 @@ pub async fn greet<S: AsyncRead + AsyncWrite>(
     }
     let agreed = ours.agree(&theirs)?;
     let limit = agreed.max_payload.min(MAX_PAYLOAD);
-    reader.decoder.set_limit(limit);
-    writer.limit = limit;
+    let joins = agreed.capabilities.contains(LONG);
+    reader.decoder.agree(limit, joins);
+    (writer.limit, writer.joins) = (limit, joins);
     Ok((reader, writer, theirs, agreed))
 }

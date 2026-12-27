@@ -157,7 +157,9 @@ pub fn usage(app: &App, look: &Look) -> Vec<El> {
 
 /// To estimate it takes a look at all that was said, so that is only done anew when there is more of it.
 fn filled(app: &App) -> Vec<(Filling, u64, f32)> {
-    let Some((thread, context)) = app.open.zip(app.chat.context()) else { return Vec::new() };
+    let Some((thread, context)) = app.open.zip(app.chat.context()).filter(|_| app.chat.is_whole()) else {
+        return Vec::new();
+    };
     let now = (thread, app.chat.items().len(), context.used);
     let mut kept = app.details.filled.borrow_mut();
     if kept.as_ref().is_none_or(|it| it.0 != now) {

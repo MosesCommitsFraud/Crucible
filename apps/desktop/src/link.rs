@@ -117,6 +117,10 @@ pub enum News {
     Stands(ThreadId, String, Result<Folder, Failure>),
     /// The conversation of a thread that is to be copied.
     ToCopy(ThreadId, Conversation),
+    /// All of a conversation that was shown before, in parts, the end first.
+    Reloaded(ThreadId, Vec<Conversation>),
+    /// What was before a place in a conversation, or why it is not there.
+    Earlier(ThreadId, u64, Result<Conversation, Failure>),
     /// All that a tool gave back, or why it is not there.
     Output(ThreadId, ItemId, Result<String, Failure>),
     /// How the project wants new worktrees made ready.
@@ -403,6 +407,8 @@ enum Wish {
     RestoreDatabase(Option<Time>),
     Run(Command),
     Open(ThreadId),
+    Reload(ThreadId),
+    Earlier(ThreadId, u64),
     Accounts(Call),
     Repository(ProjectId),
     InitRepository(ProjectId),
@@ -614,6 +620,8 @@ impl Wish {
         match self {
             Self::Run(command) | Self::SkipSetup(_, command) => about(command),
             Self::Open(it)
+            | Self::Reload(it)
+            | Self::Earlier(it, _)
             | Self::Listening(it)
             | Self::Advised(it, _)
             | Self::Team(it, ..)
@@ -974,8 +982,19 @@ impl Link {
         self.wish(Wish::Run(command));
     }
 
+    /// Answered with [`News::Conversation`], which may only be the end of it.
     pub fn open(&self, thread: ThreadId) {
         self.wish(Wish::Open(thread));
+    }
+
+    /// Answered with [`News::Reloaded`].
+    pub fn reload(&self, thread: ThreadId) {
+        self.wish(Wish::Reload(thread));
+    }
+
+    /// What was said before a place. Answered with [`News::Earlier`].
+    pub fn earlier(&self, thread: ThreadId, before: u64) {
+        self.wish(Wish::Earlier(thread, before));
     }
 
     /// For the calls that are answered with all accounts.
@@ -1969,10 +1988,26 @@ async fn serve(
                         report(News::Folder(address, path, found));
                     });
                 }
-                Some(Wish::Open(thread)) => ask(&client, Call::Conversation { thread, short: true }, &report, move |reply| match reply {
+                Some(Wish::Open(thread)) => ask(&client, part(thread, None), &report, move |reply| match reply {
                     Reply::Conversation(conversation) => Some(News::Conversation(thread, conversation)),
                     _ => None,
                 }),
+                Some(Wish::Reload(thread)) => {
+                    ask_all(&client, thread, &report, move |parts| News::Reloaded(thread, parts));
+                }
+                Some(Wish::Earlier(thread, before)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let part = match client.call(part(thread, Some(before))).await {
+                            Ok(Reply::Conversation(part)) => Ok(part),
+                            Ok(_) => Err(Reason::Unknown.into()),
+                            // It is asked for again once there is a connection.
+                            Err(ClientError::Disconnected) => return,
+                            Err(error) => Err(error.into()),
+                        };
+                        report(News::Earlier(thread, before, part));
+                    });
+                }
                 Some(Wish::Accounts(call)) => {
                     let _ = accounts.send(call);
                 }
@@ -3455,10 +3490,10 @@ async fn serve(
                         report(News::Output(thread, item, output));
                     });
                 }
-                Some(Wish::LoadToCopy(thread)) => ask(&client, Call::Conversation { thread, short: true }, &report, move |it| match it {
-                    Reply::Conversation(conversation) => Some(News::ToCopy(thread, conversation)),
-                    _ => None,
-                }),
+                Some(Wish::LoadToCopy(thread)) => {
+                    let whole = move |parts| crucible_core::join(parts, thread).0;
+                    ask_all(&client, thread, &report, move |parts| News::ToCopy(thread, whole(parts)));
+                }
                 Some(Wish::SkipSetup(thread, then)) => {
                     let (client, report, commands) = (client.clone(), report.clone(), commands.clone());
                     tokio::spawn(async move {
@@ -3661,6 +3696,35 @@ fn installed(reply: Reply) -> Option<News> {
     }
 }
 
+/// Asks for the end of a conversation, or for what is before a place in it.
+fn part(thread: ThreadId, before: Option<u64>) -> Call {
+    Call::Conversation { thread, short: true, parts: true, before }
+}
+
+/// Asks for one part of a conversation after the other until all of them are there.
+fn ask_all(
+    client: &Client,
+    thread: ThreadId,
+    report: &Report,
+    news: impl FnOnce(Vec<Conversation>) -> News + Send + 'static,
+) {
+    let (client, report) = (client.clone(), report.clone());
+    tokio::spawn(async move {
+        let mut parts: Vec<Conversation> = Vec::new();
+        loop {
+            match client.call(part(thread, parts.last().and_then(|it| it.earlier))).await {
+                Ok(Reply::Conversation(part)) => parts.push(part),
+                // The window shows that by itself, and asks again.
+                Ok(_) | Err(ClientError::Disconnected) => return,
+                Err(error) => return report(News::Problem(error.into())),
+            }
+            if parts.last().is_some_and(|it| it.earlier.is_none()) {
+                return report(news(parts));
+            }
+        }
+    });
+}
+
 fn ask(
     client: &Client,
     call: Call,
@@ -3730,7 +3794,10 @@ mod tests {
             matches!(told.recv().await, Some(News::Problem(_)))
         };
         assert!(!lost(Call::Accounts).await);
-        assert!(!lost(Call::Conversation { thread: ThreadId::new(), short: false }).await);
+        assert!(
+            !lost(Call::Conversation { thread: ThreadId::new(), short: false, parts: false, before: None })
+                .await
+        );
         assert!(lost(Call::StopClone { project: ProjectId::new() }).await);
     }
 }

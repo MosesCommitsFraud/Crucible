@@ -59,6 +59,8 @@ pub struct Heard {
     level: Aloud,
     stand: Stand,
     messages: HashSet<ItemId>,
+    /// Whether all of the conversation was there.
+    whole: bool,
     step: Option<(ItemId, String)>,
     /// When the last of the steps was read.
     stepped: Time,
@@ -105,17 +107,20 @@ impl App {
             Aloud::Status => HashSet::new(),
             _ => self.chat.remarks().map(|it| it.0).collect(),
         };
+        let whole = self.chat.is_whole();
         let steps = level == Aloud::Everything && matches!(stand, Stand::Working(_));
         let step = self.chat.doing(texts).filter(|_| steps);
         let before = self.heard.take().filter(|it| (it.thread, it.level) == (thread, level));
         let Some(before) = before else {
-            self.heard = Some(Heard { thread, level, stand, messages, step, stepped: now });
+            self.heard = Some(Heard { thread, level, stand, messages, whole, step, stepped: now });
             return Vec::new();
         };
         let mut said: Vec<String> = self
             .chat
             .remarks()
             .filter(|it| messages.contains(&it.0) && !before.messages.contains(&it.0))
+            // What came in above was said before the thread was opened.
+            .filter(|it| before.whole || before.messages.iter().max().is_some_and(|last| it.0 > *last))
             .map(|(_, text)| spoken(text, texts))
             .filter(|it| !it.is_empty())
             .collect();
@@ -135,7 +140,7 @@ impl App {
         } else {
             (step, before.stepped)
         };
-        self.heard = Some(Heard { thread, level, stand, messages, step, stepped });
+        self.heard = Some(Heard { thread, level, stand, messages, whole, step, stepped });
         said
     }
 

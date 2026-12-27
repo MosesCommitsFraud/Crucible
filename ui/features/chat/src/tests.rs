@@ -8,7 +8,7 @@ use crate::filling::heading;
 use crate::opened::end_of;
 use crate::rows::{Calls, Row, fold, rows};
 use crate::steps::summary;
-use crate::{Chat, Mark, Pace};
+use crate::{Bookmark, Chat, Mark, Pace};
 
 struct Talk {
     thread: ThreadId,
@@ -55,7 +55,7 @@ impl Talk {
     }
 
     fn rows(&self) -> Vec<Row> {
-        rows(&self.conversation, Calls::All, None)
+        rows(&self.conversation, Calls::All, None, true)
     }
 }
 
@@ -393,7 +393,7 @@ fn a_page_stays_in_sight_and_takes_the_place_of_its_step() {
     let page = HtmlPage { title: "Chart".into(), path: "chart.html".into(), height: 200 };
     let page = talk.add(ItemKind::Page(page));
     let done = talk.add(answer("done"));
-    let all = rows(&talk.conversation, Calls::All, None);
+    let all = rows(&talk.conversation, Calls::All, None, true);
     assert_eq!(all.len(), 4, "only the attempt that failed is a step");
     let of = |it: ItemId| talk.conversation.items.iter().find(|item| item.id == it).map(|it| it.turn);
     let folded = fold(all, &talk.conversation.turns, of, |_| false);
@@ -418,7 +418,8 @@ fn a_workflow_stays_in_sight() {
     let flow = talk.add(ItemKind::Flow(flow));
     let done = talk.add(answer("it runs"));
     let of = |it: ItemId| talk.conversation.items.iter().find(|item| item.id == it).map(|it| it.turn);
-    let folded = fold(rows(&talk.conversation, Calls::All, None), &talk.conversation.turns, of, |_| false);
+    let folded =
+        fold(rows(&talk.conversation, Calls::All, None, true), &talk.conversation.turns, of, |_| false);
     assert_eq!(folded, [Row::User(asked), Row::Worked(turn), Row::Flow(flow), Row::Answer(done)]);
 }
 
@@ -434,7 +435,7 @@ fn steps_are_hidden_as_far_as_the_user_wants() {
     talk.add(ItemKind::Tool(tool("c", ToolClass::Edit, ToolState::Done)));
     let notice = talk.add(ItemKind::Notice { text: "careful".into() });
     let done = talk.add(answer("done"));
-    let shown = |talk: &Talk, calls| rows(&talk.conversation, calls, None);
+    let shown = |talk: &Talk, calls| rows(&talk.conversation, calls, None, true);
     let after = [Row::Answer(between), Row::Notice(notice), Row::Answer(done)];
     let with = |steps: Vec<ItemId>| [&[Row::User(asked), Row::Steps(steps)][..], &after].concat();
     assert_eq!(shown(&talk, Calls::Failed), with(vec![thought, broken]));
@@ -510,4 +511,109 @@ fn the_rest_of_an_output_is_fetched_once_for_a_step_that_is_open() {
     chat.apply(9, &Event::Item(item));
     chat.fetched(thread, other, Ok("old"));
     assert_eq!(chat.tool(other).unwrap().output, "");
+}
+
+impl Talk {
+    /// The end of it, from an item on, and what is before that.
+    fn split(&self, at: usize) -> [Conversation; 2] {
+        let mut end = self.conversation.clone();
+        let items = end.items.drain(..at).collect();
+        end.earlier = Some(7);
+        [end, Conversation { seq: self.conversation.seq, items, ..Conversation::default() }]
+    }
+}
+
+#[test]
+fn what_was_before_the_end_of_a_long_conversation_comes_in_above_it() {
+    let mut talk = Talk::new();
+    let old = talk.turn(TurnState::Failed);
+    talk.add(user("first word"));
+    let turn = talk.turn(TurnState::Running);
+    talk.add(user("go"));
+    let task = talk.add(ItemKind::Tool(tool("task", ToolClass::Task, ToolState::Running)));
+    let one = talk.add(ItemKind::Tool(tool("one", ToolClass::Read, ToolState::Done)));
+    let two = talk.add(ItemKind::Tool(tool("two", ToolClass::Read, ToolState::Done)));
+    let child = Tool { parent: Some("task".into()), ..tool("child", ToolClass::Read, ToolState::Done) };
+    let child = talk.add(ItemKind::Tool(child));
+    let said = talk.add(answer("a word"));
+    let [end, before] = talk.split(4);
+
+    let mut chat = Chat::default();
+    chat.show(talk.thread, end);
+    // Neither the end of the turn before nor the step of a subagent is there without what it belongs to.
+    assert_eq!(chat.rows, [Row::Since(turn), Row::Steps(vec![two]), Row::Answer(said)]);
+    assert!(!chat.is_whole());
+    chat.toggle(&two.to_string(), false);
+    chat.look_for("word");
+    assert_eq!(chat.finds(), Some(("word", Some(said))));
+    // What was said there cannot be written anew yet.
+    assert!(!chat.can_go_on(turn));
+
+    // It is asked for once, and once more if it was lost.
+    assert_eq!(chat.wants_earlier(), Some((talk.thread, 7)));
+    assert_eq!(chat.wants_earlier(), None);
+    chat.ask_earlier_again();
+    assert_eq!(chat.wants_earlier(), Some((talk.thread, 7)));
+    assert!(chat.awaits(talk.thread, 7) && !chat.awaits(talk.thread, 6) && !chat.awaits(ThreadId::new(), 7));
+    chat.earlier_came(7, Err("no".into()));
+    assert!(!chat.is_whole() && !chat.awaits(talk.thread, 7));
+    chat.ask_earlier_again();
+    chat.wants_earlier();
+
+    // Meanwhile an older step changes and the agent goes on.
+    let changed = ItemKind::Tool(tool("one", ToolClass::Read, ToolState::Failed));
+    let item = |id, kind| Item { id, thread: talk.thread, turn, started: None, ended: None, kind };
+    chat.apply(5, &Event::Item(item(one, changed)));
+    let last = ItemId::new();
+    chat.apply(6, &Event::Item(item(last, answer("another word"))));
+    assert_eq!(chat.items().len(), 4);
+
+    chat.earlier_came(7, Ok(before));
+    assert!(chat.is_whole() && chat.wants_earlier().is_none());
+    let ids: Vec<_> = chat.items().iter().map(|it| it.id).collect();
+    assert_eq!(ids[1..], [talk.conversation.items[1].id, task, one, two, child, said, last]);
+    assert_eq!(chat.tool(one).map(|it| it.state), Some(ToolState::Failed));
+    let first = chat.items()[0].id;
+    assert_eq!(chat.rows[..2], [Row::User(first), Row::Ended(old)]);
+    assert!(chat.rows.contains(&Row::Task(task, vec![child])));
+    // What was open stays open, though the steps begin with another one now, and so does what was found.
+    assert!(chat.rows.contains(&Row::Steps(vec![one, two])) && chat.is_open(&one.to_string(), false));
+    assert_eq!(chat.finds(), Some(("word", Some(said))));
+    assert_eq!(chat.found_in(first).map(|it| it.1), Some(false));
+}
+
+#[test]
+fn a_thread_opens_at_a_row_that_is_still_to_come() {
+    let mut talk = Talk::new();
+    talk.turn(TurnState::Finished);
+    let first = talk.add(user("first"));
+    talk.turn(TurnState::Finished);
+    talk.add(user("second"));
+    let [end, before] = talk.split(1);
+    let open = |mark: &Bookmark, mine| {
+        let mut chat = Chat::default();
+        chat.show(talk.thread, end.clone());
+        chat.begin_at(Some(mark.clone()), mine);
+        chat.wants_earlier();
+        chat
+    };
+    let row = Some((first.to_string(), 12.0));
+    let mut mark = Bookmark::default();
+    (mark.away, mark.row) = (true, row.clone());
+    let mut chat = open(&mark, false);
+    assert_eq!(chat.begins(), None);
+    // Whoever leaves before it is there does not lose the place.
+    assert_eq!(chat.bookmark(), Some(mark.clone()));
+    chat.earlier_came(7, Ok(before.clone()));
+    assert_eq!((chat.begins(), chat.begins()), (row, None));
+
+    // Whoever scrolls meanwhile stays where they are.
+    let mut chat = open(&mark, false);
+    chat.is_away(true);
+    chat.earlier_came(7, Ok(before));
+    assert_eq!(chat.begins(), None);
+
+    // The last message is there already.
+    let last = talk.conversation.items[1].id.to_string();
+    assert_eq!(open(&Bookmark::default(), true).begins().map(|it| it.0), Some(last));
 }

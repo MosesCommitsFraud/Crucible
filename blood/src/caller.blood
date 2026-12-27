@@ -22,6 +22,8 @@ pub struct Caller {
     priv port: crucibled.win.Port,
     priv pipe: crucibled.win.Pipe,
     priv decoder: crucibled.frame.Decoder,
+    /// Whether the daemon puts together what comes in several frames.
+    priv splits: bool,
     /// What came with one read.
     priv piece: std.bytes.Bytes,
     priv written: u64,
@@ -34,7 +36,7 @@ pub struct Caller {
 pub fn Caller.new(endpoint: str, program: str) -> Caller needs { crucibled.win.Sys } fails { crucibled.win.Refused } {
     Caller {
         endpoint: endpoint.clone(), hello: crucibled.hello.Hello.new(program, crucibled.VERSION), port: crucibled.win.Port.new()?, pipe: crucibled.win.Pipe.none(),
-        decoder: crucibled.frame.Decoder.new(crucibled.frame.HANDSHAKE_LIMIT), piece: std.bytes.Bytes.new(), written: 0, over: true, next: 0,
+        decoder: crucibled.frame.Decoder.new(crucibled.frame.HANDSHAKE_LIMIT), splits: false, piece: std.bytes.Bytes.new(), written: 0, over: true, next: 0,
     }
 }
 
@@ -89,6 +91,7 @@ priv fn Caller.send(mut c: Caller, message: str, due: Option<u64>) needs { cruci
     bytes.push_u32_le(message.len().to_u32())
     bytes.push_u32_le(crucibled.frame.CONTROL)
     bytes.push_bytes(message)
+    if c.splits { crucibled.frame.split(mut bytes, 0, crucibled.frame.MAX_PAYLOAD) }
     c.written = 0
     while c.written < bytes.len() {
         if c.over { fail lost() }
@@ -117,13 +120,15 @@ priv fn Caller.connect(mut c: Caller, due: Option<u64>) needs { crucibled.win.Sy
     c.pipe = crucibled.win.Pipe.open(mut c.port, c.endpoint) catch { crucibled.win.Refused { .. } => fail lost() }
     c.decoder = crucibled.frame.Decoder.new(crucibled.frame.HANDSHAKE_LIMIT)
     c.over = !c.pipe.read()
+    c.splits = false
     c.send(std.json.encode(c.hello), due)?
     let said = c.hear(due)?
     let agreed = try { c.hello.agree(std.json.decode<crucibled.hello.Hello>(said.into_str_lossy())?)? } catch {
         std.json.Bad { .. } => fail lost(),
         crucibled.hello.Incompatible { .. } => fail lost(),
     }
-    c.decoder.set_limit(agreed.max_payload)
+    c.splits = agreed.capabilities.contains("long")
+    c.decoder.agree(agreed.max_payload, c.splits)
 }
 
 /// What the daemon answers, as it is written. Every one of `fields` is written already. Waits for `patience` milliseconds.

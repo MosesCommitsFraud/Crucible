@@ -271,6 +271,12 @@ enum Message {
         thread: ThreadId,
         reply: oneshot::Sender<Answered>,
     },
+    Part {
+        thread: ThreadId,
+        before: Option<u64>,
+        short: bool,
+        reply: oneshot::Sender<Answered>,
+    },
     Output {
         thread: ThreadId,
         item: ItemId,
@@ -845,6 +851,11 @@ impl Engine {
             }
             reply
         })
+    }
+
+    /// As much of it as fills one part: its end, or what is before a place in it.
+    pub async fn part(&self, thread: ThreadId, before: Option<u64>, short: bool) -> Answered {
+        self.ask(|reply| Message::Part { thread, before, short, reply }).await
     }
 
     /// All that a tool gave back.
@@ -3131,6 +3142,13 @@ impl Worker {
                     Err(Failure::from(Reason::NoThread))
                 };
                 let _ = reply.send(found);
+            }
+            Message::Part { thread, before, short, reply } => {
+                let found = match self.state.threads.contains_key(&thread) {
+                    true => self.store.part(thread, before, short).map_err(|error| internal(&error)),
+                    false => Err(Reason::NoThread.into()),
+                };
+                let _ = reply.send(found.map(Reply::Conversation));
             }
             Message::Output { thread, item, reply } => {
                 let found = self.store.item(thread, item).map_err(|error| internal(&error));

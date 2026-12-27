@@ -16,6 +16,8 @@ pub const OLDEST: u32 = 1;
 pub const TERMINALS: &str = "terminals";
 /// Wants to know when the accounts have changed.
 pub const ACCOUNTS: &str = "accounts";
+/// Puts together messages that are longer than a frame may be, see [`Channel::MORE`](crate::Channel::MORE).
+pub const LONG: &str = "long";
 
 /// The first message in each direction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,7 +62,7 @@ impl Hello {
             oldest: OLDEST,
             program: program.into(),
             version: version.into(),
-            capabilities: BTreeSet::from([TERMINALS.into(), ACCOUNTS.into()]),
+            capabilities: BTreeSet::from([TERMINALS.into(), ACCOUNTS.into(), LONG.into()]),
             max_payload: MAX_PAYLOAD,
             built: None,
         }

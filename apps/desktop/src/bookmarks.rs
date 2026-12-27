@@ -24,7 +24,7 @@ impl App {
     /// Asks how far down the one was that has just been left. To be called before anything new is drawn.
     pub(crate) fn keep_bookmark(&mut self, tx: &mut Tx) {
         let Some((thread, mut mark)) = self.bookmarks.leaving.take() else { return };
-        if !mark.away {
+        if !mark.away || mark.row.is_some() {
             self.bookmarks.left.insert(thread, mark);
             return;
         }

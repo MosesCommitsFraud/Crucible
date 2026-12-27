@@ -483,3 +483,33 @@ fn what_was_taken_back_is_gone_but_stays_counted() {
     assert_eq!(spent(&path, 0).unwrap().len(), 2, "both were paid for");
     assert_eq!(Store::open(&path).unwrap().load().unwrap(), world.state);
 }
+
+#[test]
+fn a_long_conversation_is_read_in_parts() {
+    let mut world = World::new(Store::in_memory().unwrap());
+    world.send("begin");
+    let mut say = |text: String| {
+        world.report(ProviderEvent::Item { id: ItemId::new(), kind: ItemKind::Text { text } });
+    };
+    // One is longer than a part, and even than a frame may be.
+    for at in 0..40 {
+        say(if at == 20 { "long".repeat(5_000_000) } else { at.to_string().repeat(20_000) });
+    }
+    world.send("again");
+    let whole = world.store.conversation(world.thread).unwrap();
+    let (mut parts, mut before) = (Vec::new(), None);
+    loop {
+        let part = world.store.part(world.thread, before, true).unwrap();
+        before = part.earlier;
+        assert_eq!(part.turns.is_empty(), !parts.is_empty());
+        let sizes: Vec<_> = part.items.iter().map(|it| serde_json::to_string(it).unwrap().len()).collect();
+        // Without the item that fills it, no part is full.
+        assert!(sizes[1..].iter().sum::<usize>() < 512 * 1024, "{sizes:?}");
+        parts.push(part);
+        if before.is_none() {
+            break;
+        }
+    }
+    assert!(parts.len() > 2, "{}", parts.len());
+    assert_eq!(crucible_core::join(parts, world.thread), (whole, None));
+}

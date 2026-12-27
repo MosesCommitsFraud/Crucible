@@ -1,4 +1,4 @@
-//! Open steps: one of which only the end is there so far, and a script with what it did.
+//! What is only there with its end so far, an open step or the conversation itself, and a script with what it did.
 
 use crucible_proto::*;
 
@@ -7,6 +7,13 @@ use crate::app::App;
 use crate::link::News;
 
 pub const SCENES: &[Scene] = &[
+    ("earlier-coming", |app| _ = end(app)),
+    ("earlier-failed", |app| {
+        let thread = end(app);
+        app.chat.wants_earlier();
+        let failure = Failure::new(FailureKind::Internal, "disk I/O error");
+        app.hear(News::Earlier(thread, 9, Err(failure)));
+    }),
     ("output-coming", |app| _ = short(app)),
     ("output-failed", |app| {
         let (thread, item) = short(app);
@@ -59,8 +66,17 @@ fn script(app: &mut App, state: ToolState) {
         tool("shell", ToolClass::Command, "cargo test log", "test log::keeps_last_lines ... ok", state),
     ];
     items.splice(at..at, calls);
-    app.chat.show(thread, Conversation { seq: 1, turns, items, left_out: Default::default() });
+    app.chat.show(thread, Conversation { seq: 1, turns, items, ..Conversation::default() });
     app.chat.open_all();
+}
+
+fn end(app: &mut App) -> ThreadId {
+    super::conversation(app, TurnState::Finished);
+    let thread = app.open.expect("it is shown");
+    let (turns, items) = (app.chat.turns().to_vec(), app.chat.items().to_vec());
+    let end = Conversation { seq: 1, turns, items, earlier: Some(9), ..Conversation::default() };
+    app.chat.show(thread, end);
+    thread
 }
 
 fn short(app: &mut App) -> (ThreadId, ItemId) {
@@ -79,7 +95,7 @@ fn short(app: &mut App) -> (ThreadId, ItemId) {
     };
     tool.output = (592..600).map(line).collect::<String>() + "\ntest result: ok. 600 passed; 0 failed";
     let left_out = [(item, 21_000)].into();
-    app.chat.show(thread, Conversation { seq: 1, turns, items, left_out });
+    app.chat.show(thread, Conversation { seq: 1, turns, items, left_out, ..Conversation::default() });
     app.chat.open_all();
     (thread, item)
 }

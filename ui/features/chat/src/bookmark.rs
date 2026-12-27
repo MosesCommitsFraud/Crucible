@@ -10,6 +10,14 @@ pub const ROWS: &str = "transcript/rows";
 /// The room above the user's message where a thread opens at it.
 const ABOVE: f32 = 16.0;
 
+/// Where a thread opens, if that is not its end.
+pub(crate) enum Begin {
+    /// At a row, so far from the top.
+    Row(String, f32),
+    /// At the user's last message.
+    Mine,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bookmark {
     /// The end was out of sight.
@@ -21,7 +29,13 @@ pub struct Bookmark {
 
 impl Chat {
     pub fn bookmark(&self) -> Option<Bookmark> {
-        self.thread().map(|_| Bookmark { away: self.far, row: None, toggled: self.toggled.clone() })
+        let row = match &self.begins {
+            // It did not come that far.
+            Some(Begin::Row(key, at)) => Some((key.clone(), *at)),
+            _ => None,
+        };
+        let away = self.far || row.is_some();
+        self.thread().map(|_| Bookmark { away, row, toggled: self.toggled.clone() })
     }
 
     /// Opens where the user was, or else, if it is to be, at the user's last message.
@@ -31,10 +45,36 @@ impl Chat {
             self.toggled.extend(before.toggled);
             self.arrange();
         }
-        let mine = || {
-            let mine = self.rows.iter().rfind(|it| matches!(it, Row::User(_))).filter(|_| at_mine);
-            mine.map(|it| (it.key(), ABOVE))
+        self.begins = match before.row.filter(|_| before.away) {
+            Some((key, at)) => Some(Begin::Row(key, at)),
+            None => (at_mine && !before.away).then_some(Begin::Mine),
         };
-        self.begins = if before.away { before.row } else { mine() };
+    }
+
+    /// The row to begin with and how far from the top, once it is there.
+    pub(crate) fn begins(&mut self) -> Option<(String, f32)> {
+        let (row, whole) = match self.begins.as_ref()? {
+            Begin::Row(key, at) => {
+                let there = self.is_whole() || self.rows.iter().any(|it| it.key() == *key);
+                (there.then(|| (key.clone(), *at)), false)
+            }
+            Begin::Mine => {
+                let mine = self.rows.iter().rfind(|it| matches!(it, Row::User(_)));
+                (mine.map(|it| (it.key(), ABOVE)), self.is_whole())
+            }
+        };
+        if row.is_some() || whole {
+            self.begins = None;
+        }
+        row
+    }
+
+    /// The end is out of sight, or in sight again.
+    pub(crate) fn is_away(&mut self, far: bool) {
+        self.far = far;
+        if far {
+            // The user went on by themselves and does not want to be taken elsewhere.
+            self.begins = None;
+        }
     }
 }

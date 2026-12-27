@@ -33,7 +33,7 @@ STANDS = {
 }
 OWN_STAND = {"agent": "claude", "codex": "codex", "opencode": "opencode", "muse": "muse", "pi": "pi", "azure": "azure", "local": "local"}
 AGENTS = ["antigravity", "fx", "grok", "kiro", "mine"]
-NAMES = ["boundary", "state", "commands", "agent", "codex", "opencode", "muse", "pi", "follows", *("acp-" + it for it in AGENTS),
+NAMES = ["boundary", "state", "commands", "agent", "parts", "codex", "opencode", "muse", "pi", "follows", *("acp-" + it for it in AGENTS),
          "choices", "words", "guides", "local", "accounts", "starting", "quotas", "installs", "running", "files", "trees", "turns", "branches",
          "moving", "terminals", "declared", "forge", "gitlab", "azure", "forging", "watch", "usage", "documents", "bygone",
          "storage", "attach", "tools", "mcp", "together", "browser", "machines", "machine_tools", "machine_updates", "broken"]

@@ -5,11 +5,13 @@
 
 mod conversation;
 mod decide;
+mod parts;
 mod provider;
 mod state;
 
-pub use conversation::{cut, fold, shorten};
+pub use conversation::{cut, fold, shorten, shorten_item};
 pub use decide::{Context, Decision, Effect, Goals, Input, can_go_on};
+pub use parts::{Parts, join};
 pub use provider::{Ended, ProviderEvent};
 pub use state::{CutShort, Resting, State, append};
 

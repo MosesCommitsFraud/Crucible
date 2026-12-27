@@ -18,6 +18,9 @@ from ctypes import wintypes
 DAEMON, DATA = map(os.path.abspath, sys.argv[1:3])
 ENVIRONMENT = dict(os.environ, CRUCIBLE_DATA=DATA)
 MAX_PAYLOAD = 16 << 20
+# What this client can do. With "long" a message may come in several frames, all but the last on the channel MORE.
+CAPABILITIES = ["terminals"]
+MORE = 0xFFFFFFFF
 failed = False
 
 
@@ -33,6 +36,8 @@ PIPE = r"\\.\pipe\crucible-%016x" % fingerprint(DATA.lower().encode())
 
 def frame(message, channel=0):
     payload = message if isinstance(message, bytes) else json.dumps(message).encode()
+    if "long" in CAPABILITIES and len(payload) > MAX_PAYLOAD and not channel:
+        return struct.pack("<II", MAX_PAYLOAD, MORE) + payload[:MAX_PAYLOAD] + frame(payload[MAX_PAYLOAD:])
     return struct.pack("<II", len(payload), channel) + payload
 
 
@@ -71,11 +76,20 @@ class Client:
 
     def next(self):
         """The next message, or None once the daemon has hung up."""
-        try:
-            head = self.read(8)
-        except OSError:
-            return None
-        return head and json.loads(self.read(struct.unpack("<II", head)[0]))
+        whole = b""
+        while True:
+            try:
+                head = self.read(8)
+            except OSError:
+                return None
+            if not head:
+                return head
+            length, channel = struct.unpack("<II", head)
+            if length > MAX_PAYLOAD:
+                raise RuntimeError("a frame of %d bytes" % length)
+            whole += self.read(length)
+            if channel != MORE:
+                return json.loads(whole)
 
     def ask(self, call):
         self.asked += 1
@@ -94,7 +108,7 @@ def hello(version):
         "oldest": version,
         "program": "boundary",
         "version": "0",
-        "capabilities": ["terminals"],
+        "capabilities": CAPABILITIES,
         "max_payload": MAX_PAYLOAD,
     }
 

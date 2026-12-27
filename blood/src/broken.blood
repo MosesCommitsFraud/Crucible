@@ -89,7 +89,8 @@ priv fn Client.listen_to(mut c: Client, hello: crucibled.hello.Hello, folder: st
         if !c.greeted {
             let theirs = std.json.decode<crucibled.hello.Hello>(std.text.from_utf8_slice(c.decoder.payload(found))?)?
             crucibled.messages.greeting(hello, mut c.out)
-            c.decoder.set_limit(hello.agree(theirs)?.max_payload)
+            let agreed = hello.agree(theirs)?
+            c.decoder.agree(agreed.max_payload, agreed.capabilities.contains("long"))
             c.greeted = true
             continue
         }

@@ -130,6 +130,17 @@ def at_length():
     result()
 
 
+def much(size):
+    """A subagent, whose answer is never cut, and a command that said as much."""
+    message = begin()
+    asked = [call(0, new("much"), "Task", {"description": "Look", "prompt": "Look"}), call(1, new("much"), "Bash", {"command": "x"})]
+    end(message, asked)
+    for it in asked:
+        answered(it["id"], (it["name"] + " says \u00e4.\n") * (size // 14))
+    speak("That was much.")
+    result()
+
+
 def ask(tool, input, **more):
     """Asks, and says what was answered."""
     request = new("request")
@@ -290,6 +301,8 @@ def message(line):
         tools()
     elif first == "at length":
         at_length()
+    elif first.startswith("much "):
+        much(int(first[5:]))
     elif first == "ask":
         speak("May I?")
         rules = [{"type": "setMode", "mode": "acceptEdits"},

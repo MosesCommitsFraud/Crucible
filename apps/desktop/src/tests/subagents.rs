@@ -1,6 +1,7 @@
 //! Everyone who works for a thread, in a tab beside it.
 
-use crucible_proto::{ItemKind, ThreadId};
+use crucible_client::Update;
+use crucible_proto::{Event, ItemKind, Thread, ThreadId, ToolState, TurnState};
 use rune::Key;
 
 use super::{Window, scene, texts};
@@ -47,7 +48,7 @@ fn a_subagent_of_the_agent_itself_is_read_in_a_tab() {
     let app = &window.rt.state;
     let Tab::Helper(item) = app.panel.shown else { panic!("another tab is shown") };
     assert!(!app.background, "the window closes");
-    let work = app.chat.of_agent(item).unwrap();
+    let work = app.chat.of_agent(item, true).unwrap();
     let texts_of = |kind: &ItemKind| match kind {
         ItemKind::User { text, .. } | ItemKind::Text { text } => Some(text.clone()),
         _ => None,
@@ -62,6 +63,51 @@ fn a_subagent_of_the_agent_itself_is_read_in_a_tab() {
     window.click("/agent-toolu_review");
     window.settle();
     assert_eq!(window.rt.state.panel.shown, Tab::Helper(item));
+}
+
+#[test]
+fn a_subagent_in_the_background_works_until_it_is_over_and_not_until_its_call_is_answered() {
+    let mut window = Window::sized((1440.0, 900.0), |app| *app = scene("harbor-background-details"));
+    window.settle();
+    let said = "Async agent launched successfully. (This tool result is internal metadata.)\nagentId: a1";
+    let item = window.rt.state.chat.call("toolu_review").unwrap().0;
+    window.rt.update(move |app, _| {
+        let mut answered = app.chat.items().iter().find(|it| it.id == item).unwrap().clone();
+        if let ItemKind::Tool(tool) = &mut answered.kind {
+            (tool.state, tool.output) = (ToolState::Done, said.into());
+        }
+        answered.ended = Some(app.now);
+        app.background = false;
+        app.hear(Update::Event { seq: 200, event: Event::Item(answered) }.into());
+        app.open_helper(item);
+    });
+    window.settle();
+    let runs = |window: &Window| {
+        let app = &window.rt.state;
+        let helpers = app.helpers();
+        let listed = helpers.iter().find(|it| it.0 == "toolu_review").unwrap().1;
+        let turn = app.helper.chat.last_turn().unwrap().state;
+        assert_eq!(listed, turn == TurnState::Running);
+        listed
+    };
+    assert!(runs(&window));
+    assert!(window.shows(texts().says_working) && !window.shows("Async agent launched"));
+
+    // Its last step is over, and it leaves the background.
+    window.rt.update(|app, _| {
+        let step = app.chat.call("r2").unwrap().0;
+        let mut step = app.chat.items().iter().find(|it| it.id == step).unwrap().clone();
+        if let ItemKind::Tool(tool) = &mut step.kind {
+            tool.state = ToolState::Done;
+        }
+        step.ended = Some(app.now);
+        app.hear(Update::Event { seq: 201, event: Event::Item(step) }.into());
+        let thread = Thread { background: Vec::new(), ..app.thread().unwrap().clone() };
+        app.hear(Update::Event { seq: 202, event: Event::Thread(thread) }.into());
+    });
+    window.settle();
+    assert!(!runs(&window));
+    assert!(window.shows(texts().todo_done) && !window.shows("Async agent launched"));
 }
 
 #[test]

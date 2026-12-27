@@ -9,6 +9,10 @@ use serde_json::Value;
 use crate::Chat;
 use crate::steps::{dots, live_label};
 
+/// What Claude Code answers at once to the call of a subagent that goes on in the background. It is meant for the
+/// model alone.
+const LAUNCHED: &str = "Async agent launched successfully.";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     Open,
@@ -47,6 +51,24 @@ pub struct Agent<'a> {
     pub effort: Option<&'a str>,
     /// How long it has worked, or did.
     pub took: Option<Time>,
+}
+
+impl Agent<'_> {
+    /// It works in the background, though its call was answered long ago.
+    pub fn goes_on(&mut self, since: Option<Time>, now: Time) {
+        self.state = ToolState::Running;
+        self.took = since.filter(|it| *it > 0).map(|it| now.saturating_sub(it)).or(self.took);
+    }
+}
+
+/// What a subagent came back with, as far as its call says so.
+pub(crate) fn came_back(tool: &Tool) -> &str {
+    let said = tool.output.trim();
+    if is_launched(tool) { "" } else { said }
+}
+
+fn is_launched(tool: &Tool) -> bool {
+    tool.class == ToolClass::Task && tool.output.trim_start().starts_with(LAUNCHED)
 }
 
 impl Chat {
@@ -159,8 +181,9 @@ impl Chat {
         self.workers(None, now)
     }
 
-    /// What this subagent was asked, did and answered, as a conversation of its own.
-    pub fn of_agent(&self, task: ItemId) -> Option<Conversation> {
+    /// What this subagent was asked, did and answered, as a conversation of its own. If it `goes_on` in the
+    /// background, the answer to its call does not end it.
+    pub fn of_agent(&self, task: ItemId, goes_on: bool) -> Option<Conversation> {
         let (item, tool) = (self.item(task)?, self.tool(task)?);
         let of = |kind: ItemKind| Item { id: task, kind, ..item.clone() };
         let asked = [&tool.input["prompt"], &tool.input["description"]];
@@ -190,7 +213,7 @@ impl Chat {
         }
         let runs = |it: &Item| matches!(&it.kind, ItemKind::Tool(it) if it.state == ToolState::Running);
         let state = match tool.state {
-            _ if tool.state == ToolState::Running || items.iter().any(runs) => TurnState::Running,
+            _ if goes_on || tool.state == ToolState::Running || items.iter().any(runs) => TurnState::Running,
             ToolState::Failed => TurnState::Failed,
             ToolState::Cancelled => TurnState::Stopped,
             _ => TurnState::Finished,
@@ -200,7 +223,7 @@ impl Chat {
             ItemKind::Text { text } => Some(text.trim()),
             _ => None,
         });
-        let answer = tool.output.trim();
+        let answer = came_back(tool);
         if state != TurnState::Running && !answer.is_empty() && last.is_none_or(|it| !answer.starts_with(it))
         {
             items.push(of(ItemKind::Text { text: answer.to_owned() }));
@@ -230,6 +253,14 @@ impl Chat {
             steps.next().map(|it| it.1)
         };
         let step = |of: &Tool| last(of).map(|it| if it.title.is_empty() { &*it.name } else { &*it.title });
+        // The answer to the call of one in the background says when it began. How long it took, only its steps know.
+        let ended = |item: &Item, of: &Tool| {
+            if !is_launched(of) {
+                return Some(item.ended.unwrap_or(now));
+            }
+            let steps = tools.iter().filter(|it| it.1.parent.as_deref() == Some(&of.call));
+            steps.filter_map(|it| it.0.ended).max()
+        };
         let does = |of: &Tool| {
             let running = last(of).filter(|it| it.state == ToolState::Running);
             running.map_or(Dots::Think, |it| dots(it.class))
@@ -246,7 +277,7 @@ impl Chat {
                 does: does(tool),
                 model: tool.input["model"].as_str().filter(|it| !it.is_empty()),
                 effort: ["effort", "reasoning_effort"].iter().find_map(|it| tool.input[*it].as_str()),
-                took: item.started.map(|it| item.ended.unwrap_or(now).saturating_sub(it)),
+                took: item.started.and_then(|it| Some(ended(item, tool)?.saturating_sub(it))),
             })
             .collect()
     }

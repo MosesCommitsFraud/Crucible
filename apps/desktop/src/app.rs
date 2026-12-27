@@ -1962,7 +1962,7 @@ impl App {
             loading.missed.push((seq, event));
         } else {
             self.chat.apply(seq, &event);
-            if matches!(event, Event::Item(_) | Event::Turn(_)) {
+            if matches!(event, Event::Item(_) | Event::Turn(_) | Event::Thread(_)) {
                 self.look_at_helper();
             }
         }

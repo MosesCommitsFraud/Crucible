@@ -44,6 +44,22 @@ impl App {
         self.show_beside(Tab::Helper(item));
     }
 
+    /// Whether this subagent works in the background.
+    fn goes_on(&self, item: ItemId) -> bool {
+        self.thread().is_some_and(|it| it.background.iter().any(|it| self.helper_of(it) == Some(item)))
+    }
+
+    /// Those of the open thread. One in the background is at work, though its call was answered.
+    pub fn at_work<'a>(&self, mut agents: Vec<Agent<'a>>) -> Vec<Agent<'a>> {
+        let background = self.thread().map_or(&[][..], |it| &it.background);
+        for agent in &mut agents {
+            if let Some(task) = background.iter().find(|it| it.call.as_deref() == Some(agent.call)) {
+                agent.goes_on(Some(task.since), self.now);
+            }
+        }
+        agents
+    }
+
     /// Takes over what is new of the one in the tab that is shown.
     pub fn look_at_helper(&mut self) {
         let Tab::Helper(item) = self.panel.shown else { return };
@@ -52,7 +68,7 @@ impl App {
             self.helper.chat.clear();
             self.helper.shown = Some(item);
         }
-        if let Some(work) = self.chat.of_agent(item) {
+        if let Some(work) = self.chat.of_agent(item, self.goes_on(item)) {
             self.helper.chat.show(thread, work);
         }
     }
@@ -60,7 +76,8 @@ impl App {
 
 pub fn pane(app: &App, item: ItemId, look: &Look) -> El {
     let page = col().key("helper").w_full().grow(1.0).min_h(0.0);
-    let Some(agent) = app.chat.agent(item, app.now) else {
+    let agent = app.chat.agent(item, app.now).into_iter().collect();
+    let Some(agent) = app.at_work(agent).pop() else {
         return page.child(text(look.texts.no_subagents).key("gone").font(font::UI).padding(16.0));
     };
     let around = Around { before: from(app, look), after: None };

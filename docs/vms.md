@@ -117,7 +117,8 @@ The window shows it over RDP where there is a server for it, and over VNC elsewh
 5. **VNC** stays for machines without RDP, and from libvirt for the time in which Windows installs itself or does not start. It
    sends raw pixels, about 8 MB for each full picture at 1920 × 1080.
 6. A window of its own: the screen can be pulled out of Crucible and put on another monitor, one window for each VM, with full
-   screen. Closing it does not end the VM.
+   screen. Closing it does not end the VM. It opens again where it stood, and the first one of a new VM where the last one
+   of any stood.
 7. Text, pictures and files can be copied both ways. What was copied here is offered to the desktop once the user looks at it, and
    only goes over when somebody pastes there. What is copied there comes at once.
    Files from here are read when they are pasted. Files from there come at once up to 100 MB, and else once the user presses a
@@ -128,8 +129,6 @@ The window shows it over RDP where there is a server for it, and over VNC elsewh
    keyboard. Ctrl+Alt+Home gives it back.
 10. Sound, the shared clipboard, these shortcuts, how large things are there and whether every pixel is sent are set on the
     page of the machines, and an open screen follows at once. hypr-rdp takes no notice of how large things are to be.
-
-Still missing: a window that remembers where it was.
 
 ## Settings of a machine
 

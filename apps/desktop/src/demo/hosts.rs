@@ -128,14 +128,14 @@ pub const SCENES: &[Scene] = &[
         let Some(thread) = goes_on(app) else { return };
         let place = Place::Template("atlas".into(), "bob".into());
         let stage = Stage::Making { before: Vec::new() };
-        app.fetching.push(Fetching { thread, place, stage });
+        app.fetching.push(Fetching::new(thread, place, stage));
         app.hosts.pressed(None, "atlas/+", MachineAct::Look);
     }),
     ("continue-on-failed", |app| {
         let Some(thread) = goes_on(app) else { return };
         let why = app.settings.texts(app.language.as_deref()).because_machine_full;
         let place = Place::Vm("atlas".into(), "bobby".into());
-        app.fetching.push(Fetching { thread, place, stage: Stage::Failed(why.into()) });
+        app.fetching.push(Fetching::new(thread, place, Stage::Failed(why.into())));
     }),
     ("continue-on-asked", |app| {
         let Some(thread) = goes_on(app) else { return };

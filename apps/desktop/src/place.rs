@@ -29,7 +29,7 @@ impl Place {
     }
 
     /// What is kept once the window stands like `now`, after it stood at `before`.
-    fn after(before: Option<Self>, now: &WindowPlacement) -> Option<Self> {
+    pub fn after(before: Option<Self>, now: &WindowPlacement) -> Option<Self> {
         if now.minimized {
             return before;
         }
@@ -42,6 +42,33 @@ impl Place {
         };
         let (at, size) = frame.unwrap_or((now.position, now.content_size));
         Some(Self { at, size, scale: now.scale, maximized })
+    }
+}
+
+/// Where the windows of screens stood, the last one first, each with the name of its screen.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Places(Vec<(String, Place)>);
+
+impl Places {
+    /// Copies come and go, so not all of them are kept.
+    const MOST: usize = 30;
+
+    pub fn put(&mut self, name: &str, place: Place) {
+        if self.0.first().is_some_and(|(first, it)| first == name && *it == place) {
+            return;
+        }
+        self.0.retain(|it| it.0 != name);
+        self.0.insert(0, (name.to_owned(), place));
+        self.0.truncate(Self::MOST);
+    }
+
+    pub fn of(&self, name: &str) -> Option<Place> {
+        self.0.iter().find(|it| it.0 == name).map(|it| it.1)
+    }
+
+    pub fn last(&self) -> Option<Place> {
+        self.0.first().map(|it| it.1)
     }
 }
 
@@ -64,6 +91,23 @@ pub fn is_kept() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_places_of_screens_are_kept_by_name_and_not_without_end() {
+        let at = |x| Place { at: (x, 0), size: (900, 700), scale: 1.0, maximized: false };
+        let mut places = Places::default();
+        places.put("rob", at(1));
+        places.put("robin", at(2));
+        assert_eq!((places.of("rob"), places.of("bobby"), places.last()), (Some(at(1)), None, Some(at(2))));
+        places.put("rob", at(3));
+        assert_eq!((places.of("rob"), places.last(), places.0.len()), (Some(at(3)), Some(at(3)), 2));
+        for it in 0..40 {
+            places.put(&it.to_string(), at(it));
+        }
+        assert_eq!((places.0.len(), places.of("rob")), (Places::MOST, None));
+        let read = serde_json::from_str(&serde_json::to_string(&places).unwrap()).unwrap();
+        assert_eq!(places, read);
+    }
 
     #[test]
     fn a_full_window_goes_back_to_where_it_was() {

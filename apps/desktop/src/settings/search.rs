@@ -131,6 +131,7 @@ pub fn places(app: &App, texts: &Texts) -> Vec<Place> {
         (Page::Threads, "behaviour/rows/suggests", texts.next_step),
         (Page::Machines, "screens/rows/sound", texts.screen_sound),
         (Page::Machines, "screens/rows/clipboard", texts.screen_clipboard),
+        (Page::Machines, "screens/rows/keys", texts.screen_keys),
         (Page::Machines, "screens/rows/scale", texts.screen_scale),
         (Page::Machines, "screens/rows/sharp", texts.screen_sharp),
         (Page::Browser, "access/rows/agents", texts.browser_agents),

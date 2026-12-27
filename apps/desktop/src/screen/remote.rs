@@ -28,6 +28,8 @@ pub struct Remote {
     /// Where it is shown.
     pub place: Option<Place>,
     pub wishes: Wishes,
+    /// Whether it has the keyboard, as far as its window goes.
+    pub(super) has_keys: bool,
 }
 
 impl Remote {
@@ -131,6 +133,21 @@ pub fn put(copied: Copied, tx: &mut Tx) {
         Some(image) => tx.copy_rich(ClipboardContent::new(copied.text).with_image(image)),
         None => tx.copy(copied.text),
     }
+}
+
+/// The desktop got the keyboard of its window, or lost it.
+pub fn hold_keys<S: Shows>(state: &mut S, has: bool, tx: &mut Tx) {
+    let wanted = state.screen().is_some_and(|it| {
+        let remote = &mut lock(&it.live).remote;
+        remote.has_keys = has;
+        remote.wishes.keys
+    });
+    tx.set_inhibit_shortcuts(has && wanted);
+}
+
+/// Ctrl+Alt+Home gives the keyboard back, as in the client that Windows has. Without it, nobody could leave by keys.
+pub fn is_way_out(input: &PhysicalInput) -> bool {
+    matches!(input, PhysicalInput::Key { key: PhysicalKeyCode::Home, mods, pressed: true, .. } if mods.ctrl && mods.alt)
 }
 
 /// Offers there what is on the clipboard here. The user looks at the desktop from now on, so whatever was copied before

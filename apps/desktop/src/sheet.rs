@@ -1,5 +1,6 @@
 //! How a dialog that asks for something is put together: what it is about at its top, and its buttons below a line at
-//! its foot.
+//! its foot. Only one thing leaves it without doing anything: the button to cancel, always left of what the dialog
+//! is for, or a sign at the corner where there is no such button.
 
 use crucible_kit::{Button, Kind, Look};
 use crucible_theme::{font, icons, size};
@@ -62,20 +63,13 @@ impl Sheet<'_> {
     /// Like [`Sheet::fill`], but its buttons stand below everything else without a band. They are smaller then.
     pub fn bare(self, look: &Look, layer: &mut Vec<El>) {
         let dialog = Dialog::new(self.key, self.title);
-        self.low(dialog, None, look, layer);
+        self.low(dialog, look, layer);
     }
 
     /// The same, but a press beside it does not close it.
     pub fn kept(self, look: &Look, layer: &mut Vec<El>) {
         let dialog = Dialog::new(self.key, self.title).click_outside(false);
-        self.low(dialog, None, look, layer);
-    }
-
-    /// Like [`Sheet::bare`], and a sign at its corner closes it.
-    pub fn closable(self, look: &Look, layer: &mut Vec<El>) {
-        let close = self.sign(look);
-        let dialog = Dialog::new(self.key, self.title);
-        self.low(dialog, Some(close), look, layer);
+        self.low(dialog, look, layer);
     }
 
     fn sign(&self, look: &Look) -> El {
@@ -84,7 +78,7 @@ impl Sheet<'_> {
         row().key("corner").absolute(0.0, 9.0).w_full().pr(9.0).justify_end().child(close.key("close"))
     }
 
-    fn low(mut self, dialog: Dialog, close: Option<El>, look: &Look, layer: &mut Vec<El>) {
+    fn low(mut self, dialog: Dialog, look: &Look, layer: &mut Vec<El>) {
         let buttons = row().key("buttons").w_full().px(PAD).py(12.0).gap(8.0).justify_end().flex_wrap();
         let buttons = buttons.children(std::mem::take(&mut self.buttons));
         let body = self.body.take().map(|it| it.key("content").w_full().px(PAD).pt(4.0).pb(4.0));
@@ -93,35 +87,25 @@ impl Sheet<'_> {
         let part =
             |it| col().key("part").w_full().shrink().min_h(0.0).scroll(ScrollSpec::default()).child(it);
         let content = col().w_full().shrink().min_h(0.0).child(head).children(body.map(part)).child(buttons);
-        let content = content.children(close);
         over(self.frame(dialog).child(content), look, layer);
     }
 
-    /// Has more to fill in than may fit: the head stays while the rest scrolls, and a sign at its corner closes it.
+    /// Has more to fill in than may fit: the head stays while the rest scrolls. Without buttons, a sign at its
+    /// corner closes it.
     pub fn long(mut self, look: &Look, layer: &mut Vec<El>) {
-        let close = self.sign(look);
+        let close = self.buttons.is_empty().then(|| self.sign(look));
         let body = self.body.take().map(|it| it.key("content").w_full().px(PAD).pt(4.0).pb(PAD));
         let scrolls = col().key("scrolls").w_full().shrink().min_h(0.0).scroll(ScrollSpec::default());
         let head = self.head(true, look);
         let content =
-            col().w_full().shrink().min_h(0.0).child(head).child(scrolls.children(body)).child(close);
+            col().w_full().shrink().min_h(0.0).child(head).child(scrolls.children(body)).children(close);
         let dialog = self.frame(Dialog::new(self.key, self.title)).body_scrollable(false).child(content);
         let dialog = if self.buttons.is_empty() { dialog } else { self.with_band(dialog) };
         over(dialog, look, layer);
     }
 
     /// Like [`Sheet::bare`], but `steps` stand below what it is about, and what it holds lies on a ground of its own.
-    pub fn guided(self, steps: El, look: &Look, layer: &mut Vec<El>) {
-        self.stepwise(steps, None, look, layer);
-    }
-
-    /// The same, and a sign at its corner closes it.
-    pub fn guided_closable(self, steps: El, look: &Look, layer: &mut Vec<El>) {
-        let close = self.sign(look);
-        self.stepwise(steps, Some(close), look, layer);
-    }
-
-    fn stepwise(mut self, steps: El, close: Option<El>, look: &Look, layer: &mut Vec<El>) {
+    pub fn guided(mut self, steps: El, look: &Look, layer: &mut Vec<El>) {
         let theme = &look.theme;
         let (fill, edge) = if theme.dark {
             (Color::WHITE.alpha(0.02), Color::WHITE.alpha(0.05))
@@ -139,7 +123,7 @@ impl Sheet<'_> {
         let buttons = std::mem::take(&mut self.buttons);
         let buttons = row().key("buttons").w_full().px(PAD).py(12.0).gap(8.0).justify_end().children(buttons);
         let content = col().w_full().shrink().min_h(0.0).child(self.head(true, look).child(steps));
-        let content = content.children(body).child(buttons).children(close);
+        let content = content.children(body).child(buttons);
         over(self.frame(Dialog::new(self.key, self.title)).child(content), look, layer);
     }
 

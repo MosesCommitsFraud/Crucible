@@ -6,10 +6,11 @@ use crucible_proto::{
     Command, Delivery, FoundSetup, ItemKind, Project, ProjectId, ThreadId, TurnId, WorktreeSetup,
 };
 use crucible_theme::{font, size};
-use rune::{Color, El, ScrollSpec, TextEdit, Tx, col, row, spacer, text};
-use rune_kit::{Dialog, TextArea, TextInput};
+use rune::{Color, El, TextEdit, Tx, col, row, text};
+use rune_kit::{TextArea, TextInput};
 
 use crate::app::App;
+use crate::sheet::Sheet;
 use crucible_chat::Chat;
 
 /// What the project's folder says about it.
@@ -259,23 +260,15 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             .child(button(look, texts.setup_take, false, true, take).key("take"))
     });
     let close = |app: &mut App| app.preparing = None;
-    let buttons = row()
-        .key("buttons")
-        .w_full()
-        .gap(8.0)
-        .child(spacer())
-        .child(button(look, texts.cancel, false, true, close).key("cancel"))
-        .child(button(look, texts.save, true, project.trusted, App::save_setup).key("act"));
+    let buttons = vec![
+        button(look, texts.cancel, false, true, close).key("cancel"),
+        button(look, texts.save, true, project.trusted, App::save_setup).key("act"),
+    ];
     let (setup, cleanup) = (texts.setup_after, texts.setup_before_removal);
-    // A low window has less room than they take. They scroll then, and the buttons stay in sight.
     let fields = col()
         .key("fields")
         .w_full()
-        .min_h(0.0)
-        .shrink()
         .gap(16.0)
-        .scroll(ScrollSpec::default())
-        .child(text(texts.setup_detail).key("why").font(font::UI).color(theme.muted).wrap())
         .children(offer)
         .child(field(
             "setup",
@@ -290,16 +283,16 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             texts.setup_before_removal_hint,
             command(&preparing.cleanup, cleanup, "docker compose down", |it| &mut it.cleanup),
         ));
-    let body = col().w_full().min_h(0.0).shrink().gap(16.0).child(fields).child(buttons);
-    let dialog = Dialog::new("setup-dialog", format!("{}: {}", texts.worktree_setup, project.name))
-        .layer_margin(size::DIALOG_MARGIN)
-        .open(true)
-        .width(560.0)
-        .fit()
-        .body_padded(true)
-        .on_close(close)
-        .child(body);
-    crate::sheet::over(dialog, look, layer);
+    Sheet {
+        key: "setup-dialog",
+        title: &format!("{}: {}", texts.worktree_setup, project.name),
+        why: texts.setup_detail,
+        width: 560.0,
+        body: Some(col().w_full().child(fields)),
+        buttons,
+        back: close,
+    }
+    .long(look, layer);
 }
 
 fn edited(app: &mut App, part: fn(&mut Preparing) -> &mut TextEdit) -> &mut TextEdit {

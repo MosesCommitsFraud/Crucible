@@ -8,7 +8,7 @@ use rune::{Curve, Easing, El, Tx, row};
 use super::order::outcome;
 use super::quick::{Deed, Of};
 use crate::app::App;
-use crate::pulls::SURE;
+use crate::pulls::{SURE, TWICE};
 
 /// How long the button takes to show, and what it covers to go.
 const FADES: Curve = Curve::tween(0.1, Easing::EASE_OUT);
@@ -178,6 +178,9 @@ impl App {
 
     fn merge_from_line(&mut self, of: Of, tx: &mut Tx) {
         if self.sure_to_merge(of) {
+            if self.pull_list.quick.sure.is_some_and(|(_, at)| (self.clock)().saturating_sub(at) < TWICE) {
+                return;
+            }
             self.pull_list.quick.sure = None;
             self.do_quickly(of, Deed::Merge);
         } else {

@@ -12,13 +12,14 @@ use crucible_proto::{
     Account, Call, Failure, HandoverId, Parcel, Project, ProjectId, Reply, Thread, ThreadId,
 };
 use crucible_theme::{font, icons};
-use rune::{El, TextEdit, Tx, col, row, spacer, text};
-use rune_kit::{Dialog, TextArea};
+use rune::{El, TextEdit, Tx, col, row, text};
+use rune_kit::TextArea;
 
 use crate::app::App;
 use crate::banner::{Note, act, plain};
 use crate::others::{Reach, Thing};
 use crate::reason::said;
+use crate::sheet::Sheet;
 use fetch::{Goal, Place};
 
 /// A computer: `None` is this one.
@@ -440,12 +441,11 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
     let muted =
         |key: &str, said: String| text(said).key(key.to_owned()).font(font::UI).color(theme.muted).wrap();
     let mut body = col().w_full().gap(16.0);
-    let mut act = None;
+    let (mut act, mut why) = (None, "");
     match &handing.step {
         Step::Choosing => {
-            body = body
-                .child(muted("why", texts.hand_over_detail.to_owned()))
-                .children(choices(app, handing, look));
+            why = texts.hand_over_detail;
+            body = body.children(choices(app, handing, look));
             let fetches = handing.fetch.is_some();
             let ready =
                 fetches || handing.to.is_some() && handing.project.is_some() && handing.account.is_some();
@@ -503,23 +503,12 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         }
     }
     let cancel = !matches!(handing.step, Step::Taking | Step::Giving { .. } | Step::Opening { .. });
-    let buttons = row()
-        .key("buttons")
-        .w_full()
-        .gap(8.0)
-        .child(spacer())
-        .children(cancel.then(|| button(look, texts.cancel, false, true, close).key("cancel")))
-        .children(act);
+    let cancel = cancel.then(|| button(look, texts.cancel, false, true, close).key("cancel"));
+    let buttons = cancel.into_iter().chain(act).collect();
     let title = texts.hand_over_title.replacen("{}", &thread.title, 1);
-    let dialog = Dialog::new("hand-over", &title)
-        .layer_margin(crucible_theme::size::DIALOG_MARGIN)
-        .open(true)
-        .width(560.0)
-        .fit()
-        .body_padded(true)
-        .on_close(close)
-        .child(body.child(buttons));
-    crate::sheet::over(dialog, look, layer);
+    let body = Some(col().w_full().child(body));
+    Sheet { key: "hand-over", title: &title, why, width: 560.0, body, buttons, back: close }
+        .long(look, layer);
 }
 
 /// Where to, into which project, with which account.

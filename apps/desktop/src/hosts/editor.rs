@@ -36,6 +36,9 @@ impl App {
     }
 
     pub(super) fn save_host(&mut self) {
+        if self.hosts.editing.as_ref().is_some_and(|it| it.saving) {
+            return;
+        }
         let Some(Ok(machine)) = self.drafted() else { return };
         self.send_draft(Call::SaveMachine { machine: Box::new(machine) }, Asked::Save);
         if let Some(draft) = &mut self.hosts.editing {
@@ -617,7 +620,7 @@ pub fn dialog(app: &App, draft: &Draft, look: &Look, layer: &mut Vec<El>) {
         .child(form.check(ready))
         .children(form.more_vms());
     let back = |app: &mut App| app.hosts.editing = None;
-    let cancel = Button::new(texts.cancel).kind(Kind::Ghost).build(look, back).key("cancel");
+    let cancel = Button::new(texts.cancel).kind(Kind::Outline).build(look, back).key("cancel");
     let save = Button::new(texts.host_save).kind(Kind::Main).enabled(ready.is_ok() && !draft.saving);
     Sheet {
         key: "edit-host",

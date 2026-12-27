@@ -82,6 +82,7 @@ fn name(part: &str, texts: &Texts) -> Option<&'static str> {
         "details" | "face" | "opens_details" => texts.info,
         "screens.sound" => texts.screen_sound,
         "screens.clipboard" => texts.screen_clipboard,
+        "screens.keys" => texts.screen_keys,
         "screens.scale" => texts.screen_scale,
         "screens.sharp" => texts.screen_sharp,
         "editor" => texts.open_in,

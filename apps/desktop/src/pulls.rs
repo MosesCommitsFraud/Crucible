@@ -26,6 +26,8 @@ use crate::toasts::Tone;
 
 /// How long a press waits for the second one that confirms it, and how long it says that something was copied.
 pub const SURE: Time = 3_000;
+/// What comes sooner after the press that asks belongs to a double click. Nobody has read the question by then.
+pub const TWICE: Time = 400;
 const COPIED: Time = 2_000;
 /// From how far down on the name of the pull request is out of sight, and how much there has to be below. The head
 /// gets lower then, and without this much it would grow back at once.
@@ -780,6 +782,9 @@ impl App {
     /// The first press only asks. Says whether this was the second.
     pub fn arm_pull(&mut self, it: Armed, tx: &mut Tx) -> bool {
         if self.pull_armed(it) {
+            if self.pulls.armed.is_some_and(|(_, at)| (self.clock)().saturating_sub(at) < TWICE) {
+                return false;
+            }
             self.pulls.armed = None;
             return true;
         }

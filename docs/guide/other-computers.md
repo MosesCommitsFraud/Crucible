@@ -46,7 +46,9 @@ Settings › Machines shows the load and state of your servers. You can wake the
 - Text and pictures copied here can be pasted there, and the other way round. Whatever runs there can read your clipboard
   while its screen is open and you use it.
 - You hear what is played there.
-- Below the machines in the settings, **Screens over RDP** turns sound and the shared clipboard off, makes things larger, or
+- While it has the keyboard, the Windows key, Alt+Tab and similar shortcuts go there too. **Ctrl+Alt+Home**, or a click outside
+  it, gives them back to your computer.
+- Below the machines in the settings, **Screens over RDP** turns sound, the shared clipboard and these shortcuts off, makes things larger, or
   sends smaller pictures for a slow connection.
 - All others use VNC, as soon as a server for it is found. There you first choose **Take control**.
 - Agents cannot use the screen of a VM while you look at it over RDP.

@@ -100,7 +100,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         buttons: vec![reset, done],
         back: close,
     }
-    .closable(look, layer);
+    .bare(look, layer);
     layer.append(&mut above);
 }
 

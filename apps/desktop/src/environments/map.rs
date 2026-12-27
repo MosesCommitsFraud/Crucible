@@ -245,7 +245,7 @@ fn legend(look: &Look) -> El {
 }
 
 fn zooms(look: &Look, room: [f32; 2], fit: Held, held: bool) -> El {
-    let (t, texts) = (&look.theme.t, look.texts);
+    let texts = look.texts;
     let zoom = |key: &str, glyph, said, factor: f32| {
         Button::sign(glyph, said)
             .kind(Kind::Ghost)
@@ -264,11 +264,7 @@ fn zooms(look: &Look, room: [f32; 2], fit: Held, held: bool) -> El {
         .key("fit");
     row()
         .key("zoom")
-        .padding(3.0)
         .gap(4.0)
-        .radius(size::CONTROL_RADIUS)
-        .fill(t.popover.alpha(t.popover.a * 0.9))
-        .border(1.0, t.border.alpha(t.border.a * 0.6))
         .child(zoom("out", &icons::MINUS, texts.zoom_out, 0.8))
         .child(zoom("in", &icons::PLUS, texts.zoom_in, 1.25))
         .child(all)
@@ -347,10 +343,10 @@ fn scene(app: &App, look: &Look, homes: &[Home], places: &Places, view: Held, fo
     let pills = homes.iter().zip(&places.routes).map(|(home, route)| {
         let reach = app.reach_of(home);
         let said = if home.is_none() { texts.this_device } else { "SSH" };
-        let (edge, ink, style) = match reach {
-            Reach::Connected => (t.success.alpha(t.success.a * 0.7), t.foreground, font::TINY_MEDIUM),
-            Reach::Connecting => (t.warning.alpha(t.warning.a * 0.6), t.muted_foreground, font::TINY),
-            _ => (t.border, t.muted_foreground, font::TINY),
+        // The line on both sides of it says how it stands.
+        let (ink, style) = match reach {
+            Reach::Connected => (t.foreground, font::TINY_MEDIUM),
+            _ => (t.muted_foreground, font::TINY),
         };
         let quiet = if lit(home) { 1.0 } else { 0.45 };
         let it = row()
@@ -359,10 +355,8 @@ fn scene(app: &App, look: &Look, homes: &[Home], places: &Places, view: Held, fo
             .center()
             .radius(route.pill.h * scale)
             .fill(t.background)
-            .border(1.0, edge.alpha(edge.a * quiet))
             .child(text(said).font(scaled(style, scale)).color(ink.alpha(ink.a * quiet)).truncate().shrink())
             .a11y_hidden();
-        let it = if matches!(reach, Reach::Lost(_) | Reach::Off) { it.border_dash(3.0, 3.0) } else { it };
         placed(it, view.rect(route.pill))
     });
     let window = node(look, Node::Window, picked, texts.this_device, 0.25)
@@ -517,10 +511,7 @@ fn details(app: &App, look: &Look, homes: &[Home], layer: &mut Vec<El>) -> El {
             let work = home.is_none().then(|| machine::doing(app, texts)).flatten();
             let more: Vec<_> =
                 load.into_iter().chain(work.map(|it| quiet("work", it))).chain(cards).collect();
-            let more = (!more.is_empty()).then(|| {
-                let line = t.border.alpha(t.border.a * 0.6);
-                part().gap(4.0).border_sides([1.0, 0.0, 0.0, 0.0], line).children(more)
-            });
+            let more = (!more.is_empty()).then(|| part().pt(0.0).gap(4.0).children(more));
             col().w_full().child(line::line(app, home, look, layer)).children(more)
         }
         _ => part().child(title((texts.machines_many)(homes.len()))),

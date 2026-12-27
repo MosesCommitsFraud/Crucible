@@ -402,7 +402,7 @@ fn sign_in(app: &App, signing: &Signing, look: &Look, layer: &mut Vec<El>) {
                 (Some(_), false) => texts.server_sign_in_detail,
                 (None, _) => texts.sign_in_detail,
             };
-            text(why).key("why").font(font::UI).color(theme.muted).wrap().px(18.0).pb(8.0)
+            text(why).key("why").font(font::UI).color(theme.muted).wrap().px(16.0).pb(8.0)
         })
         .child(
             col()

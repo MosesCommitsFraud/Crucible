@@ -21,7 +21,7 @@ const PATH: TextStyle = TextStyle::new(14.0, 400.0).mono().lh(20.0);
 /// How wide a letter of a path is.
 const LETTER: f32 = 14.0 * 0.6;
 /// What is left for a path and its counts in the list, and what a box to check takes of that.
-const ROOM: f32 = WIDTH - 2.0 * 25.0 - 2.0 * 12.0 - 2.0 * 4.0 - 2.0 * 8.0;
+const ROOM: f32 = WIDTH - 2.0 * 17.0 - 2.0 * 4.0 - 2.0 * 8.0;
 const BOX: f32 = 26.0;
 
 impl App {
@@ -187,11 +187,7 @@ fn about(app: &App, leaving: &Leaving, committing: &Committing, look: &Look) -> 
     col()
         .key("about")
         .w_full()
-        .padding(12.0)
         .gap(12.0)
-        .radius(size::CARD_RADIUS)
-        .fill(if theme.dark { Color::WHITE.alpha(0.035) } else { t.background })
-        .border(1.0, thin(look))
         .child(row().key("where").w_full().gap(8.0).child(names).child(values))
         .child(col().w_full().gap(4.0).child(head).child(below.key("taken")))
 }

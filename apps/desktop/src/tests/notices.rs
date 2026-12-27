@@ -183,6 +183,9 @@ fn a_request_of_a_subagent_is_told_of_the_thread_that_started_it() {
     app.focused = false;
     let request = app.state.requests.values().next().unwrap().clone();
     let asks = Event::RequestOpened(request.clone());
+    hear(&mut app, asks.clone());
+    assert!(said.take().is_empty(), "it is known, and only told again with a better title");
+    app.state.requests.clear();
     let about = |said: &RefCell<Vec<Say>>| match said.take().as_slice() {
         [Say::Show(it)] => (it.thread, it.why),
         other => panic!("{other:?}"),
@@ -191,6 +194,7 @@ fn a_request_of_a_subagent_is_told_of_the_thread_that_started_it() {
     assert_eq!(about(&said), (request.thread, Why::Permission));
     let parent = *app.state.threads.keys().find(|it| **it != request.thread).unwrap();
     app.tasks.insert(request.thread, parent);
+    app.state.requests.clear();
     hear(&mut app, asks);
     assert_eq!(about(&said), (parent, Why::Permission));
 }

@@ -189,6 +189,8 @@ impl App {
 
     fn notice(&self, event: &Event) -> Option<Told> {
         match event {
+            // One that is told again only says more.
+            Event::RequestOpened(request) if self.state.requests.contains_key(&request.id) => None,
             Event::RequestOpened(request) => self.asked_by(request),
             Event::Turn(turn) => {
                 let before = self.state.turns.get(&turn.thread)?;

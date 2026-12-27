@@ -60,3 +60,14 @@ fn an_output_that_does_not_come_says_so_and_is_asked_for_again() {
     window.settle();
     assert!(window.shows("all of it") && !window.shows(texts.output_loading) && !window.shows("case_599"));
 }
+
+#[test]
+fn a_script_shows_what_it_does_above_what_came_of_it() {
+    for (name, result) in [("script", "\"exitCode\":0"), ("script-failed", "cargo is not there")] {
+        let window = Window::sized((1280.0, 1200.0), |app| *app = scene(name));
+        assert!(window.shows("new Bun.Glob") && window.shows(result), "{name}");
+    }
+    let window = Window::sized((1280.0, 1200.0), |app| *app = scene("script-running"));
+    assert!(window.shows("new Bun.Glob"), "it can be read before anything came of it");
+    assert!(!window.shows(texts().no_output));
+}

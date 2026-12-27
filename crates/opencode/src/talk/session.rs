@@ -137,6 +137,10 @@ impl Talk {
             (About::Form { path }, Err(error)) => {
                 step.replies.push(self.withdraw(&path, &format!("The answer was not taken: {error}")));
             }
+            (About::Said(shell), answer) => {
+                let said = answer.unwrap_or_default();
+                self.command_said(&shell, text(&said["data"]["output"]), &mut step);
+            }
             (about, Err(error)) => log::warn!("OpenCode refused {about:?}: {error}"),
             (_, Ok(_)) => {}
         }

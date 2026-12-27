@@ -147,6 +147,31 @@ def story(d):
     d.send(four, "It has too many rights")
     d.look(four)
 
+    # What its tool `execute` runs, as OpenCode really told it.
+    six = d.make("opencode", 6)
+
+    def runs(text, *answers):
+        d.begins(six, text, "waiting")
+        for answer in answers:
+            d.until(lambda: any(it["thread"] == six for it in d.requests.values()), "%r asks" % text)
+            d.run(command="answer", thread=six, request=(asked := d.request(six)), answer=answer)
+            d.until(lambda: asked not in d.requests, "it was answered")
+        d.until(lambda: d.rests(six), "%r is over" % text)
+    yes = {"answer": "allow"}
+    runs("script steps", yes, yes, yes)
+    runs("script servers", yes, yes)
+    runs("script subagents", yes, yes)
+    runs("script refused", {"answer": "deny"})
+    for text in ("script commands", "script failed", "script stopped", "script with much"):
+        d.send(six, text)
+    d.turns[six] = {}
+    d.send(six, "script goes on")
+    d.until(lambda: d.turns[six].get("on_its_own") and d.rests(six), "its result is there")
+    d.send(six, "script on")
+    d.run(command="stop_background", thread=six, id="cm_on")
+    d.until(lambda: not d.threads[six].get("background"), "the script was stopped")
+    d.look(six)
+
     # The daemon ends while they work.
     five = d.make("opencode", 5)
     d.send(five, "Remember blue")

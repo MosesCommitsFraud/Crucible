@@ -77,7 +77,7 @@ impl<S: 'static> Rows<'_, S> {
             (ItemKind::Thinking { text, .. }, _) => !text.trim().is_empty(),
             (_, Some(tool)) if tool.diff.is_some() || !tool.images.is_empty() => true,
             (_, Some(tool)) if tool.class == ToolClass::Command => !running || !tool.output.trim().is_empty(),
-            (_, Some(tool)) => !tool.output.trim().is_empty(),
+            (_, Some(tool)) => crate::opened::script(tool).is_some() || !tool.output.trim().is_empty(),
             _ => false,
         };
         let open = readable && self.chat.is_open(&key, false);

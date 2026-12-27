@@ -98,6 +98,7 @@ fn OpenCode.answered(mut c: OpenCode, id: u64, message: std.json.DocNode, mut id
             // It may have done its work without the agent.
             .Command => if !c.running { c.finish(.Finished, mut step) },
             .Interrupt => if body.get("interrupted") is .Some(it) && it.as_bool() == Option.Some(false) && !c.running { c.never_mind(mut out, mut step) },
+            .Said { shell } => c.command_said(shell, text(data, "output"), mut step),
             _ => (),
         }
     }
@@ -116,6 +117,7 @@ priv fn OpenCode.refused(mut c: OpenCode, about: About, error: str, mut out: std
         .Prompt | .Command => c.finish(.Failed { error: error.clone() }, mut step),
         // It must not wait forever for an answer that was not taken.
         .Form { path } => c.withdraw(path, "The answer was not taken: $error", mut out),
+        .Said { shell } => c.command_said(shell, "", mut step),
         _ => (),
     }
 }

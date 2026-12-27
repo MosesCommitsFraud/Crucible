@@ -40,7 +40,11 @@ pub fn details(tool: &mut Tool, metadata: &Value, workdir: &Path) {
         let names: Vec<_> = files().map(|it| inside(text(&it["file"]), workdir)).collect();
         tool.title = names.join(", ");
     }
-    tool.diff = Some(diffs);
+    changed(tool, diffs);
+}
+
+pub fn changed(tool: &mut Tool, diff: String) {
+    tool.diff = Some(diff);
     // The input repeats the change.
     if let Some(input) = tool.input.as_object_mut() {
         ["content", "oldString", "newString", "patchText"].iter().for_each(|key| {
@@ -50,7 +54,7 @@ pub fn details(tool: &mut Tool, metadata: &Value, workdir: &Path) {
 }
 
 /// One file's change, from the line that names it on.
-fn diff(file: &Value, workdir: &Path) -> Option<String> {
+pub fn diff(file: &Value, workdir: &Path) -> Option<String> {
     let patch = text(&file["patch"]);
     let hunks = &patch[patch.find("@@ ")?..];
     let name = inside(text(&file["file"]), workdir);

@@ -468,3 +468,67 @@ test "trouble is told once and kept current" {
     let all = crucibled.wire.items(t.heard)
     assert all[all.len() - 1] is .Notice { text } && text == "Trying again, attempt 2: overloaded" && all.len() == 1
 }
+
+/// A script at work.
+priv fn scripted() -> Talk {
+    let t = working()
+    let _ = t.calls("ses_1", "c1", "execute", "{\"code\":\"// Counts\\nreturn 1\"}")
+    t
+}
+
+priv fn Talk.runs(mut t: Talk, calls: str) { t.tells("session.tool.progress", "{\"id\":\"c1\",\"metadata\":{\"toolCalls\":$calls}}") }
+
+test "the calls of a script are steps, and the same told again shows nothing new" {
+    let t = scripted()
+    t.runs("[{\"tool\":\"read\",\"status\":\"running\",\"input\":{\"path\":\"a.txt\"}}]")
+    assert t.heard.len() == 1 && t.tool().call == "c1/0" && t.tool().title == "a.txt" && t.tool().state == .Running
+    t.runs("[{\"tool\":\"read\",\"status\":\"running\",\"input\":{\"path\":\"a.txt\"}}]")
+    assert t.heard.len() == 0
+    t.runs("[{\"tool\":\"read\",\"status\":\"completed\",\"input\":{\"path\":\"a.txt\"}}]")
+    assert t.heard.len() == 1 && t.tool().state == .Done
+    t.tells("session.tool.success", "{\"id\":\"c1\",\"content\":[{\"type\":\"text\",\"text\":\"Error\"}],\"metadata\":{\"error\":true}}")
+    assert t.tool().state == .Failed && t.tool().title == "Counts" && t.tool().output == "Error"
+}
+
+test "a command of a script says what it said and how it ended" {
+    let t = scripted()
+    t.tells("shell.created", "{\"info\":{\"id\":\"sh_1\",\"command\":\"ls\",\"metadata\":{\"sessionID\":\"ses_1\",\"callID\":\"c1\"}}}")
+    t.tells("shell.exited", "{\"id\":\"sh_1\",\"exit\":3}")
+    let it = t.next()
+    assert it.method == "GET" && it.path == "/api/shell/sh_1/output?limit=1048576"
+    t.runs("[{\"tool\":\"shell\",\"status\":\"completed\",\"input\":{\"command\":\"ls\"}}]")
+    assert t.tool().state == .Running
+    t.heard = []
+    t.answers(it, "{\"data\":{\"output\":\"none\\n\"}}")
+    assert t.tool().state == .Done && t.tool().output == "none\nExit code: 3"
+}
+
+test "a request of a script gets the name of its call once that is known" {
+    let t = scripted()
+    t.tells("permission.asked", "{\"id\":\"per_1\",\"action\":\"shell\",\"resources\":[\"cd a\",\"ls\"],\"source\":{\"type\":\"tool\",\"id\":\"c1\"}}")
+    assert t.heard[0] is .RequestOpened { id, kind, .. } && kind is .Permission { title, .. } && title == "cd a, ls"
+    let first = if t.heard[0] is .RequestOpened { id, .. } { id.clone() } else { "" }
+    t.runs("[{\"tool\":\"shell\",\"status\":\"running\",\"input\":{\"command\":\"cd a && ls\"}}]")
+    assert t.heard.len() == 2 && t.heard[1] is .RequestOpened { id, kind, .. } && id == first && kind is .Permission { title, .. } && title == "cd a && ls"
+    t.decides("per_1", .Allow)
+    // It may have been on the way while the user answered.
+    t.tells("permission.replied", "{\"requestID\":\"per_1\"}")
+    assert t.heard.len() == 1 && t.heard[0] is .RequestClosed { id } && id == first
+}
+
+test "a script in the background can be stopped" {
+    let t = scripted()
+    t.tells("session.tool.success", "{\"id\":\"c1\",\"metadata\":{\"jobID\":\"cm_1\"}}")
+    assert t.c.busy()
+    t.c.stop_background(mut t.ids, mut t.out, "cm_1")
+    t.note()
+    assert t.next().path == "/api/experimental/job/cm_1/cancel"
+    t.tells("experimental.job.updated", "{\"info\":{\"kind\":\"codemode\",\"id\":\"cm_1\",\"status\":\"cancelled\"}}")
+    assert t.heard.len() == 1 && !t.c.busy()
+}
+
+test "a script is named after what it does and not after its texts" {
+    assert script_title("\n/* Counts */\nreturn 1") == "Counts */"
+    assert script_title("// @input: a <<'END'\n// Not this\nEND\n// @input: b <<X\nnor this\nX\n\n// Writes both\nreturn 1") == "Writes both"
+    assert script_title("// @input: a <<'END'\nnever over") == "@input: a <<'END'" && script_title("") == ""
+}

@@ -74,7 +74,7 @@ impl App {
         let given = self.tasks.iter().filter(|it| Some(*it.1) == self.open);
         let given = given.filter_map(|it| self.state.threads.get(it.0));
         let given = given.map(|it| (it.id.to_string(), self.sign_of(it).is_some()));
-        let own = self.chat.all_agents(self.now).into_iter();
+        let own = self.at_work(self.chat.all_agents(self.now)).into_iter();
         given.chain(own.map(|it| (it.call.to_owned(), it.state == ToolState::Running))).collect()
     }
 
@@ -93,7 +93,7 @@ impl App {
         let open = self.open?;
         let threads = self.working_for(open).into_iter();
         let threads = threads.filter_map(|it| self.sign_of(self.state.threads.get(&it.0)?));
-        let own = self.chat.all_agents(self.now);
+        let own = self.at_work(self.chat.all_agents(self.now));
         let own = own.iter().filter(|it| it.state == ToolState::Running).map(|_| Busy::Works);
         threads.chain(own).max()
     }
@@ -110,7 +110,7 @@ pub fn pane(app: &App, look: &Look) -> El {
     let page = col().key("subagents").w_full().grow(1.0).min_h(0.0);
     let Some(open) = app.open else { return page };
     let threads = app.working_for(open);
-    let own = app.chat.all_agents(app.now);
+    let own = app.at_work(app.chat.all_agents(app.now));
     if threads.is_empty() && own.is_empty() {
         return page.child(empty(look, &icons::AGENT, texts.no_subagents, texts.no_subagents_detail, None));
     }

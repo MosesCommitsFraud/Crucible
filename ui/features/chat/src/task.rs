@@ -5,6 +5,7 @@ use crucible_proto::{ItemId, ItemKind, ToolState};
 use crucible_theme::{font, size};
 use rune::{El, Tx, col, row, text};
 
+use crate::progress::came_back;
 use crate::steps::dots;
 use crate::view::Rows;
 
@@ -12,7 +13,8 @@ impl<S: 'static> Rows<'_, S> {
     pub(crate) fn task(&self, id: ItemId, children: &[ItemId]) -> El {
         let Some(tool) = self.tool_of(id) else { return col() };
         let (key, access) = (id.to_string(), self.access);
-        let readable = !children.is_empty() || !tool.output.trim().is_empty();
+        let answer = came_back(tool);
+        let readable = !children.is_empty() || !answer.is_empty();
         let open = readable && self.chat.is_open(&key, false);
         let head = Step {
             does: Dots::Wait,
@@ -26,9 +28,9 @@ impl<S: 'static> Rows<'_, S> {
         };
         let body = open.then(|| {
             let steps = children.iter().filter_map(|it| self.child(*it));
-            let answer = (!tool.output.trim().is_empty()).then(|| {
+            let answer = (!answer.is_empty()).then(|| {
                 let style = self.look.theme.markdown().text(self.look.theme.muted);
-                self.prose(&id.to_string(), &tool.output, false, style).build(&self.look.theme.kit)
+                self.prose(&id.to_string(), answer, false, style).build(&self.look.theme.kit)
             });
             let open = Button::new(self.look.texts.open_subagent).kind(Kind::Outline).size(Size::Xs);
             let open = open.build(self.look, move |s: &mut S, tx: &mut Tx| (access.open_agent)(s, id, tx));

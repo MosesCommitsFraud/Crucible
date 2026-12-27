@@ -72,8 +72,8 @@ struct Inner {
     all: Vec<Machine>,
     /// By the id of the machine.
     known: HashMap<String, Known>,
-    /// The screens whose mouse and keyboard users have, and how many windows.
-    held: HashMap<Spot, usize>,
+    /// The screens whose mouse and keyboard users have, once for each window, and whether it is there over RDP.
+    held: Vec<(Spot, bool)>,
     /// When agents last did something on a screen.
     used: BTreeMap<Spot, Instant>,
     /// The updates of templates, by the ids of the machine and the template.
@@ -85,17 +85,14 @@ struct Inner {
 /// The user has the mouse and keyboard of a screen until this is dropped.
 pub struct Held {
     machines: Machines,
-    spot: Spot,
+    held: (Spot, bool),
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
         let mut inner = self.machines.lock();
-        if let Some(count) = inner.held.get_mut(&self.spot) {
-            *count -= 1;
-            if *count == 0 {
-                inner.held.remove(&self.spot);
-            }
+        if let Some(at) = inner.held.iter().position(|it| *it == self.held) {
+            inner.held.swap_remove(at);
         }
     }
 }
@@ -357,15 +354,22 @@ impl Machines {
         Err(Reason::StillAsleep.into())
     }
 
-    pub fn hold(&self, spot: Spot) -> Held {
-        *self.lock().held.entry(spot.clone()).or_default() += 1;
-        Held { machines: self.clone(), spot }
+    pub fn hold(&self, spot: Spot, desktop: bool) -> Held {
+        let held = (spot, desktop);
+        self.lock().held.push(held.clone());
+        Held { machines: self.clone(), held }
+    }
+
+    /// Windows shows its desktop only once. While a user is there over RDP, its own screen is locked.
+    fn is_locked(&self, machine: &Machine, vm: &MachineVm) -> bool {
+        let spot = (machine.id.clone(), Some(vm.id.clone()));
+        vm.guest.as_ref().is_some_and(|it| it.windows) && self.lock().held.contains(&(spot, true))
     }
 
     /// Notes that an agent does something on a screen, unless the user has it.
     fn agent_uses(&self, spot: &Spot) -> Result<(), Failure> {
         let mut inner = self.lock();
-        if inner.held.contains_key(spot) {
+        if inner.held.iter().any(|it| it.0 == *spot) {
             let said =
                 "The user has taken control of this screen. Wait until they give it back, or ask them.";
             return Err(Failure::new(FailureKind::Conflict, said));

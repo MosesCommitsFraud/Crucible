@@ -305,6 +305,15 @@ def pictures(d):
     d.tool("machine_use_screen", machine="atlas", vm="build", actions=[{"type": "wait", "ms": 1}])
     d.tool("machine_screenshot", machine="atlas", vm="build")
     d.note("let go", asked(3, call="hold_screen", channel=5, held=False))
+    # Over RDP the own screen of a Windows is locked meanwhile, but not that of a Linux.
+    for channel, vm in ((6, "win"), (7, "build")):
+        d.note("a desktop", asked(channel * 10, call="watch_desktop", machine="atlas", vm=vm, port=3389, channel=channel))
+        d.tool("machine_screenshot", machine="atlas", vm=vm)
+        d.note("held", asked(channel * 10 + 1, call="hold_screen", channel=channel, held=True))
+        d.tool("machine_screenshot", machine="atlas", vm=vm)
+        d.tool("machine_use_screen", machine="atlas", vm=vm, actions=[{"type": "wait", "ms": 1}])
+        d.note("closed", asked(channel * 10 + 2, call="unwatch_screen", channel=channel))
+        d.tool("machine_screenshot", machine="atlas", vm=vm)
     d.save(agents={**EVERYTHING, "see": False})
     d.tool("machine_use_screen", machine="atlas", vm="build", actions=[{"type": "wait", "ms": 1}])
     d.tool("machine_look", machine="atlas")

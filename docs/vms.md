@@ -113,7 +113,7 @@ The window shows it over RDP where there is a server for it, and over VNC elsewh
    in `machines.json`. On a machine with hypr-rdp, the daemon reads it from the settings of that server. The user's own Windows
    VMs are left as they are and use VNC.
 4. While somebody looks at a copy over RDP, Windows shows only its lock screen on VNC, which is the one that agents see. The
-   daemon keeps them from using it meanwhile. A task in the copy brings the desktop back there once nobody looks any more.
+   daemon tells them so instead of taking a picture or using it. A task in the copy brings the desktop back there once nobody looks any more.
 5. **VNC** stays for machines without RDP, and from libvirt for the time in which Windows installs itself or does not start. It
    sends raw pixels, about 8 MB for each full picture at 1920 × 1080.
 6. A window of its own: the screen can be pulled out of Crucible and put on another monitor, one window for each VM, with full

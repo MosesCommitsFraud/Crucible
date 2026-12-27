@@ -125,7 +125,7 @@ impl App {
         let Some((machine, vm)) = place.split_once('/') else { return false };
         // The first line says what follows.
         self.hosts.left = failure.message.lines().skip(1).map(str::to_owned).collect();
-        let act = MachineAct::Delete { vm: vm.to_owned(), unsaved: true };
+        let act = MachineAct::Delete { vm: vm.to_owned(), unsaved: true, moved: None };
         self.hosts.asking = Some((home.clone(), machine.to_owned(), act));
         true
     }

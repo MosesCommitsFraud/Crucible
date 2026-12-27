@@ -178,6 +178,12 @@ fn Own.holder(o: Own, token: str) -> str fails { crucibled.Refusal } {
 fn project_in(state: crucibled.state.State, thread: str) -> Option<str> { if state.threads.get_view(thread) is .Some(it) { it.it.project.clone() } else { .None } }
 fn project_of(engine: crucibled.engine.Engine, thread: str) -> Option<str> { project_in(engine.state, thread) }
 
+/// The computer that the thread came from, if it can go back there.
+fn came_from(engine: crucibled.engine.Engine, thread: str) -> Option<str> {
+    let it = try { engine.state.thread(thread)? } catch { crucibled.Refusal { .. } => return .None, std.Malformed { .. } => return .None }
+    if it.came is .Some(came) && came.open { .Some(came.from.clone()) } else { .None }
+}
+
 /// Whether another agent gave the thread its task.
 pub fn is_given(engine: crucibled.engine.Engine, thread: str) -> bool { engine.own.tasks.parent_of(thread) is .Some(_) }
 
@@ -194,7 +200,10 @@ fn seen(engine: crucibled.engine.Engine, thread: str) -> Vec<Tool> {
         if !is_there(it.name) || off.contains(group) || among(RARE, group) && !found.contains(it.name) { continue }
         all.push(it)
     }
-    if !off.contains("machines") { for it in move crucibled.own_machines.listed(engine.machines.all) { all.push(it) } }
+    if !off.contains("machines") {
+        for it in move crucibled.own_machines.listed(engine.machines.all) { all.push(it) }
+        if came_from(engine, thread) is .Some(_) { all.push(crucibled.own_machines.back()) }
+    }
     all
 }
 

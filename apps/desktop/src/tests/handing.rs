@@ -131,7 +131,7 @@ fn what_was_packed_for_a_handover_that_was_ended_is_not_taken_for_the_next() {
 mod fetching {
     use crucible_client::Update;
     use crucible_client::ssh::{Found, Host, Trouble};
-    use crucible_proto::machine::{Answers, MachineAct, MachineNow, VmRuns};
+    use crucible_proto::machine::{Answers, MachineAct, MachineNow, Moved, VmRuns};
     use crucible_proto::{Failure, Overview, Reason, ThreadId};
 
     use super::*;
@@ -341,5 +341,64 @@ mod fetching {
             app.send_first();
             assert!(app.first_there.is_none());
         });
+    }
+
+    #[test]
+    fn an_agent_asks_to_go_back_and_its_virtual_machine_is_deleted_after_that() {
+        let texts = texts();
+        let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("go-back-asked"));
+        window.settle();
+        let thread = window.rt.state.open.unwrap();
+        let here = window.rt.state.here.clone();
+        assert!(window.shows(&texts.onward_back_asks.replacen("{}", &here, 1)));
+        window.click("/go");
+        window.settle();
+        let handing = window.rt.state.handing.as_ref().expect("the user chooses what goes along");
+        assert_eq!((handing.thread, handing.to.clone()), (thread, Some(None)));
+        let (first, left) = (handing.first.as_deref(), handing.left.as_ref().unwrap());
+        assert_eq!(first, Some("Write down in the release notes how it is installed."));
+        let went = window.rt.state.state.threads.values().find(|it| it.gone.is_some()).unwrap();
+        assert_eq!(handing.project, went.project, "it goes back into its project");
+        assert!(left.delete && window.shows(&texts.hand_over_delete.replacen("{}", "Rob", 1)));
+        window.rt.update(|app, _| {
+            app.handing.as_mut().unwrap().left.as_mut().unwrap().head = Some("abc".into());
+            let (machine, act) = app.given_back(app.handing.as_ref().unwrap()).unwrap();
+            let moved = Some(Moved { folder: r"C:\Users\bob\crucible".into(), head: "abc".into() });
+            let delete = MachineAct::Delete { vm: "rob".into(), unsaved: false, moved };
+            assert_eq!((machine.as_str(), act), ("atlas", delete));
+        });
+        window.press_on("the switch", |it| it.path.contains("/left") && it.path.contains("switch"));
+        window.settle();
+        let app = &window.rt.state;
+        assert!(app.given_back(app.handing.as_ref().unwrap()).is_none());
+    }
+
+    #[test]
+    fn a_virtual_machine_with_other_threads_or_from_long_ago_stays_unless_the_user_says_so() {
+        let deletes = |change: fn(&mut crate::app::App, ThreadId)| {
+            let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("go-back-asked"));
+            let thread = window.rt.state.open.unwrap();
+            window.rt.update(|app, _| {
+                change(app, thread);
+                app.hand_over_to(thread, None);
+            });
+            window.rt.state.handing.as_ref().unwrap().left.as_ref().map(|it| it.delete)
+        };
+        assert_eq!(deletes(|_, _| {}), Some(true));
+        let old = |app: &mut crate::app::App, thread| {
+            app.state.threads.get_mut(&thread).unwrap().created += 3 * 60 * 60 * 1000;
+        };
+        assert_eq!(deletes(old), Some(false));
+        let more = |app: &mut crate::app::App, thread| {
+            let other = crucible_proto::Thread { id: ThreadId::new(), ..app.state.threads[&thread].clone() };
+            app.others.homes.put(crate::others::Thing::Thread(other.id), &"@atlas/rob".into());
+            app.state.threads.insert(other.id, other);
+        };
+        assert_eq!(deletes(more), Some(false));
+        // One that nobody made from a template is never offered.
+        let own = |app: &mut crate::app::App, _| {
+            app.hosts.known.get_mut(&None).unwrap()[0].machine.vms[0].copy = None;
+        };
+        assert_eq!(deletes(own), None);
     }
 }

@@ -129,6 +129,7 @@ def commands(there):
         thread("work_on", T2, on=None),
         thread("onward", T2, to={"machine": "atlas", "template": "bob", "why": "It needs Windows.", "first": "Build it."}),
         thread("onward", T2, to={"machine": "atlas", "vm": "one"}),
+        thread("onward", T2, to={"back": True, "why": "It is done.", "first": "Go on."}),
         thread("onward", T2),
         thread("told", T2, told=["a"], since=1),
         thread("watch", T2, on=True),

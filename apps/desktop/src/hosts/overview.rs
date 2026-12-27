@@ -311,7 +311,8 @@ fn line(
             // Nobody can look into one that is off, so that is said right away.
             let looks = running && seen.is_some_and(|it| it.let_in == Some(true));
             let unfinished = vm.copy.as_ref().is_some_and(|it| !it.ready);
-            let delete = MachineAct::Delete { vm: vm.id.clone(), unsaved: !looks && !unfinished };
+            let delete =
+                MachineAct::Delete { vm: vm.id.clone(), unsaved: !looks && !unfinished, moved: None };
             groups.push(vec![
                 MenuItem::new(texts.copy_resize).key("resize").on_select(resize),
                 MenuItem::new(texts.copy_delete).key("delete").danger(true).on_select(this.ask(delete)),

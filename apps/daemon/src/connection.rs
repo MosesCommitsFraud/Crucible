@@ -1066,6 +1066,7 @@ async fn read(
             // These take minutes, or wait for the user, and stop with the agent that asked.
             Call::UseTool { token, name, arguments }
                 if crate::machines::agents::ALL.contains(&name.as_str())
+                    || name == crate::machines::agents::BACK
                     || crate::html::TOOLS.contains(&name.as_str())
                     || crate::own::waits(&name) =>
             {

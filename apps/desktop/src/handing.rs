@@ -4,6 +4,7 @@
 mod asked;
 pub mod fetch;
 mod later;
+mod left;
 
 use std::sync::Arc;
 
@@ -41,6 +42,8 @@ pub struct Handing {
     pub account: Option<String>,
     /// What its agent asked to do there first.
     pub first: Option<String>,
+    /// The virtual machine that it leaves, if that was made from a template.
+    pub left: Option<left::Left>,
     pub step: Step,
 }
 
@@ -114,6 +117,7 @@ impl App {
             project: None,
             account: None,
             first: self.wished(thread).map(|it| it.first.clone()),
+            left: self.left_at(&from, thread),
             step: Step::Choosing,
         };
         // One place to go needs no choice.
@@ -153,7 +157,13 @@ impl App {
     /// The one of the same repository. Another repository would be refused, so the only one there is taken as long as
     /// that is not known of it.
     fn fitting_project(&self, there: &[ProjectId]) -> Option<ProjectId> {
-        let own = self.state.threads.get(&self.handing.as_ref()?.thread)?.project;
+        let thread = self.state.threads.get(&self.handing.as_ref()?.thread)?;
+        // On the way back it is where it was.
+        let went = self.went_from(thread.id).and_then(|it| it.project);
+        if let Some(before) = went.filter(|it| there.contains(it)) {
+            return Some(before);
+        }
+        let own = thread.project;
         let same = there.iter().find(|it| own.is_some_and(|own| self.is_same(own, **it)));
         let known = |it: ProjectId| self.list.kin.get(&it).is_some_and(|it| it.home.is_some());
         let only = || match there {
@@ -260,6 +270,9 @@ impl App {
         else {
             return;
         };
+        if let Some(left) = &mut handing.left {
+            left.head = Some(parcel.head.clone());
+        }
         let from = handing.from.clone();
         let call = Call::TakeOver {
             parcel,
@@ -306,8 +319,9 @@ impl App {
             }
             (Step::Opening { thread: there }, Ok(_)) => {
                 let there = *there;
-                let first = self.handing.take().and_then(|it| it.first);
-                self.first_there = first.map(|it| (there, it));
+                let Some(done) = self.handing.take() else { return };
+                self.delete_left(&done);
+                self.first_there = done.first.map(|it| (there, it));
                 // It may still be on its way.
                 if self.state.threads.contains_key(&there) {
                     self.open(there);
@@ -351,6 +365,7 @@ impl App {
             project: None,
             account: None,
             first: None,
+            left: None,
             step,
         });
     }
@@ -445,7 +460,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
     match &handing.step {
         Step::Choosing => {
             why = texts.hand_over_detail;
-            body = body.children(choices(app, handing, look));
+            body = body.children(choices(app, handing, look)).children(left::choice(app, handing, look));
             let fetches = handing.fetch.is_some();
             let ready =
                 fetches || handing.to.is_some() && handing.project.is_some() && handing.account.is_some();
@@ -487,6 +502,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             let first = handing.first.as_ref().map(|it| texts.onward_first.replacen("{}", it, 1));
             body =
                 body.children(first.map(|it| text(it).key("first").font(font::UI).color(theme.text).wrap()));
+            body = body.children(left::choice(app, handing, look));
             act = Some(button(look, texts.hand_over, true, true, App::hand_on).key("act"));
         }
         Step::Taking | Step::Giving { .. } | Step::Opening { .. } => {

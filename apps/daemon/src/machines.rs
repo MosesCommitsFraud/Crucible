@@ -329,7 +329,9 @@ impl Machines {
                 };
                 self.resize(id, &vm, how).await?;
             }
-            MachineAct::Delete { vm, unsaved } => self.delete(id, &vm, unsaved).await?,
+            MachineAct::Delete { vm, unsaved, moved } => {
+                self.delete(id, &vm, unsaved, moved.as_ref()).await?;
+            }
             MachineAct::Renew { template } => self.renew(id, &template)?,
         }
         Ok(())

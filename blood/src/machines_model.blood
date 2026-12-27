@@ -629,11 +629,16 @@ pub enum MachineAct {
     Resize { vm: str, memory: u32, cpus: u32, least: Option<u32>, now: Option<u32>, reserved: Option<bool> },
     /// Deletes a copy with its disk. It stays if there is work in it that was not pushed, or if nobody can look, unless
     /// `unsaved` says that this may go too.
-    Delete { vm: str, unsaved: Option<bool> },
+    /// Nothing is lost of what `moved` to another computer.
+    Delete { vm: str, unsaved: Option<bool>, moved: Option<Moved> },
     /// Starts to update a template and does not wait for the end. A machine that is off is woken for it and turned off again.
     /// The template only changes once everything works in a copy of it.
     Renew { template: str },
 }
+
+/// The work of a thread that was handed over: its folder there, and its last commit.
+@derive(std.Json, std.Eq)
+pub struct Moved { pub folder: str, pub head: str }
 
 @derive(std.Json, std.Eq, Copy)
 @std.Json(rename_all: "snake_case")

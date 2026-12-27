@@ -192,7 +192,9 @@ memory back after a look. Both work under the lock that all changes to copies ta
 - **Built:** agents see the machines, VMs and templates that you let them use, and make copies for single commands.
 - **Built:** an agent asks to move its own thread with `machine_continue_on`: where, why, and what comes first there. The
   user agrees with one press, since files and the conversation leave the computer.
-- Open: an agent in a VM asks to go back, and the VM is given back by itself after that.
+- **Built:** an agent whose thread came from another computer asks to go back with `machine_go_back`. The dialog of the
+  handover then offers to delete the VM once the thread has arrived (`apps/desktop/src/handing/left.rs`). That is chosen
+  already if the VM was made for this thread. Work of others in it is found first, and then the user decides.
 
 **Done when:** an agent on Linux notices that it needs Windows, gets a VM, builds there and gives it back.
 

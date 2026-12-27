@@ -3,7 +3,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use crucible_proto::machine::{KEEPS, LIBVIRT, Machine, MachineVm, SshWay, VmPower};
+use crucible_proto::machine::{KEEPS, LIBVIRT, Machine, MachineVm, Moved, SshWay, VmPower};
 
 /// A call of `ssh` without the command it runs there.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -319,11 +319,25 @@ pub fn renamed(name: &str) -> (String, String) {
     ("\"name|$env:COMPUTERNAME|\"".into(), format!("name|{}|", name.to_uppercase()))
 }
 
-/// Prints the folders in the home folder of a Windows with work that is not on any server.
-pub const WORK: &str = r#"Get-ChildItem $HOME -Directory -Recurse -Depth 3 -Force -Filter .git -ErrorAction SilentlyContinue|%{$r=$_.Parent.FullName
-$n=@(git -C $r status --porcelain 2>$null).Count+@(git -C $r log --branches --not --remotes --oneline -n 9 2>$null).Count
-if($n){"work|$r"}}
+/// Prints the folders with work that is not on any server, of all repositories in the home folder of a Windows and their
+/// worktrees. Not what is in the folder `$f` as long as its commit is `$h`, which is somewhere else as well.
+const WORK: &str = r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8
+$all=Get-ChildItem $HOME -Directory -Recurse -Depth 3 -Force -Filter .git -ErrorAction SilentlyContinue|%{$r=$_.Parent.FullName
+$not='--not','--remotes'
+if($h){git -C $r cat-file -e "$h^{commit}" 2>$null;if($?){$not+=$h}}
+if(git -C $r log --branches @not --oneline -n 1 2>$null){$r}
+git -C $r worktree list --porcelain 2>$null|?{$_ -like 'worktree *'}|%{$t=$_.Substring(9).Replace('/','\')
+if(!$h -or $t -ne $f -or (git -C $t rev-parse HEAD 2>$null) -ne $h){if(git -C $t status --porcelain 2>$null){$t}}}}
+$all|select -Unique|%{"work|$_"}
 'looked'"#;
+
+/// The same, where `moved` went to another computer.
+pub fn work(moved: Option<&Moved>) -> String {
+    let is_commit = |it: &&Moved| it.head.len() >= 40 && it.head.bytes().all(|it| it.is_ascii_hexdigit());
+    let (folder, head) =
+        moved.filter(is_commit).map_or(("", ""), |it| (it.folder.as_str(), it.head.as_str()));
+    format!("$f={};$h='{head}'\n{WORK}", super::remote::single(folder))
+}
 
 /// The address of a virtual machine that runs, for one the user gave none.
 pub fn address_of(it: &Machine, vm: &MachineVm) -> String {
@@ -375,6 +389,18 @@ mod tests {
         assert!(call.contains(&"BatchMode=yes".into()) && call.contains(&"RemoteCommand=none".into()));
         let through = machine(&server(), 5).call(&["-W", "127.0.0.1:5900"], None);
         assert_eq!(through[through.len() - 4..], ["-W", "127.0.0.1:5900", "--", "anna@server"]);
+    }
+
+    #[test]
+    fn work_that_moved_is_named_only_by_a_real_commit() {
+        let first = |folder: &str, head: &str| {
+            let moved = Moved { folder: folder.into(), head: head.into() };
+            work(Some(&moved)).lines().next().unwrap().to_owned()
+        };
+        let head = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(first("C:\\it's", head), format!("$f='C:\\it''s';$h='{head}'"));
+        assert_eq!(first("C:\\a", "'; exit"), "$f='';$h=''");
+        assert!(work(None).starts_with("$f='';$h=''\n") && work(None).ends_with("'looked'"));
     }
 
     #[test]

@@ -151,7 +151,7 @@ fn ask(now: &MachineNow, act: &MachineAct, left: &[String], look: &Look, layer: 
                 texts.host_force_off,
             )
         }
-        MachineAct::Delete { vm, unsaved } => {
+        MachineAct::Delete { vm, unsaved, .. } => {
             let name = now.machine.vms.iter().find(|it| it.id == *vm).map_or(vm, |it| &it.name);
             let why = match (unsaved, left.is_empty()) {
                 (false, _) => texts.copy_delete_why,

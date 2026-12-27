@@ -9,13 +9,15 @@ use rune::{
 };
 use rune_kit::Dialog;
 
-use super::remote::offer;
+use super::remote::{hold_keys, is_way_out, offer};
 use super::{Live, PICTURE, Screen, Shows, lock};
 use crate::app::App;
 
 const BAR: f32 = 36.0;
 const AROUND: f32 = 8.0;
 const SIGN: f32 = 24.0;
+/// The first button above a desktop, which gets the keyboard from it.
+const FIRST: &str = "ctrl-alt-del";
 
 /// What both of them draw.
 pub struct Part<'a> {
@@ -65,7 +67,7 @@ pub fn bar<S: Shows>(part: &Part<'_>, last: El) -> El {
                 .kind(Kind::GhostMuted)
                 .size(Size::Compact)
                 .build(look, |it: &mut S| on(it, Screen::press_ctrl_alt_del))
-                .key("ctrl-alt-del")
+                .key(FIRST)
         }))
         .children((!there).then(|| {
             Button::new(word)
@@ -167,8 +169,14 @@ fn desktop<S: Shows>(part: &Part<'_>, space: [f32; 2]) -> El {
         .label(part.title.to_owned())
         .cursor(Cursor::Hidden)
         .focusable(true)
-        .autofocus()
+        // The picture comes later than the window, which has given the keyboard to something else by then.
+        .on_layout_tx(|it: &mut S, _: [f32; 4], tx: &mut Tx| {
+            if it.screen().is_some_and(|it| !std::mem::replace(&mut it.had_keys, true)) {
+                tx.focus(PICTURE, false);
+            }
+        })
         .on_focus_change(|it: &mut S, inside, tx: &mut Tx| {
+            hold_keys(it, inside, tx);
             if inside {
                 offer(it, tx);
             }
@@ -184,7 +192,11 @@ fn desktop<S: Shows>(part: &Part<'_>, space: [f32; 2]) -> El {
             on(it, |it| it.scroll_there(wheel.dx, wheel.dy));
             true
         })
-        .on_physical_input(|it: &mut S, input: &PhysicalInput, _: &mut Tx| {
+        .on_physical_input(|it: &mut S, input: &PhysicalInput, tx: &mut Tx| {
+            if is_way_out(input) {
+                tx.focus(FIRST, true);
+                return true;
+            }
             it.screen().is_some_and(|it| it.press_there(input))
         })
 }

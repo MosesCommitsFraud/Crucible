@@ -83,6 +83,8 @@ pub struct Screen {
     /// Where the pointer was last, in the machine's pixels.
     at: (u16, u16),
     held: u8,
+    /// The desktop was given the keyboard once in this window.
+    had_keys: bool,
 }
 
 impl Screen {
@@ -99,7 +101,7 @@ impl Screen {
     }
 
     fn new(home: Home, shown: Shown, live: Arc<Mutex<Live>>, line: Arc<Line>, pixels: Pixels) -> Self {
-        Self { home, shown, live, line, pixels, control: false, at: (0, 0), held: 0 }
+        Self { home, shown, live, line, pixels, control: false, at: (0, 0), held: 0, had_keys: false }
     }
 
     /// The same one, for whoever connects it again.

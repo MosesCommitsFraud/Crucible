@@ -7,7 +7,7 @@ use crucible_proto::machine::{
     AGENT_MEMORY, AgentAccess, Answers, CopyOf, Doing, FoundScreen, Machine, MachineAct, MachineNow,
     MachineVm, Template, Used, VmPower, VmRuns,
 };
-use crucible_proto::{Failure, FailureKind, OwnTool, Reason};
+use crucible_proto::{Failure, FailureKind, Onward, OwnTool, Reason};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -30,9 +30,10 @@ pub const RESIZE: &str = "machine_vm_resize";
 pub const DELETE: &str = "machine_vm_delete";
 pub const SHOT: &str = "machine_screenshot";
 pub const USE: &str = "machine_use_screen";
+pub const CONTINUE: &str = "machine_continue_on";
 
-pub const ALL: [&str; 13] =
-    [LIST, LOOK, RUN, READ, WRITE, WAKE, POWER, VM_POWER, CREATE, RESIZE, DELETE, SHOT, USE];
+pub const ALL: [&str; 14] =
+    [LIST, LOOK, RUN, READ, WRITE, WAKE, POWER, VM_POWER, CREATE, RESIZE, DELETE, SHOT, USE, CONTINUE];
 
 const MOST_RUN: u64 = 600;
 const MOST_ACTIONS: usize = 50;
@@ -50,6 +51,7 @@ fn needed(tool: &str, may: AgentAccess) -> (bool, &'static str) {
         RUN | READ | WRITE => (may.run, "run commands on"),
         WAKE | POWER | VM_POWER => (may.power, "turn on or off"),
         CREATE | RESIZE | DELETE => (may.copies, "make or delete virtual machines on"),
+        CONTINUE => (may.run || may.copies, "work on"),
         _ => (may.control, "use the mouse and keyboard of"),
     }
 }
@@ -75,6 +77,8 @@ struct Asked {
     cpus: Option<u32>,
     unsaved: bool,
     share: bool,
+    why: String,
+    first: String,
 }
 
 /// What the tools that need memory say of that.
@@ -293,6 +297,20 @@ pub fn all() -> Vec<OwnTool> {
             }),
             &["actions"],
         ),
+        tool(
+            CONTINUE,
+            "Ask the user to let this thread go on on a machine, in one of its virtual machines or in a new one from a \
+             template, with its branch and all changes. For work that needs that system for longer, such as Windows; for \
+             single commands use machine_run. Crucible turns it on or makes it once the user agrees. The thread only \
+             goes when your turn has ended, so end it after that.",
+            json!({
+                "vm": { "type": "string", "description": "In this virtual machine; its id or name" },
+                "template": { "type": "string", "description": "In a new virtual machine from this template; its id or name" },
+                "why": { "type": "string", "description": "What it needs there, for the user: one short sentence in their language" },
+                "first": { "type": "string", "description": "What to do there first. The agent there gets it as a message, and knows what was said here" },
+            }),
+            &["why", "first"],
+        ),
     ]
 }
 
@@ -427,6 +445,37 @@ impl Machines {
         };
         let title = format!("{what} the virtual machine {} on {name}", vm.name);
         Ok(Some(Question { title, input: json!({ "machine": name, "vm": vm.name, "act": asked.act }) }))
+    }
+
+    /// Where an agent wants to go on, and what that is called.
+    pub fn onward(&self, arguments: &Value) -> Result<(Onward, String), Failure> {
+        let asked = read(arguments)?;
+        let machine = self.allowed(CONTINUE, &asked)?;
+        let (why, first) = (asked.why.trim(), asked.first.trim());
+        if why.is_empty() || first.is_empty() {
+            return Err(invalid("say why, and what to do there first"));
+        }
+        let vm = wanted_vm(&machine, &asked)?;
+        let new = asked.template.as_deref().is_some_and(|it| !it.trim().is_empty());
+        let template = if new { Some(wanted_template(&machine, &asked)?) } else { None };
+        let name = match (vm, template) {
+            (Some(_), Some(_)) => return Err(invalid("give either vm or template")),
+            (Some(vm), None) if vm.guest.is_none() => {
+                let said = format!("Crucible has no way into {}, so no thread can go on there.", vm.name);
+                return Err(Failure::new(FailureKind::Conflict, said));
+            }
+            (Some(vm), None) => format!("{} on {}", vm.name, machine.name),
+            (None, Some(template)) => format!("a new copy of {} on {}", template.name, machine.name),
+            (None, None) => machine.name.clone(),
+        };
+        let to = Onward {
+            machine: machine.id.clone(),
+            vm: vm.map(|it| it.id.clone()),
+            template: template.map(|it| it.id.clone()),
+            why: why.into(),
+            first: first.into(),
+        };
+        Ok((to, name))
     }
 
     /// Uses one of [`ALL`]. Pictures are kept in `shots`.
@@ -810,6 +859,23 @@ mod tests {
         assert_eq!(names(&tools(&[see, power])), [LIST, LOOK, WAKE, POWER, VM_POWER, SHOT]);
         let all = AgentAccess { see: true, run: true, power: true, control: true, copies: true, ..see };
         assert_eq!(names(&tools(&[all])), ALL);
+    }
+
+    #[test]
+    fn a_thread_can_only_go_on_where_there_is_a_way_in() {
+        let all = machines(AgentAccess { run: true, ..AgentAccess::default() });
+        let to = |more: Value| {
+            let mut asked = json!({ "machine": "Atlas", "why": "It needs Windows.", "first": "Build it." });
+            asked.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            all.onward(&asked)
+        };
+        let (it, name) = to(json!({})).unwrap();
+        assert_eq!((it.machine.as_str(), it.vm, it.template, name.as_str()), ("atlas", None, None, "Atlas"));
+        assert!(to(json!({ "vm": "nowhere" })).is_err() && to(json!({ "template": "nothing" })).is_err());
+        assert!(to(json!({ "why": " " })).is_err() && to(json!({ "machine": "own" })).is_err());
+        let sees = machines(AgentAccess { see: true, ..AgentAccess::default() });
+        let refused = sees.onward(&json!({ "machine": "Atlas", "why": "a", "first": "b" })).unwrap_err();
+        assert_eq!(refused.kind, FailureKind::NotAllowed);
     }
 
     #[tokio::test]

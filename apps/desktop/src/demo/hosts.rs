@@ -2,7 +2,7 @@
 //! runs and tells everything there is to know.
 
 use crucible_proto::machine::*;
-use crucible_proto::{Failure, Reason, SecretReference, Terms, ThreadId, TurnState, WorkOn};
+use crucible_proto::{Failure, Onward, Reason, SecretReference, Terms, ThreadId, TurnState, WorkOn};
 use rune::TextEdit;
 
 use super::{NOW, Scene};
@@ -123,6 +123,17 @@ pub const SCENES: &[Scene] = &[
         let why = app.settings.texts(app.language.as_deref()).because_machine_full;
         let place = Place::Vm("atlas".into(), "bobby".into());
         app.fetching.push(Fetching { thread, place, stage: Stage::Failed(why.into()) });
+    }),
+    ("continue-on-asked", |app| {
+        let Some(thread) = goes_on(app) else { return };
+        let to = Onward {
+            machine: "atlas".into(),
+            template: Some("bob".into()),
+            why: "The installer can only be built and tried on Windows.".into(),
+            first: "Build the installer and try it.".into(),
+            ..Onward::default()
+        };
+        app.state.threads.get_mut(&thread).into_iter().for_each(|it| it.onward = Some(to.clone()));
     }),
     ("work-on", |app| {
         workable(app);

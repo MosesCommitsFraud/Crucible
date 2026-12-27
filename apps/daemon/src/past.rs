@@ -230,6 +230,7 @@ fn story(account: &Account, past: Past, project: ProjectId, root: &Path, now: Ti
         ran_on: None,
         brought: Some(now),
         work_on: None,
+        onward: None,
         was_away: false,
         lost: false,
         dropped: Vec::new(),

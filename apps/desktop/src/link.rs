@@ -753,6 +753,7 @@ fn about(command: &Command) -> Option<Thing> {
         | C::Configure { thread, .. }
         | C::SetExtras { thread, .. }
         | C::WorkOn { thread, .. }
+        | C::Onward { thread, .. }
         | C::Pin { thread, .. }
         | C::Watch { thread, .. }
         | C::Told { thread, .. }

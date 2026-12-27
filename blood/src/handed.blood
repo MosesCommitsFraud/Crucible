@@ -63,7 +63,7 @@ pub fn State.handed_over(s: State, id: str, handover: str, to: str) -> Decision 
         if known == to { return Decision.new() }
         fail crucibled.Refusal.because(.OtherHandover)
     }
-    thread(crucibled.model.Thread { gone: .Some(crucibled.model.Gone { id: gone.id, to: .Some(to.clone()) }), ..it })
+    thread(crucibled.model.Thread { gone: .Some(crucibled.model.Gone { id: gone.id, to: .Some(to.clone()) }), onward: .None, ..it })
 }
 
 /// A thread from another computer, unpacked in its folder. Locked until [[State.arrived]].

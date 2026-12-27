@@ -1,6 +1,7 @@
 //! Handing a thread over to another computer. The window carries it from one daemon to the other, in four steps:
 //! the source locks and packs it, the target unpacks it locked, the source gives it up, the target opens it.
 
+mod asked;
 pub mod fetch;
 mod later;
 
@@ -37,6 +38,8 @@ pub struct Handing {
     pub fetch: Option<Place>,
     pub project: Option<ProjectId>,
     pub account: Option<String>,
+    /// What its agent asked to do there first.
+    pub first: Option<String>,
     pub step: Step,
 }
 
@@ -109,6 +112,7 @@ impl App {
             fetch: None,
             project: None,
             account: None,
+            first: self.wished(thread).map(|it| it.first.clone()),
             step: Step::Choosing,
         };
         // One place to go needs no choice.
@@ -301,7 +305,8 @@ impl App {
             }
             (Step::Opening { thread: there }, Ok(_)) => {
                 let there = *there;
-                self.handing = None;
+                let first = self.handing.take().and_then(|it| it.first);
+                self.first_there = first.map(|it| (there, it));
                 // It may still be on its way.
                 if self.state.threads.contains_key(&there) {
                     self.open(there);
@@ -336,8 +341,17 @@ impl App {
                 Step::Giving { thread: there }
             }
         };
-        self.handing =
-            Some(Handing { thread, id, from, to: Some(to), fetch: None, project: None, account: None, step });
+        self.handing = Some(Handing {
+            thread,
+            id,
+            from,
+            to: Some(to),
+            fetch: None,
+            project: None,
+            account: None,
+            first: None,
+            step,
+        });
     }
 
     /// Takes a thread back whose handover did not get through. Only before it was given up.
@@ -366,7 +380,9 @@ pub fn here() -> String {
 
 /// What the composer shows in place of the field while a thread is away or on its way.
 pub fn note(app: &App, look: &Look) -> Option<Note> {
-    if let Some(on_its_way) = later::note(app, look).or_else(|| fetch::note(app, look)) {
+    if let Some(on_its_way) =
+        later::note(app, look).or_else(|| fetch::note(app, look)).or_else(|| asked::note(app, look))
+    {
         return Some(on_its_way);
     }
     let texts = look.texts;
@@ -468,6 +484,9 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
                     .key("story"),
             );
             body = body.child(muted("story-why", texts.handover_story_detail.to_owned()));
+            let first = handing.first.as_ref().map(|it| texts.onward_first.replacen("{}", it, 1));
+            body =
+                body.children(first.map(|it| text(it).key("first").font(font::UI).color(theme.text).wrap()));
             act = Some(button(look, texts.hand_over, true, true, App::hand_on).key("act"));
         }
         Step::Taking | Step::Giving { .. } | Step::Opening { .. } => {

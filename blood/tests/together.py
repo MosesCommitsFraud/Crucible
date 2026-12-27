@@ -97,7 +97,7 @@ class Daemon(base["Daemon"]):
         for it in threads:
             self.until(lambda: self.rests(it), "it rests")
             of = self.threads[it]
-            self.note("the thread", {key: of.get(key) for key in ("title", "account", "model", "effort", "mode", "state", "pinned", "unread", "extras", "work_on")})
+            self.note("the thread", {key: of.get(key) for key in ("title", "account", "model", "effort", "mode", "state", "pinned", "unread", "extras", "work_on", "onward")})
             self.note("the branch", re.sub("[0-9a-f]{6}$", "…", of.get("branch") or "none"))
             self.look(it)
 

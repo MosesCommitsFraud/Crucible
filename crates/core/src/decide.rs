@@ -446,7 +446,7 @@ impl State {
             Input::HandedOver { thread, id, to } => match &self.thread(thread)?.gone {
                 Some(gone) if gone.id == id && gone.to.as_ref() == Some(&to) => Ok(Decision::default()),
                 Some(gone) if gone.id == id && gone.to.is_none() => {
-                    self.change(thread, |it| it.gone = Some(Gone { id, to: Some(to) }))
+                    self.change(thread, |it| (it.gone, it.onward) = (Some(Gone { id, to: Some(to) }), None))
                 }
                 _ => Err(Failure::from(Reason::OtherHandover)),
             },
@@ -654,6 +654,7 @@ impl State {
                     links: Vec::new(),
                     work_on: None,
                     was_away: false,
+                    onward: None,
                     lost: false,
                     dropped: Vec::new(),
                     kept: Vec::new(),
@@ -769,6 +770,7 @@ impl State {
                 it.was_away |= it.work_on.is_some() && it.native.is_some();
                 it.work_on = on;
             }),
+            Command::Onward { thread, to } => self.change(thread, |it| it.onward = to),
             Command::SetExtras { thread, extras } => self.change(thread, |it| it.extras = extras),
             Command::KeepFiles { thread, turn, keep } => self.change(thread, |it| {
                 it.kept.retain(|known| *known != turn);

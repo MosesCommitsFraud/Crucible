@@ -4095,6 +4095,10 @@ texts! {
     hand_over_later_detail: "Der Agent arbeitet noch. Endet seine Runde, siehst du zuerst, was mitgeht.", "The agent still works. When its turn ends, you first see what goes along.";
     hand_over_trust: "Es liegt dort schon in {}. Vertraue dem Ordner, damit ein Agent darin arbeiten darf.", "It is there already, in {}. Trust the folder so that an agent may work in it.";
     hand_over_signed_out: "Mit diesem Konto ist auf {} niemand angemeldet. Melde dich dort an, sonst kann der Agent nicht antworten.", "Nobody is signed in with this account on {}. Sign in there, or the agent cannot answer.";
+    onward_asks: "Fortsetzen auf „{}“?", "Continue on “{}”?";
+    onward_yes: "Fortsetzen", "Continue there";
+    onward_no: "Nicht jetzt", "Not now";
+    onward_first: "Danach bekommt der Agent dort: {}", "After that the agent there is told: {}";
     fetch_begin: "Bereit machen", "Get it ready";
     fetch_why: "Das wird erst gestartet und dauert ein bis zwei Minuten. Danach wählst du, was mitgeht.", "This is started first, which takes a minute or two. Then you choose what goes along.";
     fetch_wakes: "wird geweckt", "will be woken";

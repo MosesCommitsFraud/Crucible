@@ -244,6 +244,10 @@ def copies(d):
         d.tool("machine_vm_create", machine="atlas", **more)
     d.tool("machine_vm_create", machine="atlas", template="BOB", memory=2048)
     d.tool("machine_vm_create", machine="atlas", name="more")
+    asked = {"machine": "atlas", "why": "It needs Windows.", "first": "Build it."}
+    for more in ({"why": " "}, {"first": 5}, {"vm": "nobody"}, {"vm": "gone"}, {"template": "eve"}, {"vm": "win", "template": "bob"}, {"machine": "eve"}, {}, {"vm": "win"}, {"template": "BOB"}):
+        d.tool("machine_continue_on", **{**asked, **more})
+    d.run(command="onward", thread=d.one)
     d.tool("machine_list")
     d.tool("machine_vm_power", machine="atlas", vm="rob", act="power_off")
     for more in ({"vm": "win", "memory": 2048}, {"vm": "rob", "memory": 9000}, {"vm": "rob", "cpus": 3}, {}):

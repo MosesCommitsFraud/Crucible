@@ -84,6 +84,7 @@ a new VM is made from a template. Crucible is set up there if it is missing.
 This takes a minute or two. The thread goes on here meanwhile, and a note above the message field says how far it is. After
 that you choose the project and the account, see which files go along, and hand the thread over.
 
+- If the project is not there yet, **Add the project there** clones it. Then trust its folder in the same dialog.
 - If you are at another thread by then, Crucible tells you and waits until you come back.
 - If something goes wrong, the note says why. **Try again** goes on from what is there by then.
 - Nobody is signed in to an agent on a new VM. The dialog says so, and you sign in there before you hand over.

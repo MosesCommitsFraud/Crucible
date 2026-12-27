@@ -374,7 +374,7 @@ fn answers(app: &App, look: &Look) -> El {
     let next = if app.can_send() {
         next.hover(Color::WHITE.alpha(0.10)).focusable(true).cursor(Cursor::Pointer).on_press(App::send)
     } else {
-        next.disabled(true).cursor(Cursor::Default).opacity(0.64)
+        next.disabled(true).cursor(Cursor::Default).opacity(size::OFF)
     };
     let stop = app.chat.working().then(|| own_stop(app, look, size::STEP));
     row().key("controls").gap(6.0).center_y().children(before).child(next).children(stop)
@@ -388,7 +388,7 @@ fn own_stop(app: &App, look: &Look, side: f32) -> El {
         return button;
     }
     let says = look.texts.stopping;
-    button.label(says).help(says).disabled(true).cursor(Cursor::Default).opacity(0.5)
+    button.label(says).help(says).disabled(true).cursor(Cursor::Default).opacity(size::OFF)
 }
 
 pub fn stop(look: &Look, side: f32, act: impl Fn(&mut App) + 'static) -> El {
@@ -415,7 +415,7 @@ pub fn control(look: &Look) -> El {
         .shrink()
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover(look.theme.t.accent)
+        .hover(look.theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .focusable(true)

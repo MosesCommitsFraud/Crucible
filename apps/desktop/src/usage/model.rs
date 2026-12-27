@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, Kind, Look};
 use crucible_theme::{font, icons, size};
-use rune::{El, TextStyle, col, row, spacer, text};
+use rune::{El, col, row, spacer, text};
 use rune_kit::Dialog;
 
 use super::causes::{By, of};
@@ -14,7 +14,6 @@ use crate::app::App;
 use crate::emblem;
 
 const WIDE: f32 = 768.0;
-const VALUE: TextStyle = TextStyle::new(24.0, 600.0).lh(32.0);
 
 pub fn dialog(app: &App, used: &[Used], slots: &Slots, measure: Measure, look: &Look, layer: &mut Vec<El>) {
     let Some(by @ By::Model(provider, model)) = &app.spending.open else { return };
@@ -37,7 +36,7 @@ pub fn dialog(app: &App, used: &[Used], slots: &Slots, measure: Measure, look: &
             .grow(1.0)
             .gap(2.0)
             .child(text(name).font(font::SMALL).color(t.muted_foreground))
-            .child(text(value).font(font::even(VALUE)).color(t.foreground))
+            .child(text(value).font(font::FIGURE).color(t.foreground))
     });
     let about = match all.cost {
         whole if !unknown && whole > 0.0 => {

@@ -175,7 +175,7 @@ fn said_button(said: &[BrowserSaid], look: &Look) -> Option<El> {
             .gap(4.0)
             .center_y()
             .radius(size::CONTROL_RADIUS)
-            .hover(theme.t.accent)
+            .hover(theme.calm.rest)
             .cursor(Cursor::Pointer)
             .role("button")
             .label(format!("{}: {}", texts.browser_console, said.len()))

@@ -20,7 +20,6 @@ use crate::emblem;
 pub mod also;
 mod card;
 
-const LEFT: TextStyle = font::even(TextStyle::new(24.0, 500.0).lh(30.0));
 const LINE: TextStyle = font::even(font::LINE);
 const TINY: TextStyle = font::even(font::TINY);
 /// How high a bar is.
@@ -361,7 +360,10 @@ fn about(pool: &Pool, provider: &str, (now, taken): (Time, bool), look: &Look) -
         .items_end()
         .gap(6.0)
         .child(
-            text(percent).key("percent").font(LEFT).color(tone(whole, look).map_or(t.foreground, |it| it.0)),
+            text(percent)
+                .key("percent")
+                .font(font::FIGURE)
+                .color(tone(whole, look).map_or(t.foreground, |it| it.0)),
         )
         .child(text(words).font(font::LINE).color(t.muted_foreground).pb(3.0))
         .children(pace.map(|it| row().key("goes").pb(5.0).child(it)));

@@ -191,10 +191,9 @@ impl Rows<'_> {
     }
 
     fn line(&self, key: String) -> El {
-        let t = &self.look.theme.t;
         let line =
             row().key(key).w_full().px(AROUND).py(6.0).gap(10.0).center_y().radius(size::CONTROL_RADIUS);
-        line.hover(t.muted.alpha(t.muted.a * 0.4))
+        line.hover(self.look.theme.calm.rest)
     }
 
     /// The button that shows or hides what is in a group.

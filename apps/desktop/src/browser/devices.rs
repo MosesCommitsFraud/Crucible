@@ -134,7 +134,7 @@ pub(super) fn devices(app: &App, size: Size, look: &Look, layer: &mut Vec<El>) -
         .gap(4.0)
         .center_y()
         .radius(crucible_theme::size::CONTROL_RADIUS)
-        .hover_fill(t.accent)
+        .hover_fill(look.theme.calm.rest)
         .child(
             text(device_name(size, look))
                 .key("name")

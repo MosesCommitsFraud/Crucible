@@ -105,12 +105,15 @@ fn checked(app: &App, look: &Look) -> El {
     if busy {
         return button.disabled(true);
     }
-    button.hover(t.accent).cursor(Cursor::Pointer).focusable(true).focus_ring(2.0, 0.0, look.focus).on_press(
-        |app: &mut App| {
+    button
+        .hover(look.theme.calm.rest)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .focus_ring(2.0, 0.0, look.focus)
+        .on_press(|app: &mut App| {
             app.check_accounts();
             app.ask_care(true);
-        },
-    )
+        })
 }
 
 /// The list and the details of the chosen one.
@@ -138,7 +141,7 @@ fn card(app: &App, look: &Look, room: f32, high: f32, layer: &mut Vec<El>) -> El
         .center_y()
         .cursor(Cursor::Pointer)
         .hover_group()
-        .hover(t.muted.alpha(t.muted.a * 0.25))
+        .hover(look.theme.calm.rest)
         .role("button")
         .label(texts.add_provider)
         .focusable(true)
@@ -329,7 +332,7 @@ fn entry(app: &App, account: &Account, chosen: bool, look: &Look, layer: &mut Ve
         .on_press(move |app: &mut App| app.list_account(&id))
         .child(left)
         .children(switch);
-    if chosen { line.fill(t.foreground.alpha(0.06)) } else { line.hover(t.muted.alpha(t.muted.a * 0.25)) }
+    if chosen { line.fill(look.theme.calm.held) } else { line.hover(look.theme.calm.rest) }
 }
 
 /// How the daemon looks after the programs by itself.

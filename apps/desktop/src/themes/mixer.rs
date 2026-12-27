@@ -131,7 +131,7 @@ fn picker(mixing: &Mixing, words: &'static str, look: &Look) -> El {
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .child(text(words).font(TextStyle::new(12.0, 600.0).lh(16.0)).color(t.foreground).truncate())
+                .child(text(words).font(font::SMALL_SEMIBOLD).color(t.foreground).truncate())
                 .child(text(texts.choose_color).font(font::TINY.lh(16.0)).color(t.muted_foreground)),
         )
         .child(lifted(round(28.0)));

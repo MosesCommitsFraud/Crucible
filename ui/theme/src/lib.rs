@@ -156,6 +156,8 @@ pub mod size {
     /// On a narrower chat the words of the mode and of the effort give way.
     pub const CHAT_TIGHTER: f32 = 440.0;
     pub const ICON: f32 = 16.0;
+    /// How much is left to see of what cannot be used now.
+    pub const OFF: f32 = 0.64;
     /// The least that anything to press measures, after WCAG 2.2 (2.5.8). A line of code is lower, and what stands
     /// in one is as high as the line.
     pub const TARGET: f32 = 24.0;
@@ -179,6 +181,12 @@ pub mod font {
     pub const SMALL_SEMIBOLD: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
     pub const TINY: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0);
     pub const TINY_MEDIUM: TextStyle = TextStyle::new(11.0, 500.0).lh(16.0);
+    /// What has hardly any room: at an axis, in a small mark.
+    pub const LEAST: TextStyle = TextStyle::new(10.0, 400.0).lh(14.0);
+    /// Paths, hashes and commands beside small words.
+    pub const SMALL_CODE: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
+    /// A number that a page is about.
+    pub const FIGURE: TextStyle = even(TextStyle::new(24.0, 500.0).lh(30.0));
     /// The same with figures that are all as wide as each other, for numbers below or after one another.
     pub const fn even(style: TextStyle) -> TextStyle {
         TextStyle { features: "'tnum' 1", ..style }

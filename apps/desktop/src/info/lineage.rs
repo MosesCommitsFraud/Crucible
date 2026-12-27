@@ -134,7 +134,7 @@ fn merge_back(app: &App, to: &Thread, look: &Look) -> El {
         .label(texts.merge_back_to.replacen("{}", title, 1))
         .child(icon(&icons::GIT_MERGE, 12.0).color(t.muted_foreground).a11y_hidden());
     if !app.can_merge_back() {
-        let face = face.opacity(0.64).cursor(Cursor::NotAllowed).disabled(true);
+        let face = face.opacity(size::OFF).cursor(Cursor::NotAllowed).disabled(true);
         return face.help(texts.merge_back_later);
     }
     face.hover_fill(faint(look))

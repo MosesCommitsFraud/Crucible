@@ -75,7 +75,7 @@ pub fn tools(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
             }
         })
     } else {
-        new.disabled(true).opacity(0.64)
+        new.disabled(true).opacity(size::OFF)
     };
     row()
         .key("tools")

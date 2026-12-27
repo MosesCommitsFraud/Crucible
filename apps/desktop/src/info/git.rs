@@ -151,7 +151,7 @@ fn begins(makes: bool, look: &Look) -> El {
     let said = if makes { texts.git_initializing } else { texts.git_initialize };
     let face = line(&icons::GIT_BRANCH_PLUS, said, look);
     let face = if makes {
-        face.opacity(0.64).role("status").label(said).live_region(LiveRegion::Polite)
+        face.opacity(size::OFF).role("status").label(said).live_region(LiveRegion::Polite)
     } else {
         pressed(face, said.to_owned(), look).on_press(App::init_repository)
     };
@@ -182,7 +182,7 @@ fn doing(app: &App, doing: Doing, way: &Underway, look: &Look) -> Option<El> {
         row().w_full().pl(36.0).pr(10.0).pb(6.0).child(words.truncate().w_full().help(it.clone()))
     });
     let line = col().w_full().child(line).children(output);
-    let line = line.role("status").label(said).live_region(LiveRegion::Polite).opacity(0.64);
+    let line = line.role("status").label(said).live_region(LiveRegion::Polite).opacity(size::OFF);
     Some(row().key("git").w_full().radius(size::CONTROL_RADIUS).fill(faint(look)).child(line.key("doing")))
 }
 
@@ -224,7 +224,7 @@ fn did(did: &Did, look: &Look) -> El {
         .role("status")
         .label(said)
         .live_region(LiveRegion::Polite)
-        .opacity(0.64)
+        .opacity(size::OFF)
         .child(words)
 }
 
@@ -302,7 +302,7 @@ pub fn actions(side: Side<'_>, beside: bool, look: &Look, layer: &mut Vec<El>) -
         if beside {
             return Some(row().key("git").center_y().child(main));
         }
-        let menu = closed_more(look).opacity(0.64);
+        let menu = closed_more(look).opacity(size::OFF);
         return Some(split("git", main, menu, false, look));
     }
     let (state, change): (_, fn(&mut App) -> &mut MenuState) = match side.within {

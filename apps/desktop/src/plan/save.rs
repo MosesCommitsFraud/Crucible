@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, Kind, Look, Size, Sunk};
 use crucible_proto::{Failure, RequestId, RequestKind, ThreadId};
-use crucible_theme::font;
+use crucible_theme::{font, size};
 use rune::{El, TextEdit, col, text};
 use rune_kit::TextInput;
 
@@ -80,7 +80,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         .key("path")
         .w_full()
         .sunk_line(look);
-    let input = if saving.busy { input.opacity(0.6).inert() } else { input };
+    let input = if saving.busy { input.opacity(size::OFF).inert() } else { input };
     let name = text(texts.plan_path).key("name").font(font::SMALL_MEDIUM).color(t.foreground);
     let button = |name, kind| Button::new(name).kind(kind).size(Size::Sm).enabled(!saving.busy);
     let cancel = button(texts.cancel, Kind::Outline).build(look, App::leave_saving);

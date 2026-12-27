@@ -268,7 +268,7 @@ fn line(it: &Row, wrong: Option<Wrong>, locked: bool, look: &Look) -> El {
     let named = if it.name().is_empty() { texts.new_model } else { it.name() };
     let other = it.counts_as.written();
     let line = row().key(format!("price-{key}")).w_full().py(8.0).center_y();
-    let line = line.hover(t.muted.alpha(t.muted.a * 0.5)).child(first);
+    let line = line.hover(look.theme.calm.rest).child(first);
     let line = if it.reset {
         line.child(place(muted(texts.price_goes_back), COUNTS_AS + RATES_WIDE))
     } else {

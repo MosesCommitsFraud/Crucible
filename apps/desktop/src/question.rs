@@ -154,7 +154,7 @@ fn option(look: &Look, option: &Choice, place: usize, on: bool, multiple: bool, 
     let line = |it: El| row().h(18.0).center_y().child(it);
     let face = row().w_full().px(8.0).py(6.0).gap(10.0).items_start().radius(size::CONTROL_RADIUS);
     // The whole line says which one it is, as the mark is quiet.
-    let face = if on { face.fill(t.foreground.alpha(0.065)) } else { face.hover(t.foreground.alpha(0.04)) };
+    let face = if on { face.fill(look.theme.calm.held) } else { face.hover(look.theme.calm.rest) };
     pressed(face, &option.label, place, (if multiple { "checkbox" } else { "radio" }, on))
         .child(line(mark(look, on, multiple)))
         .child(words)

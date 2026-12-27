@@ -110,7 +110,7 @@ fn entry(app: &App, at: usize, work: &'static Work, look: &Look) -> El {
         .gap(10.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover(t.foreground.alpha(0.05))
+        .hover(look.theme.calm.rest)
         .role("button")
         .label(format!("{}, {}", work.name, work.license))
         .expanded(open)

@@ -182,9 +182,9 @@ fn tool<M>(
         .keeps_focus()
         .child(icon(glyph, SIGN).color(t.foreground.alpha(0.9)).a11y_hidden());
     if works {
-        tool.hover_fill(t.accent).cursor(Cursor::Pointer).on_press(act)
+        tool.hover_fill(look.theme.calm.rest).cursor(Cursor::Pointer).on_press(act)
     } else {
-        tool.opacity(0.64).aria_disabled(true)
+        tool.opacity(size::OFF).aria_disabled(true)
     }
 }
 
@@ -241,11 +241,7 @@ fn heading(look: &Look, group: &Group, seen: bool) -> El {
         .child(text(said).font(font::TINY).color(ink).truncate().grow(1.0))
         .child(text(group.ids.len().to_string()).font(font::TINY).color(t.muted_foreground.alpha(0.7)))
         .on_press(move |app: &mut App, tx: &mut Tx| app.type_in(active, tx));
-    if seen {
-        row.fill(t.accent.alpha(t.accent.a * 0.5))
-    } else {
-        row.hover_fill(t.accent.alpha(t.accent.a * 0.4))
-    }
+    if seen { row.fill(look.theme.calm.held) } else { row.hover_fill(look.theme.calm.rest) }
 }
 
 fn line(app: &App, look: &Look, id: TerminalId, active: bool) -> El {

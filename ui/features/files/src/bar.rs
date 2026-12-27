@@ -163,7 +163,7 @@ fn open_in<S: 'static>(
             .label(said.to_owned())
             .help(said.to_owned())
             .cursor(Cursor::Pointer)
-            .hover_fill(t.accent)
+            .hover_fill(look.theme.calm.rest)
             .keeps_focus()
     };
     let first = part("preferred", 25.0, texts.open_preferred)

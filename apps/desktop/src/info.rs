@@ -38,7 +38,7 @@ use order::{Beside, Block};
 const CLEAR: f32 = 32.0;
 /// The lines of the chat get no narrower beside it.
 const LINES: f32 = 640.0;
-const ROUND: f32 = 14.0;
+const ROUND: f32 = size::CARD_RADIUS;
 /// What a menu leaves free of the height of the chat.
 const ABOVE_MENU: f32 = 52.0;
 

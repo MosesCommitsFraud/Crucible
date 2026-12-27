@@ -104,7 +104,7 @@ fn rule(
         move |app: &mut App, who: Option<String>| app.set_rule(&host, about, &name, who)
     };
     let list = accounts(app, logins, Some(who), None, (key, &label), look, layer, set.clone());
-    let list = if logins.choice.off { list.opacity(0.64).inert() } else { list };
+    let list = if logins.choice.off { list.opacity(size::OFF).inert() } else { list };
     let remove = Button::sign(&icons::X, &texts.remove_override.replace("{}", name))
         .kind(Kind::GhostMuted)
         .size(Size::Xs)
@@ -206,7 +206,7 @@ pub fn of_project(app: &App, project: ProjectId, look: &Look, layer: &mut Vec<El
     let label = texts.account_for.replace("{}", &path);
     let who = own.filter(|_| !gone);
     let list = accounts(app, &logins, who, Some(usual), ("project-account".into(), &label), look, layer, set);
-    let list = if logins.choice.off { list.opacity(0.64).inert() } else { list };
+    let list = if logins.choice.off { list.opacity(size::OFF).inert() } else { list };
     let end = row().key("end").gap(4.0).center_y().child(eye).children(clear).child(list);
     Some(line(look, texts.github_account, Some(&detail)).key("project-account").child(end))
 }

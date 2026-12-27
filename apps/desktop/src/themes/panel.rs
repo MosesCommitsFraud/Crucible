@@ -284,7 +284,7 @@ fn versions(app: &App, draft: &Draft, look: &Look) -> El {
             (false, false) => part.hover_fill(share(t.background, 0.55)),
         };
         match closed {
-            Some(why) => part.opacity(0.64).aria_disabled(true).help(why),
+            Some(why) => part.opacity(size::OFF).aria_disabled(true).help(why),
             None => part.cursor(Cursor::Pointer).on_press(move |app: &mut App| app.show_draft(dark, texts)),
         }
     };

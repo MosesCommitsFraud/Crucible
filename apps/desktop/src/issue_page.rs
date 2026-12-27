@@ -132,7 +132,7 @@ fn entry(key: String, sign: El, title: &str, said: String, low: bool, look: &Loo
     let line = if low {
         line.focus_ring(2.0, 2.0, look.focus)
     } else {
-        line.px(8.0).hover(t.foreground.alpha(0.04)).focus_ring(2.0, -2.0, look.focus)
+        line.px(8.0).hover(look.theme.calm.rest).focus_ring(2.0, -2.0, look.focus)
     };
     let name = text(title.to_owned()).key("title").font(font).color(t.foreground).truncate();
     line.help(title.to_owned())

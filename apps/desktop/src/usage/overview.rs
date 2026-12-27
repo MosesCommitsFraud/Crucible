@@ -11,7 +11,6 @@ use crate::app::App;
 use crate::emblem;
 
 /// The sums above the chart.
-const FIGURE: TextStyle = font::even(TextStyle::new(24.0, 500.0).lh(30.0));
 const LINE: TextStyle = font::even(font::LINE);
 /// The columns of a line behind its bar.
 const PART: f32 = 50.0;
@@ -103,7 +102,7 @@ pub fn stats(app: &App, used: &[Used], look: &Look) -> El {
     let figure = |said: String, about: String, strong: bool| {
         let color = if strong { t.foreground } else { t.muted_foreground };
         [
-            text(said).key("figure").font(FIGURE).color(color),
+            text(said).key("figure").font(font::FIGURE).color(color),
             text(about).key("about").font(font::LINE).color(t.muted_foreground).pb(3.0),
         ]
     };

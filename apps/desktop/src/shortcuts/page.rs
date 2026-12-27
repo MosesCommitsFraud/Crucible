@@ -380,7 +380,7 @@ fn pill(look: &Look, rule: &Rule, name: &str, key: &str) -> El {
         .radius(6.0)
         .border(1.0, Color::TRANSPARENT)
         .hover_border(t.border.alpha(t.border.a * 0.7))
-        .hover_fill(t.accent)
+        .hover_fill(look.theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{name}: {said}"))

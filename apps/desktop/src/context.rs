@@ -428,7 +428,7 @@ fn line(app: &App, bucket: &Bucket<'_>, filling: &Filling<'_>, look: &Look) -> E
     if !opens {
         return line.role("listitem");
     }
-    line.hover_fill(theme.raised)
+    line.hover_fill(theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{name}: {} ({})", tokens(bucket.tokens, texts), percent(part_of, texts)))
@@ -452,7 +452,7 @@ fn pieces(app: &App, bucket: &Bucket<'_>, look: &Look) -> Vec<El> {
                 .h(size::STEP)
                 .pl(36.0)
                 .center_y()
-                .hover_fill(theme.raised)
+                .hover_fill(theme.calm.rest)
                 .cursor(Cursor::Pointer)
                 .role("button")
                 .label(said.clone())
@@ -489,7 +489,7 @@ fn piece(at: usize, piece: &Piece<'_>, look: &Look) -> El {
         )
         .child(text(tokens(piece.tokens, look.texts)).key("tokens").font(font::SMALL).color(theme.muted));
     let Some(item) = piece.item else { return line.role("listitem") };
-    line.hover_fill(theme.raised)
+    line.hover_fill(theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{}: {}", look.texts.show_in_chat, piece.name))

@@ -338,7 +338,7 @@ fn turn(clip: &Clip, look: &Look, inks: &Inks) -> El {
 /// Shows how fast it plays, and the next one with a press.
 fn speed(clip: &Clip, look: &Look, inks: &Inks) -> El {
     let named = clip.player.rate().to_string().replace('.', look.texts.decimal_point) + "×";
-    let words = text(named.clone()).font(font::even(TextStyle::new(12.0, 500.0).lh(16.0))).color(inks.ink);
+    let words = text(named.clone()).font(font::even(font::SMALL_MEDIUM)).color(inks.ink);
     row()
         .key("speed")
         .h(32.0)
@@ -382,7 +382,7 @@ fn at(clip: &Clip) -> f64 {
 
 fn time(clip: &Clip, inks: &Inks) -> El {
     let said = format!("{} / {}", clock(at(clip)), clock(clip.player.duration().unwrap_or(0.0)));
-    let style = font::even(TextStyle::new(12.0, 400.0).lh(16.0));
+    let style = font::even(font::SMALL);
     row().key("time").px(4.0).child(text(said).font(style).color(inks.ink))
 }
 

@@ -4,8 +4,7 @@ use crucible_kit::{KeepsFocus, Look, Texts};
 use crucible_proto::ProjectId;
 use crucible_theme::{font, icons, language_icon, size};
 use rune::{
-    Cursor, El, Key, KeyEvent, PointerPress, ScrollSpec, TextEdit, TextStyle, Tx, col, el, icon, row, spacer,
-    text,
+    Cursor, El, Key, KeyEvent, PointerPress, ScrollSpec, TextEdit, Tx, col, el, icon, row, spacer, text,
 };
 use rune_kit::{ControlSize, MenuItem, Placement, Popover, Switch, TextInput, context_menu};
 
@@ -447,7 +446,7 @@ fn line(app: &App, at: usize, choice: &Choice, pointed: bool, look: &Look) -> El
         })
         .child(spacer())
         .children(note.map(|it| {
-            let small = TextStyle::new(10.0, 400.0).lh(14.0);
+            let small = font::LEAST;
             text(it).key("note").font(small).color(t.muted_foreground.alpha(t.muted_foreground.a * 0.45))
         }))
         .on_press(move |app: &mut App, tx: &mut Tx| app.take_choice(at, tx));

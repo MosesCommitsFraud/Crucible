@@ -101,7 +101,7 @@ pub fn quiet(glyph: impl Into<Option<&'static Icon>>, said: &str, short: bool, l
         .center_y()
         .radius(size::CONTROL_RADIUS)
         .hover_group()
-        .hover_fill(t.accent)
+        .hover_fill(look.theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(said.to_owned())

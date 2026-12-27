@@ -132,7 +132,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             .gap(8.0)
             .center_y()
             .radius(size::SMALL_RADIUS)
-            .hover(t.muted.alpha(t.muted.a * 0.5))
+            .hover(look.theme.calm.rest)
             .role("button")
             .label(name.to_owned())
             .focusable(true)

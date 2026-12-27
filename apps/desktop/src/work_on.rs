@@ -217,7 +217,7 @@ fn entry(place: Place, on: bool, look: &Look) -> El {
         .child(name)
         .children(why);
     if let Some(why) = place.blocked {
-        return line.opacity(0.64).cursor(Cursor::NotAllowed).disabled(true).description(why);
+        return line.opacity(size::OFF).cursor(Cursor::NotAllowed).disabled(true).description(why);
     }
     let lit = t.foreground.alpha(0.08);
     let to = place.on;

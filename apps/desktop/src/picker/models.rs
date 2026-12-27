@@ -130,7 +130,7 @@ fn line(
         .size(24.0, 24.0)
         .center()
         .radius(8.0)
-        .hover(t.accent)
+        .hover(look.theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{label}: {}", model.name))

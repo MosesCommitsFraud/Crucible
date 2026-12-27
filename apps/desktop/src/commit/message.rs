@@ -288,7 +288,7 @@ fn file(app: &App, file: &Touched, committing: &Committing, look: &Look) -> El {
         .gap(8.0)
         .center_y()
         .radius(size::SMALL_ROW_RADIUS)
-        .hover_fill(t.accent.alpha(t.accent.a * 0.5))
+        .hover_fill(look.theme.calm.rest)
         .children(take)
         .child(open)
 }

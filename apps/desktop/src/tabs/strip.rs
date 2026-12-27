@@ -278,7 +278,7 @@ fn tab(app: &App, look: &Look, tab: Tab) -> El {
         return chip.fill(t.primary.alpha(0.15)).hover_fill(t.primary.alpha(0.2)).border(1.0, ring);
     }
     if !shown {
-        return chip.hover_fill(t.foreground.alpha(0.06));
+        return chip.hover_fill(look.theme.calm.rest);
     }
     chip.fill(t.foreground.alpha(0.10)).on_layout_tx(move |app: &mut App, [_, _, width, _], tx: &mut Tx| {
         // Not whenever it moves, because the user may want to see the others.

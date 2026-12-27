@@ -105,7 +105,7 @@ fn line(app: &App, home: &Home, on: bool, look: &Look, layer: &mut Vec<El>) -> E
         picture: None,
     };
     let choice = choice.build(app, look, layer, move |app, at, _| app.choose_share(&of, Liking::ALL[at]));
-    let choice = if on { choice } else { row().key("off").opacity(0.5).inert().child(choice) };
+    let choice = if on { choice } else { row().key("off").opacity(size::OFF).inert().child(choice) };
     let words = col()
         .key("words")
         .w(0.0)

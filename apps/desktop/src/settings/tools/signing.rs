@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, Kind, Look, Size};
 use crucible_proto::{McpSetup, McpSign};
-use crucible_theme::{font, icons};
+use crucible_theme::{font, icons, size};
 use rune::{El, LiveRegion, Tx, col, row, text};
 use rune_kit::TextInput;
 
@@ -85,7 +85,7 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             .on_edit(|app: &mut App| &mut app.set_up.signs.address)
             .on_submit(|app: &mut App, _| app.finish_mcp_sign_in());
         let input = drawn(input, ADDRESS, look);
-        let input = if waits { input.opacity(0.6).inert() } else { input };
+        let input = if waits { input.opacity(size::OFF).inert() } else { input };
         let field = col().key("address").w_full().gap(6.0).child(label(texts.mcp_address, look)).child(input);
         col()
             .key("page")

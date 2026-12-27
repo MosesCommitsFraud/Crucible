@@ -23,7 +23,6 @@ const LIST_WIDTH: f32 = 448.0;
 /// With more models than this, one can search them.
 const MANY: usize = 8;
 const SIGN: f32 = 20.0;
-const MONO: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
 
 pub fn group(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let texts = look.texts;
@@ -368,8 +367,8 @@ fn models_dialog(listed: &Listed, of: &Generator, look: &Look, layer: &mut Vec<E
             parts.push(line.fill(t.border.alpha(t.border.a * 0.6)).a11y_hidden());
         }
         let name = text(it.name.clone()).font(font::UI).color(t.foreground).truncate();
-        let id =
-            (it.name != it.id).then(|| text(it.id.clone()).font(MONO).color(t.muted_foreground).truncate());
+        let id = (it.name != it.id)
+            .then(|| text(it.id.clone()).font(font::SMALL_CODE).color(t.muted_foreground).truncate());
         let words = col().key(format!("model-{}", it.id)).w_full().px(12.0).py(8.0).role("listitem");
         parts.push(words.child(name).children(id));
     };

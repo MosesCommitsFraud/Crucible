@@ -121,7 +121,7 @@ fn token(app: &App, form: &Form, kept: bool, look: &Look, layer: &mut Vec<El>) -
 }
 
 fn held_wide(look: &Look, fields: El) -> El {
-    if look.fixed.is_some() { fields.opacity(0.5).inert() } else { fields }
+    if look.fixed.is_some() { fields.opacity(size::OFF).inert() } else { fields }
 }
 
 fn accounts(app: &App, seen: &HostSeen, look: &Look, layer: &mut Vec<El>) -> El {
@@ -208,7 +208,7 @@ fn one(app: &App, host: &str, all: &[HostAccount], look: &Look, layer: &mut Vec<
             let who = at.checked_sub(1).and_then(|it| names.get(it).cloned());
             app.change_host(&whose, |it| it.account = who);
         });
-        let field = if choice.off { field.opacity(0.64).inert() } else { field };
+        let field = if choice.off { field.opacity(size::OFF).inert() } else { field };
         let words = text(texts.default_account).font(font::SMALL).color(t.muted_foreground);
         row()
             .key("whose")

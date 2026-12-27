@@ -202,7 +202,7 @@ fn line<S: 'static>(hit: &FoundLine, words: &FoldSearcher, look: &Look, access: 
         .gap(10.0)
         .center_y()
         .radius(size::CONTROL_RADIUS)
-        .hover(theme.raised)
+        .hover(theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{path}:{number}"))

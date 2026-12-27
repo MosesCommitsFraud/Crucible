@@ -1,7 +1,7 @@
 //! The favourites and the agents at the side of the window, one below the other.
 
 use crucible_kit::Look;
-use crucible_theme::icons;
+use crucible_theme::{icons, size};
 use rune::{Color, Cursor, El, FocusGroupAxis, IntoPressHandler, ScrollSpec, Tx, col, el, icon, row};
 
 use super::window::faint;
@@ -29,7 +29,7 @@ pub fn rail(app: &App, picker: &Picker, look: &Look) -> El {
         if ready {
             press(tile, move |app: &mut App, tx: &mut Tx| app.go_to_place(place.clone(), tx))
         } else {
-            tile.disabled(true).opacity(0.5)
+            tile.disabled(true).opacity(size::OFF)
         }
     };
     let star = icon(&icons::STAR_FILLED, 20.0).color(t.foreground).a11y_hidden();

@@ -247,7 +247,7 @@ pub fn led(picture: El, line: El) -> El {
 /// A control that can be used only where the settings can be changed.
 pub(super) fn held(look: &Look, control: El) -> El {
     match look.fixed {
-        Some(why) => row().key("fixed").help(why).child(row().opacity(0.5).inert().child(control)),
+        Some(why) => row().key("fixed").help(why).child(row().opacity(size::OFF).inert().child(control)),
         None => control,
     }
 }

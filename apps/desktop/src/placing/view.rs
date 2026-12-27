@@ -319,7 +319,7 @@ fn file(file: &IgnoredFile, on: bool, full: bool, below: bool, look: &Look) -> E
             text(file.path.clone()).key("path").font(PATH).color(t.foreground).truncate().grow(1.0).shrink(),
         )
         .child(text(much).key("size").font(font::SMALL).color(t.muted_foreground));
-    if off { line.opacity(0.64) } else { line.cursor(Cursor::Pointer).on_press(take) }
+    if off { line.opacity(size::OFF) } else { line.cursor(Cursor::Pointer).on_press(take) }
 }
 
 #[cfg(test)]

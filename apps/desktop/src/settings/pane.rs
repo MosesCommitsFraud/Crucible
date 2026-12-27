@@ -197,7 +197,7 @@ fn bar(
             .gap(8.0)
             .center_y()
             .radius(size::CONTROL_RADIUS)
-            .hover(t.foreground.alpha(0.05))
+            .hover(look.theme.calm.rest)
             .role("button")
             .label(texts.back_to.replacen("{}", from, 1))
             .focusable(true)
@@ -329,7 +329,7 @@ fn list(
             .gap(12.0)
             .center_y()
             .radius(size::CONTROL_RADIUS)
-            .hover(t.foreground.alpha(0.05))
+            .hover(look.theme.calm.rest)
             .role("button")
             .label(it.name(texts))
             .focusable(true)
@@ -345,7 +345,7 @@ fn list(
         // to what was found.
         let starts = it == page && !app.page_searching && app.jumped.is_none();
         let line = if starts { line.autofocus() } else { line };
-        if on { line.fill(t.foreground.alpha(0.08)).a11y_selected(true) } else { line }
+        if on { line.fill(look.theme.calm.held).a11y_selected(true) } else { line }
     };
     let groups = Group::ALL.into_iter().map(|group| {
         let pages = Page::ALL.into_iter().filter(|it| it.group() == group).map(entry);

@@ -18,7 +18,6 @@ use crate::pull_list::{hints, order};
 
 /// What the parts of the line below the name are further apart than lines of it.
 const APART: f32 = 10.0;
-const CODE: TextStyle = TextStyle::new(12.0, 400.0).mono().lh(16.0);
 
 pub fn head(
     app: &App,
@@ -178,8 +177,7 @@ pub fn command(pull: &Pull) -> Option<String> {
 pub fn copied(app: &App, look: &Look, key: &str, whole: &str, said: &str, color: Color) -> El {
     let just = app.pull_copied(whole);
     let words = if just { look.texts.copied.to_owned() } else { whole.to_owned() };
-    let shown = text(words).key("code").font(CODE).color(color).truncate().shrink();
-    let accent = look.theme.t.accent;
+    let shown = text(words).key("code").font(font::SMALL_CODE).color(color).truncate().shrink();
     let copy = whole.to_owned();
     row()
         .key(key.to_owned())
@@ -189,7 +187,7 @@ pub fn copied(app: &App, look: &Look, key: &str, whole: &str, said: &str, color:
         .px(4.0)
         .center_y()
         .radius(size::SMALL_RADIUS)
-        .hover_fill(accent.alpha(accent.a * 0.45))
+        .hover_fill(look.theme.calm.rest)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{said}: {whole}"))
@@ -212,7 +210,8 @@ fn branches(
         return None;
     }
     let muted = look.theme.t.muted_foreground;
-    let base = text(pull.base.clone()).key("base").font(CODE).color(muted).truncate().max_w(240.0);
+    let base =
+        text(pull.base.clone()).key("base").font(font::SMALL_CODE).color(muted).truncate().max_w(240.0);
     let arrow = icon(&icons::ARROW_LEFT, 14.0).color(muted.alpha(muted.a * 0.6));
     let head = copied(app, look, "head", &pull.branch, look.texts.copy_branch, muted).mx(-4.0).shrink();
     let sign = icon(&icons::TRIANGLE_ALERT, 14.0).color(look.theme.t.warning).a11y_hidden();
@@ -243,7 +242,7 @@ fn size_of(app: &App, pull: &Pull, detail: Option<&PullDetail>, look: &Look) -> 
             .child(text(said).font(font::even(font::SMALL)).color(muted))
     });
     let count = |sign: &str, lines: u64, color| {
-        text(format!("{sign}{lines}")).key(sign.to_owned()).font(CODE).color(color)
+        text(format!("{sign}{lines}")).key(sign.to_owned()).font(font::SMALL_CODE).color(color)
     };
     let lines = row().gap(4.0).center_y().child(count("+", pull.added, super::grown(look))).child(count(
         "−",

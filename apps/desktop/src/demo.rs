@@ -202,7 +202,8 @@ pub const SCENES: &[Scene] = {
         }
         count
     };
-    const ALL: [Scene; COUNT] = {
+    // A constant this large would be copied to every place that names it.
+    static ALL: [Scene; COUNT] = {
         let (mut all, mut at, mut part) = ([OWN[0]; COUNT], 0, 0);
         while part < PARTS.len() {
             let mut own = 0;

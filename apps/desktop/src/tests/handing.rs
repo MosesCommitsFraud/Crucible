@@ -316,4 +316,30 @@ mod fetching {
         window.rt.update(|app, _| app.hosts.known.get_mut(&None).unwrap()[0].seen = None);
         assert!(asks(&mut window));
     }
+
+    #[test]
+    fn an_agent_asks_to_go_on_and_is_told_what_to_do_there() {
+        let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("continue-on-asked"));
+        window.settle();
+        let thread = window.rt.state.open.unwrap();
+        assert!(window.shows("The installer can only be built and tried on Windows."));
+        window.click("/go");
+        let app = &window.rt.state;
+        assert_eq!(app.fetching[0].place, Place::Template("atlas".into(), "bob".into()));
+        window.settle();
+        assert!(!window.shows(texts().onward_yes), "it says how far it is instead");
+        // Any way there tells the agent what it asked for.
+        window.rt.update(|app, _| {
+            app.stop_fetching(thread);
+            app.ask_to_hand_over(thread);
+            let handing = app.handing.as_mut().unwrap();
+            assert_eq!(handing.first.as_deref(), Some("Build the installer and try it."));
+            handing.step = Step::Opening { thread };
+            app.handed(Ok(Reply::Done));
+            assert!(app.handing.is_none());
+            assert_eq!(app.first_there.as_ref().map(|it| it.0), Some(thread));
+            app.send_first();
+            assert!(app.first_there.is_none());
+        });
+    }
 }

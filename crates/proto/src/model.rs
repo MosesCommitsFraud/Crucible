@@ -1019,6 +1019,22 @@ pub struct WorkOn {
     pub vm: Option<String>,
 }
 
+/// Where an agent asked to go on with its thread, by the ids of what this computer looks after. The user decides.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Onward {
+    pub machine: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vm: Option<String>,
+    /// A new virtual machine from it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+    /// What it needs there, for the user.
+    pub why: String,
+    /// What the agent there is told to do first.
+    pub first: String,
+}
+
 /// A pull request or an issue that has to do with a thread.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Linked {
@@ -1121,6 +1137,9 @@ pub struct Thread {
     /// It worked on a machine before, and its agent may still think of that.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub was_away: bool,
+    /// Its agent asked to go on somewhere else, and the user did not decide yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onward: Option<Onward>,
     /// Turns whose saved files the user wants to keep for good.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<TurnId>,
@@ -2304,6 +2323,12 @@ pub enum Command {
     WorkOn {
         thread: ThreadId,
         on: Option<WorkOn>,
+    },
+    /// Its agent asks to go on somewhere else, or that was decided.
+    Onward {
+        thread: ThreadId,
+        #[serde(default)]
+        to: Option<Onward>,
     },
     /// The same for what its model can be told besides, all at once.
     SetExtras {

@@ -23,6 +23,8 @@ struct Asked {
     cpus: Option<u32> = Option.None,
     unsaved: bool = false,
     share: bool = false,
+    why: str = "",
+    first: str = "",
 }
 
 priv fn is_whole(n: std.json.DocNode) -> bool {
@@ -97,6 +99,8 @@ fn Asked.of(given: str) -> Asked fails { crucibled.Refusal } {
             "cpus" => all.cpus = small(it)?,
             "unsaved" => all.unsaved = flag(it)?,
             "share" => all.share = flag(it)?,
+            "why" => all.why = text(it)?,
+            "first" => all.first = text(it)?,
             "edits" => if !it.is_null() {
                 let edits: Vec<Edit> = []
                 for one in items(it)? { edits.push(edit(one)?) }

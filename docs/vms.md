@@ -185,7 +185,10 @@ memory back after a look. Both work under the lock that all changes to copies ta
 
 ### 6. Agents choose the system
 
-- Agents see what each system can do and what is free, and move their own thread.
+- **Built:** agents see the machines, VMs and templates that you let them use, and make copies for single commands.
+- **Built:** an agent asks to move its own thread with `machine_continue_on`: where, why, and what comes first there. The
+  user agrees with one press, since files and the conversation leave the computer.
+- Open: an agent in a VM asks to go back, and the VM is given back by itself after that.
 
 **Done when:** an agent on Linux notices that it needs Windows, gets a VM, builds there and gives it back.
 

@@ -79,6 +79,7 @@ pub enum Order {
     Fork { id: str, thread: str, before: Option<str>, branch: Option<str>, side: bool = false },
     MergeBack { thread: str },
     WorkOn { thread: str, on: Option<crucibled.model.WorkOn> },
+    Onward { thread: str, to: Option<crucibled.model.Onward> },
     Watch { thread: str, on: bool },
     Told { thread: str, told: Vec<str>, since: u64 },
     Resume { thread: str, turn: str, resumes: bool },
@@ -120,7 +121,7 @@ pub struct Around {
 pub fn orders(name: str) -> bool {
     let all: Vec<str> = [
         "send", "compact", "unqueue", "change_queued", "move_queued", "answer", "stop", "stop_background", "restart",
-        "go_back", "fork", "merge_back", "work_on", "watch", "told", "resume", "link", "unlink", "set_defaults", "set_trees", "set_repos",
+        "go_back", "fork", "merge_back", "work_on", "onward", "watch", "told", "resume", "link", "unlink", "set_defaults", "set_trees", "set_repos",
     ]
     all.contains(name)
 }
@@ -175,6 +176,11 @@ pub fn State.follow(s: State, now: u64, mut ids: crucibled.model.Ids, move order
             // An agent that was never told of a machine needs no word that it is here.
             it.was_away = it.was_away || it.work_on is .Some(_) && it.native is .Some(_)
             it.work_on = on
+            thread(it)
+        },
+        .Onward { thread: id, to } => {
+            let it = s.thread(id)?
+            it.onward = to
             thread(it)
         },
         .Watch { thread: id, on } => {

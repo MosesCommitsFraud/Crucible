@@ -135,6 +135,19 @@ pub struct Watching {
 @derive(std.Json, std.Eq)
 pub struct WorkOn { pub machine: str, @std.Json(omit_empty: true) pub vm: Option<str> }
 
+/// Where an agent asked to go on with its thread, by the ids of what this computer looks after. The user decides.
+@derive(std.Json, std.Eq)
+pub struct Onward {
+    pub machine: str = "",
+    @std.Json(omit_empty: true) pub vm: Option<str> = Option.None,
+    /// A new virtual machine from it.
+    @std.Json(omit_empty: true) pub template: Option<str> = Option.None,
+    /// What it needs there, for the user.
+    pub why: str = "",
+    /// What the agent there is told to do first.
+    pub first: str = "",
+}
+
 /// A pull request or an issue that has to do with a thread.
 @derive(std.Json, std.Eq)
 pub struct Linked {
@@ -219,6 +232,8 @@ pub struct Thread {
     @std.Json(omit_empty: true) pub work_on: Option<WorkOn> = Option.None,
     /// It worked on a machine before, and its agent may still think of that.
     pub was_away: bool = false,
+    /// Its agent asked to go on somewhere else, and the user did not decide yet.
+    @std.Json(omit_empty: true) pub onward: Option<Onward> = Option.None,
     /// Turns whose saved files the user wants to keep for good.
     @std.Json(omit_empty: true, default: true) pub kept: Vec<str>,
     /// Finished since the user last looked.

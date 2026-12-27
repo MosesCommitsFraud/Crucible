@@ -2104,6 +2104,18 @@ impl Engine {
         if ![LIST, LOOK, READ, SHOT].contains(&tool) {
             self.ask(|reply| Message::MayChange { thread, reply }).await?;
         }
+        if tool == crate::machines::agents::CONTINUE {
+            let (to, name) = self.machines.onward(arguments)?;
+            if self.ask(|reply| Message::ProjectOf { thread, reply }).await.is_err() {
+                let said = "Only a thread in a project can go on somewhere else.";
+                return Err(Failure::new(FailureKind::Conflict, said));
+            }
+            self.run(CommandId::new(), Command::Onward { thread, to: Some(to) }).await?;
+            return Ok(format!(
+                "The user is asked whether this thread goes on in {name}. End your turn now, since it only goes then. \
+                 If they agree, the agent there gets what you wrote as first. If they write here instead, go on here."
+            ));
+        }
         if let Some(question) = self.machines.question(tool, arguments)? {
             let crate::machines::agents::Question { title, input } = question;
             self.confirmed(thread, tool, title, input).await?;

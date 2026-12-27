@@ -152,7 +152,7 @@ impl App {
     }
 
     /// The address of a place as an environment. The user may have added the machine by the name that SSH uses.
-    fn address_of(&self, place: &Place) -> String {
+    pub(super) fn address_of(&self, place: &Place) -> String {
         match place {
             Place::Machine(id) => {
                 let ssh = self.host(&None, id).map(|it| &it.machine.ssh);
@@ -169,7 +169,7 @@ impl App {
         }
     }
 
-    fn name_of_place(&self, place: &Place, texts: &Texts) -> String {
+    pub(super) fn name_of_place(&self, place: &Place, texts: &Texts) -> String {
         let machine = self.host(&None, place.machine()).map(|it| &it.machine);
         match place {
             Place::Machine(id) => machine.map_or_else(|| id.clone(), |it| it.name.clone()),

@@ -90,6 +90,11 @@ that you choose the project and the account, see which files go along, and hand 
 - Nobody is signed in to an agent on a new VM. The dialog says so, and you sign in there before you hand over.
 - A machine that is off is only listed if Crucible can wake it.
 
+An agent can ask for this itself, for example when it needs Windows. A note then says where it wants to go and why, and
+nothing happens until you choose **Continue there**. Once the thread has arrived, the agent there gets the task that the
+first one wrote down. You see that task before you hand over. Agents may ask for machines on which you let them run
+commands or make VMs.
+
 ### Sharing memory between VMs
 
 If there is not enough memory for a VM, Crucible looks which of the running ones have more than they need, and asks whether

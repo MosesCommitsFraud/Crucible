@@ -353,6 +353,7 @@ mod tests {
             restored: false,
             moved: false,
             work_on: None,
+            onward: None,
             was_away: false,
             lost: false,
             dropped: Vec::new(),

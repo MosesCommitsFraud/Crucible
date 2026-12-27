@@ -15,6 +15,7 @@ const RESIZE: str = "machine_vm_resize"
 const DELETE: str = "machine_vm_delete"
 const SHOT: str = "machine_screenshot"
 const USE: str = "machine_use_screen"
+const CONTINUE: str = "machine_continue_on"
 
 /// In seconds.
 priv const MOST_RUN: u64 = 600
@@ -26,7 +27,7 @@ priv const TAKING: u64 = 60
 priv const PICTURE_SIZE: u64 = 67_108_864
 
 pub fn is_tool(name: str) -> bool {
-    for it in [LIST, LOOK_AT, RUN, READ, WRITE, WAKE, TURN, VM_POWER, CREATE, RESIZE, DELETE, SHOT, USE] { if it == name { return true } }
+    for it in [LIST, LOOK_AT, RUN, READ, WRITE, WAKE, TURN, VM_POWER, CREATE, RESIZE, DELETE, SHOT, USE, CONTINUE] { if it == name { return true } }
     false
 }
 
@@ -41,6 +42,7 @@ priv fn needed(tool: str, may: AgentAccess) -> (bool, str) {
         "machine_run" | "machine_read_file" | "machine_write_file" => (may.run, "run commands on"),
         "machine_wake" | "machine_power" | "machine_vm_power" => (may.power, "turn on or off"),
         "machine_vm_create" | "machine_vm_resize" | "machine_vm_delete" => (may.copies, "make or delete virtual machines on"),
+        "machine_continue_on" => (may.run || may.copies, "work on"),
         _ => (may.control, "use the mouse and keyboard of"),
     }
 }
@@ -137,6 +139,26 @@ pub fn question(all: Vec<Machine>, tool: str, given: str) -> Option<(str, str)> 
     if vm.copy is .Some(it) && it.by_agent { return .None }
     let what = match turn { .Start | .StartSharing => return .None, .ShutDown => "Shut down", .Reboot => "Restart", .PowerOff => "Force off" }
     .Some(("$what the virtual machine ${vm.name} on $name", crucibled.wire.object([act, ("machine", std.json.encode(name)), ("vm", std.json.encode(vm.name))])))
+}
+
+/// Where an agent wants to go on, and what that is called.
+pub fn onward(all: Vec<Machine>, given: str) -> (crucibled.model.Onward, str) fails { crucibled.Refusal } {
+    let asked = Asked.of(given)?
+    let machine = allowed(all, CONTINUE, asked)?
+    let (why, first) = (std.text.trim(asked.why), std.text.trim(asked.first))
+    if why == "" || first == "" { fail crucibled.invalid("say why, and what to do there first") }
+    let to = crucibled.model.Onward { machine: machine.id.clone(), why: why.clone(), first: first.clone() }
+    let vm = wanted_vm(machine, asked)?
+    if std.text.trim(asked.template ?? "") != "" {
+        let template = wanted_template(machine, asked)?
+        if vm is .Some(_) { fail crucibled.invalid("give either vm or template") }
+        to.template = .Some(template.id.clone())
+        return (to, "a new copy of ${template.name} on ${machine.name}")
+    }
+    let .Some(vm) = vm else { return (to, machine.name.clone()) }
+    if vm.guest is .None { fail crucibled.conflict("Crucible has no way into ${vm.name}, so no thread can go on there.") }
+    to.vm = .Some(vm.id.clone())
+    (to, "${vm.name} on ${machine.name}")
 }
 
 /// Uses one of the tools. What it needs the user's word for has that by now.

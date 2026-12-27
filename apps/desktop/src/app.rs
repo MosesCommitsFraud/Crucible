@@ -682,6 +682,8 @@ pub struct App {
     pub handing_later: Vec<crate::handing::Handing>,
     /// Places that are made ready for threads which are to go there.
     pub fetching: Vec<crate::handing::fetch::Fetching>,
+    /// A thread that just went to another computer, and what its agent there is told first.
+    pub first_there: Option<(ThreadId, String)>,
     /// The virtual machines of each computer.
     pub vms: crate::vms::Machines,
     /// The screen of a virtual machine that is open.
@@ -1025,6 +1027,7 @@ impl App {
             handing: None,
             handing_later: Vec::new(),
             fetching: Vec::new(),
+            first_there: None,
             vms: Default::default(),
             screen: None,
             screens: Default::default(),
@@ -1451,6 +1454,7 @@ impl App {
         self.hand_over_now();
         self.fetch_on();
         self.look_for_project();
+        self.send_first();
         self.chat.arrive(tx);
         self.focus_aside(tx);
     }

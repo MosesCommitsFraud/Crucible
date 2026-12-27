@@ -3576,12 +3576,6 @@ pub struct Pull {
     /// Only some see its repository.
     #[serde(default)]
     pub private: bool,
-    /// The commit its branch began at. Only said if it was asked for, and what follows.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub began: Option<String>,
-    /// The commit that brought it into its base.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub landed: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

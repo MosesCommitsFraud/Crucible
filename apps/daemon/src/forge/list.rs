@@ -70,7 +70,6 @@ pub async fn pulls(
         pull.mine = !viewer.is_empty() && author(it) == viewer;
         pull.asked = all || asked.contains(&pull.number);
         pull.private = private;
-        (pull.began, pull.landed) = (began(it), landed(it));
         Some(pull)
     };
     Ok((said.iter().filter_map(pull).collect(), more))
@@ -119,16 +118,11 @@ fn search(query: &PullQuery) -> String {
     said.join(" ")
 }
 
-/// What the list shows of each.
-const FIELDS: &str = "number title url state isDraft mergedAt closedAt createdAt \
+/// What the list shows of each. Its checks are only counted, as there may be dozens of each.
+const FIELDS: &str = "fragment It on PullRequest { number title url state isDraft mergedAt closedAt createdAt \
     updatedAt baseRefName headRefOid headRefName mergeable additions deletions reviewDecision author { login } \
-    labels(first: 50) { nodes { name color description } }";
-/// Its checks are only counted, as there may be dozens of each.
-const CHECKS: &str = "statusCheckRollup { contexts(first: 1) { checkRunCountsByState { state count } \
-    statusContextCountsByState { state count } } }";
-/// Where a branch began, and what became of it. The checks are left out then, as both together take too long.
-const LINES: &str =
-    "mergeCommit { oid } commits(first: 1) { nodes { commit { parents(first: 1) { nodes { oid } } } } }";
+    labels(first: 50) { nodes { name color description } } statusCheckRollup { contexts(first: 1) { \
+    checkRunCountsByState { state count } statusContextCountsByState { state count } } } }";
 /// The forge gives no more in one go.
 const PAGE: usize = 100;
 
@@ -154,7 +148,7 @@ async fn page(
     if let Some(after) = after {
         given.push_str(", $after: String!");
         texts.push(format!("after={after}"));
-    } else if !query.began {
+    } else {
         let mut also = |name: &str, whose: &str| {
             given.push_str(&format!(", ${name}: String!"));
             asked.push_str(&part(name, name, ""));
@@ -167,9 +161,7 @@ async fn page(
             also("own", "author:@me");
         }
     }
-    let more = if query.began { LINES } else { CHECKS };
-    let query =
-        format!("query=query({given}) {{ {ABOUT} {asked}}} fragment It on PullRequest {{ {FIELDS} {more} }}");
+    let query = format!("query=query({given}) {{ {ABOUT} {asked}}} {FIELDS}");
     let mut arguments = place.arguments();
     arguments.extend(["-F", &first]);
     // Raw, since `gh` puts names of its own into what looks like a place for them.
@@ -177,16 +169,6 @@ async fn page(
     arguments.extend(["-f", &query]);
     let mut said = ask(folder, &arguments).await?;
     Ok(said["data"].take())
-}
-
-/// The commit before the first one of the branch.
-fn began(said: &Value) -> Option<String> {
-    let first = &said["commits"]["nodes"][0]["commit"];
-    first["parents"]["nodes"][0]["oid"].as_str().map(str::to_owned)
-}
-
-fn landed(said: &Value) -> Option<String> {
-    said["mergeCommit"]["oid"].as_str().map(str::to_owned)
 }
 
 fn nodes(found: &Value) -> Vec<Value> {
@@ -347,16 +329,6 @@ mod tests {
         let mut said = vec![json!({ "number": 3 }), json!({ "number": 2 })];
         add(&mut said, vec![json!({ "number": 2 }), json!({ "number": 1 }), json!({})]);
         assert_eq!(said.iter().filter_map(number).collect::<Vec<_>>(), [3, 2, 1]);
-    }
-
-    #[test]
-    fn a_branch_began_before_its_first_commit() {
-        let first = json!({ "commit": { "parents": { "nodes": [{ "oid": "a1" }] } } });
-        let said = json!({ "mergeCommit": { "oid": "b2" }, "commits": { "nodes": [first] } });
-        assert_eq!((began(&said), landed(&said)), (Some("a1".into()), Some("b2".into())));
-        // It is not merged, and its branch has nothing before it.
-        let said = json!({ "mergeCommit": null, "commits": { "nodes": [] } });
-        assert_eq!((began(&said), landed(&said)), (None, None));
     }
 
     #[test]

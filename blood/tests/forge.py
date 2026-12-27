@@ -119,7 +119,6 @@ def pulls(d):
     ask("pulls", project=P, most=2)
     ask("pulls", project=P, most=2, search={"which": "closed", "role": "reviewer", "words": " csv ", "traits": {"draft": False, "review": "refused", "passing": True, "author": "me", "labels": [["good first issue", "bug"], ['say "no"']], "without": ["old"]}})
     ask("pulls", project=P, search={})
-    ask("pulls", project=P, ended=True, search={"which": "ended", "began": True})
     ask("pulls", project=BARE)
     ask("pulls", project=number(1, 99))
     for at in (7, 8, 9, 10, 404):

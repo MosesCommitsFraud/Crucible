@@ -67,7 +67,7 @@ pub fn doing(it: Doing, look: &Look) -> El {
 
 /// The part of all lines that is in one row, with its commit.
 pub fn row(pieces: Vec<Piece>, dot: Dot, it: Node, layout: &Layout, look: &Look) -> El {
-    let of = |line: usize| ink(layout.tone(line), look);
+    let of = |line: usize| ink(layout.lines[line].tone, look);
     // A line keeps its own colour where it turns into another.
     let colored = |piece: Piece| match piece {
         Piece::Up { line, .. } | Piece::Down { line, .. } | Piece::Leaves { line, .. } => (piece, of(line)),

@@ -33,7 +33,7 @@ As of 20 December 2026. Reason: A thread mostly works on a branch, and that bran
 **Derived:**
 
 - It is on the page of the project next to threads and actions: open or finished ones, newest first, at most 50. A button in the sidebar and the command palette lead there.
-- It asks when the list is visible, and at the press of a button. Nothing asks in the background, except once for a project of which nothing is known yet.
+- Every question to GitHub takes about a second, of which half is `gh` and its new connection. So the window asks before the user does: for the open pull requests and issues of all projects every three minutes, and for the pages of the 25 of each that changed last, one after another and only if they changed. What is visible is asked for again every two minutes, and at the press of a button.
 - One question to GitHub brings the whole list. Checks are only counted there, as each pull request may have dozens.
 - The window writes the last answers, and the pages seen last, to `heard.json` in its data folder. The next window shows them at once and asks again.
 - Description, checks and comments only come when one is expanded.

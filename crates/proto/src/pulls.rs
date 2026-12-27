@@ -14,10 +14,6 @@ pub struct PullQuery {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub words: String,
     pub traits: PullTraits,
-    /// Also where their branches began and what they became. Their checks, and what only others would show, are left
-    /// out then, or the forge would take too long.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub began: bool,
 }
 
 impl PullQuery {

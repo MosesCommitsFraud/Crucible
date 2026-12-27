@@ -20,7 +20,7 @@ Settings › Source control & issues shows whether everything was found. For Git
 
 **Needs you** comes first, with the reason in each row: conflicts, failed checks, a requested review or "Ready to merge". Point at a row to see the matching button.
 
-The lists show at once what Crucible heard last, also after a restart, and are refreshed behind that.
+The lists show at once what Crucible heard last, also after a restart, and are refreshed behind that. While the window is open, Crucible asks for the open pull requests and issues of all projects every three minutes, and has the pages of those that changed last ready.
 
 ## Merge queue
 
@@ -38,7 +38,7 @@ This is Crucible's own queue. It needs no merge queue on GitHub.
 
 **List | Graph** at the top of the page switches to the graph of one project. Above the line "Now" are the open pull requests, below it the threads at work and what happened last. Press an open pull request to see its files and checks, and to merge it. The graph keeps itself up to date while you look at it.
 
-Branches that were squashed and deleted are still there, each from the commit it began at to the one that brought it in. Git forgets them, so Crucible asks GitHub. On other hosts you see the branches that Git still knows.
+The graph is that of Git. A branch that was merged with a merge commit keeps its own line. One that was squashed is a single commit on its base, so there is no line left to draw.
 
 The same graph is on the page of a project under **History › Live**.
 

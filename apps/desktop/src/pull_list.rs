@@ -374,6 +374,10 @@ impl App {
         }
     }
 
+    pub fn ask_for_open_pulls(&mut self, project: ProjectId) {
+        self.ask_for_pulls(project, &PullQuery::open(), STEP);
+    }
+
     /// For the palette: asks for those that wait in the project in sight, unless they are known or asked for.
     pub fn look_at_waiting_pulls(&mut self) {
         let Some(project) = self.project() else { return };
@@ -541,7 +545,7 @@ impl App {
     }
 
     /// Why a project has none to show, if it has a reason.
-    fn no_pulls_of(&self, project: ProjectId) -> Option<&Failure> {
+    pub fn no_pulls_of(&self, project: ProjectId) -> Option<&Failure> {
         let answers = self.pull_list.answers.get(&project)?;
         answers.last().and_then(|it| it.failed.as_ref())
     }

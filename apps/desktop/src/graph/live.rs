@@ -4,16 +4,15 @@
 use crucible_diff::{Touched, touched};
 use crucible_kit::{Look, clock};
 use crucible_proto::{
-    Changes, Failure, LinkKey, Logged, ProjectId, Pull, PullDetail, PullState, Thread, ThreadId, Time,
+    Changes, Failure, LinkKey, Logged, ProjectId, Pull, PullDetail, PullQuery, PullState, Thread, ThreadId,
+    Time,
 };
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, Curve, Easing, El, Icon, Transition, Tx, col, icon, row, text};
 
-use super::layout::Gone;
 use super::{LANES, Shown, Standing, draw, own_name, worker};
 use crate::app::App;
 use crate::history::{self, SIGN};
-use crate::link::PullsAsked;
 use crate::overview;
 use crate::project::{Listed, hint};
 use crate::reason;
@@ -46,9 +45,7 @@ pub struct Live {
     pub asked: Time,
     pub asked_pulls: Time,
     /// Which pull requests are asked for and have not come yet.
-    pub awaited: Vec<PullsAsked>,
-    /// All that ended lately are known, so only new ones are asked for.
-    pub whole: bool,
+    pub awaited: Vec<PullQuery>,
     /// Work ended since Git was asked.
     pub stale: bool,
     pub open: Option<Opened>,
@@ -211,9 +208,7 @@ pub fn list(app: &App, look: &Look) -> Vec<El> {
     let shown = &pulls[..pulls.len().min(MOST)];
     let on_branches: Vec<Works> = busy.iter().map(|(it, _)| Works { branch: it.branch.as_deref() }).collect();
     let waits: Vec<Waits> = shown.iter().map(|it| Waits { number: it.number }).collect();
-    let landed = super::landed(&found.commits, &app.history.graph.pulls, &all);
-    let gone: Vec<Gone> = landed.iter().map(|it| it.way).collect();
-    let map = Map::new(&found.commits, &all, &gone, (&waits, &on_branches), LANES);
+    let map = Map::new(&found.commits, &all, &waits, &on_branches, LANES);
 
     let opened = app.history.graph.live.open.as_ref();
     let opened = opened.filter(|it| shown.iter().any(|pull| pull.number == it.number));
@@ -261,16 +256,7 @@ pub fn list(app: &App, look: &Look) -> Vec<El> {
             let graph = draw::row(pieces, *dot, node, &map.layout, look);
             let branch = map.layout.lines[dot.line].branch.map(|it| own_name(all[map.given[it]].branch));
             let ink = draw::ink(map.layout.lines[dot.line].tone, look);
-            let came = landed.iter().position(|it| it.way.into == *at);
-            let (branch, ink) = match came {
-                Some(at) => {
-                    let ink = map.layout.sides[at].map_or(look.theme.muted, |it| draw::ink(it.tone, look));
-                    (Some(landed[at].pull.branch.as_str()), ink)
-                }
-                None => (branch, ink),
-            };
-            let pull = came.map(|at| landed[at].pull.number);
-            let of = Happened { commit, kind: *kind, branch, ink, pull, tips: tips(&commit.id) };
+            let of = Happened { commit, kind: *kind, branch, ink, tips: tips(&commit.id) };
             faded(happened(app, &of, graph, look), None)
         },
     ));
@@ -320,7 +306,7 @@ fn head(app: &App, usual: Option<&str>, waiting: usize, look: &Look) -> El {
 }
 
 /// The name of a branch in the colour of its line.
-pub(super) fn pill(name: &str, ink: rune::Color, look: &Look) -> El {
+fn pill(name: &str, ink: rune::Color, look: &Look) -> El {
     row()
         .key("branch")
         .h(20.0)
@@ -416,8 +402,6 @@ struct Happened<'a> {
     kind: Kind,
     branch: Option<&'a str>,
     ink: rune::Color,
-    /// The pull request that it brought in as one.
-    pull: Option<u64>,
     /// The branches that end here.
     tips: Vec<&'a Standing<'a>>,
 }
@@ -457,13 +441,10 @@ fn happened(app: &App, it: &Happened, graph: El, look: &Look) -> El {
         .children(threads.map(|it| worker(app, it, look)))
         .child(rune::spacer())
         .child(small(overview::ago(commit.at, app.now, look.texts), look).key("when"));
-    let (id, pull) = (commit.id.clone(), it.pull.zip(app.history_project()));
+    let id = commit.id.clone();
     let place = pressable(format!("live-{}", history::short(&commit.id)), look)
         .label(format!("{words}: {}", commit.title))
-        .on_press(move |app: &mut App| match pull {
-            Some((number, project)) => app.go_to_pull(project, number),
-            None => app.visit_commit(id.clone()),
-        })
+        .on_press(move |app: &mut App| app.visit_commit(id.clone()))
         .child(graph)
         .child(col().key("words").grow(1.0).min_w(0.0).child(first).child(second));
     moves(place)

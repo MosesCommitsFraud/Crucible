@@ -3,7 +3,7 @@
 use crucible_proto::{Logged, PullState};
 
 use super::super::Standing;
-use super::super::layout::{Gone, Layout, Stand};
+use super::super::layout::{Layout, Stand};
 
 /// A pull request above the line of now.
 #[derive(Clone, Copy, Debug)]
@@ -43,14 +43,7 @@ pub struct Map {
 }
 
 impl Map {
-    /// `gone` are the branches that only the forge still knows.
-    pub fn new(
-        commits: &[Logged],
-        all: &[Standing],
-        gone: &[Gone],
-        (waits, works): (&[Waits], &[Works]),
-        lanes: usize,
-    ) -> Self {
+    pub fn new(commits: &[Logged], all: &[Standing], waits: &[Waits], works: &[Works], lanes: usize) -> Self {
         // Which one of those that wait it is.
         let asks = |it: &Standing| {
             let number = it.pull.filter(|it| matches!(it.state, PullState::Open | PullState::Draft))?.number;
@@ -84,7 +77,7 @@ impl Map {
                 }
             })
             .collect();
-        let layout = Layout::new(commits, &stands, gone, lanes);
+        let layout = Layout::new(commits, &stands, lanes);
         // The line that has the last commit of a branch, if it goes on up to now.
         let line = |it: &Standing| {
             let row = layout.rows.iter().position(|at| commits[*at].id == it.branch.tip)?;
@@ -98,14 +91,14 @@ impl Map {
         Self {
             waiting: waiting.collect(),
             working: working.collect(),
-            kinds: kinds(commits, all, gone, &layout),
+            kinds: kinds(commits, all, &layout),
             layout,
             given,
         }
     }
 }
 
-fn kinds(commits: &[Logged], all: &[Standing], gone: &[Gone], layout: &Layout) -> Vec<Kind> {
+fn kinds(commits: &[Logged], all: &[Standing], layout: &Layout) -> Vec<Kind> {
     let is_squash = |id: &str| all.iter().any(|it| it.squashed == Some(id));
     let on_usual = |id: &str| {
         let row = layout.rows.iter().position(|at| commits[*at].id == id);
@@ -116,7 +109,7 @@ fn kinds(commits: &[Logged], all: &[Standing], gone: &[Gone], layout: &Layout) -
         match commit.parents.get(1) {
             Some(other) if line.tone > 0 && on_usual(other) => Kind::CaughtUp,
             Some(_) => Kind::Merged,
-            None if is_squash(&commit.id) || gone.iter().any(|it| it.into == *at) => Kind::Merged,
+            None if is_squash(&commit.id) => Kind::Merged,
             // Where it left is known, so this is really its first.
             None if line.tone > 0 && line.last == row && line.from.is_some() => Kind::Began,
             None => Kind::Commit,
@@ -171,7 +164,7 @@ mod tests {
         let all = [stands(&main, None), stands(&a, Some(&pull)), stands(&b, None)];
         let waits = [Waits { number: 9 }, Waits { number: 7 }];
         let works = [Works { branch: Some("b") }, Works { branch: Some("gone") }, Works { branch: None }];
-        let map = Map::new(&commits(), &all, &[Gone { into: 1, from: Some(4) }], (&waits, &works), 8);
+        let map = Map::new(&commits(), &all, &waits, &works, 8);
         // Nobody knows the branch of 9 here.
         assert_eq!(map.waiting[0], None);
         let line = |at: usize| &map.layout.lines[at];
@@ -186,7 +179,7 @@ mod tests {
             kinds,
             [
                 ("a3", Kind::Commit),
-                ("m3", Kind::Merged),
+                ("m3", Kind::Commit),
                 ("b1", Kind::Began),
                 ("a2", Kind::CaughtUp),
                 ("m2", Kind::Commit),
@@ -200,7 +193,7 @@ mod tests {
 
     #[test]
     fn an_empty_repository_has_no_lines() {
-        let map = Map::new(&[], &[], &[], (&[Waits { number: 1 }], &[Works { branch: None }]), 8);
+        let map = Map::new(&[], &[], &[Waits { number: 1 }], &[Works { branch: None }], 8);
         assert!(map.layout.rows.is_empty() && map.waiting == [None] && map.working == [None]);
     }
 }

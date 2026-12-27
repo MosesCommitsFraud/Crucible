@@ -267,7 +267,7 @@ pub fn dialog(app: &App, making: &Making, look: &Look, layer: &mut Vec<El>) {
     });
     let body = col().w_full().gap(14.0).children(name).children(size).children(sharing).children(free);
     let back = |app: &mut App| app.hosts.making = None;
-    let cancel = Button::new(texts.cancel).kind(Kind::Ghost).build(look, back).key("cancel");
+    let cancel = Button::new(texts.cancel).kind(Kind::Outline).build(look, back).key("cancel");
     let go = Button::new(act).kind(Kind::Main).enabled(making.act().is_some());
     Sheet {
         key: "make-copy",

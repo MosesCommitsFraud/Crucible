@@ -69,10 +69,8 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
     let failed = draft.failed.as_ref().map(|it| trouble(&reason::said(it, texts), look).key("failed"));
     let free = !draft.busy();
     let back = |app: &mut App| app.agents.draft = None;
-    let mut buttons = Vec::new();
-    if draft.step == 0 {
-        buttons.push(button(texts.cancel, Kind::GhostMuted, free).build(look, back).key("cancel"));
-    } else {
+    let mut buttons = vec![button(texts.cancel, Kind::Outline, free).build(look, back).key("cancel")];
+    if draft.step > 0 {
         let step = draft.step - 1;
         let back =
             button(texts.back, Kind::Outline, free).build(look, move |app: &mut App| app.draft_back(step));
@@ -116,7 +114,7 @@ pub fn dialogs(app: &App, look: &Look, layer: &mut Vec<El>) {
         buttons,
         back,
     }
-    .guided_closable(steps, look, layer);
+    .guided(steps, look, layer);
 }
 
 fn button(name: &str, kind: Kind, free: bool) -> Button<'_> {

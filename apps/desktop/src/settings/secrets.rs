@@ -154,5 +154,5 @@ fn form_dialog(app: &App, form: &Form, look: &Look, layer: &mut Vec<El>) {
         buttons: vec![cancel, act],
         back,
     }
-    .closable(look, layer);
+    .bare(look, layer);
 }

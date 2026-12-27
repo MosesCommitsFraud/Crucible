@@ -75,6 +75,20 @@ and they go on there while this one is off. Crucible finds the way by itself, al
 - Sign in to your agents there first. A new VM brings the programs, but no sign-ins.
 - When a VM is deleted, it leaves the environments as well.
 
+### Continue a thread elsewhere
+
+Right-click a thread and choose **Continue on**. The list shows your environments, and also the machines, VMs and templates
+under **Machines** that are not ready yet. Beside those stands what happens first: a machine is woken, a VM is started, and
+a new VM is made from a template. Crucible is set up there if it is missing.
+
+This takes a minute or two. The thread goes on here meanwhile, and a note above the message field says how far it is. After
+that you choose the project and the account, see which files go along, and hand the thread over.
+
+- If you are at another thread by then, Crucible tells you and waits until you come back.
+- If something goes wrong, the note says why. **Try again** goes on from what is there by then.
+- Nobody is signed in to an agent on a new VM. The dialog says so, and you sign in there before you hand over.
+- A machine that is off is only listed if Crucible can wake it.
+
 ### Sharing memory between VMs
 
 If there is not enough memory for a VM, Crucible looks which of the running ones have more than they need, and asks whether

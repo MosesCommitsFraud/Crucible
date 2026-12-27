@@ -2,26 +2,25 @@
 
 use crucible_kit::Look;
 use crucible_proto::Thread;
-use crucible_theme::icons;
-use rune::{Color, El, Icon, LoopSpec, TextStyle, col, el, icon, row, text};
+use crucible_theme::{font, icons};
+use rune::{El, Icon, TextStyle, col, icon, row, text};
 
 use super::facts::Facts;
 use super::state::Slot;
 use super::{parts, row as thread, state};
 use crate::app::App;
 use crate::emblem;
-use crate::overview::{self, Status, Wants};
+use crate::overview::{self, Status};
 
 /// How high it is.
 pub const HIGH: f32 = 46.0;
 /// The place of the mark, and what is between it and the words.
-const MARK: f32 = 10.0;
+const MARK: f32 = 12.0;
 const APART: f32 = 8.0;
-const DOT: f32 = 6.0;
-pub const FIRST: f32 = 18.0;
+pub const FIRST: f32 = 20.0;
 pub const SECOND: f32 = 16.0;
-pub const TITLE: TextStyle = TextStyle::new(13.0, 500.0).lh(FIRST);
-pub const DETAIL: TextStyle = TextStyle::new(11.5, 400.0).lh(SECOND);
+pub const TITLE: TextStyle = font::UI_MEDIUM;
+pub const DETAIL: TextStyle = font::SMALL;
 
 pub fn entry(app: &App, thread: &Thread, look: &Look) -> El {
     let facts = Facts::of(app, thread);
@@ -32,7 +31,7 @@ pub fn entry(app: &App, thread: &Thread, look: &Look) -> El {
 
 /// The face of it. `end` draws the end of its first line around the time, and `renamed` stands in for the title.
 pub fn face(app: &App, facts: &Facts, renamed: Option<El>, end: impl FnOnce(El) -> El, look: &Look) -> El {
-    let title = renamed.unwrap_or_else(|| title(facts, look));
+    let title = renamed.unwrap_or_else(|| parts::title(facts, false, look));
     let first = row()
         .key("top")
         .w_full()
@@ -54,43 +53,13 @@ pub fn laid(mark: El, first: El, second: El) -> El {
 }
 
 fn around(mark: El, words: El) -> El {
-    row().h(HIGH).px(APART).py(6.0).gap(APART).items_start().child(mark).child(words)
+    row().h(HIGH).px(APART).py(5.0).gap(APART).items_start().child(mark).child(words)
 }
 
-fn title(facts: &Facts, look: &Look) -> El {
-    let ink = look.theme.t.sidebar_foreground;
-    let said = if facts.title.is_empty() { look.texts.new_thread } else { facts.title };
-    let title = text(said.to_owned()).key("title").font(TITLE).grow(1.0).shrink().min_w(48.0).truncate();
-    let quiet = facts.recedes() && facts.wants == Wants::Nothing;
-    if quiet { title.color(ink.alpha(ink.a * 0.8)).group_color(ink) } else { title.color(ink) }
-}
-
-/// What it is at the first look: it waits, it has news, or it works.
+/// What it is at the first look, with the sign that the folders and the bar of the projects have for it.
 fn mark(facts: &Facts, look: &Look) -> El {
-    let t = &look.theme.t;
     let place = row().key("mark").size(MARK, FIRST).center().a11y_hidden();
-    let dot = |color: Color| el().key("dot").size(DOT, DOT).radius(DOT / 2.0).fill(color);
-    if facts.away.is_some() && matches!(facts.status, Status::Working(_)) {
-        return place.child(icon(&icons::UNPLUG, 12.0).color(t.sidebar_muted));
-    }
-    place.children(match facts.wants {
-        Wants::Answer => Some(dot(t.warning)),
-        Wants::Failed => Some(dot(t.destructive)),
-        Wants::Look => Some(dot(t.sidebar_foreground)),
-        Wants::Nothing => matches!(facts.status, Status::Working(_)).then(|| ring(t.sidebar_foreground)),
-    })
-}
-
-/// It runs around while an agent works, and rests where it is under reduced motion.
-fn ring(ink: Color) -> El {
-    let (way, whole) = (ink.alpha(ink.a * 0.25), ink.alpha(ink.a * 0.8));
-    let middle = MARK / 2.0;
-    el().key("ring")
-        .size(MARK, MARK)
-        .radius(middle)
-        .conic_gradient([0.5, 0.5], 0.0, [(0.0, way), (0.55, way), (0.95, whole), (1.0, way)])
-        .looping(LoopSpec::conic_angle(1.8))
-        .cutout_circle([middle, middle], middle - 1.5, middle - 0.75)
+    place.children(state::mark(facts, MARK, look))
 }
 
 fn time(facts: &Facts, look: &Look) -> El {
@@ -99,7 +68,7 @@ fn time(facts: &Facts, look: &Look) -> El {
         Status::Working(since) => overview::lasting(since, facts.now),
         _ => overview::short(facts.since, facts.now).unwrap_or_else(|| look.texts.just_now.to_owned()),
     };
-    let time = text(said).key("time").font(DETAIL).color(t.sidebar_muted);
+    let time = text(said).key("time").font(DETAIL).color(t.secondary_label);
     row().key("state").center_y().a11y_hidden().child(time)
 }
 
@@ -107,7 +76,7 @@ fn time(facts: &Facts, look: &Look) -> El {
 fn detail(app: &App, facts: &Facts, look: &Look) -> El {
     let t = &look.theme.t;
     let said = |it: String| {
-        text(it).key("said").font(DETAIL).color(t.sidebar_muted).truncate().w(0.0).grow(1.0).shrink()
+        text(it).key("said").font(DETAIL).color(t.secondary_label).truncate().w(0.0).grow(1.0).shrink()
     };
     // Which project it is in says the list itself where it shows only one.
     let alone = app.railed().is_some();
@@ -118,11 +87,11 @@ fn detail(app: &App, facts: &Facts, look: &Look) -> El {
         (None, Some(branch)) => (None, format!("{} · {branch}", name(app, facts, look))),
         (None, None) => (None, name(app, facts, look)),
     };
-    let glyph = glyph.map(|it| icon(it, 12.0).key("glyph").color(t.sidebar_muted).a11y_hidden());
+    let glyph = glyph.map(|it| icon(it, 14.0).key("glyph").color(t.muted_foreground).a11y_hidden());
     // Where the words name it already, it needs no sign at the end.
     let machine = (!(alone && facts.branch.is_none())).then(|| machine(facts, look));
     let agent = facts.account.map(|it| {
-        let sign = emblem::thread_sign(app, it, t.sidebar_muted, look, 13.0);
+        let sign = emblem::thread_sign(app, it, t.secondary_label, look, 14.0);
         row().key("agent").center_y().label(it.name.clone()).help(it.name.clone()).child(sign)
     });
     // The name of another computer leaves room for one only.
@@ -144,11 +113,13 @@ fn detail(app: &App, facts: &Facts, look: &Look) -> El {
 
 /// The computer it works on, with its name if it is another one.
 fn machine(facts: &Facts, look: &Look) -> El {
-    let ink = look.theme.t.sidebar_muted;
+    let t = &look.theme.t;
     let (glyph, name) = &facts.machine;
-    let sign = icon(*glyph, 12.0).key("sign").color(ink).a11y_hidden();
-    let said = facts.far.then(|| text(name.clone()).key("name").font(DETAIL).color(ink).truncate().shrink());
-    let place = row().key("machine").gap(4.0).max_w(80.0).min_w(12.0).center_y().child(sign).children(said);
+    let sign = icon(*glyph, 14.0).key("sign").color(t.muted_foreground).a11y_hidden();
+    let said = facts
+        .far
+        .then(|| text(name.clone()).key("name").font(DETAIL).color(t.secondary_label).truncate().shrink());
+    let place = row().key("machine").gap(4.0).max_w(80.0).min_w(14.0).center_y().child(sign).children(said);
     place.label(name.clone()).help(name.clone())
 }
 

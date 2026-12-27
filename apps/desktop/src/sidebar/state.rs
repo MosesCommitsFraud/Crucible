@@ -7,7 +7,7 @@ use rune::{Color, El, Icon, TextStyle, row, text};
 
 use super::facts::Facts;
 use crate::app::App;
-use crate::overview::{self, Status};
+use crate::overview::{self, Status, Wants};
 
 /// Between a picture and its word.
 const APART: f32 = 4.0;
@@ -85,6 +85,15 @@ pub fn slot(facts: &Facts, side: f32, lasts: bool, room: Room, look: &Look) -> S
     let ink = look.theme.t.secondary_label;
     let said = said.map(|it| text(it).key("time").font(font::SMALL).color(ink));
     Slot { shown: place().children(said), unsaid: None }
+}
+
+/// Only the picture of it, for a row whose words say the rest. What was finished long ago is no news there.
+pub fn mark(facts: &Facts, side: f32, look: &Look) -> Option<El> {
+    let old = facts.wants == Wants::Nothing && facts.unread && !facts.woke && !facts.expects;
+    if old && facts.away.is_none() && matches!(facts.status, Status::Idle(_)) {
+        return None;
+    }
+    signs(facts, false, look).map(|it| crucible_kit::glyph(it.glyph, side, it.color).key("glyph"))
 }
 
 /// Whether it says that the thread woke up, and nothing more important.

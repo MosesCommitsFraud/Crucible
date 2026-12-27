@@ -110,7 +110,7 @@ pub fn lit(face: El, facts: &Facts, open: bool, tinted: bool, look: &Look) -> El
     } else {
         face
     };
-    if tinted && parts::faint(facts) { face.group_opacity(0.7, 1.0) } else { face }
+    if parts::faint(facts) { face.group_opacity(0.7, 1.0) } else { face }
 }
 
 /// What a row shows at its right end, unless that stands elsewhere, and what takes its place under the pointer.

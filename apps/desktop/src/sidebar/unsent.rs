@@ -80,7 +80,7 @@ fn entry(app: &App, draft: &Unsent, look: &Look) -> El {
     let title = title.truncate().grow(1.0).shrink();
     let end = end(app, draft.id, look);
     let first = row().key("top").w_full().h(entry::FIRST).gap(6.0).center_y().child(title).child(end);
-    let name = text(name).key("project").font(entry::DETAIL).color(t.sidebar_muted).truncate().shrink();
+    let name = text(name).key("project").font(entry::DETAIL).color(t.secondary_label).truncate().shrink();
     let second = row().key("detail").w_full().h(entry::SECOND).gap(6.0).center_y();
     let face = entry::laid(pen(look).a11y_hidden(), first, second.child(sign).child(name));
     pressed(app, draft.id, label, face, false, look)

@@ -1,5 +1,5 @@
-//! How the user wants screens over RDP: what is heard of them, whether both computers share a clipboard, and how large
-//! and how sharp things are.
+//! How the user wants screens over RDP: what is heard of them, whether both computers share a clipboard, who gets the
+//! shortcuts of the system, and how large and how sharp things are.
 
 use crucible_kit::Look;
 use crucible_rdp::Room;
@@ -19,6 +19,8 @@ const SCALES: [u16; 5] = [100, 125, 150, 175, 200];
 pub struct Wishes {
     pub sound: bool,
     pub clipboard: bool,
+    /// The Windows key, Alt+Tab and the like go there instead of to the system here.
+    pub keys: bool,
     /// How many percent of the size that they have here things have there.
     pub scale: u16,
     /// With every pixel of a display on which things are enlarged.
@@ -27,7 +29,7 @@ pub struct Wishes {
 
 impl Default for Wishes {
     fn default() -> Self {
-        Self { sound: true, clipboard: true, scale: SCALES[0], sharp: true }
+        Self { sound: true, clipboard: true, keys: true, scale: SCALES[0], sharp: true }
     }
 }
 
@@ -109,6 +111,15 @@ pub fn group_of(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         (Some(now.clipboard.into()), Some(usual.clipboard.into())),
         |app, at, _| app.settings.screens.clipboard = at == 1,
     );
+    let keys = setting(
+        look,
+        "keys",
+        texts.screen_keys,
+        Some(texts.screen_keys_detail),
+        switches,
+        (Some(now.keys.into()), Some(usual.keys.into())),
+        |app, at, _| app.settings.screens.keys = at == 1,
+    );
     let percents = SCALES.map(|it| format!("{it}{}", texts.percent));
     let choices = percents.each_ref().map(String::as_str);
     let scale = Pick {
@@ -133,7 +144,7 @@ pub fn group_of(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
         (Some(now.sharp.into()), Some(usual.sharp.into())),
         |app, at, _| app.settings.screens.sharp = at == 1,
     );
-    group(look, "screens", Some(texts.screens), vec![sound, clipboard, scale, sharp])
+    group(look, "screens", Some(texts.screens), vec![sound, clipboard, keys, scale, sharp])
 }
 
 #[cfg(test)]

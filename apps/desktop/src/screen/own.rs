@@ -73,6 +73,8 @@ pub struct Opened {
 impl Own {
     fn hear(&mut self, told: Told, tx: &mut Tx) {
         self.told = told;
+        let has_keys = self.screen.as_ref().is_some_and(|it| lock(&it.live).remote.has_keys);
+        tx.set_inhibit_shortcuts(has_keys && self.told.settings.screens.keys);
         self.dress(tx);
     }
 
@@ -195,7 +197,8 @@ impl App {
     }
 
     fn taken_out(&mut self) -> Option<WindowSpec<Own>> {
-        let screen = self.screen.take()?;
+        let mut screen = self.screen.take()?;
+        screen.had_keys = false;
         let (home, shown) = (screen.home.clone(), screen.shown.clone());
         let (live, line, pixels) =
             (Arc::clone(&screen.live), Arc::clone(&screen.line), screen.pixels.clone());
@@ -325,11 +328,45 @@ mod tests {
         let start = crucible_client::ScreenBytes::Start;
         super::super::remote::take(start, &login, live, &std::sync::Weak::new(), &(Arc::new(|_| {}) as _));
         lock(live).is_remote = true;
+        own.update(|_, _| {});
+        let first = frame(&mut own) + frame(&mut own);
+        assert_eq!(first, 1, "it has the keyboard from now on");
         assert_eq!(come_back(&mut own), 1);
         assert_eq!(frame(&mut own), 0, "once is enough");
         let copied = crucible_rdp::Copied { text: "from there".into(), png: None };
         own.update(|_, tx| super::super::put(copied, tx));
         assert_eq!(own.take_copy_request().as_deref(), Some("from there"));
+    }
+
+    #[test]
+    fn a_desktop_has_the_keys_until_they_are_taken_back() {
+        use rune::{Mods, PhysicalInput, PhysicalKeyCode};
+        let mut app = App::new();
+        app.screen = Some(Screen::still_remote(None, shown(), Pixels::from_rgba(2, 1, vec![9; 8])));
+        let mut own = app.taken_out().unwrap().app.headless_runtime(SIZE, Env::new(true, 1.0));
+        own.frame(1.0 / 60.0);
+        own.frame(1.0 / 60.0);
+        assert!(lock(&app.own_screens.all[0].live).remote.has_keys, "it has them at once");
+        assert!(own.inhibits_shortcuts());
+        app.settings.screens.keys = false;
+        app.tell_own_screens();
+        own.frame(1.0 / 60.0);
+        assert!(!own.inhibits_shortcuts(), "it follows the setting at once");
+        let mods = Mods { ctrl: true, alt: true, ..Mods::default() };
+        let key = PhysicalKeyCode::Home;
+        let consumed_mods = Mods::default();
+        own.physical_input(PhysicalInput::Key {
+            key,
+            mods,
+            pressed: true,
+            repeat: false,
+            text: None,
+            consumed_mods,
+        });
+        own.frame(1.0 / 60.0);
+        own.frame(1.0 / 60.0);
+        assert!(!lock(&app.own_screens.all[0].live).remote.has_keys);
+        own.update(|_, tx| assert!(tx.focus_within("ctrl-alt-del"), "the keys go to the button above it"));
     }
 
     #[test]

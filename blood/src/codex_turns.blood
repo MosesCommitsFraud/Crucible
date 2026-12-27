@@ -8,8 +8,18 @@ fn Codex.notification(
     // Agents that Codex starts have threads of their own.
     if word(params, "threadId") is .Some(agent) && c.native != Option.Some(agent.clone()) {
         match method {
-            "turn/started" => if !c.agents.contains(agent) { c.agents.push(agent) },
-            "turn/completed" | "thread/closed" => { c.agents = c.agents.filter { it => it != agent } },
+            "turn/started" => {
+                c.agents.insert(agent, crucibled.speech.some(params.get("turn"), "id"))
+                if !c.open { c.leave(mut step) }
+            },
+            "turn/completed" | "thread/closed" => {
+                let _ = c.agents.remove(agent)
+                if (c.beyond.find_index { it => it.id == agent }) is .Some(at) {
+                    let _ = c.beyond.try_remove(at)
+                    step.heard.push(crucibled.state.Heard.Background { tasks: c.beyond.clone() })
+                }
+            },
+            "serverRequest/resolved" => c.resolved(params, mut step),
             "item/started" | "item/completed" => if params.get("item") is .Some(item) { c.done_by(agent, item, method == "item/completed", mut ids, mut step) },
             _ => (),
         }
@@ -38,15 +48,17 @@ fn Codex.notification(
         "thread/tokenUsage/updated" => if params.get("tokenUsage") is .Some(report) { c.count(report, mut step) },
         "account/rateLimits/updated" => if params.get("rateLimits") is .Some(it) { limits(it, mut c.limits) },
         "mcpServer/startupStatus/updated" => if server_state(params, mut c.servers) { step.heard.push(crucibled.state.Heard.Servers { all: c.servers.clone() }) },
-        "serverRequest/resolved" => {
-            let native = crucibled.speech.written_field(params, "requestId")
-            if (c.asks.find_index { it => it.native == native }) is .Some(at) && c.asks.try_remove(at) is .Some(ask) {
-                step.heard.push(crucibled.state.Heard.RequestClosed { id: ask.id })
-            }
-        },
+        "serverRequest/resolved" => c.resolved(params, mut step),
         // The last one comes again with the end of the turn.
         "error" => if crucibled.speech.is_true(params, "willRetry") && c.turn is .Some(_) && params.get("error") is .Some(error) { c.asks_again(error, mut ids, mut step) },
         _ => (),
+    }
+}
+
+priv fn Codex.resolved(mut c: Codex, params: std.json.DocNode, mut step: crucibled.speech.Step) {
+    let native = crucibled.speech.written_field(params, "requestId")
+    if (c.asks.find_index { it => it.native == native }) is .Some(at) && c.asks.try_remove(at) is .Some(ask) {
+        step.heard.push(crucibled.state.Heard.RequestClosed { id: ask.id })
     }
 }
 
@@ -122,7 +134,7 @@ priv fn Codex.think(mut c: Codex, native: str, more: str, mut ids: crucibled.mod
 /// What an agent did or said that Codex started.
 priv fn Codex.done_by(mut c: Codex, agent: str, item: std.json.DocNode, done: bool, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
     c.remember_agents(item)
-    let .Some(call) = c.spawned.get_cloned(agent) else { return }
+    let .Some((call, _)) = c.spawned.get_cloned(agent) else { return }
     let index = 0u64
     for it in move kinds(item, c.spec.workdir, done) {
         let key = "$agent/${crucibled.speech.text(item, "id")}/$index"
@@ -141,7 +153,21 @@ priv fn Codex.done_by(mut c: Codex, agent: str, item: std.json.DocNode, done: bo
 
 priv fn Codex.remember_agents(mut c: Codex, item: std.json.DocNode) {
     if crucibled.speech.text(item, "type") != "collabAgentToolCall" || crucibled.speech.text(item, "tool") != "spawnAgent" { return }
-    for it in crucibled.speech.strings(item, "receiverThreadIds") { c.spawned.insert(it.clone(), crucibled.speech.text(item, "id")) }
+    let prompt = crucibled.speech.text(item, "prompt")
+    let lines = std.text.lines(prompt)
+    let task: str = if lines.len() > 0 { lines[0].clone() } else { "" }
+    for it in crucibled.speech.strings(item, "receiverThreadIds") { c.spawned.insert(it.clone(), (crucibled.speech.text(item, "id"), task.clone())) }
+}
+
+/// Agents that still work go on without the turn.
+priv fn Codex.leave(mut c: Codex, mut step: crucibled.speech.Step) {
+    let before = c.beyond.len()
+    for (agent, _) in c.agents.entries_cloned() {
+        let .Some((call, title)) = c.spawned.get_cloned(agent) else { continue }
+        if c.beyond.any({ it => it.id == agent }) { continue }
+        c.beyond.push(crucibled.model.Background { id: agent.clone(), call: .Some(call), file: .None, title, class: .Task, since: 0 })
+    }
+    if c.beyond.len() != before { step.heard.push(crucibled.state.Heard.Background { tasks: c.beyond.clone() }) }
 }
 
 priv fn Codex.item(mut c: Codex, item: std.json.DocNode, done: bool, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
@@ -204,9 +230,15 @@ fn Codex.finish(mut c: Codex, move how: crucibled.state.Ended, mut step: crucibl
     c.late = []
     // The daemon closes one that is still open.
     c.retry = .None
-    c.items.clear()
+    c.leave(mut step)
+    let items: std.Map<str, str> = std.Map.new()
+    c.items.for_each { native, id =>
+        if std.text.contains(native, "/") && c.agents.contains(std.text.splitn(native, "/", 2)[0]) { items.insert(native.clone(), id.clone()) }
+    }
+    c.items = items
     c.changes.clear()
-    c.asks = []
+    // What goes on in the background may still wait for an answer.
+    if c.beyond.len() == 0 || !(how is .Finished) { c.asks = [] }
     c.usage.limits = c.limits.clone()
     let usage = Option.Some(std.mem.replace(mut c.usage, crucibled.model.Usage.new()))
     step.heard.push(match std.mem.take(mut c.own) {
@@ -272,7 +304,7 @@ fn Codex.request(
         },
         // Also how Codex asks whether a tool of a server may run. Outside a turn nobody would see it.
         "mcpServer/elicitation/request" => {
-            let asked: Option<(crucibled.model.RequestKind, crucibled.forms.Elicited)> = if c.open { crucibled.forms.request(app(params), params) } else { .None }
+            let asked: Option<(crucibled.model.RequestKind, crucibled.forms.Elicited)> = if c.open || c.beyond.len() > 0 { crucibled.forms.request(app(params), params) } else { .None }
             let .Some((kind, asked)) = move asked else {
                 out.push_str(replying(native, crucibled.forms.unseen()))
                 return

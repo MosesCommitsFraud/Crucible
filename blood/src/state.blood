@@ -5,6 +5,9 @@ namespace crucibled.state
 /// A record and how it is written, so that nothing is written twice for the database and every client.
 pub struct Kept<T> { pub it: T, pub text: str }
 
+/// Where a call was made: the turn, and the call of the subagent that made it.
+pub struct Made { pub turn: str, pub parent: Option<str> }
+
 pub struct State {
     pub projects: std.BTreeMap<str, Kept<crucibled.model.Project>>,
     pub threads: std.BTreeMap<str, Kept<crucibled.model.Thread>>,
@@ -17,13 +20,15 @@ pub struct State {
     pub requests: std.BTreeMap<str, Kept<crucibled.model.Request>>,
     /// What can still change on its own: calls that run, unfinished thoughts, and messages nobody has read yet.
     pub open_items: std.BTreeMap<str, crucibled.model.Item>,
+    /// The calls of the turns under way, and of what goes on in the background, by thread and name.
+    pub calls: std.BTreeMap<str, std.BTreeMap<str, Made>>,
 }
 
 pub fn State.new() -> State {
     State {
         projects: std.BTreeMap.new(), threads: std.BTreeMap.new(), terms: crucibled.overview.Terms.usual(),
         defaults: crucibled.overview.Defaults.usual(), trees: crucibled.overview.Trees.usual(), repos: crucibled.overview.Repos.usual(),
-        turns: std.BTreeMap.new(), requests: std.BTreeMap.new(), open_items: std.BTreeMap.new(),
+        turns: std.BTreeMap.new(), requests: std.BTreeMap.new(), open_items: std.BTreeMap.new(), calls: std.BTreeMap.new(),
     }
 }
 
@@ -35,15 +40,30 @@ pub fn State.apply(mut s: State, move event: crucibled.model.Event, move text: s
         .Defaults(it) => { s.defaults = it },
         .Trees(it) => { s.trees = it },
         .Repos(it) => { s.repos = it },
-        .Thread(it) => s.threads.insert(it.id.clone(), Kept { it, text }),
+        .Thread(it) => {
+            let id = it.id.clone()
+            let moved = if s.threads.get_view(id) is .Some(old) { old.it.background != it.background } else { false }
+            s.threads.insert(id.clone(), Kept { it, text })
+            if moved { s.forget_calls(id) }
+        },
         .ThreadRemoved { id } => {
             let _ = s.threads.remove(id)
             let _ = s.turns.remove(id)
+            let _ = s.calls.remove(id)
             for request in s.requests_of(id) { let _ = s.requests.remove(request) }
             for (item, it) in s.open_items.entries_cloned() { if it.thread == id { let _ = s.open_items.remove(item) } }
         },
-        .Turn(it) => s.turns.insert(it.thread.clone(), Kept { it, text }),
+        .Turn(it) => {
+            let (thread, over) = (it.thread.clone(), !it.state.is_active())
+            s.turns.insert(thread.clone(), Kept { it, text })
+            if over { s.forget_calls(thread) }
+        },
         .Item(it) => {
+            if it.kind is .Tool(tool) {
+                let calls = s.calls.remove(it.thread) ?? std.BTreeMap.new()
+                calls.insert(tool.call.clone(), Made { turn: it.turn.clone(), parent: tool.parent.clone() })
+                s.calls.insert(it.thread.clone(), calls)
+            }
             if it.kind.is_open() || it.is_unread() { s.open_items.insert(it.id.clone(), it) } else { let _ = s.open_items.remove(it.id) }
         },
         .Append { item, text, .. } => {
@@ -58,6 +78,41 @@ pub fn State.apply(mut s: State, move event: crucibled.model.Event, move text: s
         .RequestOpened(it) => s.requests.insert(it.id.clone(), Kept { it, text }),
         .RequestClosed { request, .. } => { let _ = s.requests.remove(request) },
     }
+}
+
+/// Whether this call, or one that it was made for, goes on in the background.
+fn State.goes_on(s: State, thread: str, background: Vec<crucibled.model.Background>, call: str) -> bool {
+    if background.len() == 0 { return false }
+    let at = call.clone()
+    // No agent lets its subagents go deeper, and a circle must not hold it up.
+    for _ in 0..64 {
+        for task in background { if task.call == Option.Some(at.clone()) { return true } }
+        let .Some(calls) = s.calls.get_view(thread) else { return false }
+        let .Some(it) = calls.get_view(at) else { return false }
+        at = it.parent.clone() ?? return false
+    }
+    false
+}
+
+/// The turn of a subagent that works in the background, if this is something it does or says.
+fn State.turn_of_helper(s: State, thread: crucibled.model.Thread, kind: crucibled.model.ItemKind) -> Option<str> {
+    let .Some(parent) = kind.parent() else { return .None }
+    if !s.goes_on(thread.id, thread.background, parent) { return .None }
+    let .Some(calls) = s.calls.get_view(thread.id) else { return .None }
+    let .Some(it) = calls.get_view(parent) else { return .None }
+    .Some(it.turn.clone())
+}
+
+/// Nothing more is told of calls whose turn is over, unless they go on.
+priv fn State.forget_calls(mut s: State, thread: str) {
+    let .Some(calls) = s.calls.get_view(thread) else { return }
+    let .Some(kept) = s.threads.get_view(thread) else { return }
+    let active = if s.active_turn(thread) is .Some(it) { it.id.clone() } else { "" }
+    let left: std.BTreeMap<str, Made> = std.BTreeMap.new()
+    for (call, it) in calls.entries_cloned() {
+        if it.turn == active || s.goes_on(thread, kept.it.background, call) { left.insert(call.clone(), it.clone()) }
+    }
+    if left.len() == 0 { let _ = s.calls.remove(thread) } else { s.calls.insert(thread.clone(), left) }
 }
 
 /// What a client may want to have changed, as far as this daemon can do it.

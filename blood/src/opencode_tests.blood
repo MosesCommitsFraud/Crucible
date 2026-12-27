@@ -399,6 +399,42 @@ test "a subagent shows its calls below its own" {
     assert crucibled.wire.ended(t.heard)[0].usage.cost == Option.Some(0.25)
 }
 
+/// A subagent that goes on in the background, with a command that runs. The agent itself is done.
+priv fn left_behind() -> (Talk, str) {
+    let t = working()
+    let _ = t.calls("ses_1", "c", "subagent", "{\"agent\":\"explore\",\"description\":\"Look around\",\"prompt\":\"Look\"}")
+    t.hears("{\"event\":{\"type\":\"session.tool.success\",\"data\":{\"sessionID\":\"ses_1\",\"id\":\"c\",\"content\":[],\"metadata\":{\"sessionID\":\"ses_2\",\"status\":\"running\"}}}}")
+    t.tells("session.execution.started", "{\"sessionID\":\"ses_2\"}")
+    t.tells("session.tool.input.started", "{\"sessionID\":\"ses_2\",\"id\":\"d\",\"name\":\"shell\"}")
+    let id = if t.heard[0] is .Item { id, .. } { id.clone() } else { "" }
+    t.tells("session.execution.succeeded", "{}")
+    assert t.over() == "finished"
+    (t, id)
+}
+
+test "a subagent tells how its steps end after the turn" {
+    let (t, id) = left_behind()
+    t.tells("session.tool.failed", "{\"sessionID\":\"ses_2\",\"id\":\"d\",\"error\":{\"type\":\"unknown\",\"message\":\"No such file\"}}")
+    assert t.heard[0] is .Item { id: it, .. } && it == id && t.tool().state == .Failed && t.tool().output == "No such file"
+    // One that the user does not allow is no mistake, also if the turn ends in between.
+    let (t, _) = left_behind()
+    t.tells("permission.asked", "{\"id\":\"per_1\",\"sessionID\":\"ses_2\",\"action\":\"shell\",\"resources\":[\"ls\"],\"source\":{\"type\":\"tool\",\"id\":\"d\"}}")
+    t.decides("per_1", .Deny { reason: "" })
+    t.tells("session.execution.succeeded", "{}")
+    t.tells("session.tool.failed", "{\"sessionID\":\"ses_2\",\"id\":\"d\",\"error\":{\"message\":\"Refused\"}}")
+    assert t.tool().state == .Cancelled
+}
+
+test "a subagent that wakes up goes on in the background again" {
+    let (t, _) = left_behind()
+    t.tells("session.execution.succeeded", "{\"sessionID\":\"ses_2\"}")
+    assert t.heard.len() == 1 && t.heard[0] is .Background { tasks } && tasks.len() == 0
+    t.tells("session.execution.started", "{\"sessionID\":\"ses_2\"}")
+    assert t.heard.len() == 1 && t.heard[0] is .Background { tasks } && tasks[0].id == "ses_2" && tasks[0].call == Option.Some("c")
+    t.tells("session.execution.succeeded", "{\"sessionID\":\"ses_2\"}")
+    assert !t.c.busy()
+}
+
 test "a command in the background wakes the agent later" {
     let t = working()
     let _ = t.calls("ses_1", "c", "shell", "{\"command\":\"serve\"}")
@@ -514,6 +550,21 @@ test "a request of a script gets the name of its call once that is known" {
     // It may have been on the way while the user answered.
     t.tells("permission.replied", "{\"requestID\":\"per_1\"}")
     assert t.heard.len() == 1 && t.heard[0] is .RequestClosed { id } && id == first
+}
+
+test "a subagent goes on with its script" {
+    let t = scripted()
+    let calls = "[{\"tool\":\"agent\",\"status\":\"running\",\"input\":{\"label\":\"look\"}}]"
+    t.tells("session.tool.durable", "{\"id\":\"c1\",\"data\":{\"runID\":\"cm_1\"}}")
+    t.runs(calls)
+    t.tells("session.created", "{\"sessionID\":\"ses_2\",\"title\":\"look\",\"metadata\":{\"codemodeAgent\":{\"runID\":\"cm_1\"}}}")
+    t.tells("session.execution.started", "{\"sessionID\":\"ses_2\"}")
+    t.tells("session.tool.success", "{\"id\":\"c1\",\"metadata\":{\"jobID\":\"cm_1\",\"toolCalls\":$calls}}")
+    let last: Vec<crucibled.model.Background> = []
+    for it in t.heard { if it is .Background { tasks } { last = tasks.clone() } }
+    assert last.len() == 2 && last[0].call == Option.Some("c1") && last[1].call == Option.Some("c1/0")
+    t.tells("session.execution.succeeded", "{\"sessionID\":\"ses_2\"}")
+    assert t.heard[0] is .Background { tasks } && tasks.len() == 1 && tasks[0].id == "cm_1"
 }
 
 test "a script in the background can be stopped" {

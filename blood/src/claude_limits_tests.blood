@@ -85,3 +85,25 @@ test "only a limit that still counts stops a thread without a turn" {
     // Claude wanted to go on by itself after a command.
     assert stop(t.read(refused()))
 }
+
+priv fn began(call: str, parent: str) -> str {
+    "{\"type\":\"assistant\",\"parent_tool_use_id\":$parent,\"message\":{\"id\":\"m-$call\",\"content\":[{\"type\":\"tool_use\",\"id\":\"$call\",\"name\":\"Bash\",\"input\":{\"command\":\"ls\"}}]}}"
+}
+
+priv fn broke(call: str) -> str {
+    "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"$call\",\"content\":\"broken\",\"is_error\":true}]}}"
+}
+
+test "a subagent in the background tells how its steps end after the turn" {
+    let t = Talk.new()
+    for call in ["c", "waits", "own"] { let _ = t.read(began(call, "null")) }
+    let _ = t.read(began("step", "\"c\""))
+    let _ = t.read(began("other", "\"waits\""))
+    let _ = t.read(started("a1"))
+    let _ = t.read("{\"type\":\"system\",\"subtype\":\"background_tasks_changed\",\"tasks\":[{\"task_id\":\"a1\",\"task_type\":\"local_agent\",\"description\":\"Look\"}]}")
+    let _ = t.read(result(false))
+    let steps = crucibled.wire.tools(t.read(broke("step")))
+    assert steps.len() == 1 && steps[0].state == .Failed && steps[0].parent == Option.Some("c")
+    // The others ended with the turn.
+    assert t.read(broke("other")).len() == 0 && t.read(broke("own")).len() == 0
+}

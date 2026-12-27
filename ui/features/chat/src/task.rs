@@ -16,10 +16,11 @@ impl<S: 'static> Rows<'_, S> {
         let answer = came_back(tool);
         let readable = !children.is_empty() || !answer.is_empty();
         let open = readable && self.chat.is_open(&key, false);
+        let runs = |it: &ItemId| self.tool_of(*it).is_some_and(|it| it.state == ToolState::Running);
         let head = Step {
             does: Dots::Wait,
             words: if tool.title.is_empty() { &tool.name } else { &tool.title },
-            running: tool.state == ToolState::Running,
+            running: tool.state == ToolState::Running || children.iter().any(runs),
             failed: tool.state == ToolState::Failed,
             when: self.at(id),
             bright: false,

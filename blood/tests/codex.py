@@ -83,7 +83,7 @@ def story(d):
     d.accounts()
     d.run(command="add_project", id=P, name="One", root=d.work)
     d.run(command="trust_project", project=P, trusted=True)
-    for at in range(1, 10):
+    for at in range(1, 11):
         more = {2: {"model": "gpt-small", "effort": "high", "mode": "full"}, 3: {"mode": "read_only"}, 4: {"mode": "accept_edits"}, 5: {"mode": "automatic"}}.get(at, {})
         d.run(command="create_thread", id=thread(at), project=P, account="codex", workdir=d.folder(at), **more)
     one = thread(1)
@@ -149,6 +149,20 @@ def story(d):
     d.until(lambda: d.turns[five].get("on_its_own") and d.rests(five), "its own turn is over")
     d.send(five, "after it")
     d.look(five)
+
+    # What a subagent does in the background goes on after the turn, and ends as it really did.
+    ten = thread(10)
+    d.send(ten, "helps")
+    d.look(ten)
+    d.send(ten, "helps on")
+    d.until(lambda: not d.threads[ten].get("background"), "the subagent is done")
+    d.look(ten)
+    d.send(ten, "helps")
+    d.run(command="stop_background", thread=ten, id=d.threads[ten]["background"][0]["id"])
+    d.until(lambda: not d.threads[ten].get("background"), "the subagent was stopped")
+    d.send(ten, "helps")
+    d.send(ten, "crash")
+    d.look(ten)
 
     six = thread(6)
     d.send(six, "Remember blue")

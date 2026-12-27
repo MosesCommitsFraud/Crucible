@@ -104,6 +104,10 @@ pub struct Talk {
     results: HashMap<String, Tool>,
     /// The sessions of subagents, by the call that began them.
     children: HashMap<String, String>,
+    /// Those that are at work.
+    at_work: HashSet<String>,
+    /// Those that went on in the background once. They do so again when something wakes them.
+    apart: HashMap<String, Background>,
     /// What came from sessions nobody knows yet.
     strangers: Vec<Value>,
     /// The sessions whose commands got their own environment.
@@ -147,6 +151,8 @@ impl Talk {
             jobs: HashMap::new(),
             results: HashMap::new(),
             children: HashMap::new(),
+            at_work: HashSet::new(),
+            apart: HashMap::new(),
             strangers: Vec::new(),
             surrounded: HashSet::new(),
             plan: None,
@@ -408,7 +414,14 @@ impl Talk {
     /// What a subagent does and says, which is shown below the call that began it.
     fn childs(&mut self, kind: &str, session: &str, data: &Value, step: &mut Step<Ask>) {
         match kind {
+            "session.execution.started" => {
+                self.at_work.insert(session.into());
+                if let Some(it) = self.apart.get(session).cloned() {
+                    self.goes_on(it, step);
+                }
+            }
             "session.execution.succeeded" | "session.execution.interrupted" | "session.execution.failed" => {
+                self.at_work.remove(session);
                 self.over(session, step);
             }
             "session.step.ended" | "session.step.failed" | "session.usage.recorded" => {
@@ -516,7 +529,7 @@ impl Talk {
         self.scripts.retain(|(it, _), _| it != session);
         self.plan = None;
         self.trouble = None;
-        self.declined.clear();
+        self.declined.retain(|it| self.calls.keys().any(|(_, call)| call == it));
         step.events.extend(self.said.take().map(|at| ProviderEvent::Reached { at }));
     }
 
@@ -672,7 +685,7 @@ impl Talk {
         }
         if let Some(child) = metadata["sessionID"].as_str().filter(|_| tool.class == ToolClass::Task) {
             if done && metadata["status"] == "running" {
-                self.goes_on(child, call, &tool.title, ToolClass::Task, step);
+                self.helper_goes_on(child, call, &tool.title, step);
             }
             self.adopt(child, call, step);
         }
@@ -680,7 +693,7 @@ impl Talk {
             let over =
                 ["exit", "signal"].iter().any(|it| !metadata[*it].is_null()) || metadata["timeout"] == true;
             if !over {
-                self.goes_on(shell, call, &tool.title, ToolClass::Command, step);
+                self.goes_on(task(shell, call, &tool.title, ToolClass::Command), step);
             }
         }
     }
@@ -688,6 +701,10 @@ impl Talk {
     /// From now on this session is known as the subagent of `call`.
     fn adopt(&mut self, child: &str, call: &str, step: &mut Step<Ask>) {
         self.children.insert(child.into(), call.into());
+        // Another call may wait for it now.
+        if self.apart.get(child).is_some_and(|it| it.call.as_deref() != Some(call)) {
+            self.apart.remove(child);
+        }
         let (known, strangers) =
             std::mem::take(&mut self.strangers).into_iter().partition(|it| it["data"]["sessionID"] == child);
         self.strangers = strangers;
@@ -697,18 +714,17 @@ impl Talk {
         }
     }
 
-    fn goes_on(&mut self, id: &str, call: &str, title: &str, class: ToolClass, step: &mut Step<Ask>) {
-        if self.background.iter().any(|it| it.id == id) {
+    fn helper_goes_on(&mut self, child: &str, call: &str, title: &str, step: &mut Step<Ask>) {
+        let it = task(child, call, title, ToolClass::Task);
+        self.apart.insert(child.into(), it.clone());
+        self.goes_on(it, step);
+    }
+
+    fn goes_on(&mut self, it: Background, step: &mut Step<Ask>) {
+        if self.background.iter().any(|known| known.id == it.id) {
             return;
         }
-        self.background.push(Background {
-            id: id.into(),
-            call: Some(call.into()),
-            file: None,
-            title: title.into(),
-            class,
-            since: now(),
-        });
+        self.background.push(Background { since: now(), ..it });
         step.events.push(ProviderEvent::Background(self.background.clone()));
     }
 
@@ -791,6 +807,10 @@ impl Talk {
         let id = open.or_else(|| self.answered.remove(native));
         step.events.extend(id.map(|id| ProviderEvent::RequestClosed { id }));
     }
+}
+
+fn task(id: &str, call: &str, title: &str, class: ToolClass) -> Background {
+    Background { id: id.into(), call: Some(call.into()), file: None, title: title.into(), class, since: 0 }
 }
 
 fn permission(tool: &str, class: ToolClass, title: String, input: Value) -> RequestKind {

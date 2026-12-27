@@ -3,9 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crucible_proto::{
-    Clearing, Command, Defaults, Delivery, Event, Idle, Item, ItemId, ItemKind, Overview, Project, ProjectId,
-    Repos, Request, RequestId, Terms, Thread, ThreadId, ThreadState, Time, ToolState, Trees, Turn, TurnId,
-    TurnState,
+    Background, Clearing, Command, Defaults, Delivery, Event, Idle, Item, ItemId, ItemKind, Overview,
+    Project, ProjectId, Repos, Request, RequestId, Terms, Thread, ThreadId, ThreadState, Time, ToolState,
+    Trees, Turn, TurnId, TurnState,
 };
 use serde::{Deserialize, Serialize};
 
@@ -20,10 +20,20 @@ pub struct State {
     pub requests: BTreeMap<RequestId, Request>,
     /// Items that still change: running tools and unfinished thoughts.
     pub open_items: BTreeMap<ItemId, Item>,
+    /// The calls of the turns under way, and of what goes on in the background, by their names.
+    pub(crate) calls: BTreeMap<ThreadId, BTreeMap<String, Call>>,
     pub terms: Terms,
     pub defaults: Box<Defaults>,
     pub trees: Box<Trees>,
     pub repos: Box<Repos>,
+}
+
+/// Where a call was made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Call {
+    pub turn: TurnId,
+    /// The call of the subagent that made it.
+    parent: Option<String>,
 }
 
 /// A worktree of threads in which nobody works or waits.
@@ -283,6 +293,7 @@ impl State {
             turns: overview.turns.into_iter().map(|it| (it.thread, it)).collect(),
             requests: overview.requests.into_iter().map(|it| (it.id, it)).collect(),
             open_items: BTreeMap::new(),
+            calls: BTreeMap::new(),
             terms: overview.terms,
             defaults: overview.defaults,
             trees: overview.trees,
@@ -325,16 +336,23 @@ impl State {
             Event::Trees(trees) => self.trees.clone_from(trees),
             Event::Repos(repos) => self.repos.clone_from(repos),
             Event::Thread(thread) => {
-                self.threads.insert(thread.id, thread.clone());
+                let old = self.threads.insert(thread.id, thread.clone());
+                if old.is_some_and(|it| it.background != thread.background) {
+                    self.forget_calls(thread.id);
+                }
             }
             Event::ThreadRemoved(thread) => {
                 self.threads.remove(thread);
                 self.turns.remove(thread);
                 self.requests.retain(|_, it| it.thread != *thread);
                 self.open_items.retain(|_, it| it.thread != *thread);
+                self.calls.remove(thread);
             }
             Event::Turn(turn) => {
                 self.turns.insert(turn.thread, turn.clone());
+                if !turn.state.is_active() {
+                    self.forget_calls(turn.thread);
+                }
             }
             // The one before is only in the conversation. What cuts begins another one at once.
             Event::Cut { thread, .. } => {
@@ -344,6 +362,10 @@ impl State {
                 self.open_items.remove(item);
             }
             Event::Item(item) => {
+                if let ItemKind::Tool(tool) = &item.kind {
+                    let call = Call { turn: item.turn, parent: tool.parent.clone() };
+                    self.calls.entry(item.thread).or_default().insert(tool.call.clone(), call);
+                }
                 if is_open(&item.kind) || item.unread() {
                     self.open_items.insert(item.id, item.clone());
                 } else {
@@ -364,9 +386,49 @@ impl State {
         }
     }
 
+    /// Whether this call, or one that it was made for, goes on in the background.
+    pub(crate) fn goes_on(&self, thread: ThreadId, background: &[Background], call: &str) -> bool {
+        let calls = self.calls.get(&thread);
+        let above = |it: &&str| calls?.get(*it)?.parent.as_deref();
+        // No agent lets its subagents go deeper, and a circle must not hold it up.
+        let mut chain = std::iter::successors(Some(call), above).take(64);
+        chain.any(|it| background.iter().any(|task| task.call.as_deref() == Some(it)))
+    }
+
+    /// The turn of a subagent that works in the background, if this is something it does or says.
+    pub(crate) fn turn_of_helper(&self, thread: &Thread, kind: &ItemKind) -> Option<TurnId> {
+        let parent = parent(kind).filter(|it| self.goes_on(thread.id, &thread.background, it))?;
+        Some(self.calls.get(&thread.id)?.get(parent)?.turn)
+    }
+
+    /// Nothing more is told of calls whose turn is over, unless they go on.
+    fn forget_calls(&mut self, thread: ThreadId) {
+        let active = self.active_turn(thread).map(|it| it.id);
+        let background = self.threads.get(&thread).map_or(&[][..], |it| &it.background);
+        let Some(calls) = self.calls.get(&thread) else { return };
+        let stays =
+            |(call, it): &(&String, &Call)| Some(it.turn) == active || self.goes_on(thread, background, call);
+        let left: BTreeMap<_, _> =
+            calls.iter().filter(stays).map(|it| (it.0.clone(), it.1.clone())).collect();
+        if left.is_empty() {
+            self.calls.remove(&thread);
+        } else {
+            self.calls.insert(thread, left);
+        }
+    }
+
     /// Turns a provider still owned when the daemon went away.
     pub(crate) fn active_threads(&self) -> Vec<ThreadId> {
         self.turns.values().filter(|turn| turn.state.is_active()).map(|turn| turn.thread).collect()
+    }
+}
+
+/// The call of the subagent that did or said this.
+pub(crate) fn parent(kind: &ItemKind) -> Option<&str> {
+    match kind {
+        ItemKind::Tool(tool) => tool.parent.as_deref(),
+        ItemKind::Said { parent, .. } => Some(parent),
+        _ => None,
     }
 }
 

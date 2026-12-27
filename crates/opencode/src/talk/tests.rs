@@ -529,3 +529,54 @@ fn trouble_is_told_once_and_kept_current() {
     let text = "Trying again, attempt 2: overloaded".into();
     assert_eq!(second, [ProviderEvent::Item { id, kind: ItemKind::Notice { text } }]);
 }
+
+/// A subagent that goes on in the background, with a command that runs. The agent itself is done.
+fn left_behind() -> (Talk, ItemId) {
+    let mut talk = working();
+    let input = json!({ "agent": "explore", "description": "Look around", "prompt": "Look" });
+    begin(&mut talk, "ses_1", "c", "subagent", input);
+    let metadata = json!({ "sessionID": "ses_2", "status": "running" });
+    tell(&mut talk, "session.tool.success", json!({ "id": "c", "content": [], "metadata": metadata }));
+    tell(&mut talk, "session.execution.started", json!({ "sessionID": "ses_2" }));
+    let call = json!({ "sessionID": "ses_2", "id": "d", "name": "shell" });
+    let step = tell(&mut talk, "session.tool.input.started", call);
+    let ProviderEvent::Item { id, .. } = step.events[0] else { panic!("{step:?}") };
+    let step = tell(&mut talk, "session.execution.succeeded", json!({}));
+    assert!(matches!(step.events.last(), Some(ProviderEvent::TurnEnded { .. })), "{step:?}");
+    (talk, id)
+}
+
+#[test]
+fn a_subagent_tells_how_its_steps_end_after_the_turn() {
+    let (mut talk, id) = left_behind();
+    let error = json!({ "type": "unknown", "message": "No such file" });
+    let failed = json!({ "sessionID": "ses_2", "id": "d", "error": error });
+    let step = tell(&mut talk, "session.tool.failed", failed);
+    assert!(matches!(step.events[0], ProviderEvent::Item { id: it, .. } if it == id));
+    let it = tool(&step.events[0]);
+    assert_eq!((it.state, it.output.as_str()), (ToolState::Failed, "No such file"));
+
+    // One that the user does not allow is no mistake, also if the turn ends in between.
+    let (mut talk, _) = left_behind();
+    let source = json!({ "type": "tool", "id": "d" });
+    let asked = json!({ "id": "per_1", "sessionID": "ses_2", "action": "shell", "resources": ["ls"], "source": source });
+    tell(&mut talk, "permission.asked", asked);
+    talk.answer("per_1", &Answer::Deny { reason: String::new() });
+    tell(&mut talk, "session.execution.succeeded", json!({}));
+    let failed = json!({ "sessionID": "ses_2", "id": "d", "error": { "message": "Refused" } });
+    let step = tell(&mut talk, "session.tool.failed", failed);
+    assert_eq!(tool(&step.events[0]).state, ToolState::Cancelled);
+}
+
+#[test]
+fn a_subagent_that_wakes_up_goes_on_in_the_background_again() {
+    let (mut talk, _) = left_behind();
+    let of_child = || json!({ "sessionID": "ses_2" });
+    let step = tell(&mut talk, "session.execution.succeeded", of_child());
+    assert_eq!(step.events, [ProviderEvent::Background(Vec::new())]);
+    let step = tell(&mut talk, "session.execution.started", of_child());
+    let [ProviderEvent::Background(now)] = &step.events[..] else { panic!("{step:?}") };
+    assert_eq!((now[0].id.as_str(), now[0].call.as_deref()), ("ses_2", Some("c")));
+    tell(&mut talk, "session.execution.succeeded", of_child());
+    assert!(!talk.busy());
+}

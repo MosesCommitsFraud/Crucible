@@ -1,15 +1,15 @@
 //! Codex's messages as provider events. Does no input or output, so recorded sessions can be replayed.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crucible_agent::Crucible;
 use crucible_agent::elicit::{self, Elicited};
 use crucible_agent::process::{Dialect, Step};
 use crucible_agent::{Ended, Prompt, ProviderEvent, SessionSpec, inside, pictures};
 use crucible_proto::{
-    Answer, COMPACT, Choice, Context, Extra, Goal, GoalState, GoalWish, ItemId, ItemKind, Limit, Mode,
-    NO_GOAL, Question, RequestId, RequestKind, ResetCredits, Retry, Server, Time, Tool, ToolClass, ToolState,
-    TurnId, Usage,
+    Answer, Background, COMPACT, Choice, Context, Extra, Goal, GoalState, GoalWish, ItemId, ItemKind, Limit,
+    Mode, NO_GOAL, Question, RequestId, RequestKind, ResetCredits, Retry, Server, Time, Tool, ToolClass,
+    ToolState, TurnId, Usage,
 };
 use serde_json::{Map, Value, json};
 
@@ -74,9 +74,12 @@ pub struct Translator {
     items: HashMap<String, ItemId>,
     /// Commands under way, which may outlive their turn, and the threads of agents that Codex started.
     commands: HashSet<String>,
-    agents: HashSet<String>,
-    /// The calls that began those, by their threads.
-    spawned: HashMap<String, String>,
+    /// Those with the turns that they are in.
+    agents: BTreeMap<String, String>,
+    /// The calls that began those and what they are about, by their threads.
+    spawned: HashMap<String, (String, String)>,
+    /// Those that go on without the turn.
+    beyond: Vec<Background>,
     /// Paths of changes, to say what a request is about.
     changes: HashMap<String, String>,
     asks: HashMap<String, Ask>,
@@ -119,8 +122,9 @@ impl Translator {
             retry: None,
             items: HashMap::new(),
             commands: HashSet::new(),
-            agents: HashSet::new(),
+            agents: BTreeMap::new(),
             spawned: HashMap::new(),
+            beyond: Vec::new(),
             changes: HashMap::new(),
             limits: Vec::new(),
             servers: Vec::new(),
@@ -291,10 +295,22 @@ impl Translator {
         // Agents that Codex starts have threads of their own.
         if let Some(agent) = params["threadId"].as_str().filter(|it| self.native.as_deref() != Some(it)) {
             match method {
-                "turn/started" => drop(self.agents.insert(agent.into())),
-                "turn/completed" | "thread/closed" => drop(self.agents.remove(agent)),
+                "turn/started" => {
+                    self.agents.insert(agent.into(), text(&params["turn"]["id"]).into());
+                    if !self.open {
+                        self.leave(step);
+                    }
+                }
+                "turn/completed" | "thread/closed" => {
+                    self.agents.remove(agent);
+                    if let Some(at) = self.beyond.iter().position(|it| it.id == agent) {
+                        self.beyond.remove(at);
+                        step.events.push(ProviderEvent::Background(self.beyond.clone()));
+                    }
+                }
                 "item/started" => self.done_by(agent, &params["item"], false, step),
                 "item/completed" => self.done_by(agent, &params["item"], true, step),
+                "serverRequest/resolved" => self.resolved(&params["requestId"], step),
                 _ => {}
             }
             return;
@@ -333,11 +349,7 @@ impl Translator {
                     step.events.push(ProviderEvent::Servers(self.servers.clone()));
                 }
             }
-            "serverRequest/resolved" => {
-                if let Some(ask) = self.asks.remove(&params["requestId"].to_string()) {
-                    step.events.push(ProviderEvent::RequestClosed { id: ask.id });
-                }
-            }
+            "serverRequest/resolved" => self.resolved(&params["requestId"], step),
             "error" if params["willRetry"] == true && self.turn.is_some() => {
                 self.asks_again(&params["error"], step);
             }
@@ -347,6 +359,12 @@ impl Translator {
                 log::warn!("Codex: {}", said.map(text).concat());
             }
             _ => {}
+        }
+    }
+
+    fn resolved(&mut self, request: &Value, step: &mut Step) {
+        if let Some(ask) = self.asks.remove(&request.to_string()) {
+            step.events.push(ProviderEvent::RequestClosed { id: ask.id });
         }
     }
 
@@ -403,7 +421,7 @@ impl Translator {
     /// What an agent did or said that Codex started.
     fn done_by(&mut self, agent: &str, item: &Value, done: bool, step: &mut Step) {
         self.remember_agents(item);
-        let Some(call) = self.spawned.get(agent) else { return };
+        let Some((call, _)) = self.spawned.get(agent) else { return };
         for (index, kind) in items::kinds(item, &self.spec.workdir, done).into_iter().enumerate() {
             let kind = match kind {
                 ItemKind::Tool(tool) => ItemKind::Tool(Tool { parent: Some(call.clone()), ..tool }),
@@ -423,7 +441,30 @@ impl Translator {
             return;
         }
         let threads = item["receiverThreadIds"].as_array().into_iter().flatten().filter_map(Value::as_str);
-        self.spawned.extend(threads.map(|it| (it.to_owned(), text(&item["id"]).to_owned())));
+        let task = text(&item["prompt"]).lines().next().unwrap_or_default();
+        let call = (text(&item["id"]).to_owned(), task.to_owned());
+        self.spawned.extend(threads.map(|it| (it.to_owned(), call.clone())));
+    }
+
+    /// Agents that still work go on without the turn.
+    fn leave(&mut self, step: &mut Step) {
+        let before = self.beyond.len();
+        for agent in self.agents.keys() {
+            let Some((call, title)) = self.spawned.get(agent) else { continue };
+            if self.beyond.iter().all(|it| it.id != *agent) {
+                self.beyond.push(Background {
+                    id: agent.clone(),
+                    call: Some(call.clone()),
+                    file: None,
+                    title: title.clone(),
+                    class: ToolClass::Task,
+                    since: 0,
+                });
+            }
+        }
+        if self.beyond.len() != before {
+            step.events.push(ProviderEvent::Background(self.beyond.clone()));
+        }
     }
 
     fn item(&mut self, item: &Value, done: bool, step: &mut Step) {
@@ -494,9 +535,14 @@ impl Translator {
         self.late.clear();
         // The daemon closes one that is still open.
         self.retry = None;
-        self.items.clear();
+        self.leave(step);
+        let agents = &self.agents;
+        self.items.retain(|it, _| it.split_once('/').is_some_and(|it| agents.contains_key(it.0)));
         self.changes.clear();
-        self.asks.clear();
+        // What goes on in the background may still wait for an answer.
+        if self.beyond.is_empty() || !matches!(how, Ended::Finished) {
+            self.asks.clear();
+        }
         self.usage.limits = self.limits.clone();
         let usage = Some(std::mem::take(&mut self.usage));
         step.events.push(match self.own.take() {
@@ -745,9 +791,10 @@ impl Translator {
                 let ids = asked().map(|it| text(&it["id"]).to_owned()).collect();
                 (RequestKind::Question { questions: asked().map(question).collect() }, Wants::Answers(ids))
             }
-            // Also how Codex asks whether a tool of a server may run. Outside a turn nobody would see it.
+            // Also how Codex asks whether a tool of a server may run. Nobody would see it while nothing goes on.
             "mcpServer/elicitation/request" => {
-                let asked = elicit::request(app(params), params).filter(|_| self.open);
+                let asked = elicit::request(app(params), params);
+                let asked = asked.filter(|_| self.open || !self.beyond.is_empty());
                 let Some((mut kind, asked)) = asked else {
                     step.replies.push(protocol::reply(request, &elicit::unseen()));
                     return;
@@ -776,6 +823,12 @@ impl Translator {
 impl Dialect for Translator {
     fn busy(&self) -> bool {
         !self.commands.is_empty() || !self.agents.is_empty()
+    }
+
+    fn stop_background(&mut self, agent: &str) -> Vec<String> {
+        let Some(turn) = self.agents.get(agent).cloned() else { return Vec::new() };
+        let id = self.id();
+        vec![protocol::request(id, "turn/interrupt", &json!({ "threadId": agent, "turnId": turn }))]
     }
 
     fn start(&mut self) -> Vec<String> {

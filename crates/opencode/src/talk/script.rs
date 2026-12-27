@@ -9,7 +9,7 @@ use crucible_agent::{ProviderEvent, clip, inside};
 use crucible_proto::{ItemId, ItemKind, Tool, ToolClass, ToolState};
 use serde_json::{Value, json};
 
-use super::{About, Talk, permission};
+use super::{About, Talk, permission, task};
 use crate::http::{Ask, escape};
 use crate::parts;
 
@@ -359,12 +359,23 @@ impl Talk {
             let more = format!("[{hidden} more calls of this script are not shown one by one]");
             tool.output = format!("{}\n\n{more}", tool.output).trim_start().into();
         }
+        // The subagents that it waits for go on with it.
+        let mut helpers = Vec::new();
+        for (place, it) in script.calls.iter().enumerate() {
+            let call = format!("{}/{place}", key.1);
+            let mut of = self.children.iter().filter(|it| *it.1 == call && self.at_work.contains(it.0));
+            let title = it.last.as_ref().map(|it| it.title.clone()).unwrap_or_default();
+            helpers.extend(of.next().map(|it| (it.0.clone(), call.clone(), title)));
+        }
         if !script.awaits_any() {
             self.scripts.remove(key);
         }
         if let Some(job) = job {
-            self.goes_on(job, &tool.call, &tool.title, ToolClass::Command, step);
+            self.goes_on(task(job, &tool.call, &tool.title, ToolClass::Command), step);
             self.jobs.insert(job.into(), tool.clone());
+            for (child, call, title) in helpers {
+                self.helper_goes_on(&child, &call, &title, step);
+            }
         }
     }
 

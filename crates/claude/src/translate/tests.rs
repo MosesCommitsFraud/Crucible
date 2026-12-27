@@ -435,6 +435,38 @@ fn work_in_the_background_gets_its_answer_after_the_turn() {
 }
 
 #[test]
+fn a_subagent_in_the_background_tells_how_its_steps_end_after_the_turn() {
+    let mut run = Run::new();
+    run.message("a");
+    let start = |run: &mut Run, call: &str, parent: &str| {
+        let content =
+            json!([{ "type": "tool_use", "id": call, "name": "Bash", "input": { "command": "ls" } }]);
+        let message = json!({ "id": format!("m-{call}"), "content": content });
+        run.read(json!({ "type": "assistant", "parent_tool_use_id": parent, "message": message }));
+    };
+    for (call, task) in [("c1", "a1"), ("c2", "a2")] {
+        run.tool(call, "Agent", &json!({ "prompt": "Look" }));
+        run.read(
+            json!({ "type": "system", "subtype": "task_started", "task_id": task, "tool_use_id": call }),
+        );
+        start(&mut run, &format!("{call}-step"), call);
+    }
+    run.tool("own", "Bash", &json!({ "command": "ls" }));
+    let tasks = json!([{ "task_id": "a1", "task_type": "local_agent", "description": "Look" }]);
+    run.read(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": tasks }));
+    run.result(json!({}));
+
+    let step = run.tool_result("c1-step", "Exit code 1".into(), true, Value::Null);
+    assert_eq!((step.state, step.parent.as_deref()), (ToolState::Failed, Some("c1")));
+    // The others ended with the turn.
+    for call in ["c2-step", "own"] {
+        let result = json!({ "type": "tool_result", "tool_use_id": call, "content": "late" });
+        let line = json!({ "type": "user", "message": { "content": [result] } });
+        assert_eq!(run.read(line).events, [], "{call}");
+    }
+}
+
+#[test]
 fn a_command_in_the_background_says_which_file_it_writes_to() {
     let folder = std::env::temp_dir().join("tasks");
     let file = |id: &str| folder.join(format!("{id}.output")).to_string_lossy().into_owned();

@@ -324,7 +324,9 @@ pub fn Store.load(mut s: Store) -> crucibled.state.State needs { std.sys.Fs } fa
             state.requests.insert(it.id.clone(), crucibled.state.Kept { it, text: data })
         }
         for thread in state.turns.keys_cloned() {
-            if !state.works(thread) { continue }
+            // Workflows and subagents go on in the background.
+            let busy = state.threads.get_view(thread) is .Some(kept) && kept.it.background.len() > 0
+            if !state.works(thread) && !busy { continue }
             for data in s.items(thread)? { state.apply(.Item(crucibled.model.Item.read(data)?), "") }
         }
     } catch {

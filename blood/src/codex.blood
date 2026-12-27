@@ -69,9 +69,12 @@ pub struct Codex {
     items: std.Map<str, str>,
     /// Commands under way, which may outlive their turn, and the threads of agents that Codex started.
     commands: Vec<str>,
-    agents: Vec<str>,
-    /// The calls that began those, by their threads.
-    spawned: std.Map<str, str>,
+    /// Those with the turns that they are in.
+    agents: std.BTreeMap<str, str>,
+    /// The calls that began those and what they are about, by their threads.
+    spawned: std.Map<str, (str, str)>,
+    /// Those that go on without the turn.
+    beyond: Vec<crucibled.model.Background>,
     /// Paths of changes, to say what a request is about.
     changes: std.Map<str, str>,
     asks: Vec<Ask>,
@@ -94,7 +97,7 @@ pub struct Codex {
 pub fn Codex.new(spec: crucibled.speech.Spec) -> Codex {
     Codex {
         spec: spec.clone(), next: FIRST_ID, native: .None, early: [], open: false, own: .None, turn: .None, starting: .None, interrupted: false,
-        steers: [], late: [], ended: .None, retry: .None, items: std.Map.new(), commands: [], agents: [], spawned: std.Map.new(),
+        steers: [], late: [], ended: .None, retry: .None, items: std.Map.new(), commands: [], agents: std.BTreeMap.new(), spawned: std.Map.new(), beyond: [],
         changes: std.Map.new(), asks: [], usage: crucibled.model.Usage.new(), total: 0, limits: [], servers: [], goal: spec.goal.clone(),
         told: spec.goal.clone(), asked: .None, starts: false, holds: false,
     }
@@ -139,8 +142,11 @@ pub fn Codex.interrupt(mut c: Codex, mut ids: crucibled.model.Ids, mut out: std.
     if c.turn is .Some(turn) { c.stop(mut out, turn.clone()) }
 }
 
-/// Codex has nothing that goes on without its turn and could be stopped on its own.
-pub fn Codex.stop_background(mut c: Codex, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) { }
+pub fn Codex.stop_background(mut c: Codex, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, task: str) {
+    let .Some(turn) = c.agents.get_cloned(task) else { return }
+    let id = c.id()
+    out.push_str(asking(id, "turn/interrupt", "{\"threadId\":${quoted(task)},\"turnId\":${quoted(turn)}}"))
+}
 
 pub fn Codex.answer(mut c: Codex, mut ids: crucibled.model.Ids, mut out: std.bytes.Bytes, native: str, answer: crucibled.model.Answer) {
     // The daemon refuses what comes after a stop, without having shown it to anyone.

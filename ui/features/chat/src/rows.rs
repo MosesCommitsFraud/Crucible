@@ -1,8 +1,8 @@
 //! Which lines a conversation is shown as.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use crucible_proto::{Conversation, ItemId, ItemKind, ToolClass, ToolState, Turn, TurnId, TurnState};
+use crucible_proto::{Conversation, Item, ItemId, ItemKind, ToolClass, ToolState, Turn, TurnId, TurnState};
 use serde::{Deserialize, Serialize};
 
 /// Which of the agent's steps are shown.
@@ -234,12 +234,46 @@ fn fold_turn(group: Vec<Row>, turn: TurnId, opened: impl Fn(&str) -> bool, shown
     }
 }
 
+/// The items as they are shown, those of a turn together: a subagent may go on in the background while the next turns
+/// come. If the conversation is not `whole`, what is of a subagent that is still to come waits for it.
+fn in_order(conversation: &Conversation, whole: bool) -> Vec<&Item> {
+    let mut items: Vec<&Item> = conversation.items.iter().collect();
+    if !whole {
+        let tasks: HashSet<&str> = items.iter().filter_map(|it| task(it)).collect();
+        items.retain(|it| parent(it).is_none_or(|it| tasks.contains(it)));
+    }
+    let places: HashMap<TurnId, usize> =
+        conversation.turns.iter().enumerate().map(|(place, it)| (it.id, place)).collect();
+    let place = |it: &&Item| places.get(&it.turn).copied().unwrap_or(usize::MAX);
+    if !items.is_sorted_by_key(place) {
+        items.sort_by_key(place);
+    }
+    items
+}
+
+/// The name of the call, if it began a subagent.
+fn task(item: &Item) -> Option<&str> {
+    match &item.kind {
+        ItemKind::Tool(it) if it.class == ToolClass::Task => Some(&it.call),
+        _ => None,
+    }
+}
+
+/// The call of the subagent that did or said this.
+fn parent(item: &Item) -> Option<&str> {
+    match &item.kind {
+        ItemKind::Tool(it) => it.parent.as_deref(),
+        ItemKind::Said { parent, .. } => Some(parent),
+        _ => None,
+    }
+}
+
 /// The last thing the agent said before each message and in each turn that is over.
-fn last_words(conversation: &Conversation) -> HashSet<ItemId> {
+fn last_words(conversation: &Conversation, items: &[&Item]) -> HashSet<ItemId> {
     let mut last = HashSet::new();
     let mut said = None;
     let mut before = None;
-    for item in &conversation.items {
+    for item in items {
         if before.replace(item.turn).is_some_and(|it| it != item.turn) {
             last.extend(said.take());
         }
@@ -256,11 +290,12 @@ fn last_words(conversation: &Conversation) -> HashSet<ItemId> {
 
 /// `held` is a text of which nothing can be seen yet. If the conversation is not `whole`, its beginning is still to come.
 pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemId>, whole: bool) -> Vec<Row> {
-    let last = if calls == Calls::Zen { last_words(conversation) } else { HashSet::new() };
+    let items = in_order(conversation, whole);
+    let last = if calls == Calls::Zen { last_words(conversation, &items) } else { HashSet::new() };
     let mut rows: Vec<Row> = Vec::new();
     let mut tasks: Vec<(&str, usize)> = Vec::new();
     let mut turns = conversation.turns.iter().peekable();
-    if !whole && let Some(first) = conversation.items.first().map(|it| it.turn) {
+    if !whole && let Some(first) = items.first().map(|it| it.turn) {
         // How those before it ended is said once they are there.
         let from = conversation.turns.iter().position(|it| it.id == first).unwrap_or(0);
         turns = conversation.turns[from..].iter().peekable();
@@ -273,8 +308,8 @@ pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemI
     // No step was shown in the turn yet.
     let mut first = true;
 
-    for (place, item) in conversation.items.iter().enumerate() {
-        let starts_turn = place == 0 || conversation.items[place - 1].turn != item.turn;
+    for (place, item) in items.iter().enumerate() {
+        let starts_turn = place == 0 || items[place - 1].turn != item.turn;
         if starts_turn {
             while turns.peek().is_some_and(|turn| turn.id != item.turn) {
                 let turn = turns.next().expect("just seen");
@@ -329,9 +364,6 @@ pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemI
                     }
                     continue;
                 }
-                if !whole && tool.parent.is_some() {
-                    continue;
-                }
                 match tool.class {
                     ToolClass::Task => {
                         tasks.push((&tool.call, rows.len()));
@@ -344,6 +376,8 @@ pub(crate) fn rows(conversation: &Conversation, calls: Calls, held: Option<ItemI
             ItemKind::Unknown => {}
         }
     }
+    // What a subagent does since an older turn says nothing about this one.
+    busy &= items.last().is_some_and(|it| active == Some(it.turn));
     if let (Some(turn), Some(place)) = (active, since.filter(|_| calls != Calls::Zen)) {
         rows.insert(place, Row::Since(turn));
     }

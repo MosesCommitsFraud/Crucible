@@ -106,6 +106,10 @@ pub struct OpenCode {
     /// What came of them, by the message that tells the agent.
     results: Vec<(str, crucibled.model.Tool)>,
     priv children: Vec<Child>,
+    /// Those that are at work.
+    priv at_work: Vec<str>,
+    /// Those that went on in the background once. They do so again when something wakes them.
+    priv apart: Vec<crucibled.model.Background>,
     /// What came from sessions nobody knows yet: the session and the event.
     priv strangers: Vec<(str, str)>,
     /// The sessions whose commands got their own environment.
@@ -134,7 +138,7 @@ pub struct OpenCode {
 pub fn OpenCode.new(spec: crucibled.speech.Spec) -> OpenCode {
     OpenCode {
         spec: spec.clone(), now: 0, last: 0, asked: [], begun: false, native: .None, settings: [], ready: false, early: [], turn: .None, own: .None, running: false,
-        interrupted: false, writing: [], calls: [], scripts: [], jobs: [], results: [], children: [], strangers: [], surrounded: [], plan: .None, trouble: .None, requests: [], answered: [], declined: [], background: [],
+        interrupted: false, writing: [], calls: [], scripts: [], jobs: [], results: [], children: [], at_work: [], apart: [], strangers: [], surrounded: [], plan: .None, trouble: .None, requests: [], answered: [], declined: [], background: [],
         used: crucibled.model.Usage.new(), context: .None, windows: [], model: "", said: .None, commands: [], skills: [],
     }
 }
@@ -394,7 +398,14 @@ priv fn OpenCode.childs(mut c: OpenCode, kind: str, session: str, data: std.json
     let parent = ""
     for it in c.children { if it.session == session { parent = it.call.clone() } }
     match kind {
-        "session.execution.succeeded" | "session.execution.interrupted" | "session.execution.failed" => c.over(session, mut step),
+        "session.execution.started" => {
+            if !c.at_work.contains(session) { c.at_work.push(session.clone()) }
+            if (c.apart.find { it => it.id == session }) is .Some(it) { c.goes_on(it.clone(), mut step) }
+        },
+        "session.execution.succeeded" | "session.execution.interrupted" | "session.execution.failed" => {
+            c.at_work = c.at_work.filter { it => it != session }
+            c.over(session, mut step)
+        },
         "session.step.ended" | "session.step.failed" | "session.usage.recorded" => { let _ = c.spend(data) },
         "session.text.ended" => {
             let said = text(data, "text")
@@ -470,7 +481,9 @@ priv fn OpenCode.close(mut c: OpenCode, mut step: crucibled.speech.Step) {
     c.scripts = (move std.mem.take(mut c.scripts)).filter { it => it.session != session }
     c.plan = .None
     c.trouble = .None
-    c.declined = []
+    let open: Vec<str> = []
+    for it in c.calls { open.push(it.name.clone()) }
+    c.declined = c.declined.filter { it => open.contains(it) }
     if std.mem.replace(mut c.said, Option.None) is .Some(at) { step.heard.push(.Reached { at: at.clone() }) }
 }
 
@@ -606,18 +619,20 @@ fn OpenCode.follow(mut c: OpenCode, tool: crucibled.model.Tool, metadata: std.js
     }
     let child = text(metadata, "sessionID")
     if child != "" && tool.class == .Task {
-        if done && text(metadata, "status") == "running" { c.goes_on(child, call, tool.title, .Task, mut step) }
+        if done && text(metadata, "status") == "running" { c.helper_goes_on(child, call, tool.title, mut step) }
         c.adopt(child, call, mut ids, mut step)
     }
     let shell = text(metadata, "shellID")
     if shell != "" && done && !crucibled.wire.has(metadata, "exit") && !crucibled.wire.has(metadata, "signal") && !crucibled.speech.is_true(metadata, "timeout") {
-        c.goes_on(shell, call, tool.title, .Command, mut step)
+        c.goes_on(task(shell, call, tool.title, .Command), mut step)
     }
 }
 
 /// From now on this session is known as the subagent of `call`.
 fn OpenCode.adopt(mut c: OpenCode, child: str, call: str, mut ids: crucibled.model.Ids, mut step: crucibled.speech.Step) {
     if (c.children.find_index { it => it.session == child }) is .Some(at) { c.children[at].call = call.clone() } else { c.children.push(Child { session: child.clone(), call: call.clone() }) }
+    // Another call may wait for it now.
+    c.apart = c.apart.filter { it => it.id != child || it.call == Option.Some(call.clone()) }
     let known: Vec<str> = []
     let others: Vec<(str, str)> = []
     for (session, event) in move std.mem.take(mut c.strangers) { if session == child { known.push(event) } else { others.push((session, event)) } }
@@ -628,9 +643,26 @@ fn OpenCode.adopt(mut c: OpenCode, child: str, call: str, mut ids: crucibled.mod
     }
 }
 
-fn OpenCode.goes_on(mut c: OpenCode, id: str, call: str, title: str, class: crucibled.model.ToolClass, mut step: crucibled.speech.Step) {
-    if c.background.any({ it => it.id == id }) { return }
-    c.background.push(crucibled.model.Background { id: id.clone(), call: .Some(call.clone()), file: .None, title: title.clone(), class, since: c.now })
+fn task(id: str, call: str, title: str, class: crucibled.model.ToolClass) -> crucibled.model.Background {
+    crucibled.model.Background { id: id.clone(), call: .Some(call.clone()), file: .None, title: title.clone(), class, since: 0 }
+}
+
+fn OpenCode.helper_goes_on(mut c: OpenCode, child: str, call: str, title: str, mut step: crucibled.speech.Step) {
+    let it = task(child, call, title, .Task)
+    c.apart = c.apart.filter { known => known.id != child }
+    c.apart.push(it.clone())
+    c.goes_on(it, mut step)
+}
+
+/// The subagent of this call, if it is at work.
+fn OpenCode.helper_of(c: OpenCode, call: str) -> Option<str> {
+    for it in c.children { if it.call == call && c.at_work.contains(it.session) { return .Some(it.session.clone()) } }
+    .None
+}
+
+fn OpenCode.goes_on(mut c: OpenCode, move it: crucibled.model.Background, mut step: crucibled.speech.Step) {
+    if c.background.any({ known => known.id == it.id }) { return }
+    c.background.push(crucibled.model.Background { since: c.now, ..it })
     step.heard.push(.Background { tasks: c.background.clone() })
 }
 

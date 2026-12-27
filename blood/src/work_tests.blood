@@ -117,6 +117,87 @@ test "work in the background can ask without a turn" {
     }
 }
 
+priv fn step(name: str, parent: Option<str>, class: crucibled.model.ToolClass, state: crucibled.model.ToolState) -> crucibled.model.ItemKind {
+    .Tool(crucibled.model.Tool { call: name.clone(), name: "x", class, title: "", input: "null", output: "", diff: .None, state, parent: parent.clone() })
+}
+
+priv fn helpers(calls: Vec<str>) -> crucibled.state.Heard {
+    .Background { tasks: calls.map { it => crucibled.model.Background { id: "of $it", title: "Look", class: .Task, call: .Some(it.clone()), file: .None } } }
+}
+
+/// How the calls stand in the database, by their names, and which turn of the thread they are in.
+priv fn steps(mut e: Engine) -> str needs { std.sys.Fs } fails { std.json.Bad, crucibled.Refusal } {
+    let kept = e.conversation(THREAD)?
+    let all: Vec<str> = []
+    for it in kept.items {
+        let it = crucibled.model.Item.read(it)?
+        let .Tool(tool) = it.kind else { continue }
+        let place = 0u64
+        for at in 0..kept.turns.len() { if std.text.contains(kept.turns[at], it.turn) { place = at } }
+        all.push("${tool.call} $place ${std.json.encode(tool.state)}")
+    }
+    std.text.join(all, ", ")
+}
+
+/// A subagent that goes on in the background, with a step that runs. The turn it began in is over.
+priv fn helped(mut e: Engine) needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.json.Bad, std.Malformed } {
+    working(mut e)?
+    e.hear(THREAD, .Item { id: "i1", kind: step("task", .None, .Task, .Done) })
+    e.hear(THREAD, .Item { id: "i2", kind: step("own", .None, .Command, .Running) })
+    e.hear(THREAD, .Item { id: "i3", kind: step("step", .Some("task"), .Command, .Running) })
+    e.hear(THREAD, helpers(["task"]))
+    e.hear(THREAD, .TurnEnded { how: .Finished, usage: .None })
+}
+
+test "a step of a subagent in the background ends as it really did, in its own turn" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        helped(mut engine)?
+        assert steps(mut engine)? == "task 0 \"done\", own 0 \"done\", step 0 \"running\""
+        assert state(engine) == Option.Some(.Finished)
+        // The next turn begins meanwhile. What the subagent does says nothing about it.
+        let _ = run(mut engine, [send("more")])?
+        engine.hear(THREAD, .Item { id: "i3", kind: step("step", .Some("task"), .Command, .Failed) })
+        engine.hear(THREAD, .Item { id: "i4", kind: step("next", .Some("task"), .Command, .Running) })
+        assert state(engine) == Option.Some(.Starting)
+        engine.hear(THREAD, .TurnEnded { how: .Finished, usage: .None })
+        // The agent itself has nothing more to say.
+        engine.hear(THREAD, .Item { id: "i2", kind: step("own", .None, .Command, .Failed) })
+        assert steps(mut engine)? == "task 0 \"done\", own 0 \"done\", step 0 \"failed\", next 0 \"running\""
+        // What it leaves behind is closed, for nobody will tell of it.
+        engine.hear(THREAD, helpers([]))
+        engine.hear(THREAD, .Item { id: "i5", kind: step("late", .Some("task"), .Command, .Running) })
+        assert steps(mut engine)? == "task 0 \"done\", own 0 \"done\", step 0 \"failed\", next 0 \"cancelled\""
+        assert engine.state.open_items.len() == 0 && engine.state.calls.len() == 0
+    }
+}
+
+test "nothing of a subagent runs longer than its session" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        helped(mut engine)?
+        engine.hear(THREAD, .Exited { error: .None })
+        assert steps(mut engine)? == "task 0 \"done\", own 0 \"done\", step 0 \"cancelled\""
+    }
+    // Or than the daemon.
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
+        left_running()?
+        let engine = opened()?
+        defer crucibled.engine.Engine.close(move engine)
+        assert steps(mut engine)? == "task 0 \"done\", own 0 \"done\", step 0 \"running\""
+        engine.recover()
+        assert steps(mut engine)? == "task 0 \"done\", own 0 \"done\", step 0 \"cancelled\""
+    }
+}
+
+priv fn left_running() needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.json.Bad, std.Malformed, crucibled.Refusal, crucibled.store.Trouble } {
+    let engine = opened()?
+    defer crucibled.engine.Engine.close(move engine)
+    helped(mut engine)?
+}
+
 test "a turn that was cut short goes on, but not for ever" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Live } {
         for at in 0..5 {

@@ -729,12 +729,12 @@ priv fn Claude.result(mut c: Claude, line: std.json.DocNode, now: u64, mut ids: 
     // What still goes on in the background puts off the check.
     if c.tasks.len() == 0 && c.goal.ends(!failed && !(c.interrupted && aborted)) { step.heard.push(crucibled.state.Heard.Goal { goal: c.goal.goal.clone() }) }
     c.turn = false
-    // The daemon closes what is still open. Calls go on in the background or were cut off.
+    // Calls that are still open were cut off, and the daemon closes them. Only subagents may go on.
     c.retry = .None
     // What goes on in the background may still wait for an answer.
     if c.tasks.len() == 0 || !(how is .Finished) { c.asks = [] }
     c.rested = .None
-    c.calls = []
+    c.keep_calls_of_helpers()
     c.aside = Aside.new()
     c.usage.limits = c.limits.clone()
     let usage: Option<crucibled.model.Usage> = .Some(c.usage.clone())
@@ -927,4 +927,24 @@ priv fn Claude.waits_for_call(c: Claude) -> bool { c.steers.len() > 0 && c.asks.
 /// The limits that the account has told before.
 pub fn Claude.knows(mut c: Claude, limits: Vec<crucibled.model.Limit>) {
     for it in limits { if std.text.starts_with(it.window, "seven_day_") && it.window != SCOPED { c.scope = .Some(it.window.clone()) } }
+}
+
+/// Forgets all calls but those of subagents that work in the background.
+priv fn Claude.keep_calls_of_helpers(mut c: Claude) {
+    let left: Vec<Call> = []
+    for it in c.calls {
+        let above = it.tool.parent.clone()
+        // A circle must not hold it up.
+        for _ in 0..64 {
+            if above is .None { break }
+            if c.tasks.any({ task => task.call == above }) {
+                left.push(it.clone())
+                break
+            }
+            let next: Option<str> = .None
+            for call in c.calls { if Option.Some(call.call.clone()) == above { next = call.tool.parent.clone() } }
+            above = next
+        }
+    }
+    c.calls = left
 }

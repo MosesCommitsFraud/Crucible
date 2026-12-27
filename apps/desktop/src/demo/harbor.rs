@@ -653,6 +653,10 @@ pub const SCENES: &[Scene] = &[
         let item = helped(app);
         app.open_helper(item);
     }),
+    ("harbor-left-behind", |app| {
+        left_behind(app);
+        app.show_beside(Tab::Subagents);
+    }),
     ("harbor-stopped", |app| {
         show(app, "Sync offline edits on reconnect");
         let Some(id) = app.open else { return };
@@ -1755,6 +1759,45 @@ fn helped(app: &mut App) -> ItemId {
         it.call = Some(task.into());
     }
     first
+}
+
+/// The next turn has begun while the subagent still works, and what it does stands with it.
+fn left_behind(app: &mut App) {
+    background(app, 3);
+    let task = helped(app);
+    let thread = app.open.expect("it is shown");
+    let began = app.chat.items().iter().find(|it| it.id == task).expect("it is there").clone();
+    let step = app.chat.items().last().expect("it is there").clone();
+    let turn = app.state.turns[&thread].clone();
+    let mut done = began.clone();
+    let mut found = step.clone();
+    if let (ItemKind::Tool(task), ItemKind::Tool(step)) = (&mut done.kind, &mut found.kind) {
+        (task.state, step.state) = (ToolState::Done, ToolState::Failed);
+        task.output = "It works in the background.".into();
+        step.output = "rg: src: No such file".into();
+    }
+    (done.ended, found.ended) = (Some(NOW - 60_000), Some(NOW - 8_000));
+    let next = TurnId::new();
+    let say = |turn, kind| Item { id: ItemId::new(), thread, turn, started: None, ended: None, kind };
+    let user = ItemKind::User { text: "Is the banner translated?".into(), attachments: Vec::new() };
+    let call = |call: &str, title: &str, parent: Option<String>| match step.kind.clone() {
+        ItemKind::Tool(it) => ItemKind::Tool(Tool { call: call.into(), title: title.into(), parent, ..it }),
+        other => other,
+    };
+    let late = call("r3", "drain( in packages", Some("toolu_review".into()));
+    let events = [
+        Event::Item(done),
+        Event::Turn(Turn { state: TurnState::Finished, ended: Some(NOW - 50_000), ..turn.clone() }),
+        Event::Turn(Turn { id: next, state: TurnState::Running, started: NOW - 20_000, ended: None, ..turn }),
+        Event::Item(say(next, user)),
+        Event::Item(say(next, ItemKind::Text { text: "I look for its words.".into() })),
+        Event::Item(Item { started: Some(NOW - 9_000), ..say(next, call("n1", "banner in locales", None)) }),
+        Event::Item(found),
+        Event::Item(Item { started: Some(NOW - 7_000), ..say(began.turn, late) }),
+    ];
+    for (at, event) in events.into_iter().enumerate() {
+        app.hear(Update::Event { seq: 200 + at as u64, event }.into());
+    }
 }
 
 /// A workflow in its second phase.

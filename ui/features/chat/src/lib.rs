@@ -168,7 +168,7 @@ impl Chat {
     pub fn remarks(&self) -> impl Iterator<Item = (ItemId, &str)> {
         let turn = self.last_turn().map(|it| it.id);
         let items = self.conversation.iter().flat_map(|it| &it.1.items);
-        let mut items = items.skip_while(move |it| Some(it.turn) != turn).peekable();
+        let mut items = items.filter(move |it| Some(it.turn) == turn).peekable();
         std::iter::from_fn(move || {
             loop {
                 let item = items.next()?;
@@ -182,7 +182,7 @@ impl Chat {
 
     /// What it does right now, unless it writes.
     pub fn doing(&self, texts: &Texts) -> Option<(ItemId, String)> {
-        let item = self.conversation.as_ref()?.1.items.last().filter(|_| self.working())?;
+        let item = self.newest().filter(|_| self.working())?;
         match &item.kind {
             ItemKind::Thinking { .. } => Some((item.id, texts.thinking.into())),
             ItemKind::Tool(it) if matches!(it.state, ToolState::Running | ToolState::Done) => {

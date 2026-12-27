@@ -143,5 +143,5 @@ test "a tool is there once a machine allows it" {
     assert with([crucibled.machines.AgentAccess {}]).len() == 0
     assert with([see]) == ["machine_list", "machine_look", "machine_screenshot"]
     assert with([see, crucibled.machines.AgentAccess { power: true }]) == ["machine_list", "machine_look", "machine_wake", "machine_power", "machine_vm_power", "machine_screenshot"]
-    assert with([crucibled.machines.AgentAccess { see: true, run: true, power: true, control: true, copies: true }]).len() == 13
+    assert with([crucibled.machines.AgentAccess { see: true, run: true, power: true, control: true, copies: true }]).len() == 14
 }

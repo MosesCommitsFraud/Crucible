@@ -168,6 +168,44 @@ def tools():
     step_ends()
 
 
+helper = None
+helpers = 0
+
+
+def helps():
+    """A subagent that goes on in the background, with a command that still runs when the turn is over."""
+    global helper, helpers
+    helpers += 1
+    step()
+    id = begins("subagent", {"description": "Look around", "agent": "explore", "prompt": "Look", "background": True})
+    helper = {"sessionID": "%s_%d_late" % (session["id"], helpers)}
+    ends(id, "It works", metadata={**helper, "status": "running"})
+    tell("session.execution.started", **helper)
+    helper["runs"] = begins("shell", {"command": "make 1"}, sessionID=helper["sessionID"])
+    words("It looks around.")
+
+
+def goes_wrong(why):
+    ends(helper["runs"], error={"type": "tool", "message": why}, sessionID=helper["sessionID"])
+
+
+def helps_on():
+    """The next turn, while the subagent goes on. Its last command never tells how it ended."""
+    of_it = {"sessionID": helper["sessionID"]}
+    words("Meanwhile.")
+    goes_wrong("It is broken")
+    helper["runs"] = begins("shell", {"command": "make 2"}, **of_it)
+    write("text", "I go on.", 0, **of_it)
+    words("That was mine.")
+
+    def later():
+        time.sleep(0.4)
+        goes_wrong("It is broken too")
+        begins("shell", {"command": "make 3"}, **of_it)
+        tell("session.execution.succeeded", **of_it)
+    threading.Thread(target=later, daemon=True).start()
+
+
 def subagent(stays):
     step()
     # Its first call can come before anyone knows whose it is.
@@ -327,6 +365,10 @@ def turn(text):
             words("It ended.")
             tell("session.execution.succeeded")
         threading.Thread(target=later, daemon=True).start()
+    elif text == "helps":
+        helps()
+    elif text == "helps on":
+        helps_on()
     elif text in ("serve on", "agent on"):
         if text == "serve on":
             step()
@@ -459,6 +501,8 @@ def reply(method, path, body):
     parts = path.split("/")[3:]
     if not session or not session["id"] == parts[0] and not parts[0].startswith("ses_subagents"):
         if parts[0].endswith("_late"):
+            if parts[1] != "interrupt":
+                return 200, {"data": {}}
             threading.Timer(0.05, tell, ("session.execution.interrupted",), {"sessionID": parts[0]}).start()
             return 200, {"interrupted": True}
         if not os.path.exists(file_of(parts[0])):

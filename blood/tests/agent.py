@@ -237,7 +237,7 @@ def story(d):
     d.begin()
     d.run(command="add_project", id=P, name="One", root=d.work)
     d.run(command="trust_project", project=P, trusted=True)
-    for at in range(1, 9):
+    for at in range(1, 10):
         more = {"model": "claude-opus-4-6", "effort": "high", "mode": "full"} if at == 2 else {}
         d.run(command="create_thread", id=thread(at), project=P, account="claude", workdir=d.folder(at), **more)
     one = thread(1)
@@ -330,6 +330,18 @@ def story(d):
     d.turn(five, command="resume", turn=halted["id"], resumes=True)
     d.look(five)
 
+    # What a subagent does in the background goes on after the turn, and ends as it really did.
+    nine = thread(9)
+    d.send(nine, "helps")
+    d.look(nine)
+    d.send(nine, "helps on")
+    d.until(lambda: not d.threads[nine].get("background"), "the subagent is done")
+    d.look(nine)
+    d.send(nine, "helps")
+    d.send(nine, "crash")
+    d.look(nine)
+    d.send(nine, "helps")
+
     six = thread(6)
     d.send(six, "Remember blue")
     d.send(six, "forget")
@@ -369,6 +381,8 @@ def story(d):
     back()
     d.until(lambda: d.rests(eight), "the cut turn went on")
     d.look(eight)
+    # Nothing goes on any more since the daemon has ended.
+    d.look(nine)
     d.run(command="set_state", thread=eight, state="archived")
     d.run(command="delete_thread", thread=eight)
     known = next(it for it in d.client.ask("check_accounts")["ok"]["accounts"] if it["id"] == "claude")

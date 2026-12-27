@@ -10,7 +10,7 @@ use rune::{
 use rune_kit::TextInput;
 
 use super::order::{Entry, Group, Kind as Why, Part, place};
-use super::{MOST, STEP, Shown, filters, row as rows};
+use super::{MOST, STEP, Shown, filters, graph, row as rows};
 use crate::app::App;
 use crate::reason;
 use crate::views;
@@ -31,6 +31,8 @@ pub const SEARCH: &str = "pulls-search";
 const ABOVE: &str = "pulls-search-above";
 /// How high the search is.
 const HIGH: f32 = 28.0;
+/// How wide the switch between the list and the graph is, with the gap beside it.
+const SWITCH: f32 = 132.0;
 /// How far the list is scrolled when the bar above it takes over.
 const TURN: f32 = 58.0;
 
@@ -73,6 +75,11 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
     if app.board != Some(Board::Pulls) {
         return None;
     }
+    if app.pull_list.wanted.graph && !app.state.projects.is_empty() {
+        let bar = graph::tools(app, look, layer);
+        let queues = crate::merge_queue::cards(app, look, room.min(WIDEST) - 2.0 * side(room), layer);
+        return Some(place_of(bar, queues, vec![graph::body(app, look)], room));
+    }
     let shown = app.shown_pulls();
     let bar = tools(app, look, room, &shown, layer);
     let words = app.pull_list.wanted.asked().words;
@@ -101,6 +108,14 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
         .filter(|_| !nothing)
         .map(|it| stale(texts.stale_pulls.replacen("{}", &it, 1), retry(app, look, Size::Xs), look));
     let queues = crate::merge_queue::cards(app, look, room.min(WIDEST) - 2.0 * side(room), layer);
+    let more = (shown.more && !nothing).then(|| more(app, &shown, look));
+    let below = std::iter::once(list).chain(old).chain(more).collect();
+    views::dialog::<super::Wanted>(app, look, layer);
+    Some(place_of(bar, queues, below, room))
+}
+
+/// The middle of the page, which scrolls.
+fn place_of(above: El, queues: impl IntoIterator<Item = El>, below: Vec<El>, room: f32) -> El {
     let body = col()
         .key("middle")
         .w_full()
@@ -109,11 +124,9 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
         .pt(16.0)
         .pb(48.0)
         .gap(20.0)
-        .child(bar)
+        .child(above)
         .children(queues)
-        .child(list)
-        .children(old)
-        .children((shown.more && !nothing).then(|| more(app, &shown, look)));
+        .children(below);
     let page = col()
         .key("pulls-page")
         .w_full()
@@ -121,8 +134,7 @@ pub fn page(app: &App, look: &Look, room: f32, layer: &mut Vec<El>) -> Option<El
         .min_h(0.0)
         .scroll(ScrollSpec::default())
         .on_scroll_offset_state(|app: &mut App, at, tx| app.scrolled_pulls(at.offset[1] > TURN, tx));
-    views::dialog::<super::Wanted>(app, look, layer);
-    Some(page.child(row().key("center").w_full().justify_center().child(body)))
+    page.child(row().key("center").w_full().justify_center().child(body))
 }
 
 /// The field for the search of a list.
@@ -228,7 +240,9 @@ fn tools(app: &App, look: &Look, room: f32, shown: &Shown, layer: &mut Vec<El>) 
         filters::menu(app, look, layer),
         views::menu::<super::Wanted>(app, look, layer),
     ];
-    bar(tabs, search, signs.into_iter().chain(again).collect(), room.min(WIDEST) - 2.0 * side(room))
+    let tabs = row().key("parts").gap(8.0).center_y().child(graph::switch(app, look)).child(tabs);
+    let wide = room.min(WIDEST) - 2.0 * side(room) - SWITCH;
+    bar(tabs, search, signs.into_iter().chain(again).collect(), wide)
 }
 
 fn again(app: &App, look: &Look) -> El {
@@ -240,7 +254,7 @@ fn again(app: &App, look: &Look) -> El {
 
 /// Whether the page is scrolled, so that the row above it holds what went out of sight.
 fn is_above(app: &App) -> bool {
-    app.board == Some(Board::Pulls) && app.pull_list.scrolled
+    app.board == Some(Board::Pulls) && app.pull_list.scrolled && !app.pull_list.wanted.graph
 }
 
 /// What stands beside the title then.

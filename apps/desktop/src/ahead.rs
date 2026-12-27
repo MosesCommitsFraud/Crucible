@@ -13,7 +13,7 @@ const REST: Time = 150;
 /// An answer that is not older than this needs no other.
 const FRESH: Time = 15_000;
 /// How many of each are kept.
-const KEPT: usize = 12;
+const KEPT: usize = 40;
 
 #[derive(Default)]
 pub struct Ahead {
@@ -57,6 +57,10 @@ type Known<T> = Vec<(LinkKey, T)>;
 impl Ahead {
     pub fn pull(&self, of: LinkKey) -> Option<&PullDetail> {
         self.pulls.iter().find(|it| it.0 == of).map(|it| &it.2)
+    }
+
+    pub fn issue(&self, of: LinkKey) -> Option<&IssueDetail> {
+        self.issues.iter().find(|it| it.0 == of).map(|it| &it.2)
     }
 
     /// What the next window goes on with.
@@ -133,6 +137,7 @@ impl App {
 
     /// Something was heard about one, whoever asked.
     pub fn heard_ahead(&mut self, of: LinkKey) {
+        self.heard_ready(of);
         self.ahead.awaited = self.ahead.awaited.filter(|it| *it != of);
     }
 

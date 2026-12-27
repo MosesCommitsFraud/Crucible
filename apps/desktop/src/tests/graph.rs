@@ -151,6 +151,37 @@ fn everything_on_the_map_has_a_name_and_takes_the_keyboard() {
 }
 
 #[test]
+fn the_page_of_the_pull_requests_turns_into_a_graph() {
+    let texts = texts();
+    let mut window = Window::sized((1280.0, 1000.0), |app| *app = scene("harbor-pulls-page"));
+    window.settle();
+    assert!(!window.rt.state.sees_live());
+    window.click_text(texts.as_graph);
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.sees_live() && app.history_project() == app.pull_graph_project());
+    assert!(!window.shows(texts.pulls_reviewing));
+    let project = app.history_project().unwrap();
+    window.rt.update(|app, _| app.graph_known(project, false, Ok(Found::default())));
+    window.settle();
+    assert!(window.shows(texts.right_now));
+    window.click_text(texts.as_list);
+    window.settle();
+    assert!(!window.rt.state.sees_live() && window.shows(texts.pulls_reviewing));
+}
+
+#[test]
+fn a_commit_opens_from_the_graph_of_the_pull_requests() {
+    let mut window = Window::sized((1280.0, 2400.0), |app| *app = scene("harbor-pulls-graph"));
+    window.settle();
+    window.click_text("Limit how often the search is asked");
+    window.settle();
+    let app = &window.rt.state;
+    assert!(app.board.is_none() && app.history.viewing.is_some());
+    assert!(window.rt.elements().iter().any(|it| it.path.contains("/commit-page/")));
+}
+
+#[test]
 fn an_empty_repository_and_one_without_a_forge_are_live_too() {
     let texts = texts();
     let mut window = live("harbor-live-quiet");

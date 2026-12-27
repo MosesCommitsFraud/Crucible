@@ -1,6 +1,6 @@
 //! A workflow: its phases, who works in them, and the program that says so.
 
-use crucible_kit::{Button, Dots, Kind, Size, Step, Texts, duration, so_far};
+use crucible_kit::{Button, Kind, Size, Step, Texts, duration, so_far};
 use crucible_proto::{Flow, FlowAgent, FlowPhase, ItemId, ItemKind, ToolState};
 use crucible_theme::{font, icons};
 use rune::{El, col, icon, row, text};
@@ -21,10 +21,9 @@ impl<S: 'static> Rows<'_, S> {
             words = format!("{words} · {agents}");
         }
         let head = Step {
-            does: Dots::Wait,
             words: &words,
             running: flow.state == ToolState::Running,
-            failed: flow.state == ToolState::Failed,
+            failed: self.failed(flow.state == ToolState::Failed),
             when: self.at(id),
             bright: false,
             inner: false,

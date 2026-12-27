@@ -132,6 +132,13 @@ fn pages(app: &App, texts: &Texts) -> Vec<Item> {
     let mut items = vec![Item::act("pulls", &icons::GIT_PULL_REQUEST, texts.open_pulls, |app, _, tx| {
         app.go_to_pulls(tx);
     })];
+    if !app.state.projects.is_empty() {
+        let graph = Item::act("pull-graph", &icons::GIT_MERGE, texts.open_pull_graph, |app, _, _| {
+            app.show_pulls();
+            app.show_pull_graph(true);
+        });
+        items.push(graph.also(&[texts.live, texts.history]));
+    }
     items.push(Item::act("issues", &icons::CIRCLE_DOT, texts.open_issues, |app, _, tx| app.go_to_issues(tx)));
     if !app.issue_targets().is_empty() {
         items.push(Item::act("new-issue", &icons::CIRCLE_DOT, texts.issue_new, |app, _, tx| {

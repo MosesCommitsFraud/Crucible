@@ -35,9 +35,9 @@ const LANES: usize = 8;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Shown {
     /// The commits of the branch that is checked out.
-    #[default]
     This,
     /// Those of all branches.
+    #[default]
     All,
     /// What goes on right now, and what came last.
     Live,
@@ -91,12 +91,17 @@ fn own_name(branch: &Branched) -> &str {
 impl App {
     /// Asks for the branches if they are in sight.
     pub fn look_at_graph(&mut self) {
-        let graph = &self.history.graph;
-        if graph.shown == Shown::This || self.history.file.is_some() || graph.asking {
+        let shown = self.graph_shown();
+        if shown == Shown::This || self.history.file.is_some() || self.history.graph.asking {
             return;
         }
         self.ask_for_graph();
         self.ask_for_graph_pulls();
+    }
+
+    /// The page of the pull requests always shows what is live.
+    fn graph_shown(&self) -> Shown {
+        if self.sees_pull_graph() { Shown::Live } else { self.history.graph.shown }
     }
 
     fn ask_for_graph(&mut self) {
@@ -133,9 +138,9 @@ impl App {
         if self.history_project() != Some(project) {
             return;
         }
-        let graph = &mut self.history.graph;
         // What is live is asked for often, and does not show what takes longer.
-        let live = graph.shown == Shown::Live;
+        let live = self.graph_shown() == Shown::Live;
+        let graph = &mut self.history.graph;
         graph.asking = !lines && found.is_ok() && !live;
         match found {
             Ok(mut found) => {

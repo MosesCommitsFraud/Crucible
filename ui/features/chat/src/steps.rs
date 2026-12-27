@@ -11,7 +11,7 @@ use crate::rows::Row;
 use crate::view::Rows;
 
 /// How far the parts of a step are indented.
-const INDENT: f32 = 16.0;
+pub(crate) const INDENT: f32 = 16.0;
 /// How high they get before they scroll.
 const HIGHEST: f32 = 288.0;
 
@@ -52,12 +52,13 @@ impl<S: 'static> Rows<'_, S> {
             None if tools.is_empty() => self.look.texts.thoughts.replace("{}", &ids.len().to_string()),
             None => summary(&tools, self.look.texts),
         };
+        let failed = tools.iter().filter(|it| it.state == ToolState::Failed).count();
         let open = self.chat.is_open(&key, false);
         let head = Step {
-            does: now.map_or_else(|| shared(&tools), |id| self.does(*id)),
             words: &words,
             running: now.is_some(),
-            failed: now.is_none() && tools.iter().any(|it| it.state == ToolState::Failed),
+            failed: (now.is_none() && failed > 0)
+                .then(|| self.look.texts.agents_failed.replace("{}", &failed.to_string())),
             when: ids.last().and_then(|id| self.at(*id)),
             bright: false,
             inner: false,
@@ -82,10 +83,9 @@ impl<S: 'static> Rows<'_, S> {
         };
         let open = readable && self.chat.is_open(&key, false);
         let head = Step {
-            does: self.does(id),
             words: &words,
             running,
-            failed: tool.is_some_and(|it| it.state == ToolState::Failed),
+            failed: self.failed(tool.is_some_and(|it| it.state == ToolState::Failed)),
             when: self.at(id),
             bright: tool.is_some_and(|it| it.class == ToolClass::Todo) && self.chat.working(),
             inner,
@@ -120,8 +120,9 @@ impl<S: 'static> Rows<'_, S> {
         live_label(self.chat, self.look.texts, id)
     }
 
-    fn does(&self, id: ItemId) -> Dots {
-        self.tool_of(id).map_or(Dots::Think, |it| dots(it.class))
+    /// What a single step says if it failed.
+    pub(crate) fn failed(&self, it: bool) -> Option<String> {
+        it.then(|| self.look.texts.failed.to_owned())
     }
 
     /// When it was, on the clock of the user.
@@ -205,7 +206,7 @@ fn todo_label(texts: &Texts, tool: &Tool) -> String {
     }
 }
 
-/// Which kind of work it is.
+/// Which kind of work it is, for where it is said what goes on right now.
 pub(crate) fn dots(class: ToolClass) -> Dots {
     match class {
         ToolClass::Read | ToolClass::Search | ToolClass::Web => Dots::Look,
@@ -213,13 +214,6 @@ pub(crate) fn dots(class: ToolClass) -> Dots {
         ToolClass::Task => Dots::Wait,
         ToolClass::Edit | ToolClass::Todo | ToolClass::Other => Dots::Work,
     }
-}
-
-/// What they all are, or several kinds of work.
-fn shared(tools: &[&Tool]) -> Dots {
-    let mut kinds = tools.iter().map(|it| dots(it.class));
-    let Some(first) = kinds.next() else { return Dots::Think };
-    if kinds.all(|it| it == first) { first } else { Dots::Several }
 }
 
 /// Whether it made the file that it is about.

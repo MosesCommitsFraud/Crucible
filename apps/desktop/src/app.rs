@@ -597,6 +597,7 @@ pub struct App {
     pub listed: Option<Listed>,
     pub pulls: Pulls,
     pub ahead: crate::ahead::Ahead,
+    pub ready: crate::ready::Ready,
     pub forge_memory: crate::heard::Keeping,
     /// The pull request or issue whose number the pointer is on.
     pub peek: Option<crate::peek::Peek>,
@@ -977,6 +978,7 @@ impl App {
             listed: None,
             pulls: Pulls::default(),
             ahead: crate::ahead::Ahead::default(),
+            ready: crate::ready::Ready::default(),
             forge_memory: crate::heard::Keeping::default(),
             peek: None,
             pointing: None,
@@ -1406,6 +1408,7 @@ impl App {
         self.keep_issues(now, tx);
         self.keep_live(now, tx);
         self.keep_ahead(now, tx);
+        self.keep_ready(now, tx);
         self.keep_peek(now, tx);
         self.keep_news(now, tx);
         self.keep_lists(now, tx);

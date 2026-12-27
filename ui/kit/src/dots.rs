@@ -19,8 +19,6 @@ pub enum Dots {
     Command,
     /// Waits for others.
     Wait,
-    /// Several kinds of work together.
-    Several,
     Done,
     Failed,
     Asks,
@@ -64,7 +62,6 @@ impl Dots {
             Self::Think | Self::Failed => [1, 0, 1, 0, 1, 0, 1, 0, 1],
             Self::Look => [0, 1, 0, 0, 1, 0, 0, 1, 0],
             Self::Command | Self::Wait => [0, 0, 0, 0, 1, 0, 0, 0, 0],
-            Self::Several => [1, 0, 0, 1, 1, 0, 1, 1, 1],
             Self::Done => [0, 0, 1, 1, 0, 1, 0, 1, 0],
             Self::Asks => [1, 1, 0, 0, 1, 1, 0, 1, 0],
             Self::Stopped => [0, 0, 0, 1, 1, 1, 0, 0, 0],
@@ -214,7 +211,7 @@ mod tests {
 
     #[test]
     fn every_kind_has_a_picture_of_its_own_unless_it_only_goes_on() {
-        let still = [Dots::Done, Dots::Failed, Dots::Asks, Dots::Fork, Dots::Merge, Dots::Several];
+        let still = [Dots::Done, Dots::Failed, Dots::Asks, Dots::Fork, Dots::Merge];
         let pictures: std::collections::HashSet<_> = still.iter().map(|it| it.picture()).collect();
         assert_eq!(pictures.len(), still.len());
     }

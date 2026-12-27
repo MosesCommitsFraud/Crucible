@@ -36,7 +36,7 @@ PICTURES = {
     "commit": ("harbor-details-git", "alpenglow"),
     "pull-requests": ("harbor-pulls-page", "iris"),
     "merge-queue": ("harbor-merge-queue", "cloudbreaker"),
-    "live": ("harbor-live", "aurora"),
+    "live": ("harbor-pulls-graph", "aurora"),
     "pull-request": ("harbor-pull-page", "iris"),
     "review-guide": ("harbor-pull-guide", "rose"),
     "issue": ("harbor-issue", "graphite"),

@@ -88,6 +88,19 @@ pub const SCENES: &[Scene] = &[
         app.open(thread);
         app.ask_to_hand_over(thread);
     }),
+    ("hand-over-trust", |app| {
+        let (here, there) = joined(app);
+        let to = app.home_of(Thing::Project(there));
+        app.state.projects.get_mut(&there).into_iter().for_each(|it| it.trusted = false);
+        let thread = app
+            .state
+            .threads
+            .values()
+            .find(|it| it.project == Some(here) && app.state.active_turn(it.id).is_none());
+        let Some(thread) = thread.map(|it| it.id) else { return };
+        app.open(thread);
+        app.hand_over_to(thread, to);
+    }),
     ("ports", |app| {
         serving(app);
     }),

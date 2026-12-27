@@ -1,12 +1,15 @@
 //! Handing a thread over to another computer. The window carries it from one daemon to the other, in four steps:
 //! the source locks and packs it, the target unpacks it locked, the source gives it up, the target opens it.
 
+pub mod fetch;
 mod later;
 
 use std::sync::Arc;
 
 use crucible_kit::{Button, Kind, Look, Size, button, chips, working};
-use crucible_proto::{Call, Failure, HandoverId, Parcel, ProjectId, Reply, Thread, ThreadId};
+use crucible_proto::{
+    Account, Call, Failure, HandoverId, Parcel, Project, ProjectId, Reply, Thread, ThreadId,
+};
 use crucible_theme::{font, icons};
 use rune::{El, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{Dialog, TextArea};
@@ -15,6 +18,7 @@ use crate::app::App;
 use crate::banner::{Note, act, plain};
 use crate::others::{Reach, Thing};
 use crate::reason::said;
+use fetch::{Goal, Place};
 
 /// A computer: `None` is this one.
 pub type Home = Option<Arc<str>>;
@@ -29,6 +33,8 @@ pub struct Handing {
     pub from: Home,
     /// Where it goes, once chosen.
     pub to: Option<Home>,
+    /// Or what has to be started for it first.
+    pub fetch: Option<Place>,
     pub project: Option<ProjectId>,
     pub account: Option<String>,
     pub step: Step,
@@ -73,12 +79,20 @@ impl App {
         here.into_iter().chain(others).filter(|it| it != except).collect()
     }
 
-    /// Only in a project and with somewhere to go. While the agent works, it goes when the turn ends.
+    /// Only in a project and with somewhere to go, which may have to be started first. While the agent works, it goes when the turn ends.
     pub fn can_hand_over(&self, thread: ThreadId) -> bool {
         let Some(it) = self.state.threads.get(&thread) else { return false };
         let free = it.gone.is_none() && it.came.as_ref().is_none_or(|it| it.open);
-        let from = self.home_of(Thing::Thread(thread));
-        free && it.project.is_some() && !self.reachable(&from).is_empty()
+        free && it.project.is_some() && !self.goals(&fetch::from(self, thread)).is_empty()
+    }
+
+    /// The same with the place chosen already.
+    pub fn hand_over_to(&mut self, thread: ThreadId, to: Home) {
+        self.ask_to_hand_over(thread);
+        if let Some(handing) = self.handing.as_mut().filter(|it| it.thread == thread) {
+            (handing.to, handing.fetch) = (Some(to), None);
+            self.choose_defaults();
+        }
     }
 
     pub fn ask_to_hand_over(&mut self, thread: ThreadId) {
@@ -92,30 +106,64 @@ impl App {
             id: HandoverId::new(),
             from: from.clone(),
             to: None,
+            fetch: None,
             project: None,
             account: None,
             step: Step::Choosing,
         };
         // One place to go needs no choice.
-        if let [only] = self.reachable(&from).as_slice() {
-            handing.to = Some(only.clone());
+        if let [only] = self.goals(&from).as_slice() {
+            match &only.goal {
+                Goal::Ready(home) => handing.to = Some(home.clone()),
+                Goal::Fetch(place) => handing.fetch = Some(place.clone()),
+            }
         }
         self.handing = Some(handing);
         self.choose_defaults();
     }
 
-    /// The only project and the first account there, as long as nothing is chosen.
+    /// The project of the same repository and the account that is most like here, as long as nothing is chosen.
     fn choose_defaults(&mut self) {
         let Some(to) = self.handing.as_ref().and_then(|it| it.to.clone()) else { return };
         let projects = self.projects_on(&to);
         let accounts = self.accounts_on(&to);
+        let usual = self.usual_account(&to);
+        let fits = self.fitting_project(&projects);
         let Some(handing) = &mut self.handing else { return };
         if handing.project.is_none_or(|it| !projects.contains(&it)) {
-            handing.project = (projects.len() == 1).then(|| projects[0]);
+            handing.project = fits;
         }
         if handing.account.as_ref().is_none_or(|it| !accounts.contains(it)) {
-            handing.account = accounts.first().cloned();
+            handing.account = usual.or_else(|| accounts.first().cloned());
         }
+    }
+
+    /// Chooses again once more is known of the projects there, or the user trusts one.
+    pub(crate) fn look_for_project(&mut self) {
+        if self.handing.as_ref().is_some_and(|it| matches!(it.step, Step::Choosing) && it.project.is_none()) {
+            self.choose_defaults();
+        }
+    }
+
+    /// The one of the same repository. Another repository would be refused, so the only one there is taken as long as
+    /// that is not known of it.
+    fn fitting_project(&self, there: &[ProjectId]) -> Option<ProjectId> {
+        let own = self.state.threads.get(&self.handing.as_ref()?.thread)?.project;
+        let same = there.iter().find(|it| own.is_some_and(|own| self.is_same(own, **it)));
+        let known = |it: ProjectId| self.list.kin.get(&it).is_some_and(|it| it.home.is_some());
+        let only = || match there {
+            [only] if !(known(*only) && own.is_some_and(known)) => Some(only),
+            _ => None,
+        };
+        same.or_else(only).copied()
+    }
+
+    /// The project of the thread there, if no agent may work in it yet, as after it was brought.
+    fn waits_for_trust(&self, handing: &Handing) -> Option<&Project> {
+        let (own, to) = (self.state.threads.get(&handing.thread)?.project?, handing.to.as_ref()?);
+        let mut there = self.alike(own);
+        there.retain(|it| !it.archived && self.home_of(Thing::Project(it.id)) == *to);
+        there.iter().all(|it| !it.trusted).then(|| there.first().copied())?
     }
 
     fn projects_on(&self, home: &Home) -> Vec<ProjectId> {
@@ -124,14 +172,25 @@ impl App {
     }
 
     pub(crate) fn accounts_on(&self, home: &Home) -> Vec<String> {
-        let accounts = match home {
+        self.accounts_at(home).iter().map(|it| it.id.clone()).collect()
+    }
+
+    fn accounts_at(&self, home: &Home) -> &[Account] {
+        match home {
             None => &self.accounts,
-            Some(address) => match self.others.all.iter().find(|it| it.address == *address) {
-                Some(other) => &other.accounts,
-                None => return Vec::new(),
-            },
-        };
-        accounts.iter().map(|it| it.id.clone()).collect()
+            Some(address) => self.others.get(address).map_or(&[], |it| &it.accounts),
+        }
+    }
+
+    /// The account there that goes on most like here: of the same agent, and one that works.
+    fn usual_account(&self, to: &Home) -> Option<String> {
+        let thread = self.state.threads.get(&self.handing.as_ref()?.thread)?;
+        let agent = self.account_of(thread).map(|it| it.provider.as_str());
+        let worth =
+            |it: &&Account| (it.problem.is_none() && !it.missing, Some(it.provider.as_str()) == agent);
+        let there = self.accounts_at(to);
+        // Of several that are as good, the first.
+        there.iter().rev().max_by_key(worth).map(|it| it.id.clone())
     }
 
     /// Whether the project of the thread can be brought to where the thread is to go.
@@ -144,9 +203,13 @@ impl App {
     /// The question about the project comes first. After that the thread can go there.
     fn bring_project(&mut self, tx: &mut Tx) {
         let Some((project, to)) = self.handing.as_ref().and_then(|it| self.could_bring(it)) else { return };
+        let thread = self.handing.as_ref().map(|it| it.thread);
         self.stop_handing();
         self.ask_to_place(project, tx);
         self.place_on(to);
+        if let Some(placing) = &mut self.placing {
+            placing.then = thread;
+        }
     }
 
     fn hand(&self, home: &Home, call: Call) {
@@ -164,6 +227,12 @@ impl App {
     }
 
     fn pack_up(&mut self) {
+        if let Some((thread, place)) =
+            self.handing.as_mut().and_then(|it| Some((it.thread, it.fetch.take()?)))
+        {
+            self.handing = None;
+            return self.continue_on(thread, Goal::Fetch(place));
+        }
         if self.hand_over_later() {
             return;
         }
@@ -267,7 +336,8 @@ impl App {
                 Step::Giving { thread: there }
             }
         };
-        self.handing = Some(Handing { thread, id, from, to: Some(to), project: None, account: None, step });
+        self.handing =
+            Some(Handing { thread, id, from, to: Some(to), fetch: None, project: None, account: None, step });
     }
 
     /// Takes a thread back whose handover did not get through. Only before it was given up.
@@ -296,8 +366,8 @@ pub fn here() -> String {
 
 /// What the composer shows in place of the field while a thread is away or on its way.
 pub fn note(app: &App, look: &Look) -> Option<Note> {
-    if let Some(later) = later::note(app, look) {
-        return Some(later);
+    if let Some(on_its_way) = later::note(app, look).or_else(|| fetch::note(app, look)) {
+        return Some(on_its_way);
     }
     let texts = look.texts;
     let thread = app.thread()?;
@@ -360,12 +430,21 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
             body = body
                 .child(muted("why", texts.hand_over_detail.to_owned()))
                 .children(choices(app, handing, look));
-            let ready = handing.to.is_some() && handing.project.is_some() && handing.account.is_some();
-            let waits = later::waits(app, handing);
+            let fetches = handing.fetch.is_some();
+            let ready =
+                fetches || handing.to.is_some() && handing.project.is_some() && handing.account.is_some();
+            let waits = !fetches && later::waits(app, handing);
+            if fetches {
+                body = body.child(muted("fetch", texts.fetch_why.to_owned()));
+            }
             if waits {
                 body = body.child(muted("later", texts.hand_over_later_detail.to_owned()));
             }
-            let act_on = if waits { texts.hand_over_later } else { texts.hand_over_look };
+            let act_on = match (fetches, waits) {
+                (true, _) => texts.fetch_begin,
+                (_, true) => texts.hand_over_later,
+                _ => texts.hand_over_look,
+            };
             act = Some(button(look, act_on, true, ready, App::pack_up).key("act"));
         }
         Step::Packing => {
@@ -430,15 +509,22 @@ fn choices(app: &App, handing: &Handing, look: &Look) -> Vec<El> {
     let label = |key: &str, said: &str| {
         text(said.to_owned()).key(key.to_owned()).font(font::UI_MEDIUM).color(look.theme.text)
     };
-    let places = app.reachable(&handing.from);
-    let names: Vec<String> = places.iter().map(|it| app.name_of(it)).collect();
-    let options: Vec<(&str, Option<usize>)> = names.iter().map(|it| (it.as_str(), None)).collect();
-    let chosen = places.iter().position(|it| Some(it) == handing.to.as_ref()).unwrap_or(usize::MAX);
+    let places = app.goals(&handing.from);
+    let options: Vec<(&str, Option<usize>)> = places.iter().map(|it| (it.name.as_str(), None)).collect();
+    let is_chosen = |it: &Goal| match it {
+        Goal::Ready(home) => handing.fetch.is_none() && Some(home) == handing.to.as_ref(),
+        Goal::Fetch(place) => Some(place) == handing.fetch.as_ref(),
+    };
+    let chosen = places.iter().position(|it| is_chosen(&it.goal)).unwrap_or(usize::MAX);
     let to = chips(look, texts.hand_over_to, &options, chosen, |at| {
-        let place = places.get(at).cloned();
+        let goal = places.get(at).map(|it| it.goal.clone());
         move |app: &mut App| {
             if let Some(handing) = &mut app.handing {
-                handing.to = place.clone();
+                (handing.to, handing.fetch) = match goal.clone() {
+                    Some(Goal::Ready(home)) => (Some(home), None),
+                    Some(Goal::Fetch(place)) => (None, Some(place)),
+                    None => (None, None),
+                };
             }
             app.choose_defaults();
         }
@@ -449,6 +535,7 @@ fn choices(app: &App, handing: &Handing, look: &Look) -> Vec<El> {
     let projects = app.projects_on(home);
     let named: Vec<String> =
         projects.iter().filter_map(|it| app.state.projects.get(it)).map(|it| it.name.clone()).collect();
+    let untrusted = app.waits_for_trust(handing);
     let project = if projects.is_empty() {
         text(texts.no_project_there.to_owned()).key("none").font(font::UI).color(look.theme.muted).wrap()
     } else {
@@ -470,7 +557,17 @@ fn choices(app: &App, handing: &Handing, look: &Look) -> Vec<El> {
         row().key("bringing").child(bring.build(look, App::bring_project).key("bring"))
     });
     let into = col().key("into").gap(6.0).child(label("project-label", texts.hand_over_project));
-    all.push(into.child(project).children(bring));
+    let trust = untrusted.map(|it| {
+        let (id, said) = (it.id, texts.hand_over_trust.replacen("{}", &it.root, 1));
+        let trust = Button::new(texts.trust_yes).kind(Kind::Outline).size(Size::Sm);
+        col()
+            .key("trusting")
+            .gap(8.0)
+            .child(text(said).key("why").font(font::UI).color(look.theme.muted).wrap())
+            .child(row().child(trust.build(look, move |app: &mut App| app.trust(id)).key("trust")))
+    });
+    let project = (!projects.is_empty() || trust.is_none()).then_some(project);
+    all.push(into.children(project).children(trust).children(bring));
     let accounts = app.accounts_on(home);
     let names: Vec<String> = accounts
         .iter()
@@ -498,22 +595,25 @@ fn choices(app: &App, handing: &Handing, look: &Look) -> Vec<El> {
         }
     })
     .key("account");
-    all.push(
-        col().key("with").gap(6.0).child(label("account-label", texts.hand_over_account)).child(account),
-    );
+    let chosen = app.accounts_at(home).iter().find(|it| Some(&it.id) == handing.account.as_ref());
+    let signed_out = chosen.filter(|it| it.signed_out).map(|_| {
+        let said = texts.hand_over_signed_out.replacen("{}", &app.name_of(home), 1);
+        text(said).key("signed-out").font(font::UI).color(look.theme.t.warning_foreground).wrap()
+    });
+    let with = col().key("with").gap(6.0).child(label("account-label", texts.hand_over_account));
+    all.push(with.child(account).children(signed_out));
     all
 }
 
 /// What goes: the branch, its commits, the files.
 fn preview(thread: &Thread, parcel: &Parcel, look: &Look) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
-    let branch = parcel.branch.clone().or_else(|| thread.branch.clone()).unwrap_or_default();
-    let about = format!(
-        "{} · {} · {}",
-        branch,
-        (texts.commits_along)(parcel.commits as usize),
-        (texts.files_along)(parcel.files.len())
-    );
+    // One without a branch of its own works on that of the project.
+    let branch = parcel.branch.clone().or_else(|| thread.branch.clone()).filter(|it| !it.is_empty());
+    let mut about: Vec<String> = branch.into_iter().collect();
+    about.push((texts.commits_along)(parcel.commits as usize));
+    about.push((texts.files_along)(parcel.files.len()));
+    let about = about.join(" · ");
     let files = parcel.files.iter().take(LISTED).enumerate().map(|(at, it)| {
         text(it.clone()).key(format!("file-{at}")).font(font::CODE).color(theme.muted).truncate()
     });

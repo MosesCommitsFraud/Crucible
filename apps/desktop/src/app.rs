@@ -680,6 +680,8 @@ pub struct App {
     pub handing: Option<crate::handing::Handing>,
     /// Threads that go when their turn ends.
     pub handing_later: Vec<crate::handing::Handing>,
+    /// Places that are made ready for threads which are to go there.
+    pub fetching: Vec<crate::handing::fetch::Fetching>,
     /// The virtual machines of each computer.
     pub vms: crate::vms::Machines,
     /// The screen of a virtual machine that is open.
@@ -1022,6 +1024,7 @@ impl App {
             recents: crate::recent::Recents::default(),
             handing: None,
             handing_later: Vec::new(),
+            fetching: Vec::new(),
             vms: Default::default(),
             screen: None,
             screens: Default::default(),
@@ -1446,6 +1449,8 @@ impl App {
         self.browser_heard(tx);
         self.go_onward();
         self.hand_over_now();
+        self.fetch_on();
+        self.look_for_project();
         self.chat.arrive(tx);
         self.focus_aside(tx);
     }

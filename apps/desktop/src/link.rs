@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use anyhow::Result;
 use crucible_client::forward::{Forward, Refusal};
@@ -385,7 +386,8 @@ pub type Whose = (Option<ProjectId>, Option<ThreadId>, Option<Cookies>);
 enum Wish {
     /// Also connects to this computer, and does there what comes in.
     Join(Arc<str>, Route, mpsc::UnboundedReceiver<Wish>),
-    Look(Host),
+    /// For so long it may still be starting.
+    Look(Host, Duration),
     /// Asks the daemon for the way to a machine that it looks after, which may be another one by now.
     Way(Host),
     Keys(Host),
@@ -842,9 +844,9 @@ impl Link {
         self.wish(Wish::Way(host));
     }
 
-    /// Answered with [`News::Looked`].
-    pub fn look(&self, host: Host) {
-        self.wish(Wish::Look(host));
+    /// Tried again until it lets somebody in, for as long as `patience`. Answered with [`News::Looked`].
+    pub fn look(&self, host: Host, patience: Duration) {
+        self.wish(Wish::Look(host, patience));
     }
 
     /// Answered with [`News::Keys`].
@@ -1884,11 +1886,18 @@ async fn serve(
                         serve_other(route, known, inbox, report).await;
                     });
                 }
-                Some(Wish::Look(host)) => {
+                Some(Wish::Look(host, patience)) => {
                     let (client, report, known) = (client.clone(), report.clone(), known_hosts.clone());
                     tokio::spawn(async move {
-                        learn_way(&client, &host).await;
-                        let found = host.look(&known).await;
+                        let until = tokio::time::Instant::now() + patience;
+                        let found = loop {
+                            learn_way(&client, &host).await;
+                            let found = host.look(&known).await;
+                            if found.is_ok() || tokio::time::Instant::now() >= until {
+                                break found;
+                            }
+                            tokio::time::sleep(BETWEEN_LOOKS).await;
+                        };
                         report(News::Looked(host, found));
                     });
                 }
@@ -3484,6 +3493,9 @@ const WAKING: u64 = 180;
 const RETRY: u64 = 5;
 
 /// In a box, because the one for this computer contains it.
+/// Between two looks at a computer that is still starting.
+const BETWEEN_LOOKS: Duration = Duration::from_secs(3);
+
 /// Asks how to get to a machine that the daemon here looks after. Without an answer the last way stays.
 async fn learn_way(client: &Client, host: &Host) {
     let Some((machine, vm)) = host.place() else { return };

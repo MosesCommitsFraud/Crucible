@@ -136,6 +136,14 @@ undo() {
   v undefine "$name" --nvram --tpm >/dev/null 2>&1
   v vol-delete --pool "$pool" "$name.qcow2" >/dev/null 2>&1
 }
+# Windows takes the time of the computer for that of its own zone, and may be hours off until it asks elsewhere. So it is
+# told the time once its agent answers, which nobody has to wait for.
+clock() {
+  (
+    exec 9>&-; trap '' HUP; i=0
+    until v domtime "$name" --now || [ $i -ge 90 ]; do i=$((i + 1)); sleep 2; done
+  ) </dev/null >/dev/null 2>&1 &
+}
 make() {
   alone
   is_off "$template" || fail 62 "$template has to be there and off"
@@ -154,8 +162,9 @@ make() {
   shape "$template" "$disk" >"$xml" && v define "$xml" >/dev/null && v start "$name" >/dev/null; code=$?
   rm -f "$xml"
   [ $code -eq 0 ] || { undo; exit 1; }
+  clock
 }
-start() { alone; fits "$memory"; v start "$name"; }
+start() { alone; fits "$memory"; v start "$name" || exit; clock; }
 resize() {
   alone; mine
   is_off "$name" || fail 64 "$name has to be off"

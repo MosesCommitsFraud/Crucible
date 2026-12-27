@@ -68,7 +68,7 @@ Everything that work needs, so that a copy is ready when it answers:
 - Git, GitHub CLI, Rust, the C++ build tools with the Windows SDK, CMake, Node, Python, and a browser.
 - Crucible with its daemon, and the programs of the agents.
 - **No sign-ins and no secrets.** Copies of one sign-in can lock each other out, and whoever gets the disk would have them.
-  Until step 5 agents work in a copy from outside through "Work on" and need no sign-in there.
+  Agents can work in a copy from outside through "Work on", which needs no sign-in there.
 
 A script builds the template from the installation medium, so that it can be made again and does not depend on what
 somebody once clicked. A check at the end builds a small Rust program and starts Crucible.
@@ -173,7 +173,8 @@ memory back after a look. Both work under the lock that all changes to copies ta
 
 ### 5. "Continue on", with Windows as an environment
 
-- The menu of a thread lists computers, VMs and templates directly. What is off is started first.
+- **Built:** the menu of a thread lists computers, VMs and templates directly. What is off is woken, started or made first,
+  and Crucible is set up there. Then the dialog of the handover opens (`apps/desktop/src/handing/fetch.rs`).
 - **Built:** the daemon is found, set up and updated over SSH on Windows as well, also through the computer that a VM runs
   on. It goes on when the connection ends.
 - **Built:** a VM of this computer's machines is an environment with one press. Its address is `@machine/vm`, and the window

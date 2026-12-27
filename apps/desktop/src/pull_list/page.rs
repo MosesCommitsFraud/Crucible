@@ -5,7 +5,7 @@ use crucible_proto::LinkKey;
 use crucible_theme::{font, icons, size};
 use rune::{
     Color, Cursor, El, Key, KeyEvent, LineCap, Path, ScrollSpec, Shape, TextEdit, Tx, canvas_with, col, el,
-    icon, row, spacer, text,
+    row, spacer, text,
 };
 use rune_kit::TextInput;
 
@@ -165,20 +165,16 @@ impl Search<'_> {
             })
             .build(&look.theme.kit)
             .key(self.key);
-        let sign = if self.busy {
-            spinner(look, size::ICON, t.muted_foreground)
-        } else {
-            icon(&icons::SEARCH, size::ICON).color(t.muted_foreground).a11y_hidden()
-        };
-        let veil = |share: f32| t.foreground.alpha(t.foreground.a * share);
+        let sign =
+            if self.busy { spinner(look, size::ICON, t.muted_foreground) } else { crucible_kit::glass(look) };
         row()
             .key("search")
             .h(HIGH)
             .pl(8.0)
             .center_y()
             .radius(size::CONTROL_RADIUS)
-            .fill(veil(0.035))
-            .hover(veil(0.06))
+            .fill(look.theme.calm.rest)
+            .hover(look.theme.calm.held)
             .focus_within_ring(1.0, 0.0, t.input)
             .child(sign)
             .child(row().key("text").ml(-5.0).grow(1.0).min_w(0.0).child(field))
@@ -505,7 +501,7 @@ pub fn stale(said: String, retry: El, look: &Look) -> El {
         .py(9.0)
         .gap(12.0)
         .center_y()
-        .radius(8.0)
+        .radius(size::CONTROL_RADIUS)
         .border(1.0, t.warning.alpha(t.warning.a * 0.3))
         .fill(t.warning_surface)
         .child(text(said).key("said").font(font::SMALL).color(t.foreground).wrap().shrink())

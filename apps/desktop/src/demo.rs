@@ -202,7 +202,7 @@ pub const SCENES: &[Scene] = {
         }
         count
     };
-    const ALL: [Scene; COUNT] = {
+    static ALL: [Scene; COUNT] = {
         let (mut all, mut at, mut part) = ([OWN[0]; COUNT], 0, 0);
         while part < PARTS.len() {
             let mut own = 0;

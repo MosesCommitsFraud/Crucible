@@ -54,7 +54,7 @@ pub fn listing(words: El, of: Of, said: &str, look: &Look) -> El {
         .mx(-0.5 * (size::TARGET - 14.0))
         .justify_center()
         .center_y()
-        .radius(4.0)
+        .radius(size::SMALL_RADIUS)
         .cursor(Cursor::Pointer)
         .role("button")
         .label(format!("{}: {said}", look.texts.checks))

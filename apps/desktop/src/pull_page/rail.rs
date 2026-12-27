@@ -76,7 +76,9 @@ fn reviewers(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, layer: &m
     if rows.is_empty() && pull.review.is_none() {
         rows.push(none(look));
     }
-    rows.extend(pull.review.map(|it| {
+    // The signs beside the names say it already.
+    let unsaid = pull.review.filter(|_| all.is_empty());
+    rows.extend(unsaid.map(|it| {
         let (glyph, color) = review_sign(look, it);
         let sign = icon(glyph, 14.0).color(color).a11y_hidden();
         fact("decision", sign, words(people::decision_words(it, look), look))

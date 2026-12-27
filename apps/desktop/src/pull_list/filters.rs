@@ -444,9 +444,7 @@ pub fn search_line(
     let sign = if waits {
         crucible_kit::spinner(look, size::ICON, t.muted_foreground)
     } else {
-        icon(&icons::SEARCH, size::ICON)
-            .color(t.muted_foreground.alpha(t.muted_foreground.a * 0.55))
-            .a11y_hidden()
+        crucible_kit::glass(look)
     };
     let field = TextInput::new(words)
         .plain()

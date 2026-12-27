@@ -82,7 +82,11 @@ pub fn rows(app: &App, pull: &Pull, detail: &PullDetail, look: &Look, layer: &mu
     let faces = row().key("faces").center_y().children(faces);
     let nobody = (reviewers.is_empty() && pull.review.is_none()).then(|| none(look));
     let faces = (!reviewers.is_empty()).then_some(faces);
-    let decided = pull.review.map(|it| decision(it, font::SMALL, look.theme.t.foreground, look));
+    // The marks of the faces say it already.
+    let decided = pull
+        .review
+        .filter(|_| reviewers.is_empty())
+        .map(|it| decision(it, font::SMALL, look.theme.t.foreground, look));
     let asks = picker(app, PullFacet::Reviewers, look, layer);
     let mut rows = vec![
         line("reviewers", &icons::USERS, texts.facet_reviewers, look)

@@ -93,6 +93,9 @@ def searched(name):
     counts = {"checkRunCountsByState": [{"state": "SUCCESS", "count": 2}, {"state": "FAILURE", "count": 1}, {"state": "CANCELLED", "count": 1}, {"state": "IN_PROGRESS", "count": 1}],
               "statusContextCountsByState": [{"state": "PENDING", "count": 1}]}
     nodes = [{**PULLS[it], "labels": {"nodes": PULLS[it]["labels"]}, "statusCheckRollup": {"contexts": counts}} for it in found[start:end]]
+    if "mergeCommit {" in next(it for it in args if it.startswith("query=")):
+        lines = {"mergeCommit": {"oid": "b2"}, "commits": {"nodes": [{"commit": {"parents": {"nodes": [{"oid": "a1"}]}}}]}}
+        nodes = [{**it, **(lines if it["number"] == 7 else {"mergeCommit": None, "commits": {"nodes": []}})} for it in nodes]
     return {"nodes": nodes, "pageInfo": {"hasNextPage": end < len(found), "endCursor": "two"}}
 
 

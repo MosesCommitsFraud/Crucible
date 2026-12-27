@@ -32,11 +32,15 @@ If one has conflicts, failed checks or was changed after you queued it, the queu
 
 This is Crucible's own queue. It needs no merge queue on GitHub.
 
-## Live map
+## Graph
 
-![The live map of a project: open pull requests above the line "Now", threads and commits below it](../images/live.webp)
+![The pull requests of a project as a graph: open ones above the line "Now", threads, commits and merged branches below it](../images/live.webp)
 
-On the page of a project, **History › Live** shows who works on what right now. Above the line "Now" are the open pull requests, below it the threads at work and what happened last. Press a pull request to see its files and checks, and to merge it. The map keeps itself up to date while you look at it.
+**List | Graph** at the top of the page switches to the graph of one project. Above the line "Now" are the open pull requests, below it the threads at work and what happened last. Press an open pull request to see its files and checks, and to merge it. The graph keeps itself up to date while you look at it.
+
+Branches that were squashed and deleted are still there, each from the commit it began at to the one that brought it in. Git forgets them, so Crucible asks GitHub. On other hosts you see the branches that Git still knows.
+
+The same graph is on the page of a project under **History › Live**.
 
 ## A pull request
 

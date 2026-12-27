@@ -9,6 +9,7 @@ use rune::{
 };
 use rune_kit::Dialog;
 
+use super::fetched::part as files;
 use super::remote::{hold_keys, is_way_out, offer};
 use super::{Live, PICTURE, Screen, Shows, lock};
 use crate::app::App;
@@ -62,6 +63,7 @@ pub fn bar<S: Shows>(part: &Part<'_>, last: El) -> El {
         .child(icon(&icons::MONITOR, 14.0).key("sign").color(t.muted_foreground).a11y_hidden())
         .child(name.font(font::SMALL).color(t.foreground).truncate())
         .children(status.map(|it| text(it).key("taken").font(font::SMALL).color(t.muted_foreground)))
+        .children(part.live.remote.files.map(|it| files::<S>(it, look)))
         .children((screen.control || there).then(|| {
             Button::new("Ctrl+Alt+Del")
                 .kind(Kind::GhostMuted)

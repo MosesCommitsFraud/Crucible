@@ -13,11 +13,13 @@ use crate::app::App;
 use crate::link::News;
 use crate::vms::Home;
 
+mod fetched;
 mod own;
 mod remote;
 mod view;
 mod wishes;
 
+pub use fetched::tidy;
 pub use own::OwnScreens;
 pub use remote::{offer, put};
 pub use view::dialog;
@@ -98,6 +100,12 @@ impl Screen {
         let it = Self::still(home, shown, pixels);
         lock(&it.live).is_remote = true;
         it
+    }
+
+    /// The same after files were copied there.
+    pub fn with_files(self, files: usize, bytes: u64) -> Self {
+        lock(&self.live).remote.offered(Some(crucible_rdp::Offer { files, bytes, is_sure: true }));
+        self
     }
 
     fn new(home: Home, shown: Shown, live: Arc<Mutex<Live>>, line: Arc<Line>, pixels: Pixels) -> Self {
@@ -298,7 +306,7 @@ impl App {
                     report(News::Drawn);
                 }
                 Then::Copied(copied) => report(News::Copied(copied)),
-                Then::Over => report(News::Drawn),
+                Then::Over | Then::Said => report(News::Drawn),
                 Then::Never => report(News::NoDesktop(home.clone(), shown.clone())),
             })
         };

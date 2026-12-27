@@ -31,6 +31,13 @@ pub const SCENES: &[Scene] = &[
             Shown::Host { machine: "atlas".into(), vm: Some("win11".into()), name: "Windows 11".into() };
         app.screen = Some(Screen::still_remote(None, shown, super::still_desktop(1216, 600)));
     }),
+    ("hosts-desktop-files", |app| {
+        show(app, vec![asleep(), awake()]);
+        let shown =
+            Shown::Host { machine: "atlas".into(), vm: Some("win11".into()), name: "Windows 11".into() };
+        let screen = Screen::still_remote(None, shown, super::still_desktop(1216, 600));
+        app.screen = Some(screen.with_files(3, 1_240_000_000));
+    }),
     ("hosts-ends", |app| {
         show(app, vec![asleep(), awake()]);
         app.hosts.asking = Some((None, "atlas".into(), MachineAct::ShutDown));

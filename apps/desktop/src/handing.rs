@@ -7,7 +7,9 @@ mod later;
 use std::sync::Arc;
 
 use crucible_kit::{Button, Kind, Look, Size, button, chips, working};
-use crucible_proto::{Account, Call, Failure, HandoverId, Parcel, ProjectId, Reply, Thread, ThreadId};
+use crucible_proto::{
+    Account, Call, Failure, HandoverId, Parcel, Project, ProjectId, Reply, Thread, ThreadId,
+};
 use crucible_theme::{font, icons};
 use rune::{El, TextEdit, Tx, col, row, spacer, text};
 use rune_kit::{Dialog, TextArea};
@@ -120,19 +122,48 @@ impl App {
         self.choose_defaults();
     }
 
-    /// The only project and the first account there, as long as nothing is chosen.
+    /// The project of the same repository and the account that is most like here, as long as nothing is chosen.
     fn choose_defaults(&mut self) {
         let Some(to) = self.handing.as_ref().and_then(|it| it.to.clone()) else { return };
         let projects = self.projects_on(&to);
         let accounts = self.accounts_on(&to);
         let usual = self.usual_account(&to);
+        let fits = self.fitting_project(&projects);
         let Some(handing) = &mut self.handing else { return };
         if handing.project.is_none_or(|it| !projects.contains(&it)) {
-            handing.project = (projects.len() == 1).then(|| projects[0]);
+            handing.project = fits;
         }
         if handing.account.as_ref().is_none_or(|it| !accounts.contains(it)) {
             handing.account = usual.or_else(|| accounts.first().cloned());
         }
+    }
+
+    /// Chooses again once more is known of the projects there, or the user trusts one.
+    pub(crate) fn look_for_project(&mut self) {
+        if self.handing.as_ref().is_some_and(|it| matches!(it.step, Step::Choosing) && it.project.is_none()) {
+            self.choose_defaults();
+        }
+    }
+
+    /// The one of the same repository. Another repository would be refused, so the only one there is taken as long as
+    /// that is not known of it.
+    fn fitting_project(&self, there: &[ProjectId]) -> Option<ProjectId> {
+        let own = self.state.threads.get(&self.handing.as_ref()?.thread)?.project;
+        let same = there.iter().find(|it| own.is_some_and(|own| self.is_same(own, **it)));
+        let known = |it: ProjectId| self.list.kin.get(&it).is_some_and(|it| it.home.is_some());
+        let only = || match there {
+            [only] if !(known(*only) && own.is_some_and(known)) => Some(only),
+            _ => None,
+        };
+        same.or_else(only).copied()
+    }
+
+    /// The project of the thread there, if no agent may work in it yet, as after it was brought.
+    fn waits_for_trust(&self, handing: &Handing) -> Option<&Project> {
+        let (own, to) = (self.state.threads.get(&handing.thread)?.project?, handing.to.as_ref()?);
+        let mut there = self.alike(own);
+        there.retain(|it| !it.archived && self.home_of(Thing::Project(it.id)) == *to);
+        there.iter().all(|it| !it.trusted).then(|| there.first().copied())?
     }
 
     fn projects_on(&self, home: &Home) -> Vec<ProjectId> {
@@ -504,6 +535,7 @@ fn choices(app: &App, handing: &Handing, look: &Look) -> Vec<El> {
     let projects = app.projects_on(home);
     let named: Vec<String> =
         projects.iter().filter_map(|it| app.state.projects.get(it)).map(|it| it.name.clone()).collect();
+    let untrusted = app.waits_for_trust(handing);
     let project = if projects.is_empty() {
         text(texts.no_project_there.to_owned()).key("none").font(font::UI).color(look.theme.muted).wrap()
     } else {
@@ -525,7 +557,17 @@ fn choices(app: &App, handing: &Handing, look: &Look) -> Vec<El> {
         row().key("bringing").child(bring.build(look, App::bring_project).key("bring"))
     });
     let into = col().key("into").gap(6.0).child(label("project-label", texts.hand_over_project));
-    all.push(into.child(project).children(bring));
+    let trust = untrusted.map(|it| {
+        let (id, said) = (it.id, texts.hand_over_trust.replacen("{}", &it.root, 1));
+        let trust = Button::new(texts.trust_yes).kind(Kind::Outline).size(Size::Sm);
+        col()
+            .key("trusting")
+            .gap(8.0)
+            .child(text(said).key("why").font(font::UI).color(look.theme.muted).wrap())
+            .child(row().child(trust.build(look, move |app: &mut App| app.trust(id)).key("trust")))
+    });
+    let project = (!projects.is_empty() || trust.is_none()).then_some(project);
+    all.push(into.children(project).children(trust).children(bring));
     let accounts = app.accounts_on(home);
     let names: Vec<String> = accounts
         .iter()
@@ -566,13 +608,12 @@ fn choices(app: &App, handing: &Handing, look: &Look) -> Vec<El> {
 /// What goes: the branch, its commits, the files.
 fn preview(thread: &Thread, parcel: &Parcel, look: &Look) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
-    let branch = parcel.branch.clone().or_else(|| thread.branch.clone()).unwrap_or_default();
-    let about = format!(
-        "{} · {} · {}",
-        branch,
-        (texts.commits_along)(parcel.commits as usize),
-        (texts.files_along)(parcel.files.len())
-    );
+    // One without a branch of its own works on that of the project.
+    let branch = parcel.branch.clone().or_else(|| thread.branch.clone()).filter(|it| !it.is_empty());
+    let mut about: Vec<String> = branch.into_iter().collect();
+    about.push((texts.commits_along)(parcel.commits as usize));
+    about.push((texts.files_along)(parcel.files.len()));
+    let about = about.join(" · ");
     let files = parcel.files.iter().take(LISTED).enumerate().map(|(at, it)| {
         text(it.clone()).key(format!("file-{at}")).font(font::CODE).color(theme.muted).truncate()
     });

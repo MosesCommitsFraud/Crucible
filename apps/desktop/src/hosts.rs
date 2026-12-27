@@ -65,7 +65,7 @@ pub struct Hosts {
     menus: HashMap<String, MenuState>,
     /// Whether they are on show above the sidebar's button.
     pub shown: bool,
-    asked: Option<Time>,
+    pub(crate) asked: Option<Time>,
 }
 
 impl Hosts {
@@ -118,6 +118,11 @@ impl State {
     }
 }
 
+/// Whether it will soon be another one. The daemon looks at a machine only once it was asked for it.
+fn changes(now: &MachineNow) -> bool {
+    now.seen.is_none() || now.doing.is_some() || !now.vms_doing.is_empty()
+}
+
 impl App {
     /// Asks this computer and every other that answers for the machines it looks after.
     pub fn ask_hosts(&mut self) {
@@ -139,6 +144,11 @@ impl App {
         self.page == Some(Page::Machines) || self.hosts.shown
     }
 
+    /// Whether the user may be choosing where a thread goes on, or waits for it.
+    fn offers_goals(&self) -> bool {
+        !self.fetching.is_empty() || self.handing.is_some() || self.list.menu.is_some()
+    }
+
     /// Asks again and again while there are any, and more often while they are on show.
     pub fn watch_hosts(&mut self, now: Time, tx: &mut Tx) {
         let mut known = self.hosts.known.values().flatten().peekable();
@@ -146,8 +156,7 @@ impl App {
             WATCHED
         } else if known.peek().is_none() {
             return;
-        } else if !self.fetching.is_empty() || known.any(|it| it.doing.is_some() || !it.vms_doing.is_empty())
-        {
+        } else if self.offers_goals() || known.any(changes) {
             CHANGING
         } else {
             KNOWN

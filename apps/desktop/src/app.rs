@@ -1450,6 +1450,7 @@ impl App {
         self.go_onward();
         self.hand_over_now();
         self.fetch_on();
+        self.look_for_project();
         self.chat.arrive(tx);
         self.focus_aside(tx);
     }

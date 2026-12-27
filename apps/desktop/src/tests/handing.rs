@@ -72,6 +72,26 @@ fn a_project_that_is_not_there_can_be_brought_first() {
 }
 
 #[test]
+fn a_project_that_was_just_brought_is_trusted_in_the_dialog() {
+    let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("hand-over-trust"));
+    window.settle();
+    let app = &window.rt.state;
+    let handing = app.handing.as_ref().unwrap();
+    assert!(handing.project.is_none(), "another repository would be refused there");
+    let own = app.state.threads[&handing.thread].project.unwrap();
+    let there = app.alike(own).into_iter().find(|it| !it.trusted).unwrap().id;
+    assert!(window.shows(texts().trust_yes));
+    // As if it was pressed and the daemon there said so.
+    window.rt.update(|app, tx| {
+        app.state.projects.get_mut(&there).unwrap().trusted = true;
+        app.hear_in(News::Accounts(app.accounts.clone()), tx);
+    });
+    window.settle();
+    assert_eq!(window.rt.state.handing.as_ref().unwrap().project, Some(there));
+    assert!(!window.shows(texts().trust_yes));
+}
+
+#[test]
 fn what_was_packed_for_a_handover_that_was_ended_is_not_taken_for_the_next() {
     let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("hand-over-later"));
     window.settle();
@@ -267,5 +287,33 @@ mod fetching {
             assert_eq!(names(app).iter().filter(|it| it.0 == "Rob").count(), 1);
             assert!(!app.goals(&Some("@atlas/rob".into())).iter().any(|it| it.name == "Rob"));
         });
+    }
+
+    #[test]
+    fn a_machine_that_was_not_looked_at_yet_is_asked_for_again_soon() {
+        let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("harbor"));
+        window.rt.update(|app, _| (app.fetching, app.list.menu) = (Vec::new(), None));
+        let asks = |window: &mut Window| {
+            window.rt.update(|app, tx| {
+                let now = (app.clock)();
+                app.hosts.asked = Some(now - 5_000);
+                app.watch_hosts(now, tx);
+            });
+            // It was set to now, or stayed five seconds ago.
+            let app = &window.rt.state;
+            app.hosts.asked.unwrap() + 4_000 > (app.clock)()
+        };
+        let machines = scene("continue-on-failed").hosts.known.clone();
+        window.rt.update(|app, _| {
+            app.hosts.known = machines;
+            for now in app.hosts.known.values_mut().flatten() {
+                now.doing = None;
+                now.vms_doing.clear();
+                now.seen.get_or_insert_default();
+            }
+        });
+        assert!(!asks(&mut window));
+        window.rt.update(|app, _| app.hosts.known.get_mut(&None).unwrap()[0].seen = None);
+        assert!(asks(&mut window));
     }
 }

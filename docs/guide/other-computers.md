@@ -43,7 +43,8 @@ Settings › Machines shows the load and state of your servers. You can wake the
 **Screen** beside a machine or a VM shows its desktop. The arrow beside the name moves it into a window of its own, for another monitor or the whole one.
 
 - VMs from a template, and Linux machines with [hypr-rdp](https://github.com/MuNeNiCK/hypr-rdp), use RDP. The desktop then has the size of the window and takes the mouse and keyboard at once. You need no password for it.
-- Text and pictures copied here can be pasted there, and the other way round. Whatever runs there can read your clipboard
+- Text, pictures and files copied here can be pasted there, and the other way round. Files copied there come by themselves up to
+  100 MB. For more, press **Get …** above the picture. They can be pasted for a day. Whatever runs there can read your clipboard
   while its screen is open and you use it.
 - You hear what is played there.
 - While it has the keyboard, the Windows key, Alt+Tab and similar shortcuts go there too. **Ctrl+Alt+Home**, or a click outside

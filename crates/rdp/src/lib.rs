@@ -2,6 +2,7 @@
 //! computer is: Crucible's daemon reaches it through SSH, which has made sure that it is the right one.
 
 use std::net::{Ipv4Addr, TcpListener};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -17,8 +18,10 @@ use tokio::sync::{mpsc, watch};
 
 pub use copied::Copied;
 use copied::{Ends, Shelf};
+pub use files::Offer;
 
 mod copied;
+mod files;
 mod sound;
 
 /// How many events may wait for whoever shows the desktop. Pictures do not count, only the newest is kept.
@@ -59,6 +62,12 @@ pub enum Seen {
     Picture { width: u32, height: u32, rgba: Vec<u8> },
     /// Somebody copied this there.
     Copied(Copied),
+    /// Somebody copied files there, which can be fetched with [`Desktop::fetch`], or they are gone again.
+    Files(Option<Offer>),
+    /// So many bytes of them are here. [`Seen::Copied`] says when all are.
+    Fetched(u64),
+    /// They could not be fetched.
+    NotFetched(String),
     /// It is over. Why, unless it was asked to end.
     Ended(Option<String>),
 }
@@ -78,6 +87,7 @@ pub struct Desktop {
     held: Mutex<Database>,
     room: watch::Sender<Room>,
     shelf: Shelf,
+    came: mpsc::UnboundedSender<Seen>,
     is_muted: Arc<AtomicBool>,
 }
 
@@ -100,7 +110,7 @@ impl Desktop {
         let client = RdpClient::new(config, events).with_desktop_updates();
         let input = client.input_sender();
         let (shelf, (came, copied)) = (Shelf::default(), mpsc::unbounded_channel());
-        let ends = Ends { shelf: shelf.clone(), to: input.clone(), came };
+        let ends = Ends { shelf: shelf.clone(), to: input.clone(), came: came.clone() };
         let client = client.with_cliprdr_backend_factory(Box::new(ends));
         let (bytes, taken) = mpsc::unbounded_channel();
         let ((room, rooms), sizes) = (watch::channel(room), input.clone());
@@ -117,7 +127,7 @@ impl Desktop {
                 tokio::select! { () = run => {}, () = follow(rooms, first, &sizes) => {} }
             });
         })?;
-        Ok(Self { input, bytes, held: Mutex::new(Database::new()), room, shelf, is_muted })
+        Ok(Self { input, bytes, held: Mutex::new(Database::new()), room, shelf, came, is_muted })
     }
 
     /// What the other computer sent.
@@ -177,6 +187,16 @@ impl Desktop {
     /// Offers there what is on the clipboard here. The same again does nothing.
     pub fn offer(&self, copied: Copied) {
         self.shelf.offer(copied, &self.input);
+    }
+
+    /// Fetches the files of the last [`Seen::Files`] into this folder, which must not be there yet. It is gone again if that
+    /// fails or is stopped.
+    pub fn fetch(&self, into: PathBuf) {
+        self.shelf.fetch(into, &self.input, &self.came);
+    }
+
+    pub fn stop_fetching(&self) {
+        self.shelf.stop();
     }
 
     /// Whether nothing is heard of what is played there.
@@ -295,7 +315,7 @@ async fn carry(listener: TcpListener, mut taken: mpsc::UnboundedReceiver<Vec<u8>
 
 async fn watch(
     mut events: OutputEventReceiver,
-    mut copied: mpsc::UnboundedReceiver<Copied>,
+    mut copied: mpsc::UnboundedReceiver<Seen>,
     began: watch::Sender<Option<(u16, u16)>>,
     mut show: impl FnMut(Seen),
 ) {
@@ -304,7 +324,7 @@ async fn watch(
         let first = tokio::select! {
             it = events.recv() => it,
             Some(it) = copied.recv() => {
-                show(Seen::Copied(it));
+                show(it);
                 continue;
             }
         };

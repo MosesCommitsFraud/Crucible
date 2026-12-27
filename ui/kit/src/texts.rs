@@ -4143,13 +4143,17 @@ texts! {
     screen_sound: "Ton", "Sound";
     screen_sound_detail: "Hier hören, was dort abgespielt wird.", "Hear what is played there.";
     screen_clipboard: "Gemeinsame Zwischenablage", "Shared clipboard";
-    screen_clipboard_detail: "Text und Bilder hier kopieren und dort einfügen, und umgekehrt.", "Copy text and pictures here and paste them there, and the other way round.";
+    screen_clipboard_detail: "Text, Bilder und Dateien hier kopieren und dort einfügen, und umgekehrt.", "Copy text, pictures and files here and paste them there, and the other way round.";
     screen_keys: "Tastenkürzel des Systems", "System shortcuts";
     screen_keys_detail: "Windows-Taste, Alt+Tab und Ähnliches gehen an den Bildschirm, solange er die Tastatur hat. Strg+Alt+Pos1 holt sie zurück.", "The Windows key, Alt+Tab and the like go to the screen while it has the keyboard. Ctrl+Alt+Home takes it back.";
     screen_scale: "Vergrößerung", "Scale";
     screen_scale_detail: "Wie groß Schrift und Fenster unter Windows dort sind, verglichen mit hier.", "How large text and windows are on Windows there, compared to here.";
     screen_sharp: "Volle Auflösung", "Full resolution";
     screen_sharp_detail: "Ausgeschaltet kommen auf Monitoren mit vergrößerter Anzeige kleinere Bilder an: weniger scharf, aber flüssiger bei langsamer Verbindung.", "When off, displays with enlarged content get smaller pictures: less sharp, but smoother on a slow connection.";
+    screen_fetch: "{} holen", "Get {}";
+    screen_fetching: "{} von {}", "{} of {}";
+    screen_fetched: "Dateien bereit zum Einfügen", "Files ready to paste";
+    screen_not_fetched: "Dateien nicht angekommen", "Files did not arrive";
     screen_own_window: "In eigenem Fenster öffnen", "Open in its own window";
     full_screen: "Vollbild", "Full screen";
     leave_full_screen: "Vollbild beenden", "Exit full screen";

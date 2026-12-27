@@ -9,6 +9,7 @@ use crucible_kit::Look;
 use crucible_theme::{Tokens, icons, size};
 use rune::{App as Window, AppHandle, AppSpec, Cx, El, Pixels, Titlebar, Tx, WindowSpec, col, open_window};
 
+use super::fetched::Files;
 use super::remote::offer;
 use super::view::{Part, bar, ground, sign};
 use super::{Line, Live, Screen, Shown, Shows, lock};
@@ -32,6 +33,8 @@ struct Told {
     label: String,
     agent_uses: bool,
     ended: bool,
+    /// What is said of files that were copied there.
+    files: Option<Files>,
     /// Of the picture, which only the main window hears of.
     size: (u32, u32),
 }
@@ -168,13 +171,18 @@ fn view(own: &Own, cx: &mut Cx<Own>) -> El {
 
 impl App {
     fn told(&self, home: &Home, shown: &Shown, live: &Mutex<Live>, pixels: &Pixels) -> Told {
+        let (ended, files) = {
+            let live = lock(live);
+            (live.ended.is_some(), live.remote.files)
+        };
         Told {
             settings: self.settings,
             themes: [self.seen(false), self.seen(true)],
             families: self.families(),
             label: self.name_of_screen(home, shown),
             agent_uses: self.agent_uses(home, shown),
-            ended: lock(live).ended.is_some(),
+            ended,
+            files,
             size: pixels.size(),
         }
     }
@@ -333,7 +341,7 @@ mod tests {
         assert_eq!(first, 1, "it has the keyboard from now on");
         assert_eq!(come_back(&mut own), 1);
         assert_eq!(frame(&mut own), 0, "once is enough");
-        let copied = crucible_rdp::Copied { text: "from there".into(), png: None };
+        let copied = crucible_rdp::Copied { text: "from there".into(), ..Default::default() };
         own.update(|_, tx| super::super::put(copied, tx));
         assert_eq!(own.take_copy_request().as_deref(), Some("from there"));
     }

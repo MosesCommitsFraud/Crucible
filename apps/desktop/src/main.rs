@@ -422,6 +422,8 @@ fn main() {
                     if let Some(works) = voice::Real::new(profile.data(), std::sync::Arc::new(say)) {
                         app.await_voice(std::sync::Arc::new(works));
                     }
+                    let data = profile.data().to_owned();
+                    std::thread::spawn(move || screen::tidy(&data));
                     app.await_programs();
                     Link::start(profile, launch, move |it| news.update(move |app, tx| app.hear_in(it, tx)))
                 });

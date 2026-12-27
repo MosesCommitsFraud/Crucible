@@ -42,11 +42,15 @@ fn main() -> anyhow::Result<()> {
             println!("ended: {why:?}");
             None
         }
+        Ok((at, it)) => {
+            println!("{it:?}");
+            Some(at)
+        }
         Err(_) => None,
     };
     let first = next(20_000);
     println!("first picture after {:?}", first.map(|it| it - start));
-    desktop.offer(Copied { text: "from here\n".into(), png: None });
+    desktop.offer(Copied { text: "from here\n".into(), ..Copied::default() });
     let settle = Instant::now();
     while settle.elapsed() < Duration::from_secs(8) {
         next(500);

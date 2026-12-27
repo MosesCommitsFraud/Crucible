@@ -50,6 +50,15 @@ priv fn told(found: crucibled.vms.Listed) -> str {
 /// Those for machines that the user allows at least one use of.
 pub fn listed(machines: Vec<crucibled.machines.Machine>) -> Vec<crucibled.own.Tool> { all().filter { it => crucibled.machines.allows(machines, it.name) } }
 
+/// What a thread that came from another computer has besides.
+pub fn back() -> crucibled.own.Tool {
+    crucibled.own.Tool {
+        name: "machine_go_back",
+        about: r"Ask the user to let this thread go back to the computer that it came from, with its branch and all changes. For when what needed this system is done. The thread only goes when your turn has ended, so end it after that.",
+        takes: r#"{"properties":{"first":{"description":"What to do there first. The agent there gets it as a message, and knows what was said here","type":"string"},"why":{"description":"Why it goes back, for the user: one short sentence in their language","type":"string"}},"required":["why","first"],"type":"object"}"#,
+    }
+}
+
 priv fn all() -> Vec<crucibled.own.Tool> {
     [
         crucibled.own.Tool {
@@ -143,5 +152,5 @@ test "a tool is there once a machine allows it" {
     assert with([crucibled.machines.AgentAccess {}]).len() == 0
     assert with([see]) == ["machine_list", "machine_look", "machine_screenshot"]
     assert with([see, crucibled.machines.AgentAccess { power: true }]) == ["machine_list", "machine_look", "machine_wake", "machine_power", "machine_vm_power", "machine_screenshot"]
-    assert with([crucibled.machines.AgentAccess { see: true, run: true, power: true, control: true, copies: true }]).len() == 13
+    assert with([crucibled.machines.AgentAccess { see: true, run: true, power: true, control: true, copies: true }]).len() == 14
 }

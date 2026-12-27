@@ -1029,6 +1029,8 @@ pub struct Onward {
     /// A new virtual machine from it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    /// To the computer that the thread came from, whatever the machine is.
+    pub back: bool,
     /// What it needs there, for the user.
     pub why: String,
     /// What the agent there is told to do first.

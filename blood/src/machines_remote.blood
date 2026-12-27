@@ -13,7 +13,7 @@ priv const EXIT: str = "crucible-exit:"
 struct Desk { way: Way, windows: bool, name: str }
 
 /// In single quotes for PowerShell.
-priv fn single(it: str) -> str { "'${std.text.replace(it, "'", "''")}'" }
+fn single(it: str) -> str { "'${std.text.replace(it, "'", "''")}'" }
 
 /// A path for a shell on Linux. In quotes, `~` would not be the home folder.
 priv fn path_there(path: str) -> str {

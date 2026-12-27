@@ -330,7 +330,7 @@ fn act_for(common: crucibled.common.Common, id: str, act: MachineAct, by_agent: 
         },
         .Copy { template, name, memory, cpus, share } => { let _ = make_copy(common, id, Wanted { template: template.clone(), name: name.clone(), memory, cpus, by_agent, share: share ?? false })? },
         .Resize { vm, memory, cpus, least, now, reserved } => resize_copy(common, id, vm) { old => CopyOf { memory, cpus, least, now, reserved: reserved ?? false, ..old.clone() } }?,
-        .Delete { vm, unsaved } => delete_copy(common, id, vm, unsaved ?? false)?,
+        .Delete { vm, unsaved, moved } => delete_copy(common, id, vm, unsaved ?? false, moved)?,
         .Renew { template } => renew(common, id, template)?,
     }
 }

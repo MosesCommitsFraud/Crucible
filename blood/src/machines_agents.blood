@@ -141,13 +141,24 @@ pub fn question(all: Vec<Machine>, tool: str, given: str) -> Option<(str, str)> 
     .Some(("$what the virtual machine ${vm.name} on $name", crucibled.wire.object([act, ("machine", std.json.encode(name)), ("vm", std.json.encode(vm.name))])))
 }
 
+/// That an agent wants to go back to where its thread came from.
+pub fn wants_back(given: str) -> crucibled.model.Onward fails { crucibled.Refusal } {
+    let (why, first) = reasons(Asked.of(given)?)?
+    crucibled.model.Onward { back: true, why, first }
+}
+
+priv fn reasons(asked: Asked) -> (str, str) fails { crucibled.Refusal } {
+    let (why, first) = (std.text.trim(asked.why), std.text.trim(asked.first))
+    if why == "" || first == "" { fail crucibled.invalid("say why, and what to do there first") }
+    (why.clone(), first.clone())
+}
+
 /// Where an agent wants to go on, and what that is called.
 pub fn onward(all: Vec<Machine>, given: str) -> (crucibled.model.Onward, str) fails { crucibled.Refusal } {
     let asked = Asked.of(given)?
     let machine = allowed(all, CONTINUE, asked)?
-    let (why, first) = (std.text.trim(asked.why), std.text.trim(asked.first))
-    if why == "" || first == "" { fail crucibled.invalid("say why, and what to do there first") }
-    let to = crucibled.model.Onward { machine: machine.id.clone(), why: why.clone(), first: first.clone() }
+    let (why, first) = reasons(asked)?
+    let to = crucibled.model.Onward { machine: machine.id.clone(), why, first }
     let vm = wanted_vm(machine, asked)?
     if std.text.trim(asked.template ?? "") != "" {
         let template = wanted_template(machine, asked)?
@@ -220,7 +231,7 @@ pub fn use_tool(common: crucibled.common.Common, tool: str, given: str) -> str n
         },
         "machine_vm_delete" => {
             let vm = own_vm(machine, asked)?.0
-            delete_copy(common, machine.id, vm.id, asked.unsaved)?
+            delete_copy(common, machine.id, vm.id, asked.unsaved, .None)?
             "${vm.name} is deleted."
         },
         "machine_screenshot" => {

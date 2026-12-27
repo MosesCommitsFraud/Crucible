@@ -280,11 +280,28 @@ remove() {
 }
 "#
 
-/// Prints the folders in the home folder of a Windows with work that is not on any server.
-priv const WORK: str = r#"Get-ChildItem $HOME -Directory -Recurse -Depth 3 -Force -Filter .git -ErrorAction SilentlyContinue|%{$r=$_.Parent.FullName
-$n=@(git -C $r status --porcelain 2>$null).Count+@(git -C $r log --branches --not --remotes --oneline -n 9 2>$null).Count
-if($n){"work|$r"}}
+/// Prints the folders with work that is not on any server, of all repositories in the home folder of a Windows and their
+/// worktrees. Not what is in the folder `$f` as long as its commit is `$h`, which is somewhere else as well.
+priv const WORK: str = r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8
+$all=Get-ChildItem $HOME -Directory -Recurse -Depth 3 -Force -Filter .git -ErrorAction SilentlyContinue|%{$r=$_.Parent.FullName
+$not='--not','--remotes'
+if($h){git -C $r cat-file -e "$h^{commit}" 2>$null;if($?){$not+=$h}}
+if(git -C $r log --branches @not --oneline -n 1 2>$null){$r}
+git -C $r worktree list --porcelain 2>$null|?{$_ -like 'worktree *'}|%{$t=$_.Substring(9).Replace('/','\')
+if(!$h -or $t -ne $f -or (git -C $t rev-parse HEAD 2>$null) -ne $h){if(git -C $t status --porcelain 2>$null){$t}}}}
+$all|select -Unique|%{"work|$_"}
 'looked'"#
+
+/// The same, where `moved` went to another computer.
+priv fn work_line(moved: Option<Moved>) -> str {
+    let (folder, head) = if moved is .Some(it) && is_commit(it.head) { (it.folder.clone(), it.head.clone()) } else { ("", "") }
+    "$$f=${single(folder)};$$h='$head'\n$WORK"
+}
+
+priv fn is_commit(it: str) -> bool {
+    for c in it.chars() { if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') { return false } }
+    it.len() >= 40
+}
 
 /// What a copy is to be. What is left out is chosen.
 struct Wanted {
@@ -469,9 +486,9 @@ priv fn settle(common: crucibled.common.Common, machine: Machine, vm: MachineVm)
 }
 
 /// The folders in a copy with work that was not pushed. Nothing if nobody can look.
-priv fn work_in(common: crucibled.common.Common, machine: Machine, vm: MachineVm) -> Option<Vec<str>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+priv fn work_in(common: crucibled.common.Common, machine: Machine, vm: MachineVm, moved: Option<Moved>) -> Option<Vec<str>> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
     let .Some(way) = way_inside(machine, vm, address_now(common, machine, vm), 5) else { return .None }
-    let said = run(common, way, powershell(WORK), "", LOOKING, LOOK_SIZE) catch { crucibled.Refusal { .. } => return .None }
+    let said = run(common, way, powershell(work_line(moved)), "", LOOKING, LOOK_SIZE) catch { crucibled.Refusal { .. } => return .None }
     let (folders, looked): (Vec<str>, bool) = ([], false)
     for it in std.text.lines(said.text()) {
         let it = std.text.trim(it)
@@ -591,11 +608,11 @@ fn balance_due(common: crucibled.common.Common, machine: Machine, seen: MachineS
     common.machines.with { mut m => m.change(machine.id) { mut known => known.balanced = .Some(now) } }
 }
 
-fn delete_copy(common: crucibled.common.Common, id: str, vm: str, unsaved: bool) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+fn delete_copy(common: crucibled.common.Common, id: str, vm: str, unsaved: bool, moved: Option<Moved>) needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     let machine = get(common, id)?
     let (vm, copy) = copied(machine, vm)?
     if !unsaved && copy.ready {
-        let left = work_in(common, machine, vm) ?? fail crucibled.Refusal.because(.WorkUnseen)
+        let left = work_in(common, machine, vm, moved) ?? fail crucibled.Refusal.because(.WorkUnseen)
         if left.len() > 0 {
             let crucibled.Refusal { kind, message, reason } = crucibled.Refusal.because(.WorkLeft)
             fail crucibled.Refusal { kind, message: "$message:\n${std.text.join(left, "\n")}", reason }

@@ -98,6 +98,10 @@ nothing happens until you choose **Continue there**. Once the thread has arrived
 first one wrote down. You see that task before you hand over. Agents may ask for machines on which you let them run
 commands or make VMs.
 
+When the agent is done there, it can ask to go back the same way. If the thread leaves a VM that was made from a template,
+the dialog offers to **delete the VM afterwards**. This is on already if the VM was made for this thread and no other
+thread is in it. Crucible first looks for other work in the VM that was not pushed, and asks you if there is any.
+
 ### Sharing memory between VMs
 
 If there is not enough memory for a VM, Crucible looks which of the running ones have more than they need, and asks whether

@@ -158,7 +158,7 @@ fn a_copy_with_work_in_it_is_asked_about_again() {
     };
     window.rt.update(|app, _| app.hear(failure(Reason::WorkLeft, "\nC:\\work")));
     window.settle();
-    let delete = MachineAct::Delete { vm: "rob".into(), unsaved: true };
+    let delete = MachineAct::Delete { vm: "rob".into(), unsaved: true, moved: None };
     assert_eq!(window.rt.state.hosts.asking, Some((None, "atlas".into(), delete)));
     assert!(window.shows(texts.copy_delete_left) && window.shows("C:\\work"));
     window.press_on("cancel", |it| it.path.contains("ask-host") && it.path.ends_with("/cancel"));

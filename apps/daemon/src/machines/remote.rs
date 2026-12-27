@@ -34,7 +34,7 @@ fn wrong(said: impl Into<String>) -> Failure {
 }
 
 /// In single quotes for PowerShell.
-fn single(it: &str) -> String {
+pub(super) fn single(it: &str) -> String {
     format!("'{}'", it.replace('\'', "''"))
 }
 

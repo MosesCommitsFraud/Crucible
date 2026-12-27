@@ -93,6 +93,10 @@ class Daemon(base["Daemon"]):
             self.token(new)
         return new
 
+    def about_wish(self, thread):
+        self.until(lambda: self.threads[thread].get("onward"), "it wants to go")
+        self.note("where it wants to go", self.threads[thread]["onward"])
+
     def about(self, *threads):
         for it in threads:
             self.until(lambda: self.rests(it), "it rests")
@@ -373,6 +377,29 @@ def places(d, one, two):
     stands("in the folder of the project")
     d.use(one, "thread_worktree", act="leave")
     d.begins(one, "hang", "running")
+    d.use(one, "machine_go_back", why="It is done.", first="Go on.")
+    ends("it stopped to go to another computer")
+    goes_back(d, one)
+
+
+def goes_back(d, one):
+    """A thread is handed over, here to the same daemon. The agent there can ask to go back."""
+    id, known = number(3, 1), set(d.threads)
+    parcel = d.ask("hand_out", thread=one, handover=id)["ok"]
+    d.ask("take_over", parcel=parcel, project=P, account="claude", **{"from": "here", "story": "What was said"})
+    d.ask("handed_over", thread=one, handover=id, to="there")
+    d.until(lambda: set(d.threads) - known, "it came")
+    new = next(iter(set(d.threads) - known))
+    d.ask("arrived", thread=new, handover=id)
+    d.send(new, "Hello")
+    d.token(new)
+    d.note("whether it can go back", [[it["name"] for it in d.ask("own_tools", token=d.token(holder))["ok"]["tools"] if "back" in it["name"]] for holder in (one, new)])
+    d.begins(new, "hang", "running")
+    for more in ({}, {"why": "It is done."}, {"why": "It is done.", "first": " Go on. "}):
+        d.use(new, "machine_go_back", **more)
+    d.about_wish(new)
+    d.run(command="stop", thread=new)
+    d.until(lambda: d.rests(new), "it stopped to go back")
 
 
 def story(d):

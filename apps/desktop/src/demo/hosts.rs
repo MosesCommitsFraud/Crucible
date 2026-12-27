@@ -1,14 +1,20 @@
 //! Machines that a daemon looks after: one that sleeps, as in the pictures of the app this is modelled on, and one that
 //! runs and tells everything there is to know.
 
+use crucible_client::{Route, Update};
 use crucible_proto::machine::*;
-use crucible_proto::{Failure, Onward, Reason, SecretReference, Terms, ThreadId, TurnState, WorkOn};
+use crucible_proto::{
+    Came, Failure, Gone, HandoverId, Onward, Overview, ProjectId, Reason, SecretReference, Terms, ThreadId,
+    TurnState, WorkOn,
+};
 use rune::TextEdit;
+use std::sync::Arc;
 
 use super::{NOW, Scene};
 use crate::app::App;
 use crate::handing::fetch::{Fetching, Place, Stage};
 use crate::hosts::{Asked, At, Draft, Field, Inside, Making, ScreenAt, Tested, VmDraft, VmField};
+use crate::link::News;
 use crate::others::Reach;
 use crate::screen::{Screen, Shown};
 use crate::secrets::Source;
@@ -142,6 +148,11 @@ pub const SCENES: &[Scene] = &[
         };
         app.state.threads.get_mut(&thread).into_iter().for_each(|it| it.onward = Some(to.clone()));
     }),
+    ("go-back-asked", |app| _ = wants_back(app)),
+    ("go-back-dialog", |app| {
+        let Some(thread) = wants_back(app) else { return };
+        app.hand_over_to(thread, None);
+    }),
     ("work-on", |app| {
         workable(app);
         app.new_thread(app.state.projects.keys().next().copied());
@@ -233,6 +244,34 @@ fn goes_on(app: &mut App) -> Option<ThreadId> {
     let thread = super::resting(app)?;
     app.open(thread);
     Some(thread)
+}
+
+/// A thread that went into a virtual machine, and whose agent is done there.
+fn wants_back(app: &mut App) -> Option<ThreadId> {
+    let home = goes_on(app)?;
+    let mut thread = app.state.threads.get(&home)?.clone();
+    let mut project = app.state.projects.get(&thread.project?)?.clone();
+    let id = HandoverId::new();
+    app.state.threads.get_mut(&home)?.gone = Some(Gone { id, to: Some("@atlas/rob".into()) });
+    project.id = ProjectId::new();
+    project.root = r"C:\Users\bob\crucible".into();
+    (thread.id, thread.project, thread.created) = (ThreadId::new(), Some(project.id), NOW);
+    thread.workdir = project.root.clone();
+    thread.came = Some(Came { id, from: app.here.clone(), open: true, story: None });
+    thread.onward = Some(Onward {
+        back: true,
+        why: "The installer is built and works on Windows.".into(),
+        first: "Write down in the release notes how it is installed.".into(),
+        ..Onward::default()
+    });
+    let there = thread.id;
+    let rob: Arc<str> = "@atlas/rob".into();
+    app.join_by(&rob, Route::Through(Vec::new()));
+    let overview = Overview { projects: vec![project], threads: vec![thread], ..Overview::default() };
+    app.hear(News::Other(rob.clone(), Box::new(Update::Snapshot { seq: 1, overview })));
+    app.hear(News::OtherAccounts(rob, app.accounts.clone()));
+    app.open(there);
+    Some(there)
 }
 
 fn vm(id: &str, name: &str) -> MachineVm {

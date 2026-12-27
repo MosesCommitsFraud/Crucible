@@ -324,6 +324,9 @@ def copies(d):
     act("resized to nothing", resize={"vm": "rob", "memory": 2, "cpus": 1})
     act("no copy", resize={"vm": "bob", "memory": 2048, "cpus": 1})
     act("not a copy", delete={"vm": "bob", "unsaved": True})
+    d.plays(work="work|C:\\c\r\nlooked\r\n")
+    for moved in ({"folder": "C:\\it's", "head": "0123456789abcdef" * 3}, {"folder": "C:\\a", "head": "'; no commit"}):
+        act("its work moved", delete={"vm": "rob", "moved": moved})
     d.plays(work="work|C:\\a b\r\nwork|C:\\c\r\nlooked\r\n")
     act("work is left", delete={"vm": "rob"})
     d.plays(work="")

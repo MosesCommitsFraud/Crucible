@@ -4,7 +4,8 @@
 use std::time::{Duration, Instant, SystemTime};
 
 use crucible_proto::machine::{
-    AGENT_COPIES, Answers, CopyOf, Doing, KEEPS, Machine, MachineSeen, MachineVm, Template, VmRuns, copy_name,
+    AGENT_COPIES, Answers, CopyOf, Doing, KEEPS, Machine, MachineSeen, MachineVm, Moved, Template, VmRuns,
+    copy_name,
 };
 use crucible_proto::{Failure, FailureKind, Reason};
 
@@ -214,10 +215,10 @@ async fn settle(machine: &Machine, vm: &MachineVm) -> Result<(), Failure> {
 }
 
 /// The folders in a copy with work that was not pushed. `None` if nobody can look.
-async fn work(machine: &Machine, vm: &MachineVm) -> Option<Vec<String>> {
+async fn work(machine: &Machine, vm: &MachineVm, moved: Option<&Moved>) -> Option<Vec<String>> {
     let found = tell(machine, &ways::address_of(machine, vm), SCREEN).await.ok()?;
     let way = ways::guest(machine, vm, seen::address(&found).as_deref(), 5)?;
-    let line = ways::powershell(ways::WORK);
+    let line = ways::powershell(&ways::work(moved));
     let said = ssh::run(&way, &line, None, Duration::from_secs(60), LOOK_SIZE).await.ok()?;
     let text = said.text();
     let folders = text.lines().filter_map(|it| Some(it.trim().strip_prefix("work|")?.to_owned())).collect();
@@ -364,10 +365,16 @@ impl Machines {
         });
     }
 
-    pub(super) async fn delete(&self, id: &str, vm: &str, unsaved: bool) -> Result<(), Failure> {
+    pub(super) async fn delete(
+        &self,
+        id: &str,
+        vm: &str,
+        unsaved: bool,
+        moved: Option<&Moved>,
+    ) -> Result<(), Failure> {
         let (machine, vm) = self.copied(id, vm)?;
         if !unsaved && vm.copy.as_ref().is_some_and(|it| it.ready) {
-            let left = work(&machine, &vm).await.ok_or(Reason::WorkUnseen)?;
+            let left = work(&machine, &vm, moved).await.ok_or(Reason::WorkUnseen)?;
             if !left.is_empty() {
                 let failure = Failure::from(Reason::WorkLeft);
                 let message = format!("{}:\n{}", failure.message, left.join("\n"));

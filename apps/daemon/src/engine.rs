@@ -470,6 +470,11 @@ enum Message {
         id: String,
         reply: oneshot::Sender<Result<Option<PathBuf>, Failure>>,
     },
+    /// The computer that the thread came from, if it can go back there.
+    CameFrom {
+        thread: ThreadId,
+        reply: oneshot::Sender<Result<Option<String>, Failure>>,
+    },
     ProjectOf {
         thread: ThreadId,
         reply: oneshot::Sender<Result<ProjectId, Failure>>,
@@ -2074,6 +2079,9 @@ impl Engine {
         tools.retain(|it| advised || it.name != crate::own::ADVISOR);
         if !off.iter().any(|it| it == "machines") {
             tools.extend(crate::machines::agents::tools(&self.machines.access()));
+            if self.ask(|reply| Message::CameFrom { thread, reply }).await?.is_some() {
+                tools.push(crate::machines::agents::back());
+            }
         }
         let found =
             self.found.lock().map(|it| it.get(&thread).cloned().unwrap_or_default()).unwrap_or_default();
@@ -2102,6 +2110,25 @@ impl Engine {
     /// The machines of the user, which the window and the agents share.
     pub fn machines(&self) -> crate::machines::Machines {
         self.machines.clone()
+    }
+
+    /// Asks the user whether the thread goes back to where it came from.
+    async fn ask_to_go_back(
+        &self,
+        thread: ThreadId,
+        arguments: &serde_json::Value,
+    ) -> Result<String, Failure> {
+        self.ask(|reply| Message::MayChange { thread, reply }).await?;
+        let to = crate::machines::agents::wants_back(arguments)?;
+        let Some(from) = self.ask(|reply| Message::CameFrom { thread, reply }).await? else {
+            let said = "This thread did not come from another computer.";
+            return Err(Failure::new(FailureKind::Conflict, said));
+        };
+        self.run(CommandId::new(), Command::Onward { thread, to: Some(to) }).await?;
+        Ok(format!(
+            "The user is asked whether this thread goes back to {from}. End your turn now, since it only goes then. If \
+             they agree, the agent there gets what you wrote as first. If they write here instead, go on here."
+        ))
     }
 
     /// Uses a tool for the machines. What ends something there waits for the user.
@@ -2314,6 +2341,7 @@ impl Engine {
             | crate::own::PULL_UNLINK
             | crate::own::ISSUE_LINK
             | crate::own::ISSUE_UNLINK => self.forge_tool(thread, &name, &arguments).await,
+            crate::machines::agents::BACK => self.ask_to_go_back(thread, &arguments).await,
             name if crate::machines::agents::ALL.contains(&name) => {
                 self.machine_tool(thread, name, &arguments).await
             }
@@ -3648,6 +3676,10 @@ impl Worker {
                 let tasks = self.state.threads.get(&thread).map_or(&[][..], |it| &it.background);
                 let task = tasks.iter().find(|it| it.id == id);
                 let _ = reply.send(Ok(task.and_then(|it| it.file.as_ref()).map(PathBuf::from)));
+            }
+            Message::CameFrom { thread, reply } => {
+                let came = self.state.threads.get(&thread).and_then(|it| it.came.as_ref());
+                let _ = reply.send(Ok(came.filter(|it| it.open).map(|it| it.from.clone())));
             }
             Message::ProjectOf { thread, reply } => {
                 let found = self.state.threads.get(&thread).ok_or(Failure::from(Reason::NoThread));

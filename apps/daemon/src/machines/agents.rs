@@ -31,6 +31,8 @@ pub const DELETE: &str = "machine_vm_delete";
 pub const SHOT: &str = "machine_screenshot";
 pub const USE: &str = "machine_use_screen";
 pub const CONTINUE: &str = "machine_continue_on";
+/// Not one of [`ALL`], since it needs no machine: it is there for threads that came from another computer.
+pub const BACK: &str = "machine_go_back";
 
 pub const ALL: [&str; 14] =
     [LIST, LOOK, RUN, READ, WRITE, WAKE, POWER, VM_POWER, CREATE, RESIZE, DELETE, SHOT, USE, CONTINUE];
@@ -116,6 +118,40 @@ fn read(arguments: &Value) -> Result<Asked, Failure> {
         return Ok(Asked::default());
     }
     serde_json::from_value(arguments.clone()).map_err(|it| invalid(it.to_string()))
+}
+
+/// What a thread that came from another computer has besides.
+pub fn back() -> OwnTool {
+    OwnTool {
+        name: BACK.into(),
+        description: "Ask the user to let this thread go back to the computer that it came from, with its branch and all \
+             changes. For when what needed this system is done. The thread only goes when your turn has ended, so end it \
+             after that."
+            .into(),
+        schema: json!({
+            "type": "object",
+            "properties": {
+                "why": { "type": "string", "description": "Why it goes back, for the user: one short sentence in their language" },
+                "first": { "type": "string", "description": "What to do there first. The agent there gets it as a message, and knows what was said here" },
+            },
+            "required": ["why", "first"],
+        }),
+    }
+}
+
+/// That an agent wants to go back.
+pub fn wants_back(arguments: &Value) -> Result<Onward, Failure> {
+    let asked = read(arguments)?;
+    let (why, first) = reasons(&asked)?;
+    Ok(Onward { back: true, why, first, ..Onward::default() })
+}
+
+fn reasons(asked: &Asked) -> Result<(String, String), Failure> {
+    let (why, first) = (asked.why.trim(), asked.first.trim());
+    if why.is_empty() || first.is_empty() {
+        return Err(invalid("say why, and what to do there first"));
+    }
+    Ok((why.into(), first.into()))
 }
 
 /// The tools of which at least one machine allows the use.
@@ -451,10 +487,7 @@ impl Machines {
     pub fn onward(&self, arguments: &Value) -> Result<(Onward, String), Failure> {
         let asked = read(arguments)?;
         let machine = self.allowed(CONTINUE, &asked)?;
-        let (why, first) = (asked.why.trim(), asked.first.trim());
-        if why.is_empty() || first.is_empty() {
-            return Err(invalid("say why, and what to do there first"));
-        }
+        let (why, first) = reasons(&asked)?;
         let vm = wanted_vm(&machine, &asked)?;
         let new = asked.template.as_deref().is_some_and(|it| !it.trim().is_empty());
         let template = if new { Some(wanted_template(&machine, &asked)?) } else { None };
@@ -472,8 +505,9 @@ impl Machines {
             machine: machine.id.clone(),
             vm: vm.map(|it| it.id.clone()),
             template: template.map(|it| it.id.clone()),
-            why: why.into(),
-            first: first.into(),
+            back: false,
+            why,
+            first,
         };
         Ok((to, name))
     }
@@ -569,7 +603,7 @@ impl Machines {
             }
             DELETE => {
                 let vm = own_vm(&machine, &asked)?.0;
-                self.delete(&id, &vm.id, asked.unsaved).await?;
+                self.delete(&id, &vm.id, asked.unsaved, None).await?;
                 Ok(format!("{} is deleted.", vm.name))
             }
             SHOT => {

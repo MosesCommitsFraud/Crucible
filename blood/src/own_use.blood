@@ -93,6 +93,13 @@ fn carry_out(thread: str, name: str, given: Given, agreed: bool, agents: crucibl
         "html_preview" | "html_render" => return .Errand { extra: engine.place_of(thread)?.folder.clone() },
         _ if group(name) == "browser" => return .Errand { extra: crucibled.browser.place_of(engine, project_of(engine, thread), .Some(thread.clone()), .None).write() },
         _ if is_forging(name) => return forge(mut engine, thread, name, given, agreed)?,
+        "machine_go_back" => {
+            engine.own.only_reads(thread)?
+            let to = crucibled.machines.wants_back(given.written())?
+            let .Some(from) = came_from(engine, thread) else { fail crucibled.conflict("This thread did not come from another computer.") }
+            run(mut engine, [("command", "\"onward\""), ("thread", std.json.encode(thread)), ("to", std.json.encode(to))])?
+            "The user is asked whether this thread goes back to $from. End your turn now, since it only goes then. If they agree, the agent there gets what you wrote as first. If they write here instead, go on here."
+        },
         "machine_continue_on" => {
             engine.own.only_reads(thread)?
             let (to, place) = crucibled.machines.onward(engine.machines.all, given.written())?

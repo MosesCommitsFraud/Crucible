@@ -142,6 +142,8 @@ pub struct Onward {
     @std.Json(omit_empty: true) pub vm: Option<str> = Option.None,
     /// A new virtual machine from it.
     @std.Json(omit_empty: true) pub template: Option<str> = Option.None,
+    /// To the computer that the thread came from, whatever the machine is.
+    pub back: bool = false,
     /// What it needs there, for the user.
     pub why: str = "",
     /// What the agent there is told to do first.

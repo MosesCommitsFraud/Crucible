@@ -1,7 +1,7 @@
 # Plan: virtual machines of any size, on demand
 
-Status: the scripts of the first template are in [tools/vm-template](../tools/vm-template). Steps 1 and 2 are in Crucible, except for
-the graphics card. What Crucible can do with machines and VMs today is in
+Status: the scripts of the first template are in [tools/vm-template](../tools/vm-template). Crucible can do steps 1 to 3,
+5 and 6, and most of step 4. The graphics card is still missing. What Crucible can do with machines and VMs today is in
 [Other computers](guide/other-computers.md) and in sections 7.8 and 7.9 of the [plan](plan.md).
 
 ## Goal

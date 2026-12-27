@@ -45,6 +45,14 @@ All projects share one list. At the top is what needs you: a failed check, an op
 
 ![A pull request with its description, checks, timeline and merge button](docs/images/pull-request.webp)
 
+Several can wait in a merge queue, and a live map shows who works on what in a project.
+
+### Work on any computer
+
+Hand a thread over to a server, a virtual machine or a Windows VM made just for it, and bring it back later. It goes on there while your computer is off. You see the desktops of your machines right in the window. [More about other computers](docs/guide/other-computers.md)
+
+![The menu of a thread, with the computers and virtual machines it can continue on](docs/images/continue-on.webp)
+
 ### Limits and cost
 
 See how much of your limits is left, when they reset, and what the work would have cost at API prices. [More about usage](docs/guide/usage.md)
@@ -57,7 +65,7 @@ One light and one dark theme, plus twelve made of glass over a dithered picture.
 
 ![The same window in four themes: Alpenglow, Aurora, Ember and Cloudbreaker](docs/images/themes.webp)
 
-There is also a [terminal, a file editor and a browser](docs/guide/tools.md) beside the chat, [voice input](docs/guide/chat.md#voice-input) that stays on your computer, and [work on other computers](docs/guide/other-computers.md) over SSH.
+There is also a [terminal, a file editor and a browser](docs/guide/tools.md) beside the chat, and [voice input](docs/guide/chat.md#voice-input) that stays on your computer.
 
 ## Install
 
@@ -88,6 +96,7 @@ Then run `claude` once in a terminal and sign in. [Set up agents](docs/guide/age
 - [Install and first start](docs/guide/install.md)
 - [Projects and threads](docs/guide/threads.md)
 - [Chat, permissions and subagents](docs/guide/chat.md)
+- [Other computers and virtual machines](docs/guide/other-computers.md)
 - [Data and security](docs/guide/data-and-security.md)
 - [Keyboard shortcuts](docs/guide/shortcuts.md)
 - [FAQ](docs/guide/faq.md)

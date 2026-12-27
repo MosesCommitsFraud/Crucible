@@ -150,7 +150,7 @@ crucible/
 │   ├── forge/               interface plus GitHub
 │   ├── machines/            SSH, Wake-on-LAN, status, libvirt
 │   ├── models/              llama-server, Ollama, GPU assignment
-│   ├── screen/              VNC
+│   ├── rdp/                 screens of machines over RDP
 │   ├── browser/             Chromium through CDP
 │   ├── usage/               read history, prices, limits
 │   ├── updates/             app, daemon, providers
@@ -586,7 +586,7 @@ Status: Our own way for the advisor is there. In the side column of a thread, �
 - Commit and push with a suggested message.
 - View files and make simple changes directly. Not a full editor, but “Open in …” instead.
 
-Status: The page of a project has a “History” tab with the commits, their branches and tags, and a search. Every commit has its own page with its changes. There it can be compared with any other commit, and every file leads to its own history, also across renames. Under “Branches & tags” and from a commit, the files of any state can be viewed. In the menu of changed files, each file has its state in front of it as a colored letter. The commits are drawn along a graph of their branches. “Who wrote what” shows the commit for every line of a file. “Undo” sets the branch back to an earlier step of its reflog without losing unsaved changes.
+Status: The page of a project has a “History” tab with the commits, their branches and tags, and a search. Every commit has its own page with its changes. There it can be compared with any other commit, and every file leads to its own history, also across renames. Under “Branches & tags” and from a commit, the files of any state can be viewed. In the menu of changed files, each file has its state in front of it as a colored letter. The commits are drawn along a graph of their branches, for the branch that is checked out or for all of them, with their pull requests and threads. “Live” shows the open pull requests, the threads at work and what happened last. “Who wrote what” shows the commit for every line of a file. “Undo” sets the branch back to an earlier step of its reflog without losing unsaved changes.
 
 #### Checkpoints and reverting
 
@@ -616,13 +616,13 @@ Status: The page of a project has a “History” tab with the commits, their br
 
 Start with GitHub. `forge` is an interface, more hosts come as needed.
 
-Status: The open thread shows state and checks of its branch's pull request, through GitHub's program `gh` ([decision](decisions/0008-forge.md)). From the changes it can be created, approved and merged. The page of a project lists its pull requests, and the command palette finds the open ones by title or number. Each has its own page with conversation, checks and changed files. A review with line comments can be submitted there (comment, approve, request changes). The log of a failed check is in the app and goes to an agent with one click. Before the commit and before the push, Crucible names files that GitHub rejects or warns about, also in commits that are not pushed yet. If the server rejects a push, Crucible says why in clear words. Still missing: issues (7.3), commits as a tab, resolving discussions, reviewers and labels, restarting checks and a page of its own for Actions. Before the commit, the checks for an email address without an account and for a protected branch are still missing. For review, Actions, issues, inbox, history and releases, Lycoris is the model ([0009](decisions/0009-models.md)).
+Status: The open thread shows state and checks of its branch's pull request, through GitHub's program `gh` ([decision](decisions/0008-forge.md)). From the changes it can be created, approved and merged. The page of a project lists its pull requests, and the command palette finds the open ones by title or number. Each has its own page with conversation, checks and changed files. A review with line comments can be submitted there (comment, approve, request changes). The log of a failed check is in the app and goes to an agent with one click. Before the commit and before the push, Crucible names files that GitHub rejects or warns about, also in commits that are not pushed yet. If the server rejects a push, Crucible says why in clear words. Issues, discussions, reviewers, labels, restarting checks, the runs of Actions, the inbox and releases are there as well, and a queue merges several pull requests one after another. Before the commit, the checks for an email address without an account and for a protected branch are still missing. For review, Actions, issues, inbox, history and releases, Lycoris is the model ([0009](decisions/0009-models.md)).
 
 ### 7.5 Usage
 
 - Merge local history files and live events by account, session and stable event ID. Distinguish totals from single values. With [OpenCode ACP](https://opencode.ai/docs/cli/acp/) children are missing from the prompt usage, while the session cost includes them. Book cumulative values only as a difference. Mark missing data as unknown.
 - Views: cost, tokens, limits over 24 hours, 7, 30 and 90 days; by provider, model, project, thread, role in the team and computer.
-- Status: cost and tokens over the four periods, split by kind of token and by agent, model, effort, project and thread ([decision](decisions/0006-usage.md)). With permission, what Claude Code and Codex used without Crucible counts too. Limits per account, as far as Claude Code and Codex report them. Limits of OpenCode, roles and computers are still missing.
+- Status: cost and tokens over the four periods or days of your own, split by kind of token and by agent, model, effort, project and thread ([decision](decisions/0006-usage.md)). With permission, what Claude Code and Codex used without Crucible counts too. Limits per account, as far as Claude Code and Codex report them. What you did on GitHub during the last year stands at the end of the page. Limits of OpenCode and the split by role and computer are still missing.
 - Costs are API equivalents and labeled that way, not your bill.
 - Limits by the windows the account reports, such as five hours or a week, with reset and rate of consumption. Missing information does not lead to an invented remaining time.
 - Local models count tokens and GPU time, cost 0.
@@ -672,6 +672,8 @@ Wake-on-LAN needs a device in the same network. From elsewhere it works only thr
 - **“Work on”** uses its own guest daemon for full agent sessions with Git, checkpoints and terminals. Without a guest daemon, SSH commands and the screen stay available. Test guest login and reconnecting after a restart separately.
 
 **Permissions for agents, per machine and VM, off by default:** read status · commands and files · power · operate the screen.
+
+Status: All of this is there. In addition, VMs come from templates, share memory while they run and show their screen over RDP, with sound and a shared clipboard. Threads and agents continue in them and come back ([virtual machines](vms.md)).
 
 ### 7.10 Local models
 

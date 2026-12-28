@@ -82,6 +82,8 @@ pub struct Chat {
     far: bool,
     calls: Calls,
     begins: Option<bookmark::Begin>,
+    /// It waits at its end for the row to begin with.
+    at_end: bool,
     /// The text that is being written, once one keeps an eye on it.
     writing: Option<pace::Writing>,
     marks: minimap::Marks,
@@ -150,7 +152,8 @@ impl Chat {
     }
 
     pub fn clear(&mut self) {
-        *self = Self { calls: self.calls, place: self.place, ..Self::default() };
+        // What scrolls it stays the same and only says so when that changes.
+        *self = Self { calls: self.calls, place: self.place, far: self.far, ..Self::default() };
     }
 
     /// Which steps are shown. Returns whether that is new.
@@ -218,10 +221,16 @@ impl Chat {
     /// Scrolls to what is sought, once it can be shown. To be called whenever something is new.
     pub fn arrive(&mut self, tx: &mut Tx) {
         let (here, place) = (self.thread(), self.place());
-        if let Some((row, at)) = self.begins()
-            && self.sought.is_none()
-        {
-            tx.scroll_key_to(format!("{place}/{row}"), at);
+        if self.begins.is_some() && self.sought.is_none() {
+            // Another conversation is there at once, whatever led to it.
+            if let Some((row, at)) = self.begins() {
+                tx.instant();
+                tx.scroll_key_to(format!("{place}/rows/{row}"), at);
+            } else if !std::mem::replace(&mut self.at_end, true) {
+                // To scroll to the bottom would let the rows grow to their heights before one's eyes.
+                tx.instant();
+                tx.scroll_to_instant(place, 0.0, f32::INFINITY);
+            }
         }
         let whole = self.is_whole();
         let row =

@@ -257,6 +257,32 @@ mod fetching {
     }
 
     #[test]
+    fn what_goes_off_again_or_never_answers_is_not_waited_for_without_end() {
+        let texts = texts();
+        let (mut window, _) = begin(Place::Vm("atlas".into(), "bobby".into()));
+        machines(&mut window, |all| {
+            runs(all, "bobby", VmRuns::Off);
+            all[0].vms_doing.insert("bobby".into(), crucible_proto::machine::Doing::Starting);
+        });
+        assert_eq!(stage(&window), Some(Stage::Starting));
+        machines(&mut window, |all| all[0].vms_doing.clear());
+        assert_eq!(stage(&window), Some(Stage::Failed(texts.fetch_went_off.into())));
+
+        machines(&mut window, |all| runs(all, "bobby", VmRuns::Running));
+        window.rt.update(|app, _| app.clock = || 1_000_000);
+        window.settle();
+        window.click("/fetch-again");
+        let host = Host::parse("@atlas/bobby").unwrap();
+        window.rt.update(|app, tx| app.hear_in(News::Looked(host, Ok(found(true))), tx));
+        window.rt.update(|app, _| app.clock = || 1_000_000 + 179_000);
+        machines(&mut window, |_| {});
+        assert_eq!(stage(&window), Some(Stage::Joining));
+        window.rt.update(|app, _| app.clock = || 1_000_000 + 181_000);
+        machines(&mut window, |_| {});
+        assert_eq!(stage(&window), Some(Stage::Failed(texts.fetch_silent.into())));
+    }
+
+    #[test]
     fn nothing_opens_while_the_user_is_at_another_thread() {
         let (mut window, thread) = begin(Place::Vm("atlas".into(), "rob".into()));
         assert_eq!(stage(&window), Some(Stage::Looking));

@@ -608,6 +608,7 @@ impl Machines {
             }
             SHOT => {
                 let vm = wanted_vm(&machine, &asked)?;
+                self.sees(&machine, vm)?;
                 keep(&self.picture(&machine, vm).await?, &machine, vm, shots)
             }
             _ => self.use_screen(&machine, &asked, shots).await,
@@ -620,6 +621,7 @@ impl Machines {
         }
         let vm = wanted_vm(machine, asked)?;
         let spot = (machine.id.clone(), vm.map(|it| it.id.clone()));
+        self.sees(machine, vm)?;
         self.agent_uses(&spot)?;
         let mut sight = Sight::open(self.screen(&spot.0, spot.1.as_deref()).await?).await?;
         let size = sight.size();
@@ -637,6 +639,15 @@ impl Machines {
             return Ok(done);
         }
         Ok(format!("{done} {}", keep(&sight.picture(AFTER).await?, machine, vm, shots)?))
+    }
+
+    fn sees(&self, machine: &Machine, vm: Option<&MachineVm>) -> Result<(), Failure> {
+        if vm.is_some_and(|it| self.is_locked(machine, it)) {
+            let said = "The user is at this desktop right now, and its own screen only shows where to sign in \
+                        meanwhile. Wait until they close it, or ask them.";
+            return Err(Failure::new(FailureKind::Conflict, said));
+        }
+        Ok(())
     }
 
     /// A PNG of what a screen shows. Libvirt can take one of a virtual machine that shows itself in no other way.
@@ -1011,11 +1022,23 @@ mod tests {
     async fn an_agent_waits_while_the_user_has_control() {
         let all = machines(AgentAccess { control: true, ..AgentAccess::default() });
         let spot = ("atlas".to_owned(), None);
-        let held = all.hold(spot.clone());
+        let held = all.hold(spot.clone(), false);
         assert!(all.agent_uses(&spot).unwrap_err().message.contains("control"));
         assert!(all.agent_uses(&("atlas".into(), Some("win".into()))).is_ok());
         drop(held);
         assert!(all.agent_uses(&spot).is_ok());
+        let machine = all.lock().all[0].clone();
+        let vm = MachineVm {
+            id: "win".into(),
+            guest: Some(crucible_proto::machine::Guest { windows: true, ..Default::default() }),
+            ..MachineVm::default()
+        };
+        let there = ("atlas".to_owned(), Some("win".to_owned()));
+        let (plain, desktop) = (all.hold(there.clone(), false), all.hold(there.clone(), true));
+        assert!(all.sees(&machine, Some(&vm)).unwrap_err().message.contains("sign in"));
+        drop(desktop);
+        assert!(all.sees(&machine, Some(&vm)).is_ok() && all.agent_uses(&there).is_err());
+        drop(plain);
         let now = all.lock().now(Instant::now());
         assert_eq!(now[0].agent_uses, [None, Some("win".to_owned())]);
     }

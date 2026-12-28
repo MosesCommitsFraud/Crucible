@@ -45,8 +45,8 @@ pub struct Machines {
     pub all: Vec<Machine>,
     /// By the id of the machine.
     known: std.Map<str, Known>,
-    /// The screens whose mouse and keyboard users have, and how many windows.
-    held: Vec<(Spot, u64)>,
+    /// The screens whose mouse and keyboard users have, once for each window, and whether it is there over RDP.
+    held: Vec<(Spot, bool)>,
     /// When agents last did something on a screen.
     used: Vec<(Spot, u64)>,
     /// Those that are to be looked at now.
@@ -378,18 +378,17 @@ priv fn call(way: WakeWay) needs { crucibled.win.Sys } fails { crucibled.win.Ref
     crucibled.win.call([to[0], to[1], to[2], to[3]], way.port ?? WAKE_PORT, packet(card).view_of(), 3)?
 }
 
-pub fn hold(common: crucibled.common.Common, spot: Spot) { common.machines.with { mut it => it.hold(spot, true) } }
+pub fn hold(common: crucibled.common.Common, spot: Spot, desktop: bool) { common.machines.with { mut it => it.held.push((spot.clone(), desktop)) } }
 
 /// The user has given the mouse and keyboard back.
-pub fn let_go(common: crucibled.common.Common, spot: Spot) { common.machines.with { mut it => it.hold(spot, false) } }
-
-priv fn Machines.hold(mut m: Machines, spot: Spot, on: bool) {
-    let at = m.held.find_index { it => it.0 == spot }
-    let count = if at is .Some(at) { m.held[at].1 } else { 0 }
-    m.held.retain { it => it.0 != spot }
-    let count = if on { count + 1 } else { count.saturating_sub(1) }
-    if count > 0 { m.held.push((spot.clone(), count)) }
+pub fn let_go(common: crucibled.common.Common, spot: Spot, desktop: bool) {
+    common.machines.with { mut it =>
+        if (it.held.find_index { one => one.0 == spot && one.1 == desktop }) is .Some(at) { let _ = it.held.try_remove(at) }
+    }
 }
+
+/// Windows shows its desktop only once. While a user is there over RDP, its own screen is locked.
+fn is_locked(common: crucibled.common.Common, spot: Spot) -> bool { common.machines.with { mut it => it.held.any({ one => one.0 == spot && one.1 }) } }
 
 /// Notes that an agent does something on a screen, unless the user has it.
 fn agent_uses(common: crucibled.common.Common, spot: Spot) needs { std.sys.Clock } fails { crucibled.Refusal } {
@@ -524,9 +523,9 @@ test "a machine is looked at more often while someone watches or something chang
 test "an agent waits while the user has control" {
     let m = Machines.of([atlas()])
     let (own, vm) = (Spot { machine: "atlas", vm: .None }, Spot { machine: "atlas", vm: .Some("win") })
-    m.hold(own, true)
+    m.held.push((own.clone(), false))
     assert !m.agent_uses(own, 5) && m.agent_uses(vm, 5)
-    m.hold(own, false)
+    m.held.clear()
     assert m.agent_uses(own, 6)
     assert m.uses("atlas", 7) == [Option.None, .Some("win")]
     assert m.uses("atlas", 60_000).len() == 0

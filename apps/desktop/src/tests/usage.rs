@@ -47,6 +47,19 @@ fn a_model_without_a_price_is_said_to_have_none() {
 }
 
 #[test]
+fn an_agent_without_a_price_has_no_share_of_the_cost() {
+    let window = tall("harbor-usage-cost");
+    let label = |of: &str| {
+        let elements = window.rt.elements();
+        let line =
+            elements.iter().find(|it| it.path.contains(&format!("/agent-{of}/")) && it.label.is_some());
+        line.and_then(|it| it.label.clone()).unwrap_or_else(|| panic!("no line of {of}"))
+    };
+    assert!(label("codex").contains(texts().price_unknown) && !label("codex").contains('%'));
+    assert!(label("claude").contains('%'), "{}", label("claude"));
+}
+
+#[test]
 fn a_line_that_leads_somewhere_says_what_it_used() {
     // The window takes the language of the system, so the test says which one it compares.
     for (language, tokens) in [(Language::German, " Mio."), (Language::English, "M")] {

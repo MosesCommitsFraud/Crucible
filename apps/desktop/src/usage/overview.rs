@@ -174,7 +174,9 @@ pub fn agents(app: &App, used: &[Used], look: &Look, room: f32) -> El {
             _ => sum.tokens() as f64 / total.tokens().max(1) as f64,
         };
         let sign = if every { el() } else { emblem::agent(of, look, 14.0) };
-        let shown = (!every).then(|| share(part, texts));
+        // What has no price is unknown and not nothing.
+        let unknown = sum.unknown_cost() && total.cost > 0.0 && measure == Measure::Cost;
+        let shown = (!every && !unknown).then(|| share(part, texts));
         let label = [Some(name.clone()), shown.clone(), Some(costs.clone()), Some(tokens.clone())];
         let label = label.into_iter().flatten().collect::<Vec<_>>().join(", ");
         let pressed = of.to_owned();
@@ -195,7 +197,8 @@ pub fn agents(app: &App, used: &[Used], look: &Look, room: f32) -> El {
                 app.spending.agent = (!open).then(|| pressed.clone());
             });
         let bar = (!every).then(|| {
-            let full = el().h_full().w(0.0).grow(part.max(0.005) as f32).radius(1.5);
+            let least = if unknown { 0.0 } else { 0.005 };
+            let full = el().h_full().w(0.0).grow(part.max(least) as f32).radius(1.5);
             row()
                 .w_full()
                 .h(3.0)

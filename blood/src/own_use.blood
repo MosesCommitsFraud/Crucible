@@ -85,7 +85,13 @@ fn carry_out(thread: str, name: str, given: Given, agreed: bool, agents: crucibl
         "thread_change" => return change_thread(mut engine, agents.accounts.seen(project_of(engine, thread)), thread, given, agreed)?,
         "thread_queue" => return change_queue(mut engine, thread, given, agreed)?,
         "thread_worktree" => return worktree(mut engine, thread, given)?,
-        "storage_status" | "clean_build_folder" | "list_vms" | "vm_control" => return .Errand { extra: "" },
+        "storage_status" | "clean_build_folder" | "list_vms" => return .Errand { extra: "" },
+        "vm_control" => {
+            let question = crucibled.own_machines.question(given)?
+            engine.own.only_reads(thread)?
+            if !agreed && question is .Some((title, input)) { return .Asks { title, input: .Some(input) } }
+            return .Errand { extra: "" }
+        },
         "local_models" | "model_load" | "model_unload" | "llama_server_start" | "llama_server_stop" => return .Errand { extra: "" },
         "list_projects" => projects(engine.state, thread),
         "mcp_servers" => return servers(mut engine, thread, given, agreed)?,

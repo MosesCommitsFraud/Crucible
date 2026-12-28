@@ -438,7 +438,8 @@ pub fn tools() -> Vec<OwnTool> {
             name: VM_CONTROL.into(),
             description: "Start a virtual machine of this computer, shut it down, start it again or pull its plug, \
                           keep its state as a snapshot or go back to one. Going back loses what happened since. \
-                          The names come from list_vms."
+                          The user is asked each time, except for a start and a snapshot. The names come from \
+                          list_vms."
                 .into(),
             schema: json!({
                 "type": "object",
@@ -1304,9 +1305,37 @@ pub fn vm_act(act: &str, snapshot: Option<&str>) -> Option<crucible_proto::VmAct
     })
 }
 
+/// What the user has to agree to before `act`, and what they see of it. A start and a snapshot take nothing away.
+pub fn vm_question(vm: &str, act: &crucible_proto::VmAct) -> Option<(String, serde_json::Value)> {
+    use crucible_proto::VmAct;
+    let (what, named) = match act {
+        VmAct::ShutDown => ("Shut down", "shut_down"),
+        VmAct::Reboot => ("Restart", "reboot"),
+        VmAct::PowerOff => ("Force off", "power_off"),
+        VmAct::Revert { snapshot } => {
+            let title =
+                format!("Set the virtual machine {vm} back to {snapshot} and lose what happened since");
+            return Some((title, json!({ "act": "revert", "snapshot": snapshot, "vm": vm })));
+        }
+        _ => return None,
+    };
+    Some((format!("{what} the virtual machine {vm}"), json!({ "act": named, "vm": vm })))
+}
+
 #[cfg(test)]
 mod vm_tests {
     use super::*;
+
+    #[test]
+    fn only_what_takes_something_away_is_asked_for() {
+        let asked = |act, snapshot| vm_question("win11", &vm_act(act, snapshot).unwrap()).map(|it| it.0);
+        assert_eq!((asked("start", None), asked("snapshot", Some("clean"))), (None, None));
+        assert_eq!(asked("power_off", None).unwrap(), "Force off the virtual machine win11");
+        for act in ["shut_down", "reboot"] {
+            assert!(asked(act, None).is_some(), "{act}");
+        }
+        assert!(asked("revert", Some("clean")).unwrap().contains("back to clean"));
+    }
 
     #[test]
     fn an_act_on_a_machine_is_read() {

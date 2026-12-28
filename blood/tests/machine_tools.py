@@ -331,8 +331,12 @@ def here(d):
     d.asked("switch_tool_group", group="vm-control", on=True)
     d.use(d.one, "find_tools", query="vm")
     for more in ({}, {"vm": "win11", "act": "explode"}, {"vm": "win11", "act": "snapshot"}, {"vm": "win11", "act": "revert", "snapshot": " "}, {"vm": " win11 ", "act": "start"}, {"vm": "win11", "act": "snapshot", "snapshot": " a b "},
-                 {"vm": "win11", "act": "revert", "snapshot": "clean"}, {"vm": "-x", "act": "power_off"}, {"vm": "win11", "act": "shut_down"}, {"vm": "win11", "act": "reboot"}):
+                 {"vm": "-x", "act": "start"}):
         d.tool("vm_control", **more)
+    d.after("no", d.no(d.one, "vm_control", vm="win11", act="revert", snapshot="clean"))
+    d.after("no", d.no(d.one, "vm_control", "Not now", vm="win11", act="power_off"))
+    for more in ({"vm": "win11", "act": "revert", "snapshot": "clean"}, {"vm": "-x", "act": "power_off"}, {"vm": "win11", "act": "shut_down"}, {"vm": "win11", "act": "reboot"}):
+        d.after("yes", d.yes(d.one, "vm_control", **more))
     d.plays(virsh=["all", "error: failed to connect\n"])
     d.tool("list_vms")
     d.tool("vm_control", vm="win11", act="start")

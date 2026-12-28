@@ -1,6 +1,6 @@
 //! A curve for each agent over the hours or days, and where the pointer is in it.
 
-use crucible_kit::Look;
+use crucible_kit::{Area, Look, dithered};
 use crucible_theme::font;
 use rune::{
     Color, Curve, Easing, El, LineCap, Path, Shape, Side, TextStyle, Transition, canvas_with, col, el, row,
@@ -45,12 +45,6 @@ fn scale(peak: f64, measure: Measure) -> (f64, f64) {
     // The numbers are whole tokens or cents, so finer steps would repeat one.
     let step = step.max(if measure == Measure::Tokens { 1.0 } else { 0.01 });
     ((peak / step).ceil() * step, step)
-}
-
-/// The straight way from each point to the next: between two of them nothing was counted.
-fn way(points: &[[f32; 2]]) -> Path {
-    let Some((first, others)) = points.split_first() else { return Path::new() };
-    others.iter().fold(Path::new().move_to(*first), |path, it| path.line_to(*it))
 }
 
 fn fades(it: El) -> El {
@@ -104,28 +98,21 @@ pub fn chart(
         })
         .collect();
     curves.sort_by(|one, other| other.0.total_cmp(&one.0));
+    let alone = curves.iter().filter(|it| it.2.len() == 1).map(|it| (it.1, it.2[0])).collect::<Vec<_>>();
+    let areas = curves.iter().map(|(_, color, heights)| {
+        let apart = 1.0 / (heights.len().max(2) - 1) as f32;
+        let points = heights.iter().enumerate().map(|(at, it)| [at as f32 * apart, 1.0 - it]);
+        Area { color: *color, points: points.collect(), open: false }
+    });
+    let areas = dithered(areas.collect()).key("areas").absolute(0.0, 0.0).w_full().h_full();
     let border = t.border;
     let drawn = canvas_with(move |[wide, high], _| {
         let lines = heights.iter().fold(Shape::new(), |shape, it| {
             shape.line([0.0, it * high], [wide, it * high], 1.0, LineCap::Butt, border)
         });
-        let paths: Vec<_> = curves
-            .iter()
-            .map(|(_, color, heights)| {
-                let apart = wide / (heights.len().max(2) - 1) as f32;
-                let points: Vec<_> =
-                    heights.iter().enumerate().map(|(at, it)| [at as f32 * apart, it * high]).collect();
-                (*color, way(&points), points)
-            })
-            .collect();
-        let areas = paths.iter().fold(lines, |shape, (color, path, _)| {
-            let area = path.clone().line_to([wide, high]).line_to([0.0, high]).close();
-            shape.fill_path(&area, color.alpha(color.a * 0.12))
-        });
-        paths.iter().fold(areas, |shape, (color, path, points)| match points[..] {
-            // One alone has no line that would show it.
-            [at] => shape.fill_path(&Path::arc(at, 3.0, 0.0, std::f32::consts::TAU).close(), *color),
-            _ => shape.stroke_path(path, 2.0, LineCap::Butt, *color),
+        // One alone has no curve that would show it.
+        alone.iter().fold(lines, |shape, (color, it)| {
+            shape.fill_path(&Path::arc([0.0, it * high], 3.0, 0.0, std::f32::consts::TAU).close(), *color)
         })
     });
     let last = slots.count - 1;
@@ -168,6 +155,7 @@ pub fn chart(
                 .h_full()
                 .clip_y()
                 .child(drawn.w_full().h_full())
+                .child(areas)
                 .a11y_hidden(),
         )
         .children(mark)
@@ -215,12 +203,5 @@ mod tests {
         assert_eq!(scale(2_470_000.0, Measure::Tokens), (3_000_000.0, 1_000_000.0));
         assert_eq!(scale(0.0, Measure::Cost).0, 0.0);
         assert_eq!(scale(2.0, Measure::Tokens), (2.0, 1.0), "there is no half token");
-    }
-
-    #[test]
-    fn the_way_goes_through_all_points_and_nowhere_else() {
-        let points = [[0.0, 0.0], [10.0, 8.0], [20.0, 8.0], [30.0, 1.0]];
-        assert_eq!(way(&points).subpaths[0].points, points);
-        assert!(way(&[]).subpaths.is_empty());
     }
 }

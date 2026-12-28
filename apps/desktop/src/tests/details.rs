@@ -158,15 +158,15 @@ fn the_settings_say_how_much_the_card_shows() {
         )
     };
     window.settle();
-    assert!(window.shows(&count(10)));
-    window.click_text(&count(10));
+    assert!(window.shows(&count(11)));
+    window.click_text(&count(11));
     window.settle();
     window.click("/group0/usage");
     window.settle();
-    assert!(window.shows(&count(9)) && !window.rt.state.settings.details.has(Detail::Usage));
+    assert!(window.shows(&count(10)) && !window.rt.state.settings.details.has(Detail::Usage));
     window.click("/rows/usual");
     window.settle();
-    assert!(window.shows(&count(10)) && window.rt.state.has_usual_details());
+    assert!(window.shows(&count(11)) && window.rt.state.has_usual_details());
 }
 
 #[test]

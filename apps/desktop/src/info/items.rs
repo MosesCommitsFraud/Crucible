@@ -29,10 +29,11 @@ pub enum Item {
     Usage,
     Context,
     MachineLoad,
+    Course,
 }
 
 impl Item {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Environment,
         Self::OpenIn,
         Self::Scripts,
@@ -44,6 +45,7 @@ impl Item {
         Self::Team,
         Self::Tasks,
         Self::Usage,
+        Self::Course,
         Self::Context,
         Self::MachineLoad,
     ];
@@ -61,6 +63,7 @@ impl Item {
             Self::Team => texts.show_team,
             Self::Tasks => texts.show_tasks,
             Self::Usage => texts.usage_limits,
+            Self::Course => texts.show_course,
             Self::Context => texts.show_context,
             Self::MachineLoad => texts.show_load,
         }

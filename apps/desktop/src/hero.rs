@@ -11,6 +11,8 @@ use crate::{environments, info, sidebar};
 
 /// From the middle of the page up to the top of the field.
 const RAISED: f32 = 80.0;
+/// So much higher it is with something below it.
+const GLANCE: f32 = 120.0;
 /// A window this low has the field near its bottom instead.
 const LOW: f32 = 544.0;
 const LOW_FIELD: f32 = 192.0;
@@ -35,11 +37,23 @@ pub fn page(app: &App, look: &Look, dock: El, width: f32, high: f32, layer: &mut
     let above = col().key("above").w_full().items_center().justify_end().child(head);
     let field = row().key("field").w_full().justify_center().child(dock.shrink());
     let place = col().key("hero").w_full().px(info::side(app));
+    let room_beside = (width - 2.0 * info::side(app)).min(look.chat);
+    let glance = (high > LOW).then(|| crate::usage::glance::cards(app, look, room_beside)).flatten();
+    // With the use of the agents below it the field stands higher.
+    let raised = if glance.is_some() { RAISED + GLANCE } else { RAISED };
+    let glance = glance.map(|it| {
+        let it = it.max_w(look.chat).shrink();
+        row().key("below").w_full().pt(20.0).justify_center().child(it)
+    });
     let place = if high <= LOW {
         // More in the field pushes it up, as there is no room below it.
         place.min_h(room).child(above.grow(1.0)).child(field.min_h(LOW_FIELD).items_start())
     } else {
-        place.child(above.min_h((room / 2.0 - RAISED).max(0.0))).child(field).pb(size::PAGE_SIDE)
+        place
+            .child(above.min_h((room / 2.0 - raised).max(0.0)))
+            .child(field)
+            .children(glance)
+            .pb(size::PAGE_SIDE)
     };
     col().key("main").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default()).child(place)
 }

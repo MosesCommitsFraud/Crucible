@@ -36,7 +36,7 @@ pub use rail::states as rail_states;
 pub use rail::{rail, width as rail_width};
 pub use row::titled as title_of;
 pub use scope::Scope;
-pub use state::{Room, slot as state_slot, word as state_word};
+pub use state::{Room, dot as state_dot, slot as state_slot, word as state_word};
 
 /// How wide the ring of the keyboard is on a row of a list, and how far inside its edge. A list gives its rows
 /// none, and the look of a row under the pointer alone does not show on the row that is chosen. Inside, so that
@@ -71,6 +71,7 @@ fn full(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
     card::card(app, look, layer);
     col()
         .children(head::place(app, look))
+        .children(crate::areas::strip(app, look))
         .children(menu::limits(app, look))
         .child(list::list(app, look))
         .children(list::places_away(app, look))

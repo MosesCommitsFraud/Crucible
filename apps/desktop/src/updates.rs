@@ -6,7 +6,6 @@ use std::sync::Arc;
 use rune::Tx;
 use rune_update::model::{InstallKind, LinuxPkgKind, TargetArch, TargetOs, TargetPlatform};
 use rune_update::transport::{Transport, UreqTransport};
-use serde::{Deserialize, Serialize};
 
 mod install;
 pub mod sign;
@@ -23,19 +22,6 @@ use crucible_proto::Time;
 /// How long after the start it is looked for the first time, and how long until the next time.
 const FIRST: Time = 15_000;
 const AGAIN: Time = 4 * 60 * 60_000;
-
-/// Which versions someone wants.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Track {
-    #[default]
-    Stable,
-    Preview,
-}
-
-impl Track {
-    pub const ALL: [Self; 2] = [Self::Stable, Self::Preview];
-}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Stage {
@@ -135,14 +121,14 @@ impl Updates {
         }
     }
 
-    fn follow(&mut self, track: Track, keys: Vec<[u8; 32]>, transport: Arc<dyn Transport>) {
+    fn follow(&mut self, keys: Vec<[u8; 32]>, transport: Arc<dyn Transport>) {
         if let Some(source) = &self.source {
             source.stop();
         }
         let version = env!("CARGO_PKG_VERSION");
         self.number += 1;
         (self.stage, self.broken, self.asked) = (Stage::Idle, None, false);
-        self.source = Source::new(track, keys, version, self.folder.clone(), transport).map(Arc::new);
+        self.source = Source::new(keys, version, self.folder.clone(), transport).map(Arc::new);
     }
 
     /// Does `work` beside the window.
@@ -166,19 +152,7 @@ impl App {
         self.updates.way = Way::of_this();
         self.updates.due = (self.clock)() + FIRST;
         let transport = Arc::new(UreqTransport::new());
-        self.updates.follow(self.settings.track, source::own_keys(), transport);
-    }
-
-    pub fn follow_track(&mut self, track: Track) {
-        if track == self.settings.track {
-            return;
-        }
-        self.settings.track = track;
-        if self.updates.on() {
-            let transport = Arc::new(UreqTransport::new());
-            self.updates.follow(track, source::own_keys(), transport);
-            self.look_for_update(false);
-        }
+        self.updates.follow(source::own_keys(), transport);
     }
 
     /// Looks again once in a while, but not for something that is already known.

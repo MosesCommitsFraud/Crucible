@@ -48,7 +48,6 @@ fn name(part: &str, texts: &Texts) -> Option<&'static str> {
         "sure.delete" => texts.asks_delete,
         "sure.terminal" => texts.asks_terminal,
         "quits" => texts.quit_keys,
-        "track" => texts.track,
         "hours" => texts.time_format,
         "suggests" => texts.next_step,
         "sends" => texts.send_shortcut,

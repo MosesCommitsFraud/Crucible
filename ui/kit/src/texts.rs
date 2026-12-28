@@ -2739,6 +2739,7 @@ texts! {
     did_push: "Nach {} gepusht", "Pushed to {}";
     did_push_commit: "{} nach {} gepusht", "Pushed {} to {}";
     did_pull: "PR erstellt", "Created PR";
+    merge_anyway: "Trotzdem mergen", "Merge anyway";
     merge_this: "Pull Request mergen?", "Merge pull request?";
     merge_this_detail: "Dadurch wird #{} per {} zusammengeführt.", "This merges #{} using {}.";
     by_squash: "Squash", "squash";
@@ -4048,10 +4049,6 @@ texts! {
     newer_all_broken: "Update fehlgeschlagen", "Update failed";
     newer_not_applied: "Update nicht übernommen", "Update did not apply";
     newer_not_applied_why: "Crucible hat weiterhin die Version {}. Installiere {version} noch einmal über den Knopf für Updates.", "Crucible is still on {}. Install {version} again from the update button.";
-    track: "Update-Kanal", "Update track";
-    track_detail: "Welche Versionen Crucible anbietet. Vorschauen kommen früher und sind weniger erprobt.", "Which versions Crucible offers. Previews come earlier and are less tested.";
-    track_stable: "Stable", "Stable";
-    track_preview: "Vorschau", "Preview";
     work_of_others: "Arbeit anderer", "Work of others";
     open_licenses: "Open-Source-Lizenzen", "Open source licenses";
     open_licenses_detail: "Hinweise zu allen Bibliotheken, Schriften und Bildern in Crucible.", "Notices for all libraries, fonts and pictures in Crucible.";

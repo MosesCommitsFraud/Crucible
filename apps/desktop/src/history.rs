@@ -1,10 +1,10 @@
 //! The commits of a project, on its page, and what one of them changed.
 
 use crucible_diff::Review;
-use crucible_kit::{Look, button, icon_button, spinner, working};
+use crucible_kit::{Look, button, icon_button, pixel_dot, spinner, working};
 use crucible_proto::{Blamed, Changes, Failure, Logged, ProjectId, Step};
 use crucible_theme::{font, icons, size};
-use rune::{Color, Cursor, El, TextEdit, Tx, col, el, icon, row, spacer, text};
+use rune::{Color, Cursor, El, Shape, TextEdit, Tx, canvas_with, col, el, icon, row, spacer, text};
 use rune_kit::{Menu, MenuItem, SegmentedControl, TextInput};
 
 use crate::app::App;
@@ -69,6 +69,11 @@ pub fn graph(commits: &[Logged]) -> Vec<Lanes> {
         .collect()
 }
 
+fn dot(color: Color) -> El {
+    let dot = pixel_dot([DOT / 2.0, DOT / 2.0], DOT / 2.0);
+    canvas_with(move |_, _| Shape::new().fill_path(&dot, color)).size(DOT, DOT)
+}
+
 /// The lanes of one row, each as a line from the top, a dot or a piece of line in the middle, and a line to the
 /// bottom.
 /// `wide` is the most lanes of any row, so that all titles start in one column.
@@ -79,11 +84,7 @@ fn lanes(lanes: &Lanes, wide: usize, look: &Look) -> El {
     let half = (ROW - DOT) / 2.0;
     let each = (0..wide).map(|lane| {
         let (above, below) = (lanes.above.get(lane) == Some(&true), lanes.below.get(lane) == Some(&true));
-        let middle = if lane == lanes.at {
-            el().size(DOT, DOT).radius(DOT / 2.0).fill(theme.accent)
-        } else {
-            line(above || below, DOT)
-        };
+        let middle = if lane == lanes.at { dot(theme.accent) } else { line(above || below, DOT) };
         col().w(LANE).h(ROW).center().child(line(above, half)).child(middle).child(line(below, half))
     });
     row().key("graph").h(ROW).a11y_hidden().children(each)

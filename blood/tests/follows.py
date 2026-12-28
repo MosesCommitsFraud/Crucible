@@ -49,7 +49,9 @@ def story(d):
 
     four = thread(4)
     d.run(command="send", thread=four, text="aside")
-    d.until(lambda: d.state(four) == "running" and d.words.endswith("again") or any(it["data"].get("kind") == "tool" for _, it in d.told[-3:] if isinstance(it, dict) and "data" in it), "it runs")
+    # The first tool is over then and the second one runs, or the message would come between them in one of the two.
+    steps = lambda: {it["data"]["call"]: it["data"]["state"] for _, it in d.told if isinstance(it, dict) and it.get("event") == "item" and it["data"].get("kind") == "tool" and it["data"]["thread"] == four}
+    d.until(lambda: "l2" in steps() and steps().get("l1") not in (None, "running"), "the second tool runs")
     d.run(command="send", thread=four, text="and this", delivery="steer")
     d.until(lambda: d.rests(four), "it made room", 12)
     d.look(four)

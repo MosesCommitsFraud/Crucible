@@ -421,6 +421,11 @@ impl Review {
         self.naming != 0.0 && self.naming < bar::TIGHT
     }
 
+    /// Whether the sum of all lines has room beside the names. Each file says its own.
+    pub(crate) fn sums(&self) -> bool {
+        self.room == 0.0 || self.room >= bar::SUMMED
+    }
+
     pub fn ignores_space(&self) -> bool {
         self.ignore_space
     }

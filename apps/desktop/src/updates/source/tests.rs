@@ -65,7 +65,7 @@ struct Try {
 }
 
 fn source(key: &Ed25519Keypair, folder: &Path, shelf: &Arc<Shelf>) -> Source {
-    Source::new(Track::Stable, vec![key.public_key], "1.0.0", folder.to_owned(), shelf.clone()).unwrap()
+    Source::new(vec![key.public_key], "1.0.0", folder.to_owned(), shelf.clone()).unwrap()
 }
 
 impl Try {
@@ -77,7 +77,7 @@ impl Try {
     }
 
     fn look(&self, manifest: String) -> Result<Option<String>, String> {
-        self.shelf.put(&Track::Stable.manifest(), manifest);
+        self.shelf.put(MANIFEST, manifest);
         self.source.look(PLATFORM).map(|it| it.map(|it| it.version))
     }
 

@@ -11,7 +11,7 @@
 | `/` | commands |
 | `#` | pull requests and issues |
 
-These commands come from Crucible. The agent adds its own.
+These commands come from Crucible. The agent adds its own. `/goal`, `/fork` and `/undo` only work with agents that can do that, such as Claude Code and Codex.
 
 | Command | What it does |
 |---|---|
@@ -45,6 +45,7 @@ You can change both in the middle of a thread. If a model has a limit, the list 
 
 | Level | What the agent may do without asking |
 |---|---|
+| **Read only** | only read, and nothing else. Not every agent has this level. |
 | **Supervised** | only read. It asks before commands and changes. |
 | **Auto-accept edits** | change files. It asks before everything else. |
 | **Auto** | routine work. The agent decides what that includes, and not every agent supports it. |
@@ -64,7 +65,7 @@ For questions, choose an answer or write your own.
 
 ## While the agent is working
 
-A new message redirects the agent as soon as its current step is done. `Ctrl+Enter` puts the message in the queue instead. Settings › Chat sets which of the two is the default. `Esc` stops the agent while the composer is empty.
+A new message redirects the agent as soon as its current step is done. With an agent that cannot do that, it waits in the queue. `Ctrl+Enter` puts the message in the queue instead. Settings › Chat sets which of the two is the default. `Esc` stops the agent while the composer is empty.
 
 Moving dots show that work is going on, and how they move says what is being done, such as thinking, reading or changing something. Once the agent is done, only its answer stays open. What it said and did on the way is folded behind "Worked for".
 

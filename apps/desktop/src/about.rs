@@ -7,9 +7,9 @@ use rune::{Cursor, El, Tx, col, icon, row, text};
 use crate::app::App;
 use crate::licenses;
 use crate::machine::system;
-use crate::settings::{Page, Pick, group, line};
+use crate::settings::{Page, group, line};
+use crate::updates::Stage;
 use crate::updates::sign::said;
-use crate::updates::{Stage, Track};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -22,7 +22,7 @@ fn written(app: &App) -> String {
     }
 }
 
-pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
+pub fn page(app: &App, look: &Look) -> Vec<El> {
     let (theme, texts) = (&look.theme, look.texts);
     let value = |it: String| text(it).key("value").font(font::UI).color(theme.muted).selectable(true);
     let daemon = app.daemon.version.clone().unwrap_or_else(|| texts.version_unknown.to_owned());
@@ -32,8 +32,8 @@ pub fn page(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let view =
         Button::new(texts.open_licenses_view).kind(Kind::Outline).size(Size::Sm).said(texts.open_licenses);
     let view = view.build(look, |app: &mut App| app.show_page(Page::Licenses)).key("view");
-    let updates = app.updates.on().then(|| [newer(app, look), track(app, look, layer)]);
-    let own = updates.into_iter().flatten().chain([
+    let updates = app.updates.on().then(|| newer(app, look));
+    let own = updates.into_iter().chain([
         line(look, texts.daemon, None).key("daemon").child(value(daemon)),
         line(look, texts.system, None).key("system").child(value(around)),
         line(look, texts.license, None).key("license").child(value("MIT".into())),
@@ -111,19 +111,4 @@ fn newer(app: &App, look: &Look) -> El {
     let go = Button::new(words).size(Size::Sm).help(&said).enabled(!updates.busy());
     let go = go.build(look, App::go_on_updating).key("go");
     line(look, texts.updates, Some(detail)).key("updates").child(go)
-}
-
-fn track(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
-    let texts = look.texts;
-    let choices = [texts.track_stable, texts.track_preview];
-    let chosen = Track::ALL.iter().position(|it| *it == app.settings.track);
-    let about = (texts.track, Some(texts.track_detail));
-    let choose = |app: &mut App, at: usize, _: &mut Tx| {
-        if let Some(track) = Track::ALL.get(at) {
-            app.follow_track(*track);
-        }
-    };
-    let (name, detail) = about;
-    Pick { key: "track", name, detail, choices: &choices, chosen, usual: 0, wide: 160.0, picture: None }
-        .build(app, look, layer, choose)
 }

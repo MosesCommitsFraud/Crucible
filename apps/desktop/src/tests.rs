@@ -3222,6 +3222,7 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
         used: None,
         changed: false,
         kept: None,
+        parts: Vec::new(),
     };
     app.state.projects.insert(project.id, project);
     assert_eq!(app.storage_warning(texts), None);
@@ -3244,7 +3245,7 @@ fn a_full_drive_or_a_large_project_is_pointed_out() {
 #[test]
 fn only_what_is_shown_is_deleted() {
     let mut window = Window::sized((1280.0, 2000.0), |app| *app = scene("storage-space"));
-    assert_eq!(window.rt.state.storage.picked().count(), 2);
+    assert_eq!(window.rt.state.storage.picked().len(), 2);
     let top = |window: &Window, path: &str| window.rect(path, |it| it.text.as_deref() == Some(path))[1];
     let (large, small) = ("/data/worktrees/crucible-0/target", "/data/worktrees/website-1f2e3d4c/target");
     assert!(top(&window, large) < top(&window, small));
@@ -3261,7 +3262,7 @@ fn only_what_is_shown_is_deleted() {
     window.click(&format!("/only-option-{project}"));
     window.settle();
     assert!(!window.shows(small));
-    assert_eq!((window.rt.state.storage.picked().count(), window.rt.state.storage.chosen.len()), (1, 2));
+    assert_eq!((window.rt.state.storage.picked().len(), window.rt.state.storage.chosen.len()), (1, 2));
 }
 
 #[test]
@@ -7722,6 +7723,45 @@ fn starting_a_server_of_models_pulls_none() {
     });
     window.settle();
     assert!(!window.rt.elements().iter().any(|it| it.path.ends_with("/pull/controls/pulling")));
+}
+
+#[test]
+fn parts_of_a_build_folder_are_chosen_and_deleted_alone() {
+    let mut app = scene("storage-parts");
+    let whole = app.storage.folders.as_ref().unwrap()[0].path.clone();
+    let part = |name: &str| format!("{whole}/{name}");
+    let picked = |app: &App| -> Vec<String> {
+        app.storage.picked().into_iter().map(|it| it.0.strip_prefix(&whole).unwrap().to_owned()).collect()
+    };
+    assert_eq!(picked(&app), ["/try"]);
+    // The whole stands for all of it, and without one of them the others are left, but none that stays.
+    app.storage.choose(&whole);
+    assert_eq!(picked(&app), [""]);
+    app.storage.choose(&part("try"));
+    assert_eq!(picked(&app), ["/alt", "/release"]);
+    app.storage.choose(&part("alt"));
+    assert_eq!(picked(&app), ["/release"]);
+
+    let free = app.storage.free.unwrap();
+    app.storage_cleaned(&part("release"), Ok(()));
+    app.storage_cleaned(&part("alt"), Err(Reason::Building.into()));
+    let folder = &app.storage.folders.as_ref().unwrap()[0];
+    assert_eq!((folder.bytes, folder.parts.len()), (333_400_000_000, 3));
+    assert_eq!(folder.parts[0].kept, Some(Reason::Building.into()));
+    assert_eq!(app.storage.free, Some(free + 3_000_000_000));
+}
+
+#[test]
+fn the_days_of_a_rule_are_not_cut_off() {
+    let mut window = Window::sized((1280.0, 2000.0), |app| *app = scene("storage"));
+    window.settle();
+    let elements = window.rt.elements();
+    for (field, written) in [("shots-days", "1"), ("states-days", "30")] {
+        let field = elements.iter().find(|it| it.path.ends_with(field)).unwrap();
+        let digits = rune::text::measure(written, &[], crucible_theme::font::UI, None).0;
+        // The kit leaves twelve at each side. With less, larger text loses its end.
+        assert!(field.rect[2] >= digits + 24.0, "{}", field.path);
+    }
 }
 
 #[test]

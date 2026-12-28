@@ -2,7 +2,8 @@ use crucible_core::{Context, Effect, Ended, Input, ProviderEvent, State, fold};
 use crucible_proto::*;
 
 use crate::{
-    Connection, EVENT_WINDOW, MIGRATIONS, Store, StoreError, back_up, is_usable, outdated, search, spent,
+    Connection, EVENT_WINDOW, MIGRATIONS, Store, StoreError, back_up, cargo_commands, is_usable, outdated,
+    search, spent,
 };
 
 struct World {
@@ -400,6 +401,25 @@ fn nothing_that_happens_all_the_time_reads_everything() {
     let (receipts, said) = (plan(crate::OLD_RECEIPTS, &["1"]), plan(crate::SORT_IN, &["a", "b"]));
     assert!(receipts.contains("receipts_by_time (at<?)"), "{receipts}");
     assert!(said.contains("items_by_turn (thread=? AND <expr>=?)"), "{said}");
+}
+
+#[test]
+fn commands_of_cargo_are_found_also_without_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let world = World::new(Store::open(&path).unwrap());
+    let add = |id: &str, more: &str| {
+        let data = format!(r#"{{"id":"{id}","kind":"tool",{more}}}"#);
+        let row = (id, world.thread.to_string(), data);
+        world.store.db.execute("INSERT INTO items (id, thread, data) VALUES (?1, ?2, ?3)", row).unwrap();
+    };
+    add("a", r#""class":"command","input":{"command":"cargo build"}"#);
+    add("b", r#""started":7,"class":"command","input":{"command":"CARGO_TARGET_DIR=x make"}"#);
+    add("c", r#""started":8,"class":"command","input":{"command":"ls"}"#);
+    add("d", r#""started":9,"class":"read","input":{"path":"cargo.md"}"#);
+    let found = cargo_commands(&path).unwrap();
+    let expected = [(0, "cargo build"), (7, "CARGO_TARGET_DIR=x make")];
+    assert_eq!(found, expected.map(|(at, it)| (world.thread, at, it.to_owned())));
 }
 
 #[test]

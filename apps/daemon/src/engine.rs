@@ -3298,7 +3298,9 @@ impl Worker {
             Message::Owners { reply } => {
                 let (places, placing) = (self.places(), self.placing.clone());
                 let keeping = |it| self.keeping.entry(it).or_default().clone();
-                let _ = reply.send(Ok(Owners::new(&self.state, places, placing, now(), keeping)));
+                let mut owners = Owners::new(&self.state, places, placing, now(), keeping);
+                owners.database = Some(self.profile.database());
+                let _ = reply.send(Ok(owners));
             }
             Message::Action { place, name, reply } => {
                 let project = match place {

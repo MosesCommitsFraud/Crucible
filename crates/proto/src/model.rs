@@ -2845,6 +2845,25 @@ pub struct BuildFolder {
     /// Why it cannot be deleted right now.
     #[serde(default)]
     pub kept: Option<Failure>,
+    /// What in it can go without the rest, if that is more than one. The largest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<BuildPart>,
+}
+
+/// The folder of a profile in a build folder of Cargo, or a whole build folder that somebody put in there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuildPart {
+    pub path: String,
+    /// Whose commands built into it, as far as they tell. The latest first.
+    #[serde(default)]
+    pub threads: Vec<ThreadId>,
+    pub bytes: u64,
+    /// When something in it was last written.
+    #[serde(default)]
+    pub used: Option<Time>,
+    /// Why it cannot be deleted right now.
+    #[serde(default)]
+    pub kept: Option<Failure>,
 }
 
 /// Lines in a row that differ, as a patch shows them.

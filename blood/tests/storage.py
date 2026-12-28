@@ -73,6 +73,25 @@ class Daemon(trees["Daemon"]):
         return os.path.dirname(self.data)
 
 
+def apart(d, tree, target):
+    """Build folders that threads put into the one of the project."""
+    for at, name in enumerate(("alt", "try")):
+        d.build(target, 400_000 - at * 100_000, name)
+    d.work_in(tree, "builds cd '%s' && CARGO_TARGET_DIR=target/alt cargo build" % d.work)
+    here = d.new(workdir=d.work)
+    d.work_in(here, "builds cargo test --release; cargo build --target-dir target/try")
+    d.tell("storage")
+    # Whoever works in the project keeps what is theirs, and what may be anybody's.
+    d.begins(number(2, here), "hang", "running")
+    d.tell("storage")
+    for name in ("", "debug", "try", "alt", "alt"):
+        d.tell("clean_storage", path=os.path.join(target, name) if name else target)
+    d.run(command="stop", thread=number(2, here))
+    d.until(lambda: d.rests(number(2, here)), "it stopped")
+    d.tell("clean_storage", path=os.path.join(target, "try"))
+    d.there("the parts", *[os.path.join(target, it) for it in ("debug", "try", "alt")])
+
+
 def builds(d, tree):
     d.tell("last_storage")
     leftover = os.path.join(d.data, "worktrees", "left-over")
@@ -86,6 +105,7 @@ def builds(d, tree):
     d.packages(strange, 300_000, mark="")
     d.write("fake/target/CACHEDIR.TAG", TAG)
     d.write("fake/target/program", "x" * 400_000)
+    apart(d, tree, theirs)
     d.begins(number(2, tree), "hang", "running")
     d.tell("storage")
     for path in (own, d.work, os.path.join(d.work, ".git"), d.outside(), os.path.join(d.data, "worktrees"), os.path.join(strange, "node_modules"), os.path.join(d.work, "fake", "target"),

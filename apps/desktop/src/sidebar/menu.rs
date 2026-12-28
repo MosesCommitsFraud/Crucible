@@ -30,6 +30,8 @@ pub enum Submenu {
     Copy,
     /// Where it can go on.
     Goals,
+    /// The area of a project.
+    Area,
 }
 
 /// The field a thread is renamed in.

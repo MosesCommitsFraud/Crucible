@@ -172,6 +172,8 @@ pub struct Settings {
     pub opens_at_mine: bool,
     /// Usage limits say what is used instead of what is left.
     pub shows_used: bool,
+    /// What was used stands below the field of a new thread.
+    pub glance: bool,
     /// The panel at the right is as wide in every thread.
     pub same_panel: bool,
     pub ways: crate::sidebar::Ways,
@@ -292,6 +294,7 @@ impl Default for Settings {
             fits_images: true,
             opens_at_mine: false,
             shows_used: false,
+            glance: true,
             same_panel: false,
             ways: Default::default(),
             rail: true,

@@ -1,6 +1,7 @@
 //! The page of the usage with the same numbers as in the pictures of the app it is modelled on.
 
 use crucible_proto::*;
+use rune::Tx;
 
 use super::{MINUTE, Scene, harbor};
 use crate::app::App;
@@ -21,6 +22,20 @@ pub const SCENES: &[Scene] = &[
     ("harbor-usage-tokens", |app| used(app, Measure::Tokens)),
     ("harbor-usage-limits", limits),
     ("harbor-usage-prices", prices),
+    ("harbor-usage-course", |app| {
+        course(app);
+        app.page = Some(Page::Usage);
+    }),
+    ("harbor-glance", course),
+    ("harbor-glance-details", |app| {
+        course(app);
+        app.open = titled(app, "Sync offline edits on reconnect");
+    }),
+    ("harbor-areas", areas),
+    ("harbor-areas-new", |app| {
+        areas(app);
+        app.name_area(None, None, &mut Tx::default());
+    }),
     ("harbor-usage-year", |app| {
         limits(app);
         app.hear(News::GithubYear(Ok(year())));
@@ -172,6 +187,101 @@ pub fn ending(app: &mut App) {
     // The card says it of the account that the thread has.
     app.open =
         app.state.threads.values().find(|it| it.title == "Sync offline edits on reconnect").map(|it| it.id);
+}
+
+fn titled(app: &App, title: &str) -> Option<ThreadId> {
+    app.state.threads.values().find(|it| it.title == title).map(|it| it.id)
+}
+
+/// An account, when its week ends from now, and what was used of it at which hour before now.
+type Week = (&'static str, Time, [(Time, f64); 9]);
+
+/// A new thread, after days in which the agents said again and again what is left.
+fn course(app: &mut App) {
+    limits(app);
+    let mut turns = Vec::new();
+    let weeks: [Week; 2] = [
+        (
+            "claude",
+            3 * DAY + 5 * HOUR,
+            [
+                (88, 0.02),
+                (80, 0.09),
+                (71, 0.16),
+                (60, 0.21),
+                (47, 0.33),
+                (36, 0.38),
+                (24, 0.47),
+                (12, 0.55),
+                (3, 0.6),
+            ],
+        ),
+        (
+            "codex",
+            3 * DAY + 18 * HOUR,
+            [
+                (120, 0.61),
+                (104, 0.68),
+                (96, 0.72),
+                (70, 0.06),
+                (58, 0.13),
+                (45, 0.21),
+                (30, 0.3),
+                (18, 0.38),
+                (4, 0.46),
+            ],
+        ),
+    ];
+    for (account, resets, said) in weeks {
+        let Some(thread) = app.state.threads.values().find(|it| it.account == account).map(|it| it.id) else {
+            continue;
+        };
+        for (hours, used) in said {
+            let at = NOW - hours * HOUR;
+            // The one before it ended a week earlier.
+            let end = NOW + resets;
+            let resets = if at + 7 * DAY < end { end - 7 * DAY } else { end };
+            let limit = Limit {
+                window: "seven_day".into(),
+                lasts: Some(7 * DAY),
+                used: Some(used),
+                resets: Some(resets),
+                warned: false,
+                reached: false,
+            };
+            turns.push(SpentTurn {
+                thread,
+                at,
+                input: 40_000,
+                output: 9_000,
+                thinking: 0,
+                cache_read: 900_000,
+                cache_write: 60_000,
+                cost: Some(1.4),
+                kinds: None,
+                speeds: None,
+                using: None,
+                counts_as: None,
+                limits: vec![limit],
+            });
+        }
+    }
+    app.hear(News::Spent(None, Ok(Spent { turns })));
+    app.page = None;
+    app.open = None;
+}
+
+/// The projects in two areas, of which one is shown.
+fn areas(app: &mut App) {
+    harbor::seed(app);
+    app.open = titled(app, "Sync offline edits on reconnect");
+    let mut projects: Vec<_> = app.state.projects.values().map(|it| (it.name.clone(), it.id)).collect();
+    projects.sort();
+    let own = projects.iter().filter(|it| !it.0.starts_with("harbor")).map(|it| it.1).collect();
+    let work = projects.iter().filter(|it| it.0.starts_with("harbor")).map(|it| it.1).collect();
+    let area = |name: &str, projects| crate::areas::Area { name: name.into(), projects };
+    app.areas.all = vec![area("Harbor", work), area("Studio", own)];
+    app.areas.chosen = Some("Harbor".into());
 }
 
 fn limits(app: &mut App) {

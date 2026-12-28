@@ -62,6 +62,7 @@ fn name(part: &str, texts: &Texts) -> Option<&'static str> {
         "fits_images" => texts.fits_images,
         "opens_at_mine" => texts.opens_at_mine,
         "shows_used" => texts.shows_used,
+        "glance" => texts.shows_glance,
         "same_panel" => texts.same_panel,
         "ways" => texts.ways_shown,
         "rail" => texts.rail,

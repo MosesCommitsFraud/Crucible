@@ -1,6 +1,6 @@
 //! What the user did on GitHub during the last year, a square for each day.
 
-use crucible_kit::{Button, Kind, Look, Size, Texts};
+use crucible_kit::{Button, Kind, Look, Size, Texts, speckled};
 use crucible_proto::{Failure, GithubYear, Reason, Time};
 use crucible_theme::{font, size};
 use rune::{El, LocalTime, Shape, Tx, canvas_with, col, el, row, spacer, text};
@@ -20,8 +20,8 @@ const CORNER: f32 = 2.0;
 const MONTHS: f32 = 18.0;
 /// The first days of a month stand so many weeks apart at least, or their names would touch.
 const APART: usize = 3;
-/// How strong a square is, by how much was done.
-const STRENGTH: [f32; 4] = [0.3, 0.5, 0.75, 1.0];
+/// How full a square is, by how much was done.
+const STRENGTH: [f32; 4] = super::glance::FULL;
 /// A year changes slowly.
 const FRESH: Time = 10 * MINUTE;
 
@@ -159,19 +159,22 @@ pub fn section(app: &App, look: &Look, room: f32) -> Option<El> {
             let (column, row) = (it / ROWS, it % ROWS);
             let at = day(column, row).filter(|it| *it < days)?;
             let strength = known.strength(known.year.days[at]);
-            let color = strength.map_or(empty, |it| t.success.alpha(t.success.a * it));
-            Some(([column as f32 * pitch, row as f32 * pitch], color, pointed == Some(at)))
+            Some(([column as f32 * pitch, row as f32 * pitch], strength, pointed == Some(at)))
         })
         .collect();
-    let (side, ring) = (pitch - GAP, t.foreground);
-    let drawn = canvas_with(move |_, _| {
-        squares.iter().fold(Shape::new(), |shape, (at, color, pointed)| {
+    let (side, ring, ink) = (pitch - GAP, t.foreground, t.success);
+    let drawn = canvas_with(move |_, scale| {
+        squares.iter().fold(Shape::new(), |shape, (at, strength, pointed)| {
             let shape = if *pointed {
                 shape.rounded_rect([at[0] - 1.0, at[1] - 1.0, side + 2.0, side + 2.0], CORNER + 1.0, ring)
             } else {
                 shape
             };
-            shape.rounded_rect([at[0], at[1], side, side], CORNER, *color)
+            let shape = shape.rounded_rect([at[0], at[1], side, side], 0.0, empty);
+            match strength {
+                Some(full) => speckled(shape, [at[0], at[1], side, side], *full, ink, scale),
+                None => shape,
+            }
         })
     });
     let (wide, high) = (weeks as f32 * pitch - GAP, ROWS as f32 * pitch - GAP);
@@ -237,7 +240,7 @@ mod tests {
         let year = known(vec![0, 1, 2, 3, 400]);
         let strength = |it| year.strength(it);
         assert_eq!(strength(0), None);
-        assert_eq!([1, 2, 3, 400].map(|it| strength(it).unwrap()), [0.3, 0.3, 0.5, 0.75]);
+        assert_eq!([1, 2, 3, 400].map(|it| strength(it).unwrap()), [0.3, 0.3, 0.52, 0.76]);
     }
 
     #[test]

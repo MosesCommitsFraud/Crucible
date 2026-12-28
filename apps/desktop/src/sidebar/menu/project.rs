@@ -41,7 +41,8 @@ pub fn project_menu(app: &App, look: &Look) -> Vec<El> {
             app.show_page(Page::Projects);
         });
     let menu = context_menu("project-menu", el(), Some(at)).label(texts.more).on_close(App::close_menu);
-    [new, copy, pin, settings]
+    let area = crate::areas::choices(app, id, look);
+    [new, copy, pin, area, settings]
         .into_iter()
         .fold(menu, |menu, it| menu.item(it))
         .build_overlay(&look.theme.kit, &mut layer);

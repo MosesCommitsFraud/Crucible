@@ -31,7 +31,7 @@ const GROWS: Curve = Curve::tween(0.6, Easing::cubic(0.2, 0.7, 0.2, 1.0));
 const LATER: f32 = 0.07;
 
 /// How long a window lasts, as the agent said or its name says.
-fn length(limit: &Limit) -> Option<Time> {
+pub fn length(limit: &Limit) -> Option<Time> {
     limit.lasts.or(if limit.window.starts_with("five_hour") {
         Some(5 * HOUR)
     } else if limit.window.starts_with("seven_day") {
@@ -39,6 +39,11 @@ fn length(limit: &Limit) -> Option<Time> {
     } else {
         None
     })
+}
+
+/// Whether it is for some models alone, and so stops no others.
+pub fn is_for_some(limit: &Limit) -> bool {
+    named(limit, &crucible_kit::ENGLISH).contains(" · ")
 }
 
 /// A window as the page names it: by how long it lasts, then what it is for alone, such as "Weekly · Opus".
@@ -255,6 +260,7 @@ pub fn section(app: &App, look: &Look, layer: &mut Vec<El>) -> El {
                 .gap(APART)
                 .pb(16.0)
                 .child(heading(provider, look))
+                .children(super::glance::on_page(app, provider, look))
                 .child(also::offered(
                     meter(app, &pools[first], provider, opens.then_some(open), (now, at), look, layer),
                     provider,

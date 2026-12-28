@@ -352,6 +352,7 @@ pub struct App {
     pub environments: crate::environments::Environments,
     pub hosts: crate::hosts::Hosts,
     pub list: Sidebar,
+    pub areas: crate::areas::Areas,
     pub way: crate::way::Way,
     pub link: Option<Link>,
     memory: Option<Memory>,
@@ -825,6 +826,7 @@ impl App {
             environments: Default::default(),
             hosts: Default::default(),
             list: Sidebar::default(),
+            areas: Default::default(),
             way: crate::way::Way::default(),
             link: None,
             memory: None,
@@ -1158,6 +1160,7 @@ impl App {
         (self.list.snoozed, self.list.settled) = (kept.snoozed, kept.settled);
         self.list.pulls.extend(kept.seen_pulls);
         self.list.only.projects = kept.scope;
+        (self.areas.all, self.areas.chosen) = (kept.areas, kept.area);
         self.list.only.without = kept.without.into_iter().map(|it| it.map(Into::into)).collect();
         self.list.kin = kept.kin.into_iter().collect();
         self.list.rules = kept.rules.into_iter().collect();
@@ -1242,6 +1245,8 @@ impl App {
             settled: self.list.settled,
             seen_pulls: self.seen_pulls(),
             scope: self.scoped(),
+            areas: self.areas.all.clone(),
+            area: self.areas.chosen.clone(),
             without: self.list.only.without.iter().map(|it| it.as_deref().map(str::to_owned)).collect(),
             kin: self.list.kin.iter().map(|(id, it)| (*id, it.clone())).collect(),
             rules: self.list.rules.iter().map(|(id, it)| (*id, *it)).collect(),
@@ -2932,6 +2937,7 @@ impl App {
         let last = root.rsplit(['/', '\\']).find(|it| !it.is_empty());
         let name = last.unwrap_or(&root).to_owned();
         self.run(Command::AddProject { id, name, root });
+        self.added_to_area(id);
         self.page = None;
         self.leave();
         (self.board, self.open, self.listed) = (None, None, None);

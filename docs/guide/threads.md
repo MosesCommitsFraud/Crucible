@@ -15,6 +15,10 @@ Your projects are on the far left. Click one to see only its threads. Click the 
 
 If you do not want the bar, turn it off under Settings › General.
 
+### Areas
+
+With many projects you can sort them into areas, such as work and private. Right-click a project and choose **Area › New area**. The areas then stand above the thread list, and the bar and the list show only the projects of the one you choose. A dot tells you that something in another area waits for you. Right-click an area to rename or remove it, your projects stay.
+
 ## New thread
 
 ![A new thread asking what should be built](../images/new-thread.webp)

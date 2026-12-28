@@ -336,6 +336,7 @@ impl App {
 
     /// Whoever opens something of another project than the chosen one is there afterwards.
     pub fn follow_in_rail(&mut self, project: Option<ProjectId>) {
+        self.follow_area(project);
         let Some(chosen) = self.railed() else { return };
         match project {
             Some(it) if self.is_same(it, chosen) => {}

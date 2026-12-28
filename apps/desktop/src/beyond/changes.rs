@@ -186,7 +186,7 @@ impl App {
 pub fn bar(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let which = repository(app, look, layer);
     let against = match &app.beyond.looked {
-        None => against::bar(app, look, which.is_some(), layer),
+        None => against::bar(app, look, layer),
         Some(looked) => compared(looked, look),
     };
     let parts: Vec<_> = which.into_iter().chain(against).collect();

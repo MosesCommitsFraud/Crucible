@@ -176,3 +176,16 @@ fn a_panel_over_the_chat_has_each_button_once() {
         |it: &&ElementInfo| !it.exiting && it.path.contains("/panels/") && it.label.as_deref() == Some(name);
     assert_eq!(elements.iter().filter(named).count(), 1);
 }
+
+#[test]
+fn the_branch_that_is_compared_to_stays_readable_beside_the_diff() {
+    for (wide, summed) in [(1280.0, true), (780.0, false)] {
+        let mut window = Window::sized((wide, 480.0), |app| *app = scene("harbor-diff-split"));
+        window.settle();
+        let elements = window.rt.elements();
+        let found = |end: &str| elements.iter().find(|it| !it.exiting && it.path.ends_with(end));
+        assert_eq!(found("/bar/totals").is_some(), summed, "at {wide}");
+        let base = found("/against-trigger").unwrap_or_else(|| panic!("no branch at {wide}"));
+        assert!(base.rect[2] >= 85.0, "{:?} at {wide}", base.rect);
+    }
+}

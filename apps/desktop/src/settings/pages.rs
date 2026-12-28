@@ -185,7 +185,7 @@ impl Page {
             Self::Access => access::page(app, look, layer),
             Self::Secrets => super::secrets::page(app, look, layer),
             Self::Local => local::page(app, look, layer),
-            Self::About => about::page(app, look, layer),
+            Self::About => about::page(app, look),
             Self::Licenses => licenses::page(app, look),
             Self::Archive => archive::page(app, look, high, layer),
             Self::Usage => usage::page(app, look, room, layer),

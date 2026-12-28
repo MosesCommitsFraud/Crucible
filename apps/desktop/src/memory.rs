@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 use crate::alike::{Kin, Rule};
 use crate::begun::Begun;
 use crate::overview::{Grouping, Order, Section};
-use crate::place::Place;
+use crate::place::{Place, Places};
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
 use crate::stash::Stashed;
@@ -76,6 +76,8 @@ pub struct Kept {
     pub narrow: bool,
     /// Where the window stood.
     pub window: Option<Place>,
+    /// The same for the screens in windows of their own.
+    pub screens: Places,
     /// How wide the list is, unless it is as wide as at first.
     pub wide: Option<f32>,
     /// The threads whose infos are shown beside the chat other than usual: not there, or there where that is not usual.

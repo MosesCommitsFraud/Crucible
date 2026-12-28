@@ -4139,6 +4139,8 @@ texts! {
     fetch_failed: "Nicht bereit geworden: {}", "Did not get ready: {}";
     fetch_meanwhile: "Der Thread geht hier weiter, bis du ihn übergibst.", "The thread goes on here until you hand it over.";
     fetch_gone: "Das gibt es nicht mehr.", "It is not there any more.";
+    fetch_went_off: "Die VM ist beim Starten wieder ausgegangen.", "The VM went off again while it was starting.";
+    fetch_silent: "Crucible hat dort nicht innerhalb von 3 Minuten geantwortet.", "Crucible did not answer there within 3 minutes.";
     fetch_none: "Es ist keine neue VM entstanden.", "No new VM was made.";
     goes_when_done: "Geht auf {}, wenn diese Runde endet", "Moving to {} when this turn ends";
     sending_keeps_here: "Wenn du eine Nachricht sendest, bleibt er stattdessen hier.", "Sending a message keeps it here instead.";

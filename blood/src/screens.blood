@@ -25,6 +25,8 @@ priv struct Shown {
     client: u64, channel: u32, number: u64,
     spot: Option<crucibled.machines.Spot>,
     held: bool,
+    /// The window draws it itself, over RDP.
+    desktop: bool,
     /// What the window said before there was a connection.
     early: std.bytes.Bytes,
     /// It ended that before it began.
@@ -66,10 +68,10 @@ priv fn frame(channel: u32, payload: [u8], mut out: std.bytes.Bytes) {
 pub fn Screens.shows(s: Screens, client: u64, channel: u32) -> bool { s.at(client, channel) is .Some(_) }
 
 /// Takes a channel for something that is shown there. None if it is in use.
-pub fn Screens.reserve(mut s: Screens, client: u64, channel: u32, spot: Option<crucibled.machines.Spot>, terminals: crucibled.terminals.Terminals) -> Option<u64> {
+pub fn Screens.reserve(mut s: Screens, client: u64, channel: u32, spot: Option<crucibled.machines.Spot>, desktop: bool, terminals: crucibled.terminals.Terminals) -> Option<u64> {
     if channel == crucibled.frame.CONTROL || s.at(client, channel) is .Some(_) || terminals.shows(client, channel) { return .None }
     s.last += 1
-    s.shown.push(Shown { client, channel, number: s.last, spot: spot.clone(), held: false, early: std.bytes.Bytes.new(), over: false })
+    s.shown.push(Shown { client, channel, number: s.last, spot: spot.clone(), held: false, desktop, early: std.bytes.Bytes.new(), over: false })
     .Some(s.last)
 }
 
@@ -86,7 +88,7 @@ pub fn Screens.ask(mut s: Screens, client: u64, asked: crucibled.messages.Asked,
             let port: Option<u16> = if asked.call == "watch_desktop" { .Some(asked.message.field("port")?.as_u64()?.to_u16()) } else { .None }
             let channel = asked.message.field("channel")?.as_u64()?.to_u32()
             if hands.screens.shows(client, channel) { fail crucibled.invalid("this channel is taken") }
-            let number = s.reserve(client, channel, spot, terminals) ?? fail crucibled.invalid("this channel is taken")
+            let number = s.reserve(client, channel, spot, port is .Some(_), terminals) ?? fail crucibled.invalid("this channel is taken")
             hands.send(crucibled.errands.Errand { client, id: asked.id, call: asked.call.clone(), payload: std.bytes.Bytes.new(), known: .Screen { number, vm, spot, port } })
         },
         "unwatch_screen" => {
@@ -113,7 +115,8 @@ priv fn Screens.hold(mut s: Screens, client: u64, channel: u32, held: bool, comm
     let .Some(spot) = s.shown[at].spot.clone() else { return }
     if s.shown[at].held == held { return }
     s.shown[at].held = held
-    if held { crucibled.machines.hold(common, spot) } else { crucibled.machines.let_go(common, spot) }
+    let desktop = s.shown[at].desktop
+    if held { crucibled.machines.hold(common, spot, desktop) } else { crucibled.machines.let_go(common, spot, desktop) }
 }
 
 /// A window gives back a channel, or all of them if it is gone.

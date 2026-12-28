@@ -101,7 +101,8 @@ async fn read(
     // What the client sends to the screens it watches. Dropping one ends its relay.
     let mut screens: BTreeMap<u32, mpsc::UnboundedSender<Vec<u8>>> = BTreeMap::new();
     // Which of them are screens of machines, and those the user has the mouse and keyboard of.
-    let mut spots: BTreeMap<u32, crate::machines::Spot> = BTreeMap::new();
+    // And whether the window draws a desktop itself there, over RDP.
+    let mut spots: BTreeMap<u32, (crate::machines::Spot, bool)> = BTreeMap::new();
     let mut holds: BTreeMap<u32, crate::machines::Held> = BTreeMap::new();
     // Ends with this function, and all of them with it.
     let mut showing = JoinSet::new();
@@ -1180,7 +1181,7 @@ async fn read(
             Call::WatchMachineScreen { machine, vm, channel } => {
                 let (input, taken) = mpsc::unbounded_channel();
                 screens.insert(channel, input);
-                spots.insert(channel, (machine.clone(), vm.clone()));
+                spots.insert(channel, ((machine.clone(), vm.clone()), false));
                 let (machines, outgoing_) = (machines.clone(), outgoing.downgrade());
                 asking.spawn(answer(message.id, &outgoing, async move {
                     let screen = machines.screen(&machine, vm.as_deref()).await?;
@@ -1209,7 +1210,7 @@ async fn read(
                 desktop.and_then(|it| {
                     pass(it, Start::default(), Channel(channel), taken, outgoing.downgrade())?;
                     screens.insert(channel, input);
-                    spots.insert(channel, (machine, vm));
+                    spots.insert(channel, ((machine, vm), true));
                     Ok(Reply::Done)
                 })
             }
@@ -1275,8 +1276,8 @@ async fn read(
             }
             Call::HoldScreen { channel, held } => {
                 match spots.get(&channel).filter(|_| held) {
-                    Some(spot) if !holds.contains_key(&channel) => {
-                        holds.insert(channel, machines.hold(spot.clone()));
+                    Some((spot, desktop)) if !holds.contains_key(&channel) => {
+                        holds.insert(channel, machines.hold(spot.clone(), *desktop));
                     }
                     Some(_) => {}
                     None => drop(holds.remove(&channel)),

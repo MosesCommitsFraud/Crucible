@@ -108,14 +108,27 @@ pub layer Real(move installed: Installed): Git needs { crucibled.win.Sys, std.sy
         let longest = LONGEST
         let slow = for_files()
         let orders: Vec<crucibled.win.Order> = []
+        let known: Vec<Option<crucibled.win.Ran>> = []
         for it in asks {
+            let quick = crucibled.quick.answer(it)
+            let is_known = quick is .Some(_)
+            known.push(move quick)
+            if is_known { continue }
             for argument in it.arguments { if slow.contains(argument) { longest = LONGEST_FOR_FILES } }
             if it.patience is .Some(patience) { longest = patience }
             orders.push(installed.order(it))
         }
-        try { crucibled.win.run(orders, crucibled.win.Limits { milliseconds: longest, bytes: most })? } catch {
-            crucibled.win.Refused { what, code } => fail trouble("could not run git: $what failed with $code"),
+        let ran: Vec<crucibled.win.Ran> = if orders.len() == 0 { [] } else {
+            try { crucibled.win.run(orders, crucibled.win.Limits { milliseconds: longest, bytes: most })? } catch {
+                crucibled.win.Refused { what, code } => fail trouble("could not run git: $what failed with $code"),
+            }
         }
+        if ran.len() == asks.len() { return ran }
+        // Each in the place of its question.
+        ran.reverse()
+        let all: Vec<crucibled.win.Ran> = []
+        for it in move known { all.push(move it ?? ran.pop() catch { std.NotFound { .. } => fail trouble("could not run git") }) }
+        all
     }
     fn underway(thread: str) -> Option<crucibled.hooks.Underway> { installed.ways.with { mut it => it.get_cloned(thread) } }
     fn mark(thread: str, now: Option<crucibled.hooks.Underway>) {

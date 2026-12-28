@@ -158,6 +158,7 @@ mod stand;
 mod start;
 mod stash;
 mod steps;
+mod stirs;
 mod storage;
 mod strain;
 mod strip;

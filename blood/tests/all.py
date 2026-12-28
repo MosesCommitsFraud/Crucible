@@ -35,7 +35,7 @@ OWN_STAND = {"agent": "claude", "codex": "codex", "opencode": "opencode", "muse"
 AGENTS = ["antigravity", "fx", "grok", "kiro", "mine"]
 NAMES = ["boundary", "state", "commands", "agent", "parts", "codex", "opencode", "muse", "pi", "follows", *("acp-" + it for it in AGENTS),
          "choices", "words", "guides", "local", "accounts", "starting", "quotas", "installs", "running", "files", "trees", "turns", "branches",
-         "moving", "terminals", "declared", "forge", "gitlab", "azure", "forging", "watch", "usage", "documents", "bygone",
+         "moving", "stirs", "terminals", "declared", "forge", "gitlab", "azure", "forging", "watch", "usage", "documents", "bygone",
          "storage", "attach", "tools", "mcp", "together", "browser", "machines", "machine_tools", "machine_updates", "broken"]
 
 
@@ -47,7 +47,7 @@ def call(name, folder):
     rust, blood = (os.path.join(it, "crucibled.exe") for it in (RUST, BLOOD))
     if name == "boundary":
         return ["boundary.py", blood, folder]
-    if name in ("state", "files"):
+    if name in ("state", "files", "stirs"):
         return [name + ".py", rust, blood, folder]
     if name == "commands":
         return ["commands.py", os.path.join(RUST, "crucible.exe"), os.path.join(BLOOD, "crucible.exe"), blood, stand("most"), folder]

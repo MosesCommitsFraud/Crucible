@@ -207,6 +207,8 @@ pub enum News {
     Worth(ThreadId, TurnId, Option<Changes>),
     /// How much there is to review, or `None` if that could not be found out.
     Weighed(ThreadId, TurnId, Option<Weight>),
+    /// Something changed in the folder of this thread. With `false` it is not watched.
+    Stirred(ThreadId, bool),
     Compared(ThreadId, Result<Option<Compared>, Failure>),
     /// What differs now from a state that was kept, or nothing if it was not.
     ChangesSince(ThreadId, Kept, Option<Changes>),
@@ -481,6 +483,7 @@ enum Wish {
     SkipSetup(ThreadId, Command),
     Worth(ThreadId, TurnId),
     Weigh(ThreadId, TurnId, Span),
+    Stirred(ThreadId),
     RemoveWorktree(Tree, bool),
     ChangesSince(ThreadId, Kept),
     Discard(ThreadId, Option<Kept>, Vec<String>, Option<Section>, Option<String>),
@@ -641,6 +644,7 @@ impl Wish {
             | Self::DrawPage(it, _)
             | Self::Worth(it, _)
             | Self::Weigh(it, ..)
+            | Self::Stirred(it)
             | Self::RemoveWorktree(Tree::Of(it), _)
             | Self::ChangesSince(it, _)
             | Self::Discard(it, ..)
@@ -1298,6 +1302,11 @@ impl Link {
     /// Answered with [`News::Worth`].
     pub fn worth(&self, thread: ThreadId, turn: TurnId) {
         self.wish(Wish::Worth(thread, turn));
+    }
+
+    /// Answered with [`News::Stirred`], once there is something to tell.
+    pub fn stirred(&self, thread: ThreadId) {
+        self.wish(Wish::Stirred(thread));
     }
 
     pub fn changes_since(&self, thread: ThreadId, since: Kept) {
@@ -3395,6 +3404,14 @@ async fn serve(
                     tokio::spawn(async move {
                         let said = client.call(*call).await.map_err(Failure::from);
                         report(News::Hosts(None, asked, said));
+                    });
+                }
+                Some(Wish::Stirred(thread)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        // An older daemon does not know how. Then it is as it was, and nobody has to be told.
+                        let answer = client.call(Call::Stirred { thread }).await;
+                        report(News::Stirred(thread, matches!(answer, Ok(Reply::Stirred))));
                     });
                 }
                 Some(Wish::Load) => {

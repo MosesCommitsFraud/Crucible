@@ -13,7 +13,13 @@ ignore = []
 [licenses]
 allow = ["MIT", "Apache-2.0", "Unicode-3.0", "Zlib", "BSD-2-Clause", "BSD-3-Clause", "ISC"]
 # The fonts Rune falls back to. Fonts may be shipped with an app under this license.
-exceptions = [{ crate = "rune-text-fonts", allow = ["OFL-1.1"] }]
+# What watches folders gives up all rights to it, which asks for nothing. What it counts with asks for its text only
+# where the source is passed on.
+exceptions = [
+    { crate = "notify", allow = ["CC0-1.0"] },
+    { crate = "xxhash-rust", allow = ["BSL-1.0"] },
+    { crate = "rune-text-fonts", allow = ["OFL-1.1"] },
+]
 
 [bans]
 multiple-versions = "warn"

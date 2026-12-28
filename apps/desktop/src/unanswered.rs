@@ -236,6 +236,7 @@ fn deed(call: &Call, texts: &Texts) -> Option<&'static str> {
         | Call::TeamTemplates
         | Call::Local
         | Call::Load
+        | Call::Stirred { .. }
         | Call::Vms
         | Call::Machines { .. }
         | Call::TryMachine { .. }

@@ -13,6 +13,7 @@ Package {
             "CreateIoCompletionPort",
             "GetQueuedCompletionStatusEx",
             "ReadFile",
+            "ReadDirectoryChangesW",
             "WriteFile",
             "CancelIoEx",
             "CloseHandle",
@@ -126,5 +127,9 @@ Package {
         ]
         windows: Link { libs: ["advapi32", "ws2_32", "iphlpapi", "ntdll", "wtsapi32", "ole32", "shlwapi", "windowscodecs"] }
     }
-    deps: [Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }]
+    deps: [
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] },
+        // Reads references for `src/quick.blood`.
+        Dep { name: "git", source: .Blood, allow_ffi: true, caps: [.Env, .Fs] },
+    ]
 }

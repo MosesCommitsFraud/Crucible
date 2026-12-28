@@ -1,0 +1,104 @@
+/// What is answered without Git is compared with what the real one says.
+namespace crucibled.quick
+
+priv fn make(folder: str, arguments: Vec<str>) needs { crucibled.git.Git } {
+    let all: Vec<str> = ["-c", "user.name=Ada", "-c", "user.email=ada@example.org", "-c", "commit.gpgSign=false"]
+    all.append_cloned(arguments)
+    let _ = crucibled.git.holds(folder, all) catch { crucibled.Refusal { .. } => false }
+}
+
+priv fn each(folder: str, all: Vec<Vec<str>>) needs { crucibled.git.Git } { for it in all { make(folder, it) } }
+
+priv fn write(path: str, text: str) needs { std.sys.Fs } { std.sys.Fs.write(path, crucibled.bytes_of(text).into_vec()) catch { std.sys.IoError { .. } => () } }
+
+/// Everything that is answered here, about references that are there and some that are not.
+priv fn questions() -> Vec<Vec<str>> {
+    let all: Vec<Vec<str>> = [
+        ["symbolic-ref", "--quiet", "HEAD"], ["symbolic-ref", "--quiet", "--short", "HEAD"], ["rev-parse", "HEAD"], ["rev-parse", "--verify", "HEAD^{commit}"],
+        ["rev-parse", "--verify", "--quiet", "--end-of-options", "refs/heads/main^{commit}"], ["rev-parse", "--verify", "--quiet", "HEAD^1"],
+        ["rev-parse", "--verify", "--quiet", "HEAD"],
+        ["rev-parse", "--show-prefix", "--symbolic-full-name", "HEAD"],
+        ["rev-parse", "--show-prefix", "--git-path", "index", "--git-path", "objects"],
+    ]
+    for name in [
+        "HEAD", "refs/heads/main", "refs/heads/deep/er", "refs/heads/deep", "refs/heads/gone", "refs/heads/Größe", "refs/heads/twice",
+        "refs/remotes/origin/HEAD", "refs/tags/twice", "refs/crucible/a/b/before", "refs/crucible/a/b/after", "main", "--help",
+    ] {
+        all.push(["show-ref", "--verify", "--quiet", name.clone()])
+        all.push(["rev-parse", "--verify", "--quiet", "$name^{commit}"])
+    }
+    all
+}
+
+/// The first question that got another answer than from Git. `least` of them must have been answered at all.
+priv fn differs(folder: str, least: u64) -> str needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let answered = 0u64
+    let (asked, orders): (Vec<(str, crucibled.win.Ran)>, Vec<crucibled.win.Order>) = ([], [])
+    for arguments in questions() {
+        let ask = crucibled.git.Ask { folder: folder.clone(), arguments: arguments.clone() }
+        let .Some(quick) = answer(ask) else { continue }
+        answered += 1
+        asked.push((std.text.join(arguments, " "), quick))
+        orders.push(crucibled.git.Git.order(ask))
+    }
+    let at = 0u64
+    while at < orders.len() {
+        // Not all at once, so that the computer can still do something else.
+        let some = orders.slice(at, std.num.min(at + 12, orders.len()))
+        let ran = crucibled.win.run(some, crucibled.win.Limits { milliseconds: 60_000, bytes: 65_536 }) catch { crucibled.win.Refused { .. } => return "git did not start" }
+        for i in 0..ran.len() {
+            let (question, quick) = asked[at + i].clone()
+            let (one, other) = (std.text.from_utf8_lossy(quick.out.view_of()), std.text.from_utf8_lossy(ran[i].out.view_of()))
+            if quick.code != ran[i].code || one != other { return "$folder: $question: ${quick.code} $one instead of ${ran[i].code} $other" }
+        }
+        at += ran.len()
+    }
+    if answered < least { "$folder: only $answered answered" } else { "" }
+}
+
+priv fn compared(dir: str) -> str needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    let (server, mine) = ("$dir\\server", "$dir\\mine")
+    std.sys.Fs.make_dir_all("$server\\below") catch { std.sys.IoError { .. } => () }
+    // Without any repository around it, nothing is known.
+    if differs(dir, 0) != "" { return "outside" }
+    make(server, ["init", "--quiet", "--initial-branch=main"])
+    let wrong = differs(server, 0)
+    if wrong != "" { return "empty $wrong" }
+    write("$server\\below\\file", "one\n")
+    each(server, [["add", "."], ["commit", "--quiet", "--message", "first"], ["branch", "Größe"], ["branch", "deep/er"]])
+    each(server, [["tag", "--annotate", "--message", "x", "signed"], ["pack-refs", "--all"], ["branch", "twice"], ["update-ref", "refs/crucible/a/b/before", "HEAD"]])
+    wrong = differs(server, 15)
+    if wrong != "" { return wrong }
+    // Below the top, only what does not depend on the place.
+    wrong = differs("$server\\below", 15)
+    if wrong != "" { return wrong }
+    make(dir, ["clone", "--quiet", server.clone(), mine.clone()])
+    wrong = differs(mine, 15)
+    if wrong != "" { return wrong }
+    // A tag of the same name makes the short name of the branch longer.
+    each(mine, [["switch", "--quiet", "--create", "twice"], ["tag", "twice"]])
+    wrong = differs(mine, 15)
+    if wrong != "" { return wrong }
+    make(mine, ["worktree", "add", "--quiet", "-b", "deep/er", "$dir\\tree"])
+    wrong = differs("$dir\\tree", 15)
+    if wrong != "" { return wrong }
+    make(mine, ["switch", "--quiet", "--detach"])
+    wrong = differs(mine, 15)
+    if wrong != "" { return wrong }
+    // This one keeps its references in another way, so all is left to Git.
+    make(dir, ["clone", "--quiet", "--ref-format=reftable", server.clone(), "$dir\\other"])
+    differs("$dir\\other", 0)
+}
+
+test "what is answered without Git is what Git says" {
+    provide { crucibled.win.Sys, std.sys.Host } {
+        let git = crucibled.git.Installed.find("C:\\Windows")
+        let dir = "${std.sys.Env.var("TEMP") ?? "C:\\Windows\\Temp"}\\crucible-quick-${crucibled.win.unique()}"
+        provide { crucibled.git.Real(move git) } {
+            let _ = std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { .. } => () }
+            let wrong = compared(dir)
+            std.sys.Fs.remove_tree(dir) catch { std.sys.IoError { .. } => () }
+            assert wrong == ""
+        }
+    }
+}

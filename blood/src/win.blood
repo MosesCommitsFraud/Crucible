@@ -29,6 +29,7 @@ pub shareable extern service Sys {
     fn create_port(file: u64, port: u64, key: u64, threads: u32) -> u64 = "CreateIoCompletionPort";
     fn wait(port: u64, @ptr mut entries: [u64], most: u32, mut got: u32, timeout: u32, alertable: i32) -> i32 = "GetQueuedCompletionStatusEx";
     fn read_file(file: Option<Raw>, buffer: Option<Raw>, length: u32, mut read: Option<Count>, overlapped: Option<Raw>) -> i32 = "ReadFile";
+    fn read_changes(folder: Option<Raw>, buffer: Option<Raw>, length: u32, below: i32, what: u32, mut read: Option<Count>, overlapped: Option<Raw>, after: Option<Raw>) -> i32 = "ReadDirectoryChangesW";
     fn write_file(file: Option<Raw>, buffer: Option<Raw>, length: u32, mut written: Option<Count>, overlapped: Option<Raw>) -> i32 = "WriteFile";
     fn cancel(file: u64, overlapped: Option<Raw>) -> i32 = "CancelIoEx";
     fn close_handle(handle: u64) -> i32 = "CloseHandle";
@@ -637,6 +638,91 @@ pub fn Pipe.done(mut p: Pipe, it: Arrival) -> Done needs { Sys } {
     if is_read && it.bytes == 0 { return .Ended }
     if is_read { .Read { bytes: it.bytes } } else { .Written { bytes: it.bytes } }
 }
+
+/// Something in a watched folder came, went or was written to.
+pub struct Change {
+    /// As it is seen from the folder.
+    pub path: str,
+    /// It was there before and still is.
+    pub written: bool,
+}
+
+/// A folder of which Windows tells what changes in it and below it. That arrives at the port.
+pub struct Watch { pub key: u64, priv handle: u64, priv room: Room, priv reading: bool, priv open: bool }
+
+/// Whoever wants to delete or rename the folder still can.
+pub fn Watch.open(mut port: Port, folder: str) -> Watch needs { Sys } fails { Refused } {
+    let handle = Sys.create_file(wide(folder), 1, 7, .None, 3, 0x4200_0000, 0)
+    if handle == NO_HANDLE { fail refused("CreateFileW") }
+    errdefer { let _ = Sys.close_handle(handle) }
+    let key = port.key()
+    if Sys.create_port(handle, port.handle, key, 0) == 0 { fail refused("CreateIoCompletionPort") }
+    let watch = Watch { key, handle, room: Room.new(PIECE, 0)?, reading: false, open: true }
+    if !watch.read() {
+        let why = refused("ReadDirectoryChangesW")
+        watch.room.free()
+        fail why
+    }
+    watch
+}
+
+priv fn Watch.read(mut w: Watch) -> bool needs { Sys } {
+    let count: Option<Count> = .None
+    // Names of files and folders, sizes and when something was written.
+    w.reading = Sys.read_changes(raw(w.handle), raw(w.room.incoming()), PIECE.to_u32(), 1, 0x1B, mut count, raw(w.room.at), .None) != 0
+    w.reading
+}
+
+pub fn Watch.is_open(w: Watch) -> bool { w.open }
+
+/// Whether nothing of it is left. Until then, what was begun still arrives.
+pub fn Watch.is_gone(w: Watch) -> bool { !w.open && !w.reading }
+
+pub fn Watch.close(mut w: Watch) needs { Sys } {
+    if !w.open { return }
+    w.open = false
+    let _ = Sys.cancel(w.handle, .None)
+    let _ = Sys.close_handle(w.handle)
+    if !w.reading { w.room.free() }
+}
+
+/// What an [[Arrival]] with its key tells, and goes on watching. None if something was missed or the folder is gone.
+pub fn Watch.take(mut w: Watch, it: Arrival) -> Option<Vec<Change>> needs { Sys } {
+    w.reading = false
+    if !w.open {
+        w.room.free()
+        return .None
+    }
+    let bytes = std.bytes.Bytes.new()
+    if !it.failed && it.bytes > 0 {
+        bytes.resize(it.bytes, 0)
+        let _ = Sys.copy_out(mut bytes.slice_mut(0, it.bytes), raw(w.room.incoming()), std.ffi.CSize.from_u64(it.bytes))
+    }
+    if it.failed || !w.read() {
+        w.close()
+        return .None
+    }
+    if bytes.len() == 0 { .None } else { .Some(changes(bytes.view_of())) }
+}
+
+/// Each says where the next one is, what happened, and a name with its length before it.
+pub fn changes(said: [u8]) -> Vec<Change> {
+    let all: Vec<Change> = []
+    let at = 0u64
+    while at + 12 <= said.len() {
+        let length = word(said, at + 8)
+        if at + 12 + length > said.len() { break }
+        let letters: Vec<u16> = []
+        for i in 0..length / 2 { letters.push(said[at + 12 + i * 2].to_u16() | said[at + 13 + i * 2].to_u16() << 8) }
+        all.push(Change { path: std.utf16.utf16_to_utf8_lossy(letters), written: word(said, at + 4) == 3 })
+        let next = word(said, at)
+        if next == 0 { break }
+        at += next
+    }
+    all
+}
+
+priv fn word(said: [u8], at: u64) -> u64 { said[at].to_u64() | said[at + 1].to_u64() << 8 | said[at + 2].to_u64() << 16 | said[at + 3].to_u64() << 24 }
 
 /// Something that was begun is done.
 @derive(Copy)

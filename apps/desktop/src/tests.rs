@@ -92,6 +92,7 @@ mod starting;
 mod stash;
 mod steps;
 mod still;
+mod stirs;
 mod subagents;
 mod tabs_of_things;
 mod taking_back;
@@ -3551,7 +3552,10 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         window.click("/bar/ways/tree");
         window.settle();
 
-        // A single section goes back, and comes back like a file.
+        // A single section goes back, and comes back like a file. The window may not learn by itself what is changed
+        // below, or the menu would close.
+        window.rt.state.stirs.off = true;
+        window.rt.state.stirs_lost();
         let notes = || std::fs::read_to_string(folder.path().join("notes")).unwrap();
         window.click_secondary("/df0.n2");
         window.click("/discard-section");
@@ -3565,7 +3569,7 @@ fn the_changes_of_a_thread_stand_beside_its_chat() {
         std::fs::write(folder.path().join("notes"), "one\ntwo\nfour\nthree\n").unwrap();
         window.click_secondary("/df0.n2");
         window.click("/discard-section");
-        window.until(|app| app.review.totals() == Some((3, 0)));
+        window.until(|app| app.review.totals() == Some((3, 0)) && app.problem.is_some());
         assert_eq!(window.rt.state.problem.take().and_then(|it| it.reason), Some(Reason::Moved));
         std::fs::write(folder.path().join("notes"), "one\ntwo\nthree\n").unwrap();
 

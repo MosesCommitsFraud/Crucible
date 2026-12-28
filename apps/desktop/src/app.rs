@@ -441,6 +441,7 @@ pub struct App {
     pub bare: BTreeSet<ThreadId>,
     pub visits: crate::browser::visits::Visits,
     pub strains: crate::strain::Strains,
+    pub stirs: crate::stirs::Stirs,
     pub everything: crate::everything::Everything,
     pub head: Head,
     /// The open thread, or `None` while a new one is being written.
@@ -890,6 +891,7 @@ impl App {
             bare: BTreeSet::new(),
             visits: Default::default(),
             strains: Default::default(),
+            stirs: Default::default(),
             everything: Default::default(),
             head: Head::default(),
             open: None,
@@ -1436,6 +1438,7 @@ impl App {
         self.recall_load(now, tx);
         self.watch_strain(now, tx);
         self.watch_hosts(now, tx);
+        self.watch_folder(now, tx);
         let due = now / pace != self.now / pace;
         if due {
             self.pass_to(now);
@@ -1552,6 +1555,7 @@ impl App {
                 self.plugins.insert(of.clone(), plugins);
                 self.skills.insert(of, skills);
             }
+            News::Stirred(thread, watched) => self.stirred(thread, watched),
             News::Compared(thread, found) => self.compared_known(thread, found),
             News::Changes(thread, changes) => self.changed(thread, changes),
             News::Worth(thread, turn, changes) => self.changes_offered(thread, turn, changes),
@@ -1886,6 +1890,9 @@ impl App {
 
     /// The connection is there again, and nothing was missed but answers.
     pub fn resumed(&mut self, machine: Option<&Arc<str>>) {
+        if self.is_at(machine) {
+            self.stirs_lost();
+        }
         self.drop_ahead();
         if self.loading.is_some() && self.is_at(machine) {
             self.load();
@@ -1899,6 +1906,9 @@ impl App {
 
     /// Everything about a computer was said anew.
     pub fn refreshed(&mut self, machine: Option<&Arc<str>>) {
+        if self.is_at(machine) {
+            self.stirs_lost();
+        }
         self.drop_ahead();
         if self.open.is_some_and(|it| !self.state.threads.contains_key(&it)) && self.is_at(machine) {
             self.new_thread(None);
@@ -2073,13 +2083,31 @@ impl App {
     }
 
     pub fn look_at_changes(&mut self) {
-        let (Some(thread), Some(link)) = (self.open, &self.link) else { return };
         if self.is_beyond() {
             return self.at(None, Self::look_at_changes);
         }
-        let Some(span) = self.span(thread) else { return self.review.show(None) };
+        if let Some(thread) = self.look_at_own_changes() {
+            // What the server has now may take a while, so that is a question of its own.
+            self.ask_for_news(thread);
+            self.look_beyond();
+        }
+    }
+
+    /// Only those in the folder of the open thread, which is given back if they were asked for right now.
+    pub fn look_at_own_changes(&mut self) -> Option<ThreadId> {
+        if self.is_beyond() {
+            return self.at(None, Self::look_at_own_changes);
+        }
+        let (thread, link) = (self.open?, self.link.as_ref()?);
+        let Some(span) = self.span(thread) else {
+            self.review.show(None);
+            return None;
+        };
         match &mut self.looking {
-            Some(looking) if looking.thread == thread => looking.again = true,
+            Some(looking) if looking.thread == thread => {
+                looking.again = true;
+                None
+            }
             _ => {
                 let ignore_space = self.review.ignores_space();
                 let against = self.compared_to.get(&thread).cloned();
@@ -2094,9 +2122,7 @@ impl App {
                 link.compared(thread, against);
                 self.leaving_asked += 1;
                 link.outgoing(thread, self.leaving_asked, false);
-                // What the server has now may take a while, so that is a question of its own.
-                self.ask_for_news(thread);
-                self.look_beyond();
+                Some(thread)
             }
         }
     }

@@ -888,6 +888,11 @@ pub enum Call {
     },
     /// How busy this computer is. Answered with [`Reply::Load`].
     Load,
+    /// Waits until something in the folder of a thread changes that Git does not ignore. Answered with
+    /// [`Reply::Stirred`] only then, or once the same client asks again. What changes in between is not lost.
+    Stirred {
+        thread: ThreadId,
+    },
     /// Locks a thread at rest and packs it up for another computer. Answered with [`Reply::Parcel`].
     HandOut {
         thread: ThreadId,
@@ -1563,6 +1568,7 @@ pub enum Reply {
     },
     Local(Local),
     Load(Load),
+    Stirred,
     Parcel(Box<Parcel>),
     TakenOver {
         thread: ThreadId,
@@ -2131,6 +2137,7 @@ mod tests {
                 }),
             },
             Call::Load,
+            Call::Stirred { thread: ThreadId::new() },
             Call::HandBack { thread: ThreadId::new(), handover: HandoverId::new() },
             Call::Arrived { thread: ThreadId::new(), handover: HandoverId::new() },
             Call::Vms,

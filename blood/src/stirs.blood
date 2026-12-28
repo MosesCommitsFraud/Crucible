@@ -1,0 +1,171 @@
+/// Tells a window when something in the folder of a thread changed, whoever did it. The window asks for that, and gets its
+/// answer only then. Until it asks again, what happens is remembered. As in Rust (`apps/daemon/src/stirs.rs`).
+namespace crucibled.stirs
+
+/// After the first change, so many milliseconds are waited for others. Programs rarely write one file alone.
+pub const REST: u64 = 300
+/// More paths than this are not looked at one by one.
+priv const MOST: u64 = 4_096
+
+/// What a client watches. It is one folder at a time, the one it shows.
+priv struct Stir {
+    client: u64,
+    folder: str,
+    place: crucibled.desk.Place,
+    /// The folder, and what Git keeps for it elsewhere if it is a worktree.
+    watches: Vec<crucibled.win.Watch>,
+    /// Which request waits for an answer.
+    asked: Option<u64>,
+    /// What changed and was not looked at yet, seen from the folder and with slashes.
+    paths: std.Set<str>,
+    /// Something changed for certain that the window wants to know.
+    known: bool,
+    /// When to look at them.
+    due: Option<u64>,
+    /// A worker looks at some right now.
+    looks: bool,
+}
+
+pub struct Stirs {
+    priv all: Vec<Stir>,
+    /// Closed, but Windows is not done with them.
+    priv ending: Vec<crucibled.win.Watch>,
+}
+
+pub fn Stirs.new() -> Stirs { Stirs { all: [], ending: [] } }
+
+priv fn answer(mut out: std.bytes.Bytes, id: u64) { crucibled.messages.Letter.reply(mut out, id, "stirred").respond(mut out) }
+
+/// Takes the request, if it is one about this.
+pub fn Stirs.ask(mut s: Stirs, client: u64, asked: crucibled.messages.Asked, mut port: crucibled.win.Port, mut engine: crucibled.engine.Engine, mut out: std.bytes.Bytes) -> bool
+    needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    if asked.call != "stirred" { return false }
+    let place = engine.place_of(crucibled.model.id(asked.message.field("thread")?.as_str()?)?)?
+    if (s.all.find_index { it => it.client == client }) is .Some(at) {
+        // Whoever asks again does not wait for the last answer any more.
+        if std.mem.take(mut s.all[at].asked) is .Some(before) { answer(mut out, before) }
+        if s.all[at].folder == place.folder && (s.all[at].watches.all { it => it.is_open() }) {
+            s.all[at].asked = .Some(asked.id)
+            return true
+        }
+        s.end(at)
+    }
+    let watches: Vec<crucibled.win.Watch> = [crucibled.win.Watch.open(mut port, place.folder) catch { crucibled.win.Refused { .. } => fail crucibled.Refusal.because(.NoFolder) }]
+    if crucibled.trees.own_folder(place.folder) is .Some(own) {
+        // Without it, only commits and the like are not noticed.
+        if (try crucibled.win.Watch.open(mut port, own)) is .Ok(it) { watches.push(it) }
+    }
+    s.all.push(Stir { client, folder: place.folder.clone(), place, watches, asked: .Some(asked.id), paths: std.Set.new(), known: false, due: .None, looks: false })
+    true
+}
+
+priv fn Stirs.end(mut s: Stirs, at: u64) needs { crucibled.win.Sys } {
+    let gone = s.all.swap_remove(at) catch { std.NotFound { .. } => return }
+    for watch in move gone.watches {
+        watch.close()
+        if !watch.is_gone() { s.ending.push(watch) }
+    }
+}
+
+/// Nobody hears this client any more.
+pub fn Stirs.leave(mut s: Stirs, client: u64) needs { crucibled.win.Sys } {
+    if (s.all.find_index { it => it.client == client }) is .Some(at) { s.end(at) }
+}
+
+/// Takes what Windows says, if it is about one of these folders.
+pub fn Stirs.arrived(mut s: Stirs, it: crucibled.win.Arrival, now: u64) -> bool needs { crucibled.win.Sys, std.sys.Fs } {
+    if (s.ending.find_index { watch => watch.key == it.key }) is .Some(at) {
+        let _ = s.ending[at].take(it)
+        if s.ending[at].is_gone() { let _ = s.ending.swap_remove(at) catch { std.NotFound { .. } => return true } }
+        return true
+    }
+    for at in 0..s.all.len() {
+        let .Some(which) = s.all[at].watches.find_index { watch => watch.key == it.key } else { continue }
+        match s.all[at].watches[which].take(it) {
+            .Some(changes) => for change in changes { s.all[at].hear(change, which > 0) },
+            // There was more than Windows could remember, or the folder is gone.
+            .None => { s.all[at].known = true },
+        }
+        if s.all[at].due is .None && (s.all[at].known || s.all[at].paths.len() > 0) { s.all[at].due = .Some(now + REST) }
+        return true
+    }
+    false
+}
+
+priv fn Stir.hear(mut s: Stir, change: crucibled.win.Change, of_git: bool) needs { std.sys.Fs } {
+    let path = std.text.replace(change.path, "\\", "/")
+    if of_git || std.text.starts_with(path, ".git/") {
+        if is_of_git(if of_git { path } else { path[5..path.len()].clone() }) { s.known = true }
+        return
+    }
+    if path == ".git" || std.text.contains(path, "/.git/") || std.text.ends_with(path, "/.git") { return }
+    // A folder counts as written to whenever something in it comes or goes, which is told by itself.
+    if change.written && is_folder(std.path.join(s.folder, path)) { return }
+    if s.paths.len() >= MOST { s.known = true } else { let _ = s.paths.insert(path) }
+}
+
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return false }).kind == .Dir }
+
+/// Whether something of what Git keeps for itself tells of another branch, a commit or something that was staged.
+pub fn is_of_git(path: str) -> bool { path == "HEAD" || path == "index" || path == "logs/HEAD" }
+
+/// Answers who waits, and gives the workers what has to be looked at. When to come back, if that is known.
+priv fn Stirs.wake(mut s: Stirs, now: u64, mut answers: Vec<(u64, std.bytes.Bytes)>, mut looks: Vec<(crucibled.desk.Place, u64, std.bytes.Bytes)>) -> Option<u64> {
+    let next: Option<u64> = .None
+    for stir in mut s.all {
+        let .Some(due) = stir.due else { continue }
+        let .Some(id) = stir.asked else { continue }
+        if stir.looks { continue }
+        if due > now {
+            next = .Some(std.num.min(next ?? due - now, due - now))
+            continue
+        }
+        stir.due = .None
+        let paths = std.mem.replace(mut stir.paths, std.Set.new())
+        if std.mem.replace(mut stir.known, false) {
+            stir.asked = .None
+            let frame = std.bytes.Bytes.new()
+            answer(mut frame, id)
+            answers.push((stir.client, frame))
+            continue
+        }
+        if paths.len() == 0 { continue }
+        let listed = std.bytes.Bytes.new()
+        for path in paths.items_view() {
+            listed.push_str(path)
+            listed.push_byte(0)
+        }
+        stir.looks = true
+        looks.push((stir.place.clone(), stir.client, listed))
+    }
+    next
+}
+
+/// The same for all that the loop has to do with it: what clients get goes into `answers`.
+pub fn crucibled.hands.Hands.stir(mut h: crucibled.hands.Hands, now: u64, mut answers: Vec<(u64, std.bytes.Bytes)>) -> Option<u64> {
+    let looks: Vec<(crucibled.desk.Place, u64, std.bytes.Bytes)> = []
+    let next = h.stirs.wake(now, mut answers, mut looks)
+    for (place, client, paths) in move looks { h.look_at_stirs(place, client, paths) }
+    next
+}
+
+/// What the workers found out.
+pub fn Stirs.looked(mut s: Stirs, client: u64, folder: str, matters: bool, now: u64) {
+    for stir in mut s.all {
+        if stir.client != client || stir.folder != folder { continue }
+        stir.looks = false
+        if matters { stir.known = true }
+        if (stir.known || stir.paths.len() > 0) && (matters || stir.due is .None) { stir.due = .Some(if matters { now } else { now + REST }) }
+    }
+}
+
+/// Whether one of these paths is none that Git ignores. Without a repository, all matter.
+pub fn matters(folder: str, listed: std.bytes.Bytes) -> bool needs { crucibled.git.Git } {
+    let asked = crucibled.git.names(std.text.from_utf8_lossy(listed.view_of()))
+    let ran = crucibled.git.one(crucibled.git.Ask { folder: folder.clone(), arguments: ["check-ignore", "-z", "--stdin"], input: listed.clone() }) catch { crucibled.Refusal { .. } => return true }
+    // One means that none is ignored.
+    if ran.code != 0 { return true }
+    let ignored: std.Set<str> = std.Set.new()
+    for it in crucibled.git.names(std.text.from_utf8_lossy(ran.out.view_of())) { let _ = ignored.insert(it.clone()) }
+    asked.find_index { it => !ignored.contains(it) } is .Some(_)
+}

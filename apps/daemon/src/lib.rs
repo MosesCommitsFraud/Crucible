@@ -60,6 +60,7 @@ mod services;
 mod setup;
 mod setups;
 mod signing;
+mod stirs;
 mod storage;
 mod strain;
 mod tasks;

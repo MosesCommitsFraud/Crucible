@@ -1,0 +1,31 @@
+namespace crucibled.stirs
+
+test "Git tells of a branch, a commit and what was staged" {
+    for it in ["HEAD", "index", "logs/HEAD"] { assert is_of_git(it) }
+    for it in ["index.lock", "objects/ab/cd", "logs/refs/heads/main", "refs/crucible/a/b/before", "FETCH_HEAD", "COMMIT_EDITMSG"] { assert !is_of_git(it) }
+}
+
+priv fn listed(paths: Vec<str>) -> std.bytes.Bytes {
+    let all = std.bytes.Bytes.new()
+    for it in paths {
+        all.push_str(it)
+        all.push_byte(0)
+    }
+    all
+}
+
+test "only what Git does not ignore matters" {
+    provide { crucibled.win.Sys, std.sys.Host } {
+        let git = crucibled.git.Installed.find("C:\\Windows")
+        provide { crucibled.git.Real(move git) } {
+            let folder = std.r#test.TempDir.with_prefix("stirs")?
+            defer { folder.close_quiet() }
+            // Without a repository, nothing is ignored.
+            assert matters(folder.path(), listed(["target/a"]))
+            assert crucibled.git.holds(folder.path(), ["init", "-q"])?
+            std.sys.Fs.write(std.path.join(folder.path(), ".gitignore"), crucibled.bytes_of("target/\n*.log\n").into_vec())?
+            assert !matters(folder.path(), listed(["target/a", "deep/ü b.log"]))
+            assert matters(folder.path(), listed(["target/a", "ü b"]))
+        }
+    }
+}

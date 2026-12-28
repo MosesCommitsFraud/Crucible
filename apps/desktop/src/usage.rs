@@ -5,8 +5,10 @@ mod asking;
 mod breakdown;
 mod causes;
 mod chart;
+mod course;
 pub mod credits;
 mod figures;
+pub mod glance;
 mod header;
 pub mod limits;
 mod model;
@@ -183,6 +185,8 @@ pub struct Spending {
     menus: BTreeMap<&'static str, MenuState>,
     /// The person asked to add up again, and the answers are not there yet.
     refreshing: bool,
+    /// What was added up for a new thread and the details of one.
+    glance: glance::Kept,
     /// When the window last asked on its own, so that it does not ask all the time.
     pub recalled: Option<Time>,
 }

@@ -206,6 +206,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     crate::cite::comment::view(app, &look, cx, &mut layer);
     tabs::sheet(app, &look, stands, bar, &mut layer);
     sidebar::menus(app, &look, &mut layer);
+    crate::areas::over(app, &look, &mut layer);
     crate::terminals::menus(app, &look, &mut layer);
     crate::choice::menu(app, &look, &mut layer);
     themes::panel(app, &look, cx.window_size(), &mut layer);

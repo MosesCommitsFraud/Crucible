@@ -16,6 +16,7 @@ pub enum Block {
     Repositories,
     Scripts,
     Usage,
+    Course,
     Context,
     MachineLoad,
     Servers,
@@ -36,7 +37,7 @@ pub enum Group {
 pub type Beside = (Block, Block);
 
 impl Block {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Environment,
         Self::OpenIn,
         Self::Branch,
@@ -44,6 +45,7 @@ impl Block {
         Self::Repositories,
         Self::Scripts,
         Self::Usage,
+        Self::Course,
         Self::Context,
         Self::MachineLoad,
         Self::Servers,
@@ -56,7 +58,7 @@ impl Block {
         match self {
             Self::Environment => Some(Group::Machine),
             Self::OpenIn | Self::Branch | Self::Git | Self::Repositories | Self::Scripts => Some(Group::Work),
-            Self::Usage | Self::Context | Self::MachineLoad => Some(Group::Meters),
+            Self::Usage | Self::Course | Self::Context | Self::MachineLoad => Some(Group::Meters),
             _ => None,
         }
     }
@@ -74,6 +76,7 @@ impl Block {
             Self::Team => texts.show_team,
             Self::Tasks => texts.show_tasks,
             Self::Usage => texts.usage_limits,
+            Self::Course => texts.show_course,
             Self::Context => texts.show_context,
             Self::MachineLoad => texts.show_load,
         }
@@ -178,6 +181,6 @@ mod tests {
         assert_eq!(all.len(), Block::ALL.len());
         assert_eq!(all[..3], [Block::Environment, Block::OpenIn, Block::Git]);
         assert_eq!(all[3..6], [Block::Repositories, Block::Scripts, Block::Usage]);
-        assert_eq!(all[7..9], [Block::Branch, Block::MachineLoad]);
+        assert_eq!(all[8..10], [Block::Branch, Block::MachineLoad]);
     }
 }

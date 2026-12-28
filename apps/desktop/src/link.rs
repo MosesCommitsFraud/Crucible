@@ -1736,9 +1736,19 @@ impl Link {
         room: (u16, u16),
         program: Option<String>,
         action: Option<String>,
-        login: Option<String>,
     ) {
-        self.wish(Wish::OpenTerminal(id, place, room, [program, action, login, None]));
+        self.wish(Wish::OpenTerminal(id, place, room, [program, action, None, None]));
+    }
+
+    /// The account's program on `home`, for signing in to it.
+    pub fn sign_in(&self, home: Option<&str>, id: TerminalId, room: (u16, u16), account: String) {
+        if let Some(address) = home {
+            self.homes.put(Thing::Terminal(id), &address.into());
+        }
+        self.wish_at(
+            home,
+            Wish::OpenTerminal(id, TerminalPlace::Machine, room, [None, None, Some(account), None]),
+        );
     }
 
     /// The account's program, for signing in at one of its MCP servers.
@@ -2752,7 +2762,7 @@ async fn serve(
                 }),
                 Some(Wish::OpenTerminal(terminal, place, (columns, rows), [program, action, login, server])) => {
                     let call =
-                        Call::OpenTerminal { terminal, place, columns, rows, colors: None, program, action, login, server };
+                        Call::OpenTerminal { terminal, place, columns, rows, colors: None, program, action, login, server, afar: far };
                     let (client, report) = (client.clone(), report.clone());
                     tokio::spawn(async move {
                         if let Err(error) = client.call(call).await {

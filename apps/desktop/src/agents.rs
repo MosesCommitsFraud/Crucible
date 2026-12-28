@@ -10,7 +10,7 @@ pub mod note;
 use std::collections::{BTreeSet, HashMap};
 
 use crucible_kit::Look;
-use crucible_proto::{Account, Call, ModelClass, TerminalId, TerminalPlace, ThreadId};
+use crucible_proto::{Account, Call, ModelClass, TerminalId, ThreadId};
 use crucible_terminal::{Access, Pane, SCREEN};
 use crucible_theme::{font, size};
 use rune::{El, TextEdit, Tx, col, text};
@@ -96,6 +96,8 @@ pub struct Agents {
 
 /// The agent's own program signs the user in.
 pub struct Signing {
+    /// The computer it is on, `None` for this one.
+    pub home: crate::handing::Home,
     pub account: String,
     pub name: String,
     /// Whether the account was only added for this.
@@ -149,6 +151,14 @@ impl App {
         }
     }
 
+    pub fn check_accounts_at(&mut self, home: &crate::handing::Home) {
+        match (home, &self.link) {
+            (None, _) => self.check_accounts(),
+            (Some(_), Some(link)) => link.accounts_at(home.as_deref(), Call::CheckAccounts),
+            (Some(_), None) => {}
+        }
+    }
+
     /// Its name can wait until after signing in.
     pub fn add_account(&mut self, provider: &str, tx: &mut Tx) {
         if let Some(link) = &self.link {
@@ -182,14 +192,24 @@ impl App {
         tx.focus_when_shown_in(KEY, SCREEN, false);
     }
 
+    /// The same on another computer, or on this one for `None`.
+    pub fn start_signing_at(&mut self, home: crate::handing::Home, account: &str, tx: &mut Tx) {
+        self.sign_in_at(home, account, false);
+        tx.focus_when_shown_in(KEY, SCREEN, false);
+    }
+
     fn sign_in(&mut self, account: &str, fresh: bool) {
-        let Some(name) = self.accounts.iter().find(|it| it.id == account).map(|it| it.name.clone()) else {
-            return;
-        };
+        self.sign_in_at(None, account, fresh);
+    }
+
+    fn sign_in_at(&mut self, home: crate::handing::Home, account: &str, fresh: bool) {
+        let name = self.accounts_at(&home).iter().find(|it| it.id == account).map(|it| it.name.clone());
+        let Some(name) = name else { return };
         let Some(link) = &self.link else { return };
         let terminal = TerminalId::new();
-        link.open_terminal(terminal, TerminalPlace::Machine, ROOM, None, None, Some(account.to_owned()));
+        link.sign_in(home.as_deref(), terminal, ROOM, account.to_owned());
         self.agents.signing = Some(Signing {
+            home,
             account: account.to_owned(),
             name,
             fresh,
@@ -208,6 +228,7 @@ impl App {
             link.sign_in_server(terminal, ROOM, account.to_owned(), server.to_owned());
         }
         self.agents.signing = Some(Signing {
+            home: None,
             account: account.to_owned(),
             name: server.to_owned(),
             fresh: false,
@@ -229,8 +250,8 @@ impl App {
                 signing.pane = Some((id, pane));
             }
         } else if followed && !there {
-            self.agents.signing = None;
-            self.check_accounts();
+            let home = self.agents.signing.take().and_then(|it| it.home);
+            self.check_accounts_at(&home);
         }
     }
 
@@ -239,7 +260,7 @@ impl App {
         if let Some(signing) = self.agents.signing.take() {
             self.end_terminal(signing.terminal);
             self.agents.given_up = signing.fresh.then_some(signing.account);
-            self.check_accounts();
+            self.check_accounts_at(&signing.home);
         }
     }
 }
@@ -400,6 +421,7 @@ fn sign_in(app: &App, signing: &Signing, look: &Look, layer: &mut Vec<El>) {
             let why = match (&signing.server, signing.claude) {
                 (Some(_), true) => texts.server_sign_in_claude,
                 (Some(_), false) => texts.server_sign_in_detail,
+                (None, _) if signing.home.is_some() => texts.sign_in_detail_afar,
                 (None, _) => texts.sign_in_detail,
             };
             text(why).key("why").font(font::UI).color(theme.muted).wrap().px(16.0).pb(8.0)
@@ -414,7 +436,11 @@ fn sign_in(app: &App, signing: &Signing, look: &Look, layer: &mut Vec<El>) {
                 .shrink()
                 .child(crucible_terminal::terminal(app, look, SIGN_IN, ended)),
         );
-    let dialog = Dialog::new("sign-in-dialog", format!("{}: {}", texts.sign_in, signing.name))
+    let name = match &signing.home {
+        Some(_) => format!("{} · {}", signing.name, app.name_of(&signing.home)),
+        None => signing.name.clone(),
+    };
+    let dialog = Dialog::new("sign-in-dialog", format!("{}: {name}", texts.sign_in))
         .layer_margin(size::DIALOG_MARGIN)
         .open(true)
         .width(700.0)

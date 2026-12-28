@@ -1375,6 +1375,7 @@ const OWN: &[Scene] = &[
         pane.sink(|| {})(TerminalData::Start { columns: 80, rows: 20, output: output.as_bytes().to_vec() });
         let terminal = TerminalId::new();
         app.agents.signing = Some(Signing {
+            home: None,
             account: "claude-work".into(),
             name: "Arbeit".into(),
             fresh: false,

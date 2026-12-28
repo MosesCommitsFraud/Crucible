@@ -17,7 +17,7 @@ If the other computer has a different system or processor, install Crucible ther
 
 This works for Linux, macOS and Windows. On Windows, turn on its **OpenSSH server** first.
 
-Providers, accounts and models are those of the other computer, so sign in to your agents there as well.
+Providers, accounts and models are those of the other computer, so sign in to your agents there as well. Open a thread there and choose **Sign in** in the note above the message field.
 
 ## What is different there
 
@@ -75,7 +75,7 @@ Open the menu of a running VM and choose **Add as an environment**. Threads can 
 and they go on there while this one is off. Crucible finds the way by itself, also when the VM gets another address.
 
 - New threads only start there when you choose it. **Load balancing** can change that.
-- Sign in to your agents there first. A new VM brings the programs, but no sign-ins.
+- A new VM brings the programs of the agents, but no sign-ins. The dialog that hands a thread over lets you sign in there.
 - When a VM is deleted, it leaves the environments as well.
 
 ### Continue a thread elsewhere
@@ -92,7 +92,8 @@ that you choose the project and the account, see which files go along, and hand 
 - If the project is not there yet, **Add the project there** clones it. Then trust its folder in the same dialog.
 - If you are at another thread by then, Crucible tells you and waits until you come back.
 - If something goes wrong, the note says why. **Try again** goes on from what is there by then.
-- Nobody is signed in to an agent on a new VM. The dialog says so, and you sign in there before you hand over.
+- Nobody is signed in to an agent on a new VM. The dialog says so, and **Sign in** starts the
+  agent's own program there. Open the link that it shows in your browser here. For Codex, you type in the code beside it.
 - A machine that is off is only listed if Crucible can wake it.
 
 An agent can ask for this itself, for example when it needs Windows. A note then says where it wants to go and why, and

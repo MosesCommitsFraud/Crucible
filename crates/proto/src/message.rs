@@ -1052,6 +1052,9 @@ pub enum Call {
         /// With `login`: signs that account in at one of its MCP servers instead.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         server: Option<String>,
+        /// With `login`: the user sits at another computer, so a browser that opens here is of no use.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        afar: bool,
     },
     /// Ends what runs in it.
     CloseTerminal {
@@ -2368,6 +2371,7 @@ mod tests {
                 action: Some("Test".into()),
                 login: Some("codex".into()),
                 server: Some("docs".into()),
+                afar: true,
             },
             Call::Programs,
             Call::DeclaredActions { project: ProjectId::new() },

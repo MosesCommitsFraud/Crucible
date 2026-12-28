@@ -153,11 +153,11 @@ fn hear(k: crucibled.speech.Kind, start: crucibled.speech.Start, stage: u64, lin
     }
 }
 
-/// What its program is started with in a terminal to sign the user in, if it can be.
-fn sign_in(k: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found) -> Option<Vec<str>> {
+/// What its program is started with in a terminal to sign the user in, if it can be. `afar` if they sit at another computer.
+fn sign_in(k: crucibled.speech.Kind, start: crucibled.speech.Start, found: crucibled.speech.Found, afar: bool) -> Option<Vec<str>> {
     match k {
         .Claude => crucibled.claude.sign_in(found),
-        .Codex => crucibled.codex.sign_in(found),
+        .Codex => crucibled.codex.sign_in(found, afar),
         .Opencode => crucibled.opencode.sign_in(found),
         .Muse => crucibled.muse.sign_in(found),
         .Pi => crucibled.pi.sign_in(found),

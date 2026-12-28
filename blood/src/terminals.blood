@@ -676,7 +676,8 @@ pub fn Terminals.ask(mut t: Terminals, client: u64, asked: crucibled.messages.As
             let around = t.around(place, mut engine)?
             let starts: Starts = .Shell
             if said.opt_str("login")? is .Some(account) {
-                starts = .SignIn(agents.entrance(account, said.opt_str("server")?)?)
+                let afar = if said.opt_field("afar")? is .Some(it) { it.as_bool()? } else { false }
+                starts = .SignIn(agents.entrance(account, said.opt_str("server")?, afar)?)
             } else if said.opt_str("action")? is .Some(name) {
                 starts = .Action(engine.action(match place { .Thread { id } => .Some(id.clone()), _ => .None }, match place { .Project { id } => .Some(id.clone()), _ => .None }, name)?)
             } else if said.opt_str("program")? is .Some(name) { starts = .Program(t.named(name)?) }

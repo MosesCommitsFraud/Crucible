@@ -27,6 +27,11 @@ class Daemon(base["Daemon"]):
         super().__init__(name, program)
         self.space["CAPABILITIES"].append("long")
 
+    def begin(self):
+        found = super().begin()
+        self.seq = max(self.seq, found["seq"])
+        return found
+
     def even(self, it, key=""):
         if isinstance(it, str) and len(it) > 4096:
             return "%d of %s" % (len(it), hashlib.sha256(it.encode()).hexdigest())
@@ -43,7 +48,10 @@ class Daemon(base["Daemon"]):
         return answer
 
     def ask(self, thread, **more):
-        return self.tell("conversation", thread=thread, **more)["ok"]
+        found = self.tell("conversation", thread=thread, **more)["ok"]
+        # Events come over a pipe of their own. After a new start only those that follow are heard.
+        self.until(lambda: self.seq >= found["seq"], "everything before the conversation is there")
+        return found
 
     def parts(self, thread, **more):
         found = [self.ask(thread, parts=True, **more)]

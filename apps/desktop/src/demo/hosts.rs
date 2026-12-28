@@ -137,6 +137,17 @@ pub const SCENES: &[Scene] = &[
         let place = Place::Vm("atlas".into(), "bobby".into());
         app.fetching.push(Fetching::new(thread, place, Stage::Failed(why.into())));
     }),
+    ("hand-over-sign-in", |app| {
+        let Some(thread) = goes_on(app) else { return };
+        let rob: Arc<str> = "@atlas/rob".into();
+        app.join_by(&rob, Route::Through(Vec::new()));
+        let overview = Update::Snapshot { seq: 1, overview: Overview::default() };
+        app.hear(News::Other(rob.clone(), Box::new(overview)));
+        let mut accounts = app.accounts.clone();
+        accounts.iter_mut().for_each(|it| (it.signed_out, it.signs_in) = (true, true));
+        app.hear(News::OtherAccounts(rob.clone(), accounts));
+        app.hand_over_to(thread, Some(rob));
+    }),
     ("continue-on-asked", |app| {
         let Some(thread) = goes_on(app) else { return };
         let to = Onward {

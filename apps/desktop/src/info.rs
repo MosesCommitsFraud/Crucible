@@ -266,6 +266,7 @@ fn content(app: &App, block: Block, both: bool, look: &Look, layer: &mut Vec<El>
         Block::Team if full && open && wants(Item::Team) => lineage::team(app, look, layer),
         Block::Tasks if open && wants(Item::Tasks) => tasks::part(app, !full, look),
         Block::Usage if wants(Item::Usage) => return meters::usage(app, look),
+        Block::Course if full && wants(Item::Course) => crate::usage::glance::in_details(app, look),
         Block::Context if wants(Item::Context) => meters::context(app, look),
         Block::MachineLoad if wants(Item::MachineLoad) => return meters::load(app, look),
         _ => None,

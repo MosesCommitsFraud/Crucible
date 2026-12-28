@@ -1,7 +1,7 @@
 //! Which threads the sidebar shows, in what order and in which state.
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crucible_kit::Texts;
 use crucible_proto::{
@@ -115,6 +115,8 @@ pub struct Only {
     pub account: Option<String>,
     /// The computers it leaves out. See [`App::leaves_out`].
     pub without: Vec<Home>,
+    /// The projects of the chosen area. All of them without one, see [`App::limits`].
+    pub area: Option<BTreeSet<ProjectId>>,
 }
 
 impl Only {
@@ -123,7 +125,11 @@ impl Only {
     }
 
     pub fn has_project(&self, project: Option<ProjectId>) -> bool {
-        self.projects.is_empty() || project.is_some_and(|it| self.projects.contains(&it))
+        let has = |it: ProjectId| self.projects.is_empty() || self.projects.contains(&it);
+        match (project, &self.area) {
+            (Some(it), area) => has(it) && area.as_ref().is_none_or(|area| area.contains(&it)),
+            (None, area) => self.projects.is_empty() && area.is_none(),
+        }
     }
 
     pub fn has(&self, thread: &Thread) -> bool {

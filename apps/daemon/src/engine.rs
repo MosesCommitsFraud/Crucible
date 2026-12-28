@@ -1161,10 +1161,11 @@ impl Engine {
         spent.map_err(|error| Failure::new(FailureKind::Internal, error.to_string()))?
     }
 
-    pub async fn sign_in(&self, account: String) -> Result<Starts, Failure> {
+    pub async fn sign_in(&self, account: String, afar: bool) -> Result<Starts, Failure> {
         let providers = self.ask(|reply| Message::Providers { reply }).await?;
         let provider = providers.get(&account).ok_or(Reason::NoAccount)?;
-        let how = provider.sign_in().ok_or(Reason::NoProgram)?;
+        let how = if afar { provider.sign_in_from_afar() } else { provider.sign_in() };
+        let how = how.ok_or(Reason::NoProgram)?;
         Ok(Starts::SignIn(provider.account().name, how))
     }
 

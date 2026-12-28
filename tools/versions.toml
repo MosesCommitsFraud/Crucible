@@ -31,9 +31,9 @@ source = "https://github.com/AppImage/type2-runtime"
 # The compiler for the backend in `blood/`. `tools/blood.py` changes and fetches it.
 [[tool]]
 name = "blood"
-version = "0.0.23"
+version = "0.0.25"
 source = "https://github.com/anomalyco/blood"
   [[tool.artifact]]
   platform = "x86_64-pc-windows-msvc"
-  url = "https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-windows-x86_64.zip"
-  sha256 = "5db3eb5c56217271f373b0000e5e6f8943a2eb22bf043af9d9da8aa95a2869dc"
+  url = "https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip"
+  sha256 = "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914"

@@ -14,6 +14,7 @@ mod alike;
 mod aloud;
 mod app;
 mod approval;
+mod areas;
 mod artifacts;
 mod aside;
 mod asks;

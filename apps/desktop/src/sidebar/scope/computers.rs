@@ -24,10 +24,11 @@ impl App {
         !without.is_empty() && without.contains(&self.home_of(thing))
     }
 
-    /// Whether a project, or one that is the same, is on a computer the list shows.
+    /// Whether a project, or one that is the same, is on a computer the list shows and in the chosen area.
     pub fn lists_project(&self, project: ProjectId) -> bool {
-        self.list.only.without.is_empty()
-            || self.alike(project).iter().any(|it| !self.leaves_out(Thing::Project(it.id)))
+        let here = self.list.only.without.is_empty()
+            || self.alike(project).iter().any(|it| !self.leaves_out(Thing::Project(it.id)));
+        here && self.area_has(project)
     }
 
     /// The computers the list shows, and how many there are.

@@ -167,6 +167,7 @@ fn items(block: Block) -> &'static [Item] {
         Block::Team => &[Item::Team],
         Block::Tasks => &[Item::Tasks],
         Block::Usage => &[Item::Usage],
+        Block::Course => &[Item::Course],
         Block::Context => &[Item::Context],
         Block::MachineLoad => &[Item::MachineLoad],
     }

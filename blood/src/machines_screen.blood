@@ -57,7 +57,8 @@ priv fn place_of(common: crucibled.common.Common, machine: Machine, vm: MachineV
     Place { way: way_to(machine, 10), host: host ?? at, port, password }
 }
 
-priv fn word(common: crucibled.common.Common, password: Password) -> Option<str> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
+/// What a password is, read from where it lies if it is not kept here.
+fn word(common: crucibled.common.Common, password: Password) -> Option<str> needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
     match password {
         .Is(it) => .Some(it.clone()),
         .From(it) => {

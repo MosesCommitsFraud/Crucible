@@ -130,7 +130,7 @@ fn entry(machine: &Machine, seen: &MachineSeen, wanted: &Wanted) -> Result<Machi
     }
     let guest = crucible_proto::machine::Guest { address: None, ..template.guest.clone() };
     let (guest, copy) = (Some(guest), Some(copy));
-    Ok(MachineVm { id, name: shown(&name), domain: name, guest, screen: None, copy })
+    Ok(MachineVm { id, name: shown(&name), domain: name, guest, screen: None, rdp: None, copy })
 }
 
 /// Lets the machine do one of the things in the script.

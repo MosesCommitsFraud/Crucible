@@ -37,6 +37,7 @@ struct Told {
     label: String,
     agent_uses: bool,
     ended: bool,
+    no_rdp: bool,
     /// What is said of files that were copied there.
     files: Option<Files>,
     /// Of the picture, which only the main window hears of.
@@ -190,9 +191,9 @@ fn view(own: &Own, cx: &mut Cx<Own>) -> El {
 
 impl App {
     fn told(&self, home: &Home, shown: &Shown, live: &Mutex<Live>, pixels: &Pixels) -> Told {
-        let (ended, files) = {
+        let (ended, no_rdp, files) = {
             let live = lock(live);
-            (live.ended.is_some(), live.remote.files)
+            (live.ended.is_some(), live.no_rdp.is_some(), live.remote.files)
         };
         Told {
             settings: self.settings,
@@ -201,6 +202,7 @@ impl App {
             label: self.name_of_screen(home, shown),
             agent_uses: self.agent_uses(home, shown),
             ended,
+            no_rdp,
             files,
             size: pixels.size(),
         }

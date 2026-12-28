@@ -44,6 +44,9 @@ pub struct Machine {
     /// Its own desktop. What is left out is found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen: Option<ScreenWay>,
+    /// How to sign in to its desktop over RDP. A server for it that says so itself is found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rdp: Option<SignIn>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vms: Vec<MachineVm>,
     /// Virtual machines that new ones are made from.
@@ -197,6 +200,33 @@ pub struct ScreenWay {
     pub password: Password,
 }
 
+/// How the user signs in to a desktop over RDP that is theirs, rather than one that the daemon let them into.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignIn {
+    /// Or who comes in over SSH. It may be `DOMAIN\user` or an address of an account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    /// Or [`RDP_PORT`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub password: Password,
+}
+
+impl SignIn {
+    /// Without a user or a password nobody gets in.
+    fn wrong(&self, or: Option<&str>) -> Option<Wrong> {
+        let user = self.user.as_deref().or(or);
+        let all = [
+            (user.is_some_and(line), Wrong::RdpUser),
+            (ok(&self.port, |it| *it > 0), Wrong::Port),
+            (self.password != Password::None, Wrong::RdpPassword),
+            (self.password.is_fine(), Wrong::Password),
+        ];
+        all.into_iter().find(|it| !it.0).map(|it| it.1)
+    }
+}
+
 /// A password goes to the daemon and never comes back. Where one lies in a password manager is no secret.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -268,6 +298,9 @@ pub struct MachineVm {
     pub guest: Option<Guest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen: Option<VmScreen>,
+    /// How to sign in to its desktop over RDP. A copy of a template needs none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rdp: Option<SignIn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy: Option<CopyOf>,
 }
@@ -349,6 +382,9 @@ pub enum Wrong {
     CopyName,
     /// Memory or processors.
     Size,
+    /// Nobody is said to sign in over RDP.
+    RdpUser,
+    RdpPassword,
     #[serde(other)]
     Port,
 }
@@ -375,6 +411,7 @@ impl Machine {
             (ok(&self.screen, |it| ok(&it.port, |it| *it > 0)), Wrong::Port),
             (ok(&self.screen, |it| it.password.is_fine()), Wrong::Password),
         ];
+        let rdp = self.rdp.as_ref().and_then(|it| it.wrong(self.ssh.user()));
         let twice =
             self.vms.iter().enumerate().any(|(at, it)| self.vms[..at].iter().any(|to| to.id == it.id));
         let known = |at: usize| self.templates[..at].iter().any(|it| it.id == self.templates[at].id);
@@ -382,7 +419,7 @@ impl Machine {
         let sizes = [self.keeps.map(|it| it.max(1024)), self.agents.most_memory];
         let sizes = sizes.iter().flatten().all(|it| MEMORY.contains(it));
         let own = own.into_iter().chain([(!twice, Wrong::Id), (sizes, Wrong::Size)]);
-        let own = own.into_iter().find(|it| !it.0).map(|it| it.1);
+        let own = own.into_iter().find(|it| !it.0).map(|it| it.1).or(rdp);
         let vms = || self.vms.iter().find_map(MachineVm::wrong);
         own.or_else(vms).or_else(|| self.templates.iter().find_map(Template::wrong))
     }
@@ -405,19 +442,26 @@ impl Machine {
     fn passwords_mut(&mut self) -> impl Iterator<Item = &mut Password> {
         let vms = self.vms.iter_mut().flat_map(|it| {
             let screen = it.screen.as_mut().map(|it| &mut it.way.password);
-            screen.into_iter().chain(it.copy.as_mut().map(|it| &mut it.password))
+            let rdp = it.rdp.as_mut().map(|it| &mut it.password);
+            screen.into_iter().chain(rdp).chain(it.copy.as_mut().map(|it| &mut it.password))
         });
-        self.screen.iter_mut().map(|it| &mut it.password).chain(vms)
+        let rdp = self.rdp.as_mut().map(|it| &mut it.password);
+        self.screen.iter_mut().map(|it| &mut it.password).chain(rdp).chain(vms)
     }
 
     /// Whether one of its passwords is read from this account of a password manager.
     pub fn reads(&self, store: &str) -> bool {
         let vms = self.vms.iter().filter_map(|it| Some(&it.screen.as_ref()?.way.password));
-        self.screen.iter().map(|it| &it.password).chain(vms).any(|it| it.reads(store))
+        let rdp = self.vms.iter().map(|it| &it.rdp).chain([&self.rdp]).flatten().map(|it| &it.password);
+        self.screen.iter().map(|it| &it.password).chain(vms).chain(rdp).any(|it| it.reads(store))
     }
 
     /// Nothing is read from that account any more.
     pub fn forget_secrets(&mut self, store: &str) {
+        // Nobody can sign in without a password.
+        for rdp in self.vms.iter_mut().map(|it| &mut it.rdp).chain([&mut self.rdp]) {
+            rdp.take_if(|it| it.password.reads(store));
+        }
         for password in self.passwords_mut().filter(|it| it.reads(store)) {
             *password = Password::None;
         }
@@ -433,12 +477,17 @@ impl Machine {
         if let Some(screen) = self.screen.as_mut().filter(|it| it.password == Password::Kept) {
             screen.password = known(before.and_then(|it| Some(&it.screen.as_ref()?.password)));
         }
+        if let Some(rdp) = self.rdp.as_mut().filter(|it| it.password == Password::Kept) {
+            rdp.password = known(before.and_then(|it| Some(&it.rdp.as_ref()?.password)));
+        }
         for vm in &mut self.vms {
-            let Some(screen) = vm.screen.as_mut().filter(|it| it.way.password == Password::Kept) else {
-                continue;
-            };
             let old = before.and_then(|it| it.vms.iter().find(|it| it.id == vm.id));
-            screen.way.password = known(old.and_then(|it| Some(&it.screen.as_ref()?.way.password)));
+            if let Some(screen) = vm.screen.as_mut().filter(|it| it.way.password == Password::Kept) {
+                screen.way.password = known(old.and_then(|it| Some(&it.screen.as_ref()?.way.password)));
+            }
+            if let Some(rdp) = vm.rdp.as_mut().filter(|it| it.password == Password::Kept) {
+                rdp.password = known(old.and_then(|it| Some(&it.rdp.as_ref()?.password)));
+            }
         }
         for old in before.into_iter().flat_map(|it| &it.vms).filter(|it| it.copy.is_some()) {
             match self.vms.iter_mut().find(|it| it.id == old.id) {
@@ -481,6 +530,13 @@ pub fn copy_name(it: &str) -> bool {
         && !it.ends_with('-')
 }
 
+impl SshWay {
+    /// Who comes in, if the target says so.
+    pub fn user(&self) -> Option<&str> {
+        self.target.rsplit_once('@').map(|it| it.0)
+    }
+}
+
 impl MachineVm {
     fn wrong(&self) -> Option<Wrong> {
         let all = [
@@ -500,7 +556,9 @@ impl MachineVm {
             (ok(&self.screen, |it| ok(&it.way.port, |it| *it > 0)), Wrong::Port),
             (ok(&self.screen, |it| it.way.password.is_fine()), Wrong::Password),
         ];
-        all.into_iter().find(|it| !it.0).map(|it| it.1)
+        let user = self.guest.as_ref().and_then(|it| it.user.as_deref());
+        let rdp = || self.rdp.as_ref().and_then(|it| it.wrong(user));
+        all.into_iter().find(|it| !it.0).map(|it| it.1).or_else(rdp)
     }
 }
 

@@ -4220,6 +4220,15 @@ texts! {
     vnc_password: "VNC-Passwort", "VNC password";
     vnc_password_clear: "VNC-Passwort entfernen", "Clear VNC password";
     no_password: "Keines", "None";
+    rdp_sign_in: "RDP-Anmeldung", "RDP sign-in";
+    rdp_user: "RDP-Benutzer", "RDP user";
+    as_ssh_user: "Wie der SSH-Benutzer", "Same as the SSH user";
+    rdp_password: "RDP-Passwort", "RDP password";
+    rdp_password_clear: "RDP-Passwort entfernen", "Clear RDP password";
+    rdp_why: "Für ein Windows, das keine Kopie einer Vorlage ist. Gib das Passwort des Kontos ein, keine PIN. Remotedesktop muss dort eingeschaltet sein. Crucible verbindet sich dann über RDP und nimmt VNC nur, wenn das nicht geht.", "For a Windows that is no copy of a template. Enter the password of the account, not a PIN. Remote Desktop must be on there. Crucible then connects over RDP and only uses VNC if that fails.";
+    rdp_failed: "RDP ging nicht: {}", "RDP failed: {}";
+    rdp_refused: "Benutzer oder Passwort stimmt nicht", "wrong user or password";
+    rdp_unanswered: "Remotedesktop ist dort aus oder nicht erreichbar", "Remote Desktop is off there or out of reach";
     virtual_machines: "Virtuelle Maschinen", "Virtual machines";
     libvirt_uri: "libvirt-URI", "libvirt URI";
     libvirt_domain: "libvirt-Domain", "libvirt domain";
@@ -4364,6 +4373,8 @@ texts! {
     wrong_domain: "Die libvirt-Domain einer VM fehlt oder kann so nicht heißen.", "The libvirt domain of a VM is missing or cannot have this name.";
     wrong_guest_address: "Die Gast-Adresse ist kein Hostname und keine Adresse.", "The guest address is not a host name or address.";
     wrong_guest_user: "Der SSH-Benutzer kann so nicht heißen.", "The SSH user cannot have this name.";
+    wrong_rdp_user: "Für die RDP-Anmeldung fehlt der Benutzer.", "The RDP sign-in needs a user.";
+    wrong_rdp_password: "Für die RDP-Anmeldung fehlt das Passwort.", "The RDP sign-in needs a password.";
     wrong_port: "Ein Port ist eine Zahl von 1 bis 65535.", "A port is a number from 1 to 65535.";
     browser: "Browser", "Browser";
     browser_back: "Zurück", "Back";

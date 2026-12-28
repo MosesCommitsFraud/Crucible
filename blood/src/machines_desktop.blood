@@ -1,6 +1,6 @@
 /// The desktop of a machine or of one of its virtual machines over RDP. The window signs in, since only it can draw what
-/// comes, and nobody has to know a password for that: a copy with Windows is given one, and a machine with Hyprland has it
-/// in the settings of its server. As in Rust (`apps/daemon/src/machines/desktop.rs`).
+/// comes. Mostly nobody has to know a password for that: a copy with Windows is given one, and a machine with Hyprland has it
+/// in the settings of its server. For all others the user enters one. As in Rust (`apps/daemon/src/machines/desktop.rs`).
 namespace crucibled.machines
 
 /// How a window signs in, and where the server listens for the machine itself.
@@ -13,26 +13,47 @@ const RDP_PORT: u16 = 3389
 priv const SETTING_UP: u64 = 60
 priv const ASKING: u64 = 15
 
-/// What is known of a place, and the end of SSH that its desktop belongs to. It only has to listen for itself.
-priv fn end(common: crucibled.common.Common, spot: Spot) -> (Option<MachineVm>, Way) fails { crucibled.Refusal } {
+/// The end of SSH that a desktop belongs to, and where that finds it.
+priv struct End { machine: Machine, vm: Option<MachineVm>, way: Way, host: str }
+
+/// It only has to listen for itself, unless nobody gets into its virtual machine.
+priv fn end(common: crucibled.common.Common, spot: Spot) -> End fails { crucibled.Refusal } {
     let machine = get(common, spot.machine)?
-    let .Some(id) = spot.vm else { return (.None, way_to(machine, 10)) }
+    let .Some(id) = spot.vm else { return End { machine: machine.clone(), vm: .None, way: way_to(machine, 10), host: HERE } }
     let vm = machine.vm(id) ?? fail crucibled.Refusal.because(.NoMachine)
     let (_, seen) = common.machines.with { mut it => it.found(spot) }
     let address: Option<str> = if seen is .Some(it) { it.address.clone() } else { .None }
+    if vm.guest is .None && vm.rdp is .Some(_) {
+        let host = address ?? fail crucibled.Refusal.because(.NoMachineScreen)
+        return End { machine: machine.clone(), vm: .Some(vm), way: way_to(machine, 10), host }
+    }
     let way = way_inside(machine, vm, address, 10) ?? fail crucibled.Refusal.because(.NoMachineScreen)
-    (.Some(vm), way)
+    End { machine, vm: .Some(vm), way, host: HERE }
+}
+
+/// What the user entered for it, and who they are if that does not say so. The daemon let them into a copy itself.
+priv fn End.sign_in(e: End) -> (Option<SignIn>, Option<str>) {
+    let .Some(vm) = e.vm else { return (e.machine.rdp.clone(), e.machine.ssh.user()) }
+    if vm.copy is .Some(_) { return (.None, .None) }
+    let user: Option<str> = if vm.guest is .Some(it) { it.user.clone() } else { .None }
+    (vm.rdp.clone(), user)
 }
 
 /// How to sign in there. Lets the user of a copy in first, if that never happened.
 pub fn open_desktop(common: crucibled.common.Common, spot: Spot) -> Desktop
     needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock, std.sys.Random } fails { crucibled.Refusal } {
     let none = crucibled.Refusal.because(.NoMachineScreen)
-    let (vm, way) = end(common, spot)?
+    let end = end(common, spot)?
+    let (vm, way) = (end.vm.clone(), end.way.clone())
+    let (entered, user) = end.sign_in()
+    if entered is .Some(it) {
+        let user = (if it.user is .Some(_) { it.user.clone() } else { user }) ?? fail none
+        return Desktop { user, password: word(common, it.password)? ?? fail none, port: it.port ?? RDP_PORT }
+    }
     let guest: Option<Guest> = if vm is .Some(it) { it.guest.clone() } else { .None }
     let windows = guest is .Some(it) && it.windows
     if !windows { return desktop_said(ask_there(common, way, "sh -s", DESKTOP_FIND, ASKING)?) ?? fail none }
-    // The password of somebody's own Windows is theirs.
+    // The password of somebody's own Windows is theirs to enter.
     let .Some(vm) = vm else { fail none }
     let .Some(copy) = vm.copy else { fail none }
     if !copy.ready { fail none }
@@ -78,8 +99,8 @@ priv fn said_way(way: Way) -> WayIn { WayIn { options: way.options.clone(), targ
 
 /// A connection to the RDP server there, with nothing said yet.
 pub fn desktop(common: crucibled.common.Common, spot: Spot, port: u16) -> Line needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {
-    let (_, way) = end(common, spot)?
-    Line { text: through(ssh(common)?, way, HERE, port), password: .None, signs: false }
+    let end = end(common, spot)?
+    Line { text: through(ssh(common)?, end.way, end.host, port), password: .None, signs: false }
 }
 
 priv fn ask_there(common: crucibled.common.Common, way: Way, line: str, input: str, seconds: u64) -> str needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } fails { crucibled.Refusal } {

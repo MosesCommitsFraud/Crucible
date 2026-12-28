@@ -197,9 +197,26 @@ pub const SCENES: &[Scene] = &[
         app.secrets.stores = Some(super::providers::two_stores());
         let mut draft = filled();
         let from = SecretReference { store: "work".into(), path: "op://Servers/Home server/vnc".into() };
-        draft.from = Source::of(Some(&from));
-        draft.vms[0].from = Source { store: Some("work".into()), ..Source::default() };
+        draft.vnc.from = Source::of(Some(&from));
+        draft.vms[0].vnc.from = Source { store: Some("work".into()), ..Source::default() };
         app.hosts.editing = Some(draft);
+    }),
+    ("hosts-sign-in", |app| {
+        show(app, vec![asleep(), awake()]);
+        let mut windows = awake().machine;
+        let password = Password::Kept;
+        windows.rdp = Some(SignIn { user: Some("anna@example.com".into()), password, ..SignIn::default() });
+        windows.vms.truncate(1);
+        let mut draft = Draft::of(None, &windows);
+        draft.vms[0].signs_in = true;
+        app.hosts.editing = Some(draft);
+    }),
+    ("hosts-without-rdp", |app| {
+        show(app, vec![asleep(), awake()]);
+        let shown =
+            Shown::Host { machine: "atlas".into(), vm: Some("win11".into()), name: "Windows 11".into() };
+        let screen = Screen::still(None, shown, super::still_desktop(1216, 600));
+        app.screen = Some(screen.without_rdp("CredSSP: STATUS_LOGON_FAILURE"));
     }),
     ("hosts-tested", |app| {
         show(app, vec![asleep(), awake()]);

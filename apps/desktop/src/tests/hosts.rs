@@ -255,6 +255,42 @@ fn a_desktop_over_rdp_takes_the_keys_from_the_start() {
 }
 
 #[test]
+fn a_plain_screen_says_why_it_is_not_the_better_one() {
+    let mut window = page("hosts-without-rdp");
+    let texts = texts();
+    let says = |why: &str| texts.rdp_failed.replacen("{}", why, 1);
+    assert!(window.shows(&says(texts.rdp_refused)) && has(&window, "bar/control"));
+    let shown = window.rt.state.screen.as_ref().unwrap().shown.clone();
+    window.rt.update(|app, _| {
+        let screen = crate::screen::Screen::still(None, shown, rune::Pixels::from_rgba(1, 1, vec![9; 4]));
+        app.screen = Some(screen.without_rdp(""));
+    });
+    window.settle();
+    assert!(window.shows(&says(texts.rdp_unanswered)));
+}
+
+#[test]
+fn a_windows_that_cannot_say_what_it_is_still_shows_its_desktop() {
+    use crucible_proto::machine::{Answers, SignIn};
+    let mut window = page("hosts-asleep");
+    let screens =
+        |window: &Window| window.rt.elements().iter().filter(|it| it.path.ends_with("/screen")).count();
+    let before = screens(&window);
+    let answers = |window: &mut Window, answers| {
+        window.rt.update(|app, _| {
+            let now = &mut app.hosts.known.get_mut(&None).unwrap()[0];
+            now.machine.rdp = Some(SignIn::default());
+            now.seen.as_mut().unwrap().answers = answers;
+        });
+        window.settle();
+    };
+    answers(&mut window, Answers::No);
+    assert_eq!(screens(&window), before);
+    answers(&mut window, Answers::Badly);
+    assert_eq!(screens(&window), before + 1);
+}
+
+#[test]
 fn agents_may_do_with_a_machine_only_what_is_switched_on() {
     let texts = texts();
     let mut window = page("hosts-tested");

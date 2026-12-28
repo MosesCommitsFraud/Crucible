@@ -206,6 +206,8 @@ def described(d):
     for more in ({"id": ""}, {"id": "a b"}, {"name": " "}, {"ssh": {"target": "-oProxyCommand=x"}}, {"ssh": {"target": "a", "port": 0}}, {"ssh": {"target": "a", "key": "a\"b"}}, {"ssh": {"target": "a", "jump": "a b"}},
                  {"wake": {"mac": "00:11"}}, {"wake": {"mac": "001122334455", "broadcast": "all"}}, {"libvirt": "a b"}, {"libvirt": "'"}, {"screen": {"port": 0}}, {"screen": {"host": "a b"}},
                  {"vms": [{"id": "a", "name": "a", "domain": "-a"}]}, {"vms": [{"id": "a", "name": "a", "domain": "a"}] * 2}, {"vms": [{"id": "a", "name": "a", "domain": "a", "guest": {"user": "a b"}}]},
+                 {"rdp": {"user": "a"}}, {"rdp": {"password": {"is": "x"}}, "ssh": {"target": "far"}}, {"rdp": {"user": " ", "password": {"is": "x"}}}, {"rdp": {"user": "a", "port": 0, "password": {"is": "x"}}},
+                 {"vms": [{"id": "a", "name": "a", "domain": "a", "rdp": {"password": {"is": "x"}}}]}, {"vms": [{"id": "a", "name": "a", "domain": "a", "rdp": {"user": "a", "password": {"from": {"store": "s", "path": "nothing"}}}}]},
                  {"screen": {"password": {"from": {"store": "s", "path": "nothing"}}}}):
         d.ask("save_machine", machine={**ATLAS, "id": "bad", **more})
         d.ask("try_machine", machine={**ATLAS, "id": "bad", **more})
@@ -482,6 +484,29 @@ def desktops(d):
     d.ask("open_desktop", "still known", machine="desk", vm="ready")
     d.said.append(("the file", [it for it in json.load(open(os.path.join(d.data, "machines.json"), encoding="utf-8")) if it["id"] == "desk"]))
 
+    # Their own Windows, with what they entered. Into the last one nobody gets, so it is reached from its machine.
+    word = {"password": {"is": "theirs"}}
+    theirs = [{**vm("inside"), "rdp": word}, {**vm("named"), "rdp": {**word, "user": "DESK\\eve ü", "port": 3390}}, {**vm("both", copy={**copy, "ready": True}), "rdp": word}, {"id": "win", "name": "w", "domain": "win11", "rdp": {**word, "user": "eve@example.com"}}, {"id": "bare", "name": "b", "domain": "b", "rdp": {**word, "user": "eve"}}]
+    d.quiet("save_machine", machine={**ATLAS, "id": "desk2", "name": "Desk 2", "ssh": {"target": "me@far@atlas"}, "rdp": word, "vms": theirs})
+    def seen(what):
+        # Others may be about to start or not any more.
+        d.quiet("machines", watched=True)
+        d.wait(lambda: "seen" in [it for it in d.quiet("machines", watched=False)["ok"]["machines"] if it["machine"]["id"] == "desk2"][0], what)
+
+    seen("their own Windows was looked at")
+    d.plays(lets_in=["port|3389\r\nuser|bob\r\nword|made\r\n"])
+    d.notes("a look at theirs", sort=True, looks=False)
+    for id in ("inside", "named", "both", "win", "bare", None):
+        d.ask("open_desktop", "theirs", machine="desk2", vm=id)
+    d.plays()
+    veiled = [it["machine"] for it in d.quiet("machines", watched=False)["ok"]["machines"] if it["machine"]["id"] == "desk2"][0]
+    d.said.append(("no window sees theirs", veiled))
+    d.quiet("save_machine", machine=veiled)
+    for id in ("named", None):
+        d.ask("open_desktop", "theirs still", machine="desk2", vm=id)
+    seen("their own Windows was looked at again")
+    d.notes("asked for theirs", sort=True, looks=False)
+
     def got(channel, what, want):
         d.wait(lambda: b"".join(d.shown.get(channel, [])) == want and (want or d.shown.get(channel)), what)
         d.said.append((what, want.decode()))
@@ -501,7 +526,12 @@ def desktops(d):
     d.ask("watch_desktop", "of nobody", machine="nobody", vm=None, port=3389, channel=53)
     d.ask("watch_desktop", "of nobody there", machine="desk", vm="nobody", port=3389, channel=54)
     d.ask("watch_desktop", "nowhere", machine="desk", vm="bare", port=3389, channel=55)
+    d.ask("watch_desktop", "from its machine", machine="desk2", vm="win", port=3389, channel=56)
+    d.client.send(b"hello", 56)
+    got(56, "it answers from its machine", b"HELLO")
+    d.ask("unwatch_screen", channel=56)
     d.quiet("remove_machine", machine="desk")
+    d.quiet("remove_machine", machine="desk2")
     d.notes("nothing more", sort=True, looks=False)
 
 
@@ -510,6 +540,7 @@ def forgotten(d):
     d.ask("secret_stores", change={"Keep": {"id": "", "name": "vault", "account": "acc"}})
     way = {"password": {"from": {"store": "vault", "path": "op://a/b/c"}}}
     d.quiet("save_machine", machine={**FULL, "screen": way, "vms": [{**VMS[0], "screen": way}, VMS[1]]})
+    d.quiet("save_machine", machine={**ATLAS, "id": "read", "ssh": {"target": "a@far"}, "rdp": way, "vms": [{**VMS[3], "rdp": {**way, "user": "eve"}}]})
     d.said.append(("from a store", without(d.quiet("machines", watched=False)["ok"]["machines"], "seen", "vms_doing", "doing")))
     d.ask("secret_stores", change={"Remove": "vault"})
     d.said.append(("from none", without(d.quiet("machines", watched=False)["ok"]["machines"], "seen", "vms_doing", "doing")))

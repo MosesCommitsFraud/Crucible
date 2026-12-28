@@ -2,8 +2,8 @@
 
 use crucible_proto::Failure;
 use crucible_proto::machine::{
-    AgentAccess, CopyOf, Guest, Machine, MachineSeen, MachineVm, Password, ScreenWay, SshWay, Template,
-    VmScreen, WakeWay, Wrong,
+    AgentAccess, CopyOf, Guest, Machine, MachineSeen, MachineVm, Password, ScreenWay, SignIn, SshWay,
+    Template, VmScreen, WakeWay, Wrong,
 };
 use rune::TextEdit;
 
@@ -30,6 +30,9 @@ pub enum Field {
     Keeps,
     MostCopies,
     MostMemory,
+    RdpUser,
+    RdpPort,
+    RdpPassword,
 }
 
 /// The fields for a template.
@@ -57,6 +60,9 @@ pub enum VmField {
     ScreenHost,
     ScreenPort,
     ScreenPassword,
+    RdpUser,
+    RdpPort,
+    RdpPassword,
 }
 
 /// Which field of the dialog.
@@ -95,16 +101,55 @@ impl ScreenAt {
     pub const ALL: [Self; 3] = [Self::Found, Self::Libvirt, Self::Guest];
 }
 
-/// Edited before it is saved: what its fields say, and whether the daemon has a password that is not shown.
+/// What is known of a password beside its field.
+#[derive(Clone, Default)]
+pub struct Word {
+    /// The daemon has one, which is not shown.
+    pub kept: bool,
+    pub from: Source,
+}
+
+impl Word {
+    fn of(it: Option<&Password>) -> Self {
+        let from = match it {
+            Some(Password::From(it)) => Source::of(Some(it)),
+            _ => Source::default(),
+        };
+        Self { kept: matches!(it, Some(Password::Is(_) | Password::Kept)), from }
+    }
+
+    /// An emptied field leaves the password as it was. There is a button that takes it away.
+    fn password(&self, field: &TextEdit) -> Password {
+        if let Some(from) = self.from.reference() {
+            return Password::From(from);
+        }
+        match (field.text.is_empty(), self.kept) {
+            (false, _) => Password::Is(field.text.clone()),
+            (true, true) => Password::Kept,
+            (true, false) => Password::None,
+        }
+    }
+
+    /// How to sign in over RDP, if anything is said about it.
+    fn sign_in(&self, user: &TextEdit, at: &TextEdit, field: &TextEdit) -> Result<Option<SignIn>, Wrong> {
+        let it = SignIn { user: said(user), port: port(at)?, password: self.password(field) };
+        Ok((it != SignIn::default()).then_some(it))
+    }
+}
+
+/// Edited before it is saved.
 #[derive(Clone, Default)]
 pub struct VmDraft {
     /// Empty until it is saved.
     id: String,
-    fields: [TextEdit; 9],
+    fields: [TextEdit; 12],
     pub inside: Inside,
     pub screen: ScreenAt,
-    pub kept: bool,
-    pub from: Source,
+    /// The passwords of its screen and of its desktop.
+    pub vnc: Word,
+    pub rdp: Word,
+    /// Whether the sign-in for its desktop is unfolded.
+    pub signs_in: bool,
     /// It was made from a template, and is changed on the page rather than here.
     pub copy: Option<CopyOf>,
 }
@@ -131,12 +176,14 @@ pub struct Draft {
     pub home: Home,
     /// Empty for a new one.
     pub id: String,
-    fields: [TextEdit; 15],
+    fields: [TextEdit; 18],
     /// Whether the options for SSH are unfolded.
     pub options: bool,
-    pub kept: bool,
-    /// Where the password of its own screen comes from.
-    pub from: Source,
+    /// The passwords of its own screen and desktop.
+    pub vnc: Word,
+    pub rdp: Word,
+    /// Whether the sign-in for its desktop is unfolded.
+    pub signs_in: bool,
     pub vms: Vec<VmDraft>,
     pub templates: Vec<TemplateDraft>,
     pub agents: AgentAccess,
@@ -154,35 +201,12 @@ fn number(it: Option<u16>) -> TextEdit {
     TextEdit::new(it.map(|it| it.to_string()).unwrap_or_default())
 }
 
-fn is_kept(it: Option<&ScreenWay>) -> bool {
-    it.is_some_and(|it| matches!(it.password, Password::Is(_) | Password::Kept))
-}
-
-fn source(it: Option<&ScreenWay>) -> Source {
-    match it.map(|it| &it.password) {
-        Some(Password::From(it)) => Source::of(Some(it)),
-        _ => Source::default(),
-    }
-}
-
 fn said(it: &TextEdit) -> Option<String> {
     Some(it.text.trim().to_owned()).filter(|it| !it.is_empty())
 }
 
 fn port(it: &TextEdit) -> Result<Option<u16>, Wrong> {
     said(it).map(|it| it.parse().map_err(|_| Wrong::Port)).transpose()
-}
-
-/// An emptied field leaves the password as it was. There is a button that takes it away.
-fn password(it: &TextEdit, kept: bool, from: &Source) -> Password {
-    if let Some(from) = from.reference() {
-        return Password::From(from);
-    }
-    match (it.text.is_empty(), kept) {
-        (false, _) => Password::Is(it.text.clone()),
-        (true, true) => Password::Kept,
-        (true, false) => Password::None,
-    }
 }
 
 /// A readable id made of `name` that is not `taken`, such as `home-server-2`.
@@ -227,6 +251,9 @@ impl VmDraft {
                 edit(way.and_then(|it| it.host.as_deref())),
                 number(way.and_then(|it| it.port)),
                 TextEdit::default(),
+                edit(vm.rdp.as_ref().and_then(|it| it.user.as_deref())),
+                number(vm.rdp.as_ref().and_then(|it| it.port)),
+                TextEdit::default(),
             ],
             inside: match guest {
                 None => Inside::Nothing,
@@ -238,8 +265,9 @@ impl VmDraft {
                 Some(it) if it.inside => ScreenAt::Guest,
                 Some(_) => ScreenAt::Libvirt,
             },
-            kept: is_kept(way),
-            from: source(way),
+            vnc: Word::of(way.map(|it| &it.password)),
+            rdp: Word::of(vm.rdp.as_ref().map(|it| &it.password)),
+            signs_in: vm.rdp.is_some(),
             copy: vm.copy.clone(),
         }
     }
@@ -273,12 +301,15 @@ impl VmDraft {
                 way: ScreenWay {
                     host: of(VmField::ScreenHost),
                     port: port(self.shows(VmField::ScreenPort))?,
-                    password: password(self.shows(VmField::ScreenPassword), self.kept, &self.from),
+                    password: self.vnc.password(self.shows(VmField::ScreenPassword)),
                 },
             }),
         };
+        let [user, at, field] =
+            [VmField::RdpUser, VmField::RdpPort, VmField::RdpPassword].map(|it| self.shows(it));
+        let rdp = self.rdp.sign_in(user, at, field)?;
         let id = if self.id.is_empty() { free_id(&name, taken, "vm") } else { self.id.clone() };
-        Ok(MachineVm { id, name, domain, guest, screen, copy: self.copy.clone() })
+        Ok(MachineVm { id, name, domain, guest, screen, rdp, copy: self.copy.clone() })
     }
 }
 
@@ -367,10 +398,14 @@ impl Draft {
                 edit(it.keeps.map(gigabytes).as_deref()),
                 edit(it.agents.most_copies.map(|it| it.to_string()).as_deref()),
                 edit(it.agents.most_memory.map(gigabytes).as_deref()),
+                edit(it.rdp.as_ref().and_then(|it| it.user.as_deref())),
+                number(it.rdp.as_ref().and_then(|it| it.port)),
+                TextEdit::default(),
             ],
             options: it.ssh.port.is_some() || it.ssh.key.is_some() || it.ssh.jump.is_some(),
-            kept: is_kept(screen),
-            from: source(screen),
+            vnc: Word::of(screen.map(|it| &it.password)),
+            rdp: Word::of(it.rdp.as_ref().map(|it| &it.password)),
+            signs_in: it.rdp.is_some(),
             vms: it.vms.iter().map(VmDraft::of).collect(),
             templates: it.templates.iter().map(TemplateDraft::of).collect(),
             agents: it.agents,
@@ -422,11 +457,13 @@ impl Draft {
         }
     }
 
-    /// Where the password of a screen comes from.
-    pub fn from(&mut self, at: At) -> Option<&mut Source> {
+    /// What is known of the password for this field.
+    pub fn word(&mut self, at: At) -> Option<&mut Word> {
         match at {
-            At::Own(_) => Some(&mut self.from),
-            At::Vm(vm, _) => Some(&mut self.vms.get_mut(vm)?.from),
+            At::Own(Field::RdpPassword) => Some(&mut self.rdp),
+            At::Own(_) => Some(&mut self.vnc),
+            At::Vm(vm, VmField::RdpPassword) => Some(&mut self.vms.get_mut(vm)?.rdp),
+            At::Vm(vm, _) => Some(&mut self.vms.get_mut(vm)?.vnc),
             At::Template(..) => None,
         }
     }
@@ -461,8 +498,9 @@ impl Draft {
         let screen = ScreenWay {
             host: of(Field::ScreenHost),
             port: port(own(Field::ScreenPort))?,
-            password: password(own(Field::ScreenPassword), self.kept, &self.from),
+            password: self.vnc.password(own(Field::ScreenPassword)),
         };
+        let rdp = self.rdp.sign_in(own(Field::RdpUser), own(Field::RdpPort), own(Field::RdpPassword))?;
         let wake_port = port(own(Field::WakePort))?;
         let machine = Machine {
             id: if self.id.is_empty() { free_id(&name, taken, "machine") } else { self.id.clone() },
@@ -471,6 +509,7 @@ impl Draft {
             wake: of(Field::Mac).map(|mac| WakeWay { mac, broadcast: of(Field::Broadcast), port: wake_port }),
             libvirt: of(Field::Libvirt),
             screen: (screen != ScreenWay::default()).then_some(screen),
+            rdp,
             vms,
             templates,
             keeps: memory(own(Field::Keeps))?,
@@ -542,18 +581,23 @@ mod tests {
     #[test]
     fn a_machine_that_was_only_looked_at_stays_the_same() {
         let screen = ScreenWay { host: None, port: Some(5901), password: Password::Kept };
+        let rdp = |user: Option<&str>, port| {
+            Some(SignIn { user: user.map(str::to_owned), port, password: Password::Kept })
+        };
         let machine = Machine {
             id: "atlas".into(),
             name: "Atlas".into(),
-            ssh: SshWay { target: "atlas".into(), port: Some(2222), ..SshWay::default() },
+            ssh: SshWay { target: "anna@atlas".into(), port: Some(2222), ..SshWay::default() },
             wake: Some(WakeWay { mac: "00:00:5E:00:53:01".into(), ..WakeWay::default() }),
             screen: Some(screen.clone()),
+            rdp: rdp(None, Some(3390)),
             vms: vec![MachineVm {
                 id: "win".into(),
                 name: "Windows".into(),
                 domain: "win11".into(),
                 guest: Some(Guest { windows: true, user: Some("anna".into()), ..Guest::default() }),
                 screen: Some(VmScreen { inside: true, way: screen }),
+                rdp: rdp(Some("DESK\\eve"), None),
                 copy: Some(CopyOf {
                     template: "bob".into(),
                     made: 5,
@@ -586,19 +630,28 @@ mod tests {
         let mut draft = Draft::of(None, &machine);
         assert!(draft.options);
         assert_eq!(draft.machine(&["atlas".into()]), Ok(machine.clone()));
+        // Without a password nobody signs in, and without anything there is nothing to say about it.
+        let mut without = Draft::of(None, &machine);
+        without.word(At::Vm(0, VmField::RdpPassword)).unwrap().kept = false;
+        assert_eq!(without.machine(&[]).unwrap_err(), Wrong::RdpPassword);
+        *without.field(At::Vm(0, VmField::RdpUser)).unwrap() = TextEdit::default();
+        assert_eq!(without.machine(&[]).unwrap().vms[0].rdp, None);
         // Another password takes the place of the old one, and taking it away leaves none.
         *draft.field(At::Own(Field::ScreenPassword)).unwrap() = TextEdit::new("new");
         let password = |draft: &Draft| draft.machine(&[]).unwrap().screen.unwrap().password;
         assert_eq!(password(&draft), Password::Is("new".into()));
-        draft.kept = false;
+        draft.vnc.kept = false;
         *draft.field(At::Own(Field::ScreenPassword)).unwrap() = TextEdit::default();
         assert_eq!(password(&draft), Password::None);
         // One that lies in a password manager needs its whole place.
         let of = |path: &str| SecretReference { store: "work".into(), path: path.into() };
-        *draft.from(At::Own(Field::ScreenPassword)).unwrap() = Source::of(Some(&of("op://a/b/vnc")));
+        draft.word(At::Own(Field::ScreenPassword)).unwrap().from = Source::of(Some(&of("op://a/b/vnc")));
         assert_eq!(password(&draft), Password::From(of("op://a/b/vnc")));
-        assert_eq!(Draft::of(None, &draft.machine(&[]).unwrap()).from.reference(), Some(of("op://a/b/vnc")));
-        draft.from = Source::of(Some(&of("")));
+        assert_eq!(
+            Draft::of(None, &draft.machine(&[]).unwrap()).vnc.from.reference(),
+            Some(of("op://a/b/vnc"))
+        );
+        draft.vnc.from = Source::of(Some(&of("")));
         assert_eq!(draft.machine(&[]).unwrap_err(), Wrong::Password);
     }
 

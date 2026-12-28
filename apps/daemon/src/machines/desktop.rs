@@ -1,10 +1,10 @@
 //! The desktop of a machine or of one of its virtual machines over RDP. The window signs in, since only it can draw what
-//! comes, and nobody has to know a password for that: a copy with Windows is given one, and a machine with Hyprland has it
-//! in the settings of its server.
+//! comes. Mostly nobody has to know a password for that: a copy with Windows is given one, and a machine with Hyprland has it
+//! in the settings of its server. For all others the user enters one.
 
 use std::time::Duration;
 
-use crucible_proto::machine::{Desktop, Password, RDP_PORT, WayIn};
+use crucible_proto::machine::{Desktop, Password, RDP_PORT, SignIn, WayIn};
 use crucible_proto::{Failure, Reason};
 use tokio::process::Child;
 
@@ -18,11 +18,24 @@ const FIND: &str = include_str!("desktop.sh");
 const LET_IN: &str = include_str!("desktop.ps1");
 
 impl Screen {
-    /// The end of SSH that the desktop belongs to. It only has to listen for itself.
-    fn end(&self) -> Result<ways::Way, Failure> {
-        let Some(vm) = &self.vm else { return Ok(ways::machine(&self.machine, 10)) };
+    /// The end of SSH that the desktop belongs to, and where that finds it. It only has to listen for itself, unless
+    /// nobody gets into its virtual machine.
+    fn end(&self) -> Result<(ways::Way, String), Failure> {
+        let (here, machine) = (|| "127.0.0.1".to_owned(), ways::machine(&self.machine, 10));
+        let Some(vm) = &self.vm else { return Ok((machine, here())) };
         let address = self.seen.as_ref().and_then(|it| it.address.as_deref());
-        ways::guest(&self.machine, vm, address, 10).ok_or_else(|| Reason::NoMachineScreen.into())
+        if vm.guest.is_none() && vm.rdp.is_some() {
+            return Ok((machine, address.ok_or(Reason::NoMachineScreen)?.to_owned()));
+        }
+        let way = ways::guest(&self.machine, vm, address, 10).ok_or(Reason::NoMachineScreen)?;
+        Ok((way, here()))
+    }
+
+    /// What the user entered for it. The daemon let them into a copy itself.
+    fn sign_in(&self) -> Option<(&SignIn, Option<&str>)> {
+        let Some(vm) = &self.vm else { return Some((self.machine.rdp.as_ref()?, self.machine.ssh.user())) };
+        let user = vm.guest.as_ref().and_then(|it| it.user.as_deref());
+        Some((vm.rdp.as_ref().filter(|_| vm.copy.is_none())?, user))
     }
 }
 
@@ -30,14 +43,19 @@ impl Machines {
     /// How to sign in there. Lets the user of a copy in first, if that never happened.
     pub async fn open_desktop(&self, id: &str, vm: Option<&str>) -> Result<Desktop, Failure> {
         let screen = self.spot(id, vm)?;
-        let way = screen.end()?;
+        let (way, _) = screen.end()?;
+        if let Some((entered, user)) = screen.sign_in() {
+            let user = entered.user.as_deref().or(user).ok_or(Reason::NoMachineScreen)?.to_owned();
+            let password = self.password(entered.password.clone()).await?.ok_or(Reason::NoMachineScreen)?;
+            return Ok(Desktop { user, password, port: entered.port.unwrap_or(RDP_PORT) });
+        }
         let windows = screen.vm.as_ref().is_some_and(|it| it.guest.as_ref().is_some_and(|it| it.windows));
         if !windows {
             let said = ask(&way, "sh -s", FIND, ASKING).await?;
             return read(&said).ok_or_else(|| Reason::NoMachineScreen.into());
         }
         let (Some(vm), Some(copy)) = (&screen.vm, screen.vm.as_ref().and_then(|it| it.copy.as_ref())) else {
-            // The password of somebody's own Windows is theirs.
+            // The password of somebody's own Windows is theirs to enter.
             return Err(Reason::NoMachineScreen.into());
         };
         if !copy.ready {
@@ -87,7 +105,8 @@ impl Machines {
 
     /// A connection to the RDP server there, with nothing said yet.
     pub fn desktop(&self, id: &str, vm: Option<&str>, port: u16) -> Result<Child, Failure> {
-        ssh::through(&self.spot(id, vm)?.end()?, "127.0.0.1", port).map_err(|it| no_ssh(&it))
+        let (way, host) = self.spot(id, vm)?.end()?;
+        ssh::through(&way, &host, port).map_err(|it| no_ssh(&it))
     }
 }
 
@@ -158,5 +177,60 @@ mod tests {
         assert_eq!(seen.vms[2].copy.as_ref().unwrap().password, Password::Kept);
         all.save(seen).unwrap();
         assert_eq!(all.open_desktop("atlas", Some("known")).await.unwrap().password, "word");
+    }
+
+    #[tokio::test]
+    async fn somebody_signs_in_to_their_own_windows_with_what_they_entered() {
+        let folder = tempfile::tempdir().unwrap();
+        let all = super::super::tests::machines(folder.path());
+        let rdp = |user: Option<&str>, port| {
+            let password = Password::Is("theirs".into());
+            Some(SignIn { user: user.map(str::to_owned), port, password })
+        };
+        let guest = Guest { windows: true, user: Some("anna".into()), ..Guest::default() };
+        let vm = |id: &str, guest, rdp| MachineVm {
+            id: id.into(),
+            name: id.into(),
+            domain: id.into(),
+            guest,
+            rdp,
+            ..MachineVm::default()
+        };
+        let inside = Guest { address: Some("win".into()), ..guest.clone() };
+        let machine = Machine {
+            id: "atlas".into(),
+            name: "Atlas".into(),
+            ssh: crucible_proto::machine::SshWay { target: "ben@atlas".into(), ..Default::default() },
+            rdp: rdp(None, Some(3390)),
+            vms: vec![
+                vm("inside", Some(inside), rdp(None, None)),
+                vm("closed", None, rdp(Some("DESK\\eve"), None)),
+            ],
+            ..Machine::default()
+        };
+        all.save(machine.clone()).unwrap();
+        let said = |user: &str, port| Desktop { user: user.into(), password: "theirs".into(), port };
+        assert_eq!(all.open_desktop("atlas", None).await.unwrap(), said("ben", 3390));
+        assert_eq!(all.open_desktop("atlas", Some("inside")).await.unwrap(), said("anna", RDP_PORT));
+        // Nobody gets into this one, so it is reached from its machine, once that knows where it is.
+        let lost = all.open_desktop("atlas", Some("closed")).await.unwrap_err();
+        assert_eq!(lost.reason, Some(Reason::NoMachineScreen));
+        let seen = crucible_proto::machine::VmSeen { address: Some("10.0.0.8".into()), ..Default::default() };
+        let mut screen = all.spot("atlas", Some("closed")).unwrap();
+        screen.seen = Some(seen);
+        let (way, host) = screen.end().unwrap();
+        assert_eq!((way.target.as_str(), host.as_str()), ("ben@atlas", "10.0.0.8"));
+        assert_eq!(screen.sign_in().unwrap().0.user.as_deref(), Some("DESK\\eve"));
+        // It stays with the daemon, also when a window saves what it got.
+        let seen = all.get("atlas").unwrap().veiled();
+        let kept = |it: &Option<SignIn>| it.as_ref().unwrap().password.clone();
+        assert_eq!((kept(&seen.rdp), kept(&seen.vms[1].rdp)), (Password::Kept, Password::Kept));
+        all.save(seen).unwrap();
+        assert_eq!(all.get("atlas").unwrap(), machine);
+        for (user, password) in [(None, Password::Is("a".into())), (Some("eve"), Password::None)] {
+            let rdp = SignIn { user: user.map(str::to_owned), password, ..SignIn::default() };
+            let wrong = Machine { vms: vec![vm("closed", None, Some(rdp))], ..machine.clone() };
+            assert_eq!(all.save(wrong).unwrap_err().reason, Some(Reason::BadMachine));
+        }
     }
 }

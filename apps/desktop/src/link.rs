@@ -3659,7 +3659,18 @@ async fn screen(
     let vm = vm.as_deref();
     let asked = Call::OpenDesktop { machine: machine.clone(), vm: vm.map(str::to_owned) };
     // An older daemon does not know what that is.
-    let desktop = if plain { None } else { client.call(asked).await.ok() };
+    let desktop = if plain { None } else { Some(client.call(asked).await) };
+    let desktop = desktop.and_then(|it| match it {
+        Ok(it) => Some(it),
+        Err(error) => {
+            if let ClientError::Refused(failure) = error
+                && failure.reason == Some(Reason::NoSecret)
+            {
+                sink(Heard::NoPassword(failure));
+            }
+            None
+        }
+    });
     let Some(Reply::Desktop(desktop)) = desktop else {
         return client.machine_screen(machine, vm, move |it| sink(Heard::Bytes(it)));
     };

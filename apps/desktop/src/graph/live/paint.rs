@@ -1,8 +1,8 @@
 //! The lines beside what waits, beside the line of now, and beside who works. Those beside the commits are drawn as in
 //! the graph of all branches.
 
-use crucible_kit::{Dots, Look};
-use rune::{Color, El, LineCap, Path, Shape, canvas_with, el};
+use crucible_kit::{Dots, Look, bend, pixel_dot};
+use rune::{Color, El, LineCap, Shape, canvas_with, el};
 
 use super::super::draw::{LANE, LINE, ROW, ink};
 use super::model::Map;
@@ -47,17 +47,7 @@ fn dashed(mut shape: Shape, points: &[[f32; 2]], color: Color) -> Shape {
 
 /// From the usual branch aside and then down, as [`super::super::draw`] turns upwards.
 fn turn(from: f32, to: f32, middle: f32, edge: f32) -> Vec<[f32; 2]> {
-    const PARTS: usize = 16;
-    let half = f32::midpoint(middle, edge);
-    let points = [[from, middle], [to, middle], [to, half], [to, edge]];
-    (0..=PARTS)
-        .map(|it| {
-            let t = it as f32 / PARTS as f32;
-            let u = 1.0 - t;
-            let shares = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
-            [0, 1].map(|axis| points.iter().zip(shares).map(|(it, share)| it[axis] * share).sum())
-        })
-        .collect()
+    bend([from, middle], [to, edge])
 }
 
 /// Beside the pull request `at`, whatever height it has. While a card is open, `others` is how strong the lines are that
@@ -88,7 +78,7 @@ pub fn waits(map: &Map, at: usize, others: Option<f32>, look: &Look) -> El {
             points.push([to, tall.max(ROW)]);
             shape = dashed(shape, &points, color);
         }
-        let ring = Path::arc([x(0), middle], RING, 0.0, std::f32::consts::TAU).close();
+        let ring = pixel_dot([x(0), middle], RING);
         shape.fill_path(&ring, ground).stroke_path(&ring, LINE, LineCap::Round, color)
     })
     .key("graph")
@@ -124,7 +114,7 @@ pub fn now(map: &Map, look: &Look) -> El {
         }
         shape = shape.line([0.0, middle], [wide, middle], 1.0, LineCap::Butt, line.alpha(super::LINE));
         for (x, color) in &below {
-            let dot = Path::arc([*x, middle], 3.0, 0.0, std::f32::consts::TAU).close();
+            let dot = pixel_dot([*x, middle], 3.0);
             shape = shape.fill_path(&dot, *color);
         }
         shape

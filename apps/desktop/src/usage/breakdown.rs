@@ -2,7 +2,7 @@
 
 use crucible_kit::{Look, Segments};
 use crucible_theme::{font, size};
-use rune::{Color, Cursor, El, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Cursor, El, TextStyle, Tx, col, row, text};
 
 use super::causes::{By, SIDE, named, of};
 use super::figures::{Slots, count, money, share};
@@ -133,8 +133,7 @@ fn by_cause(app: &App, used: &[Used], cause: Cause, measure: Measure, look: &Loo
             .child(text(name.clone()).font(UI).color(t.foreground).truncate().shrink());
         let what = col().key("what").w(0.0).grow(1.0);
         let what = if amount > 0.0 && peak > 0.0 {
-            let part = (amount / peak) as f32 * BAR;
-            let bar = el().key("bar").w(part.max(8.0)).h(2.0).radius(1.0).fill(color).a11y_hidden();
+            let bar = crucible_kit::cells((amount / peak) as f32, color).key("bar").w(BAR).h(4.0);
             what.gap(6.0).child(words).child(bar)
         } else {
             what.py(4.0).child(words)

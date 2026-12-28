@@ -15,6 +15,7 @@ mod mark;
 mod mosaic;
 mod segments;
 mod sources;
+mod stairs;
 mod step;
 pub mod tex;
 mod texts;
@@ -47,6 +48,7 @@ pub use mark::{
 pub use mosaic::mosaic;
 pub use segments::Segments;
 pub use sources::image_sources;
+pub use stairs::{bend, pixel_dot, stairs, through};
 pub use step::Step;
 pub use texts::{ENGLISH, GERMAN, Texts};
 pub use time::{clock, duration, on_the_clock, so_far};
@@ -272,17 +274,20 @@ pub fn working(look: &Look, color: Color) -> El {
     spinner(look, 14.0, color).label(look.texts.thinking)
 }
 
+/// A bar of squares that is as full as that, on its track in the color of the words. It has no size of its own.
+pub fn level(full: f32, color: Color, words: Color) -> El {
+    let place = |it: El| it.absolute(0.0, 0.0).w_full().h_full();
+    let track = track(full, words.alpha(words.a * 0.16));
+    el().fill(words.alpha(words.a * 0.05))
+        .child(place(track).key("track"))
+        .child(place(cells(full, color)).key("cells"))
+        .a11y_hidden()
+}
+
 /// How much of something there is, as a bar that fills up.
 pub fn meter(look: &Look, full: f32, color: Color) -> El {
-    let part = |share: f32| el().h(4.0).grow(share);
-    row()
-        .w_full()
-        .h(4.0)
-        .radius(2.0)
-        .fill(look.theme.raised)
-        .child(part(full).key("used").radius(2.0).fill(color))
-        .child(part(1.0 - full).key("free"))
-        .a11y_hidden()
+    let ink = look.theme.t.foreground;
+    level(full, color, ink).w_full().h(6.0).clip_rounded(3.0)
 }
 
 /// Rows that belong together, on a surface of their own.

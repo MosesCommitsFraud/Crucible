@@ -20,6 +20,10 @@ pub const SCENES: &[Scene] = &[
         app.show_days([18_000, 18_002]);
     }),
     ("harbor-usage-tokens", |app| used(app, Measure::Tokens)),
+    ("harbor-usage-agent", |app| {
+        used(app, Measure::Tokens);
+        app.spending.agent = Some("claude".into());
+    }),
     ("harbor-usage-limits", limits),
     ("harbor-usage-prices", prices),
     ("harbor-usage-course", |app| {

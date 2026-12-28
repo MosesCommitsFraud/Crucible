@@ -46,3 +46,11 @@ As of 28 December 2026. Reason: Some concepts come from [dither-code](https://gi
 - Areas below a curve are dense at their edge and dissolve towards the ground. This also holds for the history of the usage. The days of the year on GitHub are filled more or less instead of being paler.
 - A square covers whole pixels of the screen, or the pattern would flicker.
 - The colors are those of the agents and of the theme.
+
+**Decided:** Whatever is a chart looks like this, on the page of the usage and on those of Git, but nothing else, and all of it stays easy to read (asked for by the user, 28 December 2026).
+
+**Derived:**
+
+- A bar that says how full something is or how large a part is dissolves at its end, as in the thread details. This holds for the agents and models on the page of the usage and for downloads. A bar of several parts has straight edges and solid colors, as its colors are explained below it.
+- In the graph of the branches and in the merge queue the lines turn in steps, and the commits are squares without their corners. The lines themselves stay solid, and their colors and places are the same as before.
+- Signs, rings of progress, the level of the microphone and the map of the computers are no charts of this kind. They stay as they are.

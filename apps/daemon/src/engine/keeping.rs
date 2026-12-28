@@ -8,9 +8,10 @@ use std::time::Duration;
 use tokio::sync::{Mutex, Notify};
 use tokio::time::timeout;
 
-/// How long a message waits for that. A large repository takes longer only once: Git goes on without anybody waiting
-/// for it, and knows the files the next time.
-const PATIENCE: Duration = Duration::from_secs(10);
+/// How long a message waits for that. It usually takes about a second. While builds run, each of the eight starts of Git
+/// can take one by itself, and a turn that cannot be taken back is worse than one that begins late. A large repository
+/// takes longer only once: Git goes on without anybody waiting for it, and knows the files the next time.
+const PATIENCE: Duration = Duration::from_secs(30);
 
 /// Says that it is too late to keep something, because the files may be changing already.
 #[derive(Default)]

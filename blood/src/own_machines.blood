@@ -14,6 +14,20 @@ pub fn use_one(common: crucibled.common.Common, name: str, given: str) -> str ne
     "Done: $act $vm."
 }
 
+/// What the user has to agree to first, and what they see of it. A start and a snapshot take nothing away.
+pub fn question(given: crucibled.own.Given) -> Option<(str, str)> fails { crucibled.Refusal } {
+    let (vm, act) = (given.text("vm") ?? "", given.said("act") ?? "")
+    let (named, on) = (("act", std.json.encode(act)), ("vm", std.json.encode(vm)))
+    let what = match act_of(act, given.text("snapshot"))? {
+        .ShutDown => "Shut down",
+        .Reboot => "Restart",
+        .PowerOff => "Force off",
+        .Revert { snapshot } => return .Some(("Set the virtual machine $vm back to $snapshot and lose what happened since", crucibled.wire.object([named, ("snapshot", std.json.encode(snapshot)), on]))),
+        _ => return .None,
+    }
+    .Some(("$what the virtual machine $vm", crucibled.wire.object([named, on])))
+}
+
 priv fn act_of(act: str, snapshot: Option<str>) -> crucibled.vms.Act fails { crucibled.Refusal } {
     match act {
         "start" => return .Start,

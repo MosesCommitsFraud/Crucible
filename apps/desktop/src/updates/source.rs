@@ -13,8 +13,6 @@ use rune_update::store::FileUpdateStore;
 use rune_update::transport::{HttpRequest, HttpResponse, Transport, TransportError, copy_verified};
 use rune_update::trust::{SequenceState, SignatureMode, TrustPolicy};
 
-use super::Track;
-
 /// What the manifest has to be about.
 const PROGRAM: &str = "crucible";
 const ARTIFACT: &str = "desktop";
@@ -31,7 +29,6 @@ pub struct Offer {
 pub struct Source {
     engine: UpdateEngine,
     folder: PathBuf,
-    channel: &'static str,
 }
 
 /// The keys in `written`. One that cannot be read makes all of them worthless, so that nobody misses it.
@@ -49,22 +46,9 @@ pub fn own_keys() -> Vec<[u8; 32]> {
     keys(KEYS)
 }
 
-impl Track {
-    fn channel(self) -> &'static str {
-        match self {
-            Self::Stable => "stable",
-            Self::Preview => "preview",
-        }
-    }
-
-    fn manifest(self) -> String {
-        let releases = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases");
-        match self {
-            Self::Stable => format!("{releases}/latest/download/latest.json"),
-            Self::Preview => format!("{releases}/download/preview/latest.json"),
-        }
-    }
-}
+/// The only one there is so far: every version that is not marked as a preview.
+const CHANNEL: &str = "stable";
+const MANIFEST: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest/download/latest.json");
 
 /// The page of a version, for whom Crucible cannot replace itself.
 pub fn page(version: &str) -> String {
@@ -82,7 +66,6 @@ fn is_version(version: &str) -> bool {
 impl Source {
     /// `None` without a key, since nothing could be trusted then. Files go to `folder`.
     pub fn new(
-        track: Track,
         keys: Vec<[u8; 32]>,
         version: &str,
         folder: PathBuf,
@@ -91,11 +74,10 @@ impl Source {
         if keys.is_empty() {
             return None;
         }
-        let channel = track.channel();
-        let feed = StaticJsonFeed::new(track.manifest())
+        let feed = StaticJsonFeed::new(MANIFEST)
             .with_version_policy(VersionPolicy::SemverNewer)
             .with_require_rollout_percent(true)
-            .with_expected_identity(PROGRAM, ARTIFACT, channel);
+            .with_expected_identity(PROGRAM, ARTIFACT, CHANNEL);
         let trust = TrustPolicy {
             ed25519_public_keys: keys,
             signature_mode: SignatureMode::Required,
@@ -103,12 +85,12 @@ impl Source {
             ..TrustPolicy::default()
         };
         let config = UpdaterConfig::new("Crucible", version)
-            .with_channels(BuildChannel::parse(channel), channel)
+            .with_channels(BuildChannel::parse(CHANNEL), CHANNEL)
             .with_user_agent(format!("Crucible/{version}"))
             .with_trust(trust);
         let store = FileUpdateStore::new(folder.join(STATE));
         let engine = UpdateEngine::new(config, Arc::new(feed), transport, Arc::new(store));
-        Some(Self { engine, folder, channel })
+        Some(Self { engine, folder })
     }
 
     /// For pictures. No key belongs to these numbers.
@@ -120,7 +102,7 @@ impl Source {
             }
         }
         let folder = std::env::temp_dir().join("crucible-still");
-        Self::new(Track::Stable, vec![[0; 32]], "0.1.0", folder, Arc::new(Nowhere)).expect("there is a key")
+        Self::new(vec![[0; 32]], "0.1.0", folder, Arc::new(Nowhere)).expect("there is a key")
     }
 
     /// What is newer than this program, if anything is.
@@ -139,7 +121,7 @@ impl Source {
                 last_digest: payload.checksum.to_tagged_string().to_ascii_lowercase(),
             };
             let mut write = |data: &mut rune_update::store::StoreData| {
-                data.record_channel_sequence(self.channel, self.channel, seen.clone())
+                data.record_channel_sequence(CHANNEL, CHANNEL, seen.clone())
             };
             self.engine.store().modify(&mut write).map_err(said)?;
         }

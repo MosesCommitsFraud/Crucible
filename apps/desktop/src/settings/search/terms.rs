@@ -481,11 +481,6 @@ const LINES: &[(&str, &str, &str)] = &[
         "info nach updates suchen herunterladen installieren upgrade version",
     ),
     (
-        "app/rows/track",
-        "release channel stable latest nightly prerelease",
-        "release-kanal stabil latest nightly vorabversion",
-    ),
-    (
         "app/rows/welcome",
         "onboarding setup first run getting started agents import projects",
         "onboarding einrichtung erster start erste schritte agenten import projekte",

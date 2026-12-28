@@ -11,6 +11,8 @@ use crate::{Review, head, scope};
 pub(crate) const ROOMY: f32 = 320.0;
 /// With less than this, nothing leads to that name.
 pub(crate) const TIGHT: f32 = 240.0;
+/// With less than this for the whole row, the names get the room of the sum.
+pub(crate) const SUMMED: f32 = 560.0;
 const HIGH: f32 = 28.0;
 
 pub(crate) fn bar<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: &mut Vec<El>) -> El {
@@ -68,6 +70,7 @@ pub(crate) fn bar<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: 
             .children(some.then(|| files(review, look))),
         None => bar.pb(12.0).px(8.0),
     };
+    let summed = access.start.is_none() && (access.scopes.is_none() || review.sums());
     let naming = row()
         .key("naming")
         .min_w(0.0)
@@ -84,7 +87,7 @@ pub(crate) fn bar<S: 'static>(state: &S, look: &Look, access: Access<S>, layer: 
                 .then(|| text(seen(review, look)).key("seen").font(font::SMALL).color(look.theme.muted)),
         )
         .children(access.scopes.is_none().then(spacer))
-        .children(if access.start.is_none() { totals(review, look) } else { None })
+        .children(if summed { totals(review, look) } else { None })
         .child(
             row()
                 .key("ways")

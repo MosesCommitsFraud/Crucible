@@ -4,6 +4,7 @@ use std::path::Path;
 use std::process::Output;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, ensure};
 use tokio::sync::Semaphore;
@@ -53,22 +54,69 @@ pub async fn checkpoint_unless(folder: &Path, name: &str, late: &Arc<AtomicBool>
 /// How many submodules are looked at together.
 const AT_ONCE: usize = 4;
 
+/// Taking longer than this, it says in the log what it waited for.
+const SLOW: Duration = Duration::from_secs(5);
+
+/// How long each step of a checkpoint took.
+struct Steps {
+    began: Instant,
+    last: Instant,
+    took: Vec<(&'static str, Duration)>,
+}
+
+impl Steps {
+    fn begin() -> Self {
+        let now = Instant::now();
+        Self { began: now, last: now, took: Vec::new() }
+    }
+
+    fn over(&mut self, step: &'static str) {
+        self.took.push((step, self.last.elapsed()));
+        self.last = Instant::now();
+    }
+
+    fn told(&self) -> String {
+        let steps = self.took.iter().map(|(step, took)| format!("{step} {:.1} s", took.as_secs_f32()));
+        steps.collect::<Vec<_>>().join(", ")
+    }
+}
+
 async fn checkpoint_one(folder: &Path, name: &str, late: &AtomicBool) -> Result<bool> {
+    let mut steps = Steps::begin();
+    let kept = checkpoint_in_steps(folder, name, late, &mut steps).await;
+    if steps.began.elapsed() >= SLOW {
+        log::info!("the checkpoint {name} was slow: {}", steps.told());
+    }
+    kept
+}
+
+async fn checkpoint_in_steps(
+    folder: &Path,
+    name: &str,
+    late: &AtomicBool,
+    steps: &mut Steps,
+) -> Result<bool> {
     let head = run(folder, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await?;
     let commit = if head.status.success() { text(&head.stdout) } else { stand_in(folder).await? };
     let scratch = Scratch::new(folder).await?;
+    steps.over("what is checked out");
     // Fails in the middle of a merge, when the index has no single version of a file.
     let staged = keep(folder, scratch.run(&["write-tree"]).await?, &[&commit]).await.ok();
+    steps.over("the index");
     scratch.add_quickly().await?;
+    steps.over("the files");
     let parents: Vec<&str> = [Some(commit.as_str()), staged.as_deref()].into_iter().flatten().collect();
     let tree = scratch.run(&["write-tree"]).await?;
+    steps.over("their tree");
     if late.load(Ordering::SeqCst) {
         return Ok(false);
     }
     let files = keep(folder, tree, &parents).await?;
     let mut command = git(folder);
     command.args(LASTING).args(["update-ref", name, &files]);
-    done(finished(command).await?).map(|()| true)
+    let named = done(finished(command).await?).map(|()| true);
+    steps.over("the reference");
+    named
 }
 
 /// Makes a commit of the tree that Git just wrote.

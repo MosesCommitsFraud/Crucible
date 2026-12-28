@@ -52,15 +52,6 @@ fn a_file_that_is_not_there_does_not_end_the_window() {
 }
 
 #[test]
-fn another_track_starts_from_the_beginning() {
-    let mut app = app(Shown::Loaded);
-    app.follow_track(Track::Stable);
-    assert!(app.updates.offer().is_some(), "it is the same one");
-    app.follow_track(Track::Preview);
-    assert_eq!((app.settings.track, app.updates.offer()), (Track::Preview, None));
-}
-
-#[test]
 fn a_build_of_a_developer_is_left_alone() {
     let mut app = App::new();
     app.await_updates(Path::new("nowhere"), Arc::new(|_, _| ()));

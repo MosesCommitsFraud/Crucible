@@ -176,6 +176,10 @@ fn list(folders: Vec<crucibled.storage.BuildFolder>) -> str {
         let kept = if it.kept is .Some(why) { "  (stays: ${why.message})" } else { "" }
         std.text.push_pad_start(mut lines, size(it.bytes), 10, SPACE)
         lines.push("  ${it.path}$kept\n")
+        for part in it.parts {
+            std.text.push_pad_start(mut lines, size(part.bytes), 10, SPACE)
+            lines.push("    ${part.path}\n")
+        }
     }
     std.text.push_pad_start(mut lines, size(total), 10, SPACE)
     lines.push("  in ${folders.len()} build folders\n")

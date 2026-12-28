@@ -1363,6 +1363,7 @@ mod storage_tests {
                 used: None,
                 changed: false,
                 kept: None,
+                parts: Vec::new(),
             };
         let measured = crucible_proto::Measured {
             free: Some(42_000_000_000),

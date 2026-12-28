@@ -63,6 +63,42 @@ fn tracked_files_and_running_builds_protect_the_folder() {
 }
 
 #[test]
+fn parts_of_a_build_folder_go_alone() {
+    let (dir, target) = project();
+    cargo_made(&target);
+    let part = |place: &str, own: bool| {
+        let folder = target.join(place);
+        fs::create_dir_all(folder.join("debug")).unwrap();
+        let profile = if own { folder.join("debug") } else { folder.clone() };
+        fs::write(profile.join(LOCK), "").unwrap();
+        if own {
+            cargo_made(&folder);
+        }
+        folder
+    };
+    let (debug, alt, deep) = (part("debug", false), part("alt", true), part("some/other", true));
+    fs::create_dir_all(target.join("notes")).unwrap();
+    assert_eq!(parts(&target), [alt.clone(), debug.clone(), deep.clone()]);
+    assert!(parts(dir.path()).is_empty());
+
+    // A build in one of them keeps only that one, and the whole.
+    let lock = File::create(deep.join("debug").join(LOCK)).unwrap();
+    lock.lock().unwrap();
+    for busy in [&deep, &target] {
+        assert_eq!(reason(dir.path(), busy), "a build is running");
+    }
+    for free in [&debug, &alt] {
+        delete(dir.path(), free).unwrap();
+        assert!(!free.exists() && target.exists());
+    }
+    // Whatever else lies in there does not go alone.
+    assert_eq!(reason(dir.path(), &target.join("notes")), "not made by Cargo or a package manager");
+    fs::create_dir_all(dir.path().join("mine")).unwrap();
+    fs::write(dir.path().join("mine").join(LOCK), "").unwrap();
+    assert_eq!(reason(dir.path(), &dir.path().join("mine")), "not made by Cargo or a package manager");
+}
+
+#[test]
 fn the_folder_itself_and_others_are_out_of_reach() {
     let (dir, target) = project();
     cargo_made(&target);

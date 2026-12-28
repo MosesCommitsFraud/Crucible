@@ -156,7 +156,8 @@ fn list(folders: &[BuildFolder]) -> String {
         .iter()
         .map(|it| {
             let kept = it.kept.as_ref().map(|it| format!("  (stays: {it})")).unwrap_or_default();
-            format!("{:>10}  {}{kept}\n", size(it.bytes), it.path)
+            let parts = it.parts.iter().map(|it| format!("{:>10}    {}\n", size(it.bytes), it.path));
+            format!("{:>10}  {}{kept}\n{}", size(it.bytes), it.path, parts.collect::<String>())
         })
         .collect();
     let total = folders.iter().map(|it| it.bytes).sum();
@@ -222,12 +223,22 @@ mod tests {
             used: None,
             changed: false,
             kept: kept.map(|it| Failure::new(FailureKind::Conflict, it)),
+            parts: Vec::new(),
         };
-        let folders =
+        let mut folders =
             [folder("/a/target", 2_100_000_000, Some("a build is running")), folder("/b", 5_000_000, None)];
         assert_eq!(
             list(&folders),
             "    2.1 GB  /a/target  (stays: a build is running)\n    5.0 MB  /b\n    2.1 GB  in 2 build folders\n"
         );
+        let part = |path: &str, bytes| crucible_proto::BuildPart {
+            path: path.into(),
+            threads: Vec::new(),
+            bytes,
+            used: None,
+            kept: None,
+        };
+        folders[1].parts = vec![part("/b/alt", 3_000_000), part("/b/debug", 2_000_000)];
+        assert_eq!(list(&folders[1..]).lines().nth(1), Some("    3.0 MB    /b/alt"));
     }
 }

@@ -1011,6 +1011,9 @@ texts! {
     storage: "Speicher", "Storage";
     builds_detail: "Build-Ordner von Cargo und installierte Pakete (node_modules). Ohne sie dauert der nächste Build länger, und Pakete müssen vorher neu installiert werden.", "Build folders of Cargo and installed packages (node_modules). Without them the next build takes longer, and packages have to be installed again first.";
     builds_lost: "Der Code bleibt. Der nächste Build in diesen Ordnern dauert einmal länger.", "The code stays. The next build in these folders takes longer once.";
+    built_by: "Gebaut von {}", "Built by {}";
+    built_by_nobody: "Kein Thread bekannt, der hier gebaut hat", "No thread is known to have built here";
+    rest_of_builds: "Übriges, geht nur mit dem ganzen Ordner", "Everything else, goes only with the whole folder";
     delete_builds: "Auswahl löschen", "Delete selection";
     delete: "Löschen", "Delete";
     measure: "Neu messen", "Measure again";

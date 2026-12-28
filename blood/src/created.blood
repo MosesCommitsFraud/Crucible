@@ -80,13 +80,13 @@ priv fn words(part: str) -> Vec<str> {
 }
 
 /// Whether it sets a variable, like `A=b`.
-priv fn sets(word: str) -> bool {
+pub fn sets(word: str) -> bool {
     let .Some((name, _)) = crucibled.git.cut(word, "=") else { return false }
     name != "" && std.text.find_byte_from(name, 0, { it => !is_name(it) }) is .None
 }
 
 /// Without the texts of several lines that a shell is given: `<<EOF` up to `EOF`, and `@'` up to `'@` in PowerShell.
-priv fn without_texts(script: str) -> str {
+pub fn without_texts(script: str) -> str {
     let lines = std.text.lines(script)
     let kept: Vec<str> = []
     let at = 0u64

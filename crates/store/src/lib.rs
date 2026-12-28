@@ -543,6 +543,25 @@ pub fn spent(path: &Path, since: Time) -> Result<Vec<Turn>> {
     Ok(turns)
 }
 
+/// The commands that have to do with Cargo, with who ran them and when, the oldest first.
+///
+/// It only reads, with a connection of its own, like [`search`].
+pub fn cargo_commands(path: &Path) -> Result<Vec<(ThreadId, Time, String)>> {
+    let db = reading(path)?;
+    // Old ones do not say when they began.
+    let mut query = db.prepare(
+        "SELECT thread, coalesce(data ->> 'started', 0), data ->> '$.input.command' FROM items
+         WHERE (instr(data, 'cargo') > 0 OR instr(data, 'CARGO_TARGET') > 0)
+         AND data ->> 'class' = 'command' AND data ->> '$.input.command' IS NOT NULL ORDER BY position",
+    )?;
+    let mut commands = Vec::new();
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        commands.push((parsed(&row.get::<_, String>(0)?)?, row.get(1)?, row.get(2)?));
+    }
+    Ok(commands)
+}
+
 /// The account and the model of every thread.
 pub fn agents(path: &Path) -> Result<HashMap<ThreadId, (String, Option<String>)>> {
     let db = reading(path)?;

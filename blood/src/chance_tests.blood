@@ -1,0 +1,149 @@
+/// Whatever the user, an agent and restarts do in any order: no message is lost or said twice, and what is kept is
+/// what was there. `blood test src/chance_tests.blood --seeds 500` looks further than usual.
+namespace crucibled.engine
+
+/// What is known of the thread, as text.
+priv fn known(mut e: Engine) -> Vec<str> needs { std.sys.Fs } fails { crucibled.Refusal } {
+    let all: Vec<str> = []
+    e.state.threads.for_each { _, kept => all.push("thread ${kept.text}") }
+    e.state.turns.for_each { _, kept => all.push("turn ${kept.text}") }
+    e.state.requests.for_each { _, kept => all.push("request ${kept.text}") }
+    e.state.open_items.for_each { id, it => all.push("open $id ${it.is_unread()}") }
+    let said = e.conversation(THREAD)?
+    for it in said.turns { all.push("said in $it") }
+    for it in said.items { all.push("said $it") }
+    all
+}
+
+priv fn waiting(e: Engine) -> Vec<str> {
+    if e.state.threads.get_view(THREAD) is .Some(kept) { kept.it.queue.map { it => it.text.clone() } } else { [] }
+}
+
+/// The messages that wait or were said, without what the daemon says by itself.
+priv fn messages(mut e: Engine) -> Vec<str> needs { std.sys.Fs } fails { crucibled.Refusal, std.json.Bad } {
+    let all = waiting(e)
+    for it in e.conversation(THREAD)?.items {
+        if crucibled.model.Item.read(it)?.kind is .User { text, .. } && text.starts_with("m") { all.push(text.clone()) }
+    }
+    all.sort()
+    all
+}
+
+/// Those of `all` that are in `others` too, in their order.
+priv fn shared(all: Vec<str>, others: Vec<str>) -> Vec<str> { all.filter { it => others.contains(it) } }
+
+priv fn ending(at: u64) -> crucibled.state.Ended {
+    if at < 2 { .Finished } else if at == 2 { .Stopped } else { .Failed { error: "no" } }
+}
+
+/// No state is one that cannot be, and each message that was sent is there once.
+priv fn check(mut e: Engine, sent: Vec<str>) needs { std.sys.Fs } fails { crucibled.Refusal, std.json.Bad } {
+    let expected = sent.clone()
+    expected.sort()
+    assert messages(mut e)? == expected
+    assert !e.broken
+    let turn = state(e)
+    let active = turn is .Some(it) && it.is_active()
+    let asks = e.state.requests.len() > 0
+    assert asks || turn != Option.Some(.Waiting)
+    assert !asks || turn != Option.Some(.Stopping)
+    assert active || e.state.open_items.len() == 0
+    let turns = e.conversation(THREAD)?.turns
+    for i in 0..turns.len() {
+        assert i + 1 == turns.len() || !std.json.decode<crucibled.model.Turn>(turns[i])?.state.is_active()
+    }
+}
+
+/// Why this was refused, or nothing. A stop that is already on its way stores nothing, so the number of the last event
+/// is no id for it.
+priv fn say(mut e: Engine, id: str, body: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Random } fails { std.json.Bad, std.Malformed } {
+    try { let _ = e.run(id, body)?; "" } catch {
+        crucibled.Refusal { reason, message, .. } => reason ?? message,
+        _ => ?
+    }
+}
+
+/// One thing that the user or the agent does.
+priv fn act(mut e: Engine, mut chance: std.rand.Rng, mut sent: Vec<str>, mut count: u64) needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { crucibled.Refusal, std.json.Bad, std.Malformed } {
+    let queue: Vec<crucibled.model.Queued> = if e.state.threads.get_view(THREAD) is .Some(kept) { kept.it.queue.clone() } else { [] }
+    let before = waiting(e)
+    let moved = false
+    count += 1
+    let id = "0190a0b0-0000-7000-8000-${100000000000 + count}"
+    let what = chance.below(16)
+    if what <= 3 {
+        let ways: Vec<str> = ["queue", "steer", "steer", "fresh"]
+        if say(mut e, id, "{\"command\":\"send\",\"thread\":\"$THREAD\",\"text\":\"m$count\",\"delivery\":\"${ways[what]}\"}")? == "" { sent.push("m$count") }
+    } else if what <= 6 && queue.len() > 0 {
+        let one = queue[chance.below(queue.len())].clone()
+        let order = "\"thread\":\"$THREAD\",\"turn\":\"${one.turn}\""
+        if what == 4 {
+            assert say(mut e, id, "{\"command\":\"unqueue\",$order}")? == ""
+            sent = sent.filter { it => it != one.text }
+        } else if what == 5 {
+            assert say(mut e, id, "{\"command\":\"change_queued\",$order,\"text\":\"m$count\"}")? == ""
+            sent = sent.map { it => if it == one.text { "m$count" } else { it.clone() } }
+            before = before.map { it => if it == one.text { "m$count" } else { it.clone() } }
+        } else {
+            let other = queue[chance.below(queue.len())].clone()
+            let place = if chance.below(2) == 0 { "null" } else { "\"${other.turn}\"" }
+            assert say(mut e, id, "{\"command\":\"move_queued\",$order,\"before\":$place}")? == ""
+            moved = true
+        }
+    } else if what == 7 {
+        let _ = say(mut e, id, "{\"command\":\"stop\",\"thread\":\"$THREAD\"}")?
+    } else if what == 8 {
+        e.hear(THREAD, .Working)
+    } else if what == 9 {
+        e.hear(THREAD, .Read)
+    } else if what == 10 {
+        e.hear(THREAD, .Item { id: id.clone(), kind: .Text { text: "" } })
+        e.hear(THREAD, .Append { id, text: "word" })
+    } else if what == 11 {
+        e.hear(THREAD, .TurnEnded { how: ending(chance.below(4)), usage: .None })
+    } else if what == 12 {
+        e.hear(THREAD, .Exited { error: .None })
+    } else if what == 13 {
+        e.hear(THREAD, .Lost { error: .None })
+    } else if what == 14 {
+        asks(mut e, id)
+    } else if what == 15 {
+        let open: Vec<str> = []
+        e.state.requests.for_each { it, _ => open.push(it.clone()) }
+        if open.len() > 0 { let _ = say(mut e, id, "{\"command\":\"answer\",\"thread\":\"$THREAD\",\"request\":\"${open[0]}\",\"answer\":{\"answer\":\"allow\"}}")? }
+    }
+    check(mut e, sent)?
+    // Those that went on waiting did so in their order.
+    let after = waiting(e)
+    assert moved || shared(before, after) == shared(after, before)
+}
+
+test "in any order, no message is lost or said twice, and a restart forgets nothing" (seed: u64) {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live } {
+        std.sys.Clock.Test.set_step(std.time.millis(1))
+        let chance = std.rand.seeded(seed)
+        let sent: Vec<str> = []
+        let there: Vec<str> = []
+        let count = 0u64
+        // Each time around is the life of one daemon.
+        while count < 60 {
+            let engine = opened()?
+            defer crucibled.engine.Engine.close(move engine)
+            if count == 0 {
+                let commands = begin()
+                commands.push("{\"command\":\"trust_project\",\"project\":\"$PROJECT\",\"trusted\":true}")
+                assert run(mut engine, commands)? == ""
+            } else {
+                assert known(mut engine)? == there
+                engine.wake()
+                check(mut engine, sent)?
+            }
+            let left = chance.range_u64(1, 30)
+            for _ in 0..left { act(mut engine, mut chance, mut sent, mut count)? }
+            // It ends in order or not.
+            if chance.below(2) == 0 { engine.rest() }
+            there = known(mut engine)?
+        }
+    }
+}

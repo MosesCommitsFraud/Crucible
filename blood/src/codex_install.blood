@@ -139,8 +139,9 @@ priv fn plan_of(login: str, kind: str) -> Option<str> {
     .Some("ChatGPT$name Subscription")
 }
 
-/// What it is started with in a terminal to sign the user in.
-pub fn sign_in(found: crucibled.speech.Found) -> Option<Vec<str>> { .Some(["login"]) }
+/// What it is started with in a terminal to sign the user in. Usually the browser comes back to a server that the program
+/// opens on its own computer. For a user who sits at another one it shows a code.
+pub fn sign_in(found: crucibled.speech.Found, afar: bool) -> Option<Vec<str>> { .Some(if afar { ["login", "--device-auth"] } else { ["login"] }) }
 
 /// The same at one of its MCP servers.
 pub fn sign_in_at(server: str) -> Vec<str> { ["mcp", "login", server.clone()] }

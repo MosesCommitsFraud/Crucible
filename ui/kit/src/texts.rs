@@ -2355,6 +2355,7 @@ texts! {
     history_missing: "Ein Teil des Thread-Verlaufs konnte nicht importiert werden.", "Some thread history could not be imported.";
     no_history_brought: "Thread-Verlauf konnte nicht importiert werden.", "Could not import thread history.";
     sign_in: "Anmelden", "Sign in";
+    sign_in_detail_afar: "Das Programm des Agenten läuft auf dem anderen Rechner. Öffne den Link daraus hier in deinem Browser. Crucible liest nicht mit.", "The agent's program runs on the other computer. Open its link in your browser here. Crucible does not read along.";
     sign_in_detail: "Das Programm des Agenten macht die Anmeldung selbst. Crucible liest hier nicht mit.", "The agent's own program signs you in. Crucible does not read along here.";
     add_account: "Konto hinzufügen", "Add account";
     remove_account: "Konto entfernen", "Remove account";
@@ -4117,7 +4118,7 @@ texts! {
     hand_over_later: "Übergeben, wenn die Runde endet", "Hand over when this turn ends";
     hand_over_later_detail: "Der Agent arbeitet noch. Endet seine Runde, siehst du zuerst, was mitgeht.", "The agent still works. When its turn ends, you first see what goes along.";
     hand_over_trust: "Es liegt dort schon in {}. Vertraue dem Ordner, damit ein Agent darin arbeiten darf.", "It is there already, in {}. Trust the folder so that an agent may work in it.";
-    hand_over_signed_out: "Mit diesem Konto ist auf {} niemand angemeldet. Melde dich dort an, sonst kann der Agent nicht antworten.", "Nobody is signed in with this account on {}. Sign in there, or the agent cannot answer.";
+    hand_over_signed_out: "Mit diesem Konto ist auf {} niemand angemeldet. Ohne Anmeldung kann der Agent dort nicht antworten.", "Nobody is signed in with this account on {}. Without that, the agent cannot answer there.";
     onward_asks: "Fortsetzen auf „{}“?", "Continue on “{}”?";
     onward_back_asks: "Zurück zu „{}“?", "Go back to “{}”?";
     onward_yes: "Fortsetzen", "Continue there";

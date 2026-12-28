@@ -115,6 +115,13 @@ async fn a_question_needs_no_session() {
     assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0, "its files are gone");
 }
 
+#[test]
+fn a_user_at_another_computer_signs_in_with_a_code() {
+    let codex = fake();
+    assert_eq!(codex.sign_in().unwrap().arguments, ["login"]);
+    assert_eq!(codex.sign_in_from_afar().unwrap().arguments, ["login", "--device-auth"]);
+}
+
 #[tokio::test]
 async fn an_account_is_started_as_the_user_set_it_up() {
     let codex = Codex::detect(None);

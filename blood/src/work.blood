@@ -564,7 +564,7 @@ pub fn State.hear(s: State, now: u64, mut ids: crucibled.model.Ids, goals: Goals
             if last is .Some(of) && of.state != .Stopping && of.state != .Stopped {
                 let request = crucibled.model.Request { id: request, thread: id.clone(), turn: of.id.clone(), generation: thread.generation, native, kind }
                 d.events.push(crucibled.model.Event.RequestOpened(request))
-                if of.state.is_active() && of.state != .Waiting { turn(mut d, crucibled.model.Turn { state: .Waiting, ..of }) }
+                if of.state.is_active() && of.state != .Waiting { turn(mut d, crucibled.model.Turn { state: .Waiting, ..of.clone() }) }
             } else {
                 let why = if last is .Some(_) { "The user stopped this turn." } else { "Nobody could be asked." }
                 d.effects.push(Effect.Answer { thread: id.clone(), native, answer: .Deny { reason: why } })

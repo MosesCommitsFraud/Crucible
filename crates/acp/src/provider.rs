@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use crucible_agent::history::History;
 use crucible_agent::past::Past;
-use crucible_agent::process::{self, MARK, Program, SharedAccount};
+use crucible_agent::process::{self, Program, SharedAccount};
 use crucible_agent::{Environment, Events, Keeper, Provider, Session, SessionSpec, Setup, SignIn};
 use crucible_proto::{ACP, Account, AgentSessions, Capabilities, Mode, Model};
 use serde_json::{Value, json};
@@ -358,7 +358,7 @@ impl Provider for Speaker {
         command.args((self.kind.arguments)(spec.mode));
         command.args(self.kind.more.iter().flat_map(|it| &it.arguments)).args(self.program.arguments());
         command.current_dir(&spec.workdir).envs(self.kind.variables.iter().copied());
-        command.envs(self.program.environment()).env(MARK, &spec.thread);
+        command.envs(self.program.environment()).envs(spec.marks());
         let translator = Translator::new((self.kind.agent)(self.kind), spec.clone());
         process::start(command, name, translator, events, self.account.clone())
     }

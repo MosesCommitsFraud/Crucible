@@ -135,6 +135,7 @@ priv fn same_folder(one: str, other: str) -> bool {
 fn OpenCode.surround(mut c: OpenCode, session: str, mut out: std.bytes.Bytes) -> u64 {
     let variables = c.spec.around.variables.clone()
     variables.push(("CRUCIBLE_THREAD", c.spec.thread.clone()))
+    variables.push((crucibled.ports.PORT, "${crucibled.ports.of(c.spec.workdir)}"))
     c.surrounded.push(session.clone())
     c.ask(.Extra, "PUT", "/api/session/$session/environment", "{\"variables\":${crucibled.speech.object(variables)}}", mut out)
 }

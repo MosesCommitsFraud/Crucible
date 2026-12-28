@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use crucible_agent::history::History;
-use crucible_agent::process::{MARK, Program, SharedAccount, start};
+use crucible_agent::process::{Program, SharedAccount, start};
 use crucible_agent::question::{Answering, Question};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, Setup, SignIn, skills};
 use crucible_proto::{Account, Capabilities, CommandId, LimitReset, Mode, Model, Skill, SkillSource};
@@ -255,7 +255,7 @@ impl Provider for Codex {
         command.args(self.program.shadow().iter().flat_map(|it| shadow::arguments(it)));
         command.args(self.program.arguments());
         command.current_dir(&spec.workdir).envs(self.environment());
-        command.env(MARK, &spec.thread);
+        command.envs(spec.marks());
         start(command, "Codex", Translator::new(spec.clone()), events, self.account.clone())
     }
 }

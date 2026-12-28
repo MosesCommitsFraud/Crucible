@@ -84,7 +84,7 @@ priv fn command(said: std.json.Value, ways: Vec<Vec<str>>) -> str {
             // They tell their commands under other names where the project is.
             let own = line.clone()
             for name in ["CONDUCTOR_ROOT_PATH", "SUPERSET_ROOT_PATH", "ROOT_WORKTREE_PATH"] { own = std.text.replace(own, name, "CRUCIBLE_PROJECT") }
-            return own
+            return std.text.replace(own, "CONDUCTOR_PORT", crucibled.ports.PORT)
         }
     }
     ""
@@ -178,8 +178,13 @@ priv fn shown(id: str, name: str, line: str, state: crucibled.model.ToolState, o
     }) }
 }
 
-/// The variables a command in there gets.
-fn variables(repository: str, folder: str) -> Vec<str> { ["CRUCIBLE_PROJECT=$repository", "CRUCIBLE_WORKTREE=$folder"] }
+/// The variables that everything in `folder` gets, which may be a worktree of the project.
+pub fn variables(project: str, folder: str) -> Vec<str> {
+    let all: Vec<str> = ["CRUCIBLE_PROJECT=$project"]
+    if project != folder { all.push("CRUCIBLE_WORKTREE=$folder") }
+    all.push("${crucibled.ports.PORT}=${crucibled.ports.of(folder)}")
+    all
+}
 
 priv fn order(folder: str, line: str, move more: Vec<str>) -> crucibled.win.Order needs { crucibled.git.Git } {
     let environment = crucibled.git.Git.environment()

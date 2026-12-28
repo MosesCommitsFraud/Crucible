@@ -5409,6 +5409,8 @@ impl Worker {
             Some(_) => self.groups_off(thread.project),
             None => crate::own::GROUPS.map(str::to_owned).to_vec(),
         };
+        let own = thread.branch.is_some();
+        let port = own.then(|| crucible_agent::port::of(Path::new(&thread.workdir)));
         let mut spec = SessionSpec {
             thread: id.to_string(),
             workdir: PathBuf::from(&thread.workdir),
@@ -5425,7 +5427,7 @@ impl Worker {
                 != crucible_proto::Idle::Never,
             goal: thread.goal.clone(),
             unsigned: self.state.repos.of(thread.project).1,
-            note: crate::own::note(&off, self.state.repos.of(thread.project).1),
+            note: crate::own::note(&off, self.state.repos.of(thread.project).1, port),
         };
         // A token was made new meanwhile, or a setting changed. That is no reason to stop what runs.
         let works = self.state.active_turn(id).is_some_and(|it| it.state != TurnState::Starting);

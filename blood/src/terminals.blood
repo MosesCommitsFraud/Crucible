@@ -43,9 +43,7 @@ pub struct Around { pub folder: str, pub environment: Vec<str> }
 
 /// `folder` belongs to `project`, and may be a worktree of it.
 pub fn Around.of(project: str, folder: str) -> Around {
-    let environment: Vec<str> = ["CRUCIBLE_PROJECT=$project"]
-    if project != folder { environment.push("CRUCIBLE_WORKTREE=$folder") }
-    Around { folder: folder.clone(), environment }
+    Around { folder: folder.clone(), environment: crucibled.setups.variables(project, folder) }
 }
 
 /// What a terminal begins with.

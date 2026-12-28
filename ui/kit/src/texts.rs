@@ -119,7 +119,7 @@ texts! {
     worktree_setup: "Worktrees einrichten", "Set up worktrees";
     setup_detail: "Gilt für neue Worktrees dieses Projekts und steht in .crucible/worktree.json, also für alle, die daran arbeiten.", "Applies to new worktrees of this project. It is kept in .crucible/worktree.json, so it is there for everyone who works on it.";
     setup_after: "Nach dem Anlegen", "After it is made";
-    setup_after_hint: "Ein Befehl im neuen Worktree. Die erste Nachricht wartet, bis er fertig ist.", "A command in the new worktree. The first message waits until it is done.";
+    setup_after_hint: "Ein Befehl im neuen Worktree. Die erste Nachricht wartet, bis er fertig ist. In CRUCIBLE_PORT steht der erste von zehn Ports, die nur dieser Worktree hat.", "A command in the new worktree. The first message waits until it is done. CRUCIBLE_PORT holds the first of ten ports that only this worktree has.";
     setup_copy: "Mitkopieren", "Copy along";
     setup_copy_hint: "Dateien, die Git ignoriert, eine je Zeile.", "Files that Git ignores, one per line.";
     setup_before_removal: "Vor dem Entfernen", "Before it is removed";

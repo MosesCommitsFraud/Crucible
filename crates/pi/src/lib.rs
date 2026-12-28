@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use crucible_acp::tools::text;
-use crucible_agent::process::{self, Lost, MARK, Program, SharedAccount};
+use crucible_agent::process::{self, Lost, Program, SharedAccount};
 use crucible_agent::{Environment, Events, Provider, Session, SessionSpec, Setup, SignIn, set_up};
 use crucible_proto::{Account, Capabilities, Mode, Model};
 use serde_json::{Value, json};
@@ -231,7 +231,7 @@ impl Provider for Pi {
             (None, None) => {}
         }
         command.arg("--extension").arg(self.extension()?);
-        command.env(MARK, &spec.thread).env("CRUCIBLE_PI", told(spec).to_string());
+        command.envs(spec.marks()).env("CRUCIBLE_PI", told(spec).to_string());
         process::start(command, NAME, Translator::new(spec.clone()), events, self.account.clone())
     }
 }

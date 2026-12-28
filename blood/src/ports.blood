@@ -1,0 +1,29 @@
+/// Ports that a folder has to itself, so that the servers of several worktrees can run at the same time.
+///
+/// They follow from where the folder is. So they stay the same without being kept anywhere, and two folders share them
+/// only by a rare chance.
+namespace crucibled.ports
+
+/// Holds the first of them, for everything that Crucible starts in the folder.
+pub const PORT: str = "CRUCIBLE_PORT"
+/// How many each folder has.
+pub const COUNT: u64 = 10
+
+/// Below those that systems hand out by themselves.
+priv const FIRST: u64 = 20_000
+priv const FOLDERS: u64 = 1276
+/// Minecraft, MongoDB with Steam, and Plex listen in these.
+priv const TAKEN: [u64; 3] = [25_560, 27_010, 32_400]
+
+/// The first port of a folder.
+pub fn of(folder: str) -> u64 {
+    let path = std.text.ascii_lower_str(std.text.replace(folder, "\\", "/"))
+    let end = path.len()
+    while end > 0 && path.byte(end - 1) == '/' { end -= 1 }
+    // FNV-1a, which the daemon in Rust does the same way.
+    let hash: u64 = 0x811C_9DC5
+    for i in 0..end { hash = (hash ^ path.byte(i).to_u64()) * 0x0100_0193 & 0xFFFF_FFFF }
+    let port = FIRST + hash % FOLDERS * COUNT
+    for it in TAKEN { if it == port { return port + COUNT } }
+    port
+}

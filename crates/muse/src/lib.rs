@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use crucible_acp::tools::text;
-use crucible_agent::process::{self, MARK, Program, SharedAccount};
+use crucible_agent::process::{self, Program, SharedAccount};
 use crucible_agent::{Crucible, Environment, Events, Provider, Session, SessionSpec, Setup, SignIn, set_up};
 use crucible_proto::{Account, Capabilities, Mode, Model};
 use serde_json::{Value, json};
@@ -181,7 +181,7 @@ impl Provider for Muse {
         let folder = plain(&spec.workdir);
         let mut command = prepared(&program, &self.program.environment());
         command.arg("serve").args(arguments(spec.mode)).args(self.program.arguments()).current_dir(&folder);
-        command.env(MARK, &spec.thread);
+        command.envs(spec.marks());
         let spec = SessionSpec { workdir: folder, ..spec.clone() };
         process::start(Command::from(command), NAME, Translator::new(spec), events, self.account.clone())
     }

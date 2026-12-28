@@ -6,6 +6,7 @@ pub mod elicit;
 mod form;
 pub mod history;
 pub mod past;
+pub mod port;
 pub mod process;
 pub mod prompt;
 pub mod question;
@@ -125,6 +126,11 @@ impl Crucible {
 }
 
 impl SessionSpec {
+    /// What everything that the session starts finds in its environment: whose it is, and the ports of its folder.
+    pub fn marks(&self) -> [(&'static str, String); 2] {
+        [(process::MARK, self.thread.clone()), (port::PORT, port::of(&self.workdir).to_string())]
+    }
+
     /// Whether a session opened with `self` can go on under `wanted`. Where it started is not a setting:
     /// the native id only appears once the session runs. What it was told is not worth a new one.
     pub fn serves(&self, wanted: &Self) -> bool {

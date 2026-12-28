@@ -184,7 +184,7 @@ impl Talk {
     pub fn surround(&mut self, session: &str) -> Ask {
         let variables: serde_json::Map<String, Value> = std::env::vars_os()
             .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-            .chain([(crucible_agent::process::MARK.to_owned(), self.spec.thread.clone())])
+            .chain(self.spec.marks().map(|(name, value)| (name.to_owned(), value)))
             .map(|(name, value)| (name, value.into()))
             .collect();
         self.surrounded.insert(session.to_owned());

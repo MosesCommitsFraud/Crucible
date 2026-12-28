@@ -2739,6 +2739,7 @@ texts! {
     did_push: "Nach {} gepusht", "Pushed to {}";
     did_push_commit: "{} nach {} gepusht", "Pushed {} to {}";
     did_pull: "PR erstellt", "Created PR";
+    merge_anyway: "Trotzdem mergen", "Merge anyway";
     merge_this: "Pull Request mergen?", "Merge pull request?";
     merge_this_detail: "Dadurch wird #{} per {} zusammengeführt.", "This merges #{} using {}.";
     by_squash: "Squash", "squash";

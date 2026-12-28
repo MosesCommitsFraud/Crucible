@@ -191,11 +191,15 @@ pub fn merge(leaving: &Leaving, how: Merging, pull: &Pull, look: &Look, layer: &
     let by = [texts.by_squash, texts.by_merge, texts.by_rebase][at.unwrap_or_default()];
     let why = texts.merge_this_detail.replacen("{}", &pull.number.to_string(), 1).replacen("{}", by, 1);
     let ready = !leaving.busy() && !pull.conflicts;
+    // What failed does not forbid it, but then it is not what most people want.
+    let failed = pull.checks.failed > 0;
+    let (words, kind) =
+        if failed { (texts.merge_anyway, Kind::WarningOutline) } else { (texts.merge, Kind::Main) };
     let back = App::drop_pull;
     let button = |words, kind| Button::new(words).kind(kind).size(Size::Sm);
     let buttons = vec![
         button(texts.cancel, Kind::Outline).build(look, back).key("cancel"),
-        button(texts.merge, Kind::Main).enabled(ready).build(look, App::merge).key("act"),
+        button(words, kind).enabled(ready).build(look, App::merge).key("act"),
     ];
     let body = Some(col().gap(12.0).children(notes).child(ways));
     Sheet { key: "merge", title: texts.merge_this, why: &why, width: WIDTH, body, buttons, back }

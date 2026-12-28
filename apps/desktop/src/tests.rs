@@ -7317,6 +7317,7 @@ fn a_branch_goes_from_its_commits_to_a_merged_pull_request() {
     window.rt.update(|app, _| app.start_merge());
     window.settle();
     assert!(window.shows(&(texts.checks_failed)(1)) && window.shows(texts.merge_squash));
+    assert!(window.shows(texts.merge_anyway), "a failed check makes it the unusual way");
     window.click_text(texts.merge_rebase);
     window.settle();
     assert_eq!(window.rt.state.leaving.as_ref().unwrap().merging, Some(Merging::Rebase));

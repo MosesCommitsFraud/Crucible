@@ -663,11 +663,16 @@ fn a_thread_opens_at_a_row_that_is_still_to_come() {
     let mut mark = Bookmark::default();
     (mark.away, mark.row) = (true, row.clone());
     let mut chat = open(&mark, false);
-    assert_eq!(chat.begins(), None);
+    // The end is not shown meanwhile, unless the rest does not come.
+    assert_eq!((chat.begins(), chat.waits_to_begin()), (None, true));
+    let mut fails = open(&mark, false);
+    fails.earlier_came(7, Err("gone".into()));
+    assert!(!fails.waits_to_begin());
     // Whoever leaves before it is there does not lose the place.
     assert_eq!(chat.bookmark(), Some(mark.clone()));
     chat.earlier_came(7, Ok(before.clone()));
     assert_eq!((chat.begins(), chat.begins()), (row, None));
+    assert!(!chat.waits_to_begin());
 
     // Whoever scrolls meanwhile stays where they are.
     let mut chat = open(&mark, false);

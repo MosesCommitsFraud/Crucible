@@ -1335,6 +1335,8 @@ impl App {
     pub fn tick(&mut self, _: f64, tx: &mut Tx) -> bool {
         self.reveal(tx);
         self.keep_bookmark(tx);
+        // A thread that was fetched ahead is there without any news.
+        self.chat.arrive(tx);
         let went_on = self.go_on(tx);
         self.speak(tx);
         self.enter_thread(tx);

@@ -1,6 +1,6 @@
 //! The queue as lines: that of the base goes from left to right, and each branch leaves it and comes back at its turn.
 
-use crucible_kit::Look;
+use crucible_kit::{Look, pixel_dot, stairs, through};
 use crucible_proto::{QueueStep, QueuedPull};
 use crucible_theme::{font, icons};
 use rune::{Color, El, LineCap, Path, Shape, canvas_with, el, icon, row, text};
@@ -23,7 +23,7 @@ const END: f32 = 28.0;
 /// How much room the ends of two branches have at most.
 const JOINS: f32 = 64.0;
 const LINE: f32 = 2.0;
-const DOT: f32 = 3.5;
+const DOT: f32 = 4.0;
 /// More commits than this are not told apart.
 const DOTS: u64 = 6;
 const FAINT: f32 = 0.4;
@@ -56,7 +56,7 @@ fn lanes(count: usize, wide: f32) -> Vec<Lane> {
     let of = |at: usize| {
         let after = (count - 1 - at) as f32;
         let y = if at == 0 { FIRST } else { FIRST + LANE * (at + 1) as f32 };
-        Lane { leaves: LEAVES + after * APART, joins: wide - END - after * gap, y }
+        Lane { leaves: LEAVES + after * APART, joins: (wide - END - after * gap).round(), y }
     };
     (0..count).map(of).collect()
 }
@@ -111,11 +111,10 @@ pub fn track(pulls: &[QueuedPull], first: usize, wide: f32, look: &Look) -> El {
 }
 
 fn lines(all: &[Drawn], (main, wide): (f32, f32), (base, done, bad): (Color, Color, Color)) -> Shape {
-    let circle = |at: [f32; 2], radius: f32| Path::arc(at, radius, 0.0, std::f32::consts::TAU).close();
     let straight = |from: f32, to: f32, y: f32| Path::new().move_to([from, y]).line_to([to, y]);
     let turn = |x: f32, from: f32, to: f32| {
         let half = x + TURN / 2.0;
-        Path::new().move_to([x, from]).cubic_to([half, from], [half, to], [x + TURN, to])
+        through(&stairs([[x, from], [half, from], [half, to], [x + TURN, to]]))
     };
     let stroke = |shape: Shape, path: &Path, color| shape.stroke_path(path, LINE, LineCap::Butt, color);
     // What is on the base already goes as far as the first branch that is not.
@@ -142,19 +141,19 @@ fn lines(all: &[Drawn], (main, wide): (f32, f32), (base, done, bad): (Color, Col
         shape = stroke(shape, &turn(leaves, main, y), on);
         shape = stroke(shape, &straight(start, end, y), on);
         shape = stroke(shape, &turn(end, y, main), back);
-        shape = shape.fill_path(&circle([leaves, main], DOT), base);
+        shape = shape.fill_path(&pixel_dot([leaves, main], DOT), base);
         for dot in 0..it.commits {
             let share = if it.commits == 1 { 1.0 } else { dot as f32 / (it.commits - 1) as f32 };
-            let at = [start + (end - start) * share, y];
+            let at = [(start + (end - start) * share).round(), y];
             let last = dot + 1 == it.commits;
             shape = if last && it.step == QueueStep::Stopped {
-                shape.fill_path(&circle(at, DOT * 2.0), faint(bad)).fill_path(&circle(at, DOT), bad)
+                shape.fill_path(&pixel_dot(at, DOT * 2.0), faint(bad)).fill_path(&pixel_dot(at, DOT), bad)
             } else {
-                shape.fill_path(&circle(at, DOT), on)
+                shape.fill_path(&pixel_dot(at, DOT), on)
             };
         }
         let joint = if it.step == QueueStep::Merged { done } else { back };
-        shape = shape.fill_path(&circle([joins, main], DOT), joint);
+        shape = shape.fill_path(&pixel_dot([joins, main], DOT), joint);
     }
     shape
 }

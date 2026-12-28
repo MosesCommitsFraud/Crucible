@@ -1,6 +1,6 @@
 //! What was used in all: the sum, each agent's part of it, and what kinds of tokens it was.
 
-use crucible_kit::{Button, Kind, Look, Size, Texts};
+use crucible_kit::{Button, Kind, Look, Size, Texts, level};
 use crucible_theme::{font, icons};
 use rune::{Color, El, TextStyle, col, el, row, spacer, text};
 
@@ -197,16 +197,7 @@ pub fn agents(app: &App, used: &[Used], look: &Look, room: f32) -> El {
                 app.spending.agent = (!open).then(|| pressed.clone());
             });
         let bar = (!every).then(|| {
-            let least = if unknown { 0.0 } else { 0.005 };
-            let full = el().h_full().w(0.0).grow(part.max(least) as f32).radius(1.5);
-            row()
-                .w_full()
-                .h(3.0)
-                .clip_rounded(1.5)
-                .fill(t.foreground.alpha(0.07))
-                .child(full.fill(provider_color(of, look)))
-                .child(el().w(0.0).grow((1.0 - part).max(0.0) as f32))
-                .a11y_hidden()
+            level(part as f32, provider_color(of, look), t.foreground).w_full().h(6.0).clip_rounded(3.0)
         });
         let value = |key: &str, said: String, wide: f32, color: Color| {
             let said = text(said).font(LINE).color(color);
@@ -373,8 +364,7 @@ fn bar(key: &'static str, head: El, amounts: &[Part], measure: Measure, look: &L
             .h_full()
             .w(0.0)
             .grow((amount / whole) as f32)
-            .min_w(3.0)
-            .radius(1.0)
+            .min_w(4.0)
             .fill(*color)
             .help(help)
     });
@@ -383,7 +373,7 @@ fn bar(key: &'static str, head: El, amounts: &[Part], measure: Measure, look: &L
             .key(format!("kind-{at}"))
             .gap(5.0)
             .center_y()
-            .child(el().size(6.0, 6.0).radius(2.0).fill(*color).a11y_hidden())
+            .child(el().size(6.0, 6.0).fill(*color).a11y_hidden())
             .child(text(*name).font(font::SMALL).color(t.muted_foreground))
             .child(text(said(*amount)).font(font::even(font::SMALL)).color(t.foreground))
     });
@@ -393,7 +383,7 @@ fn bar(key: &'static str, head: El, amounts: &[Part], measure: Measure, look: &L
             .min_w(0.0)
             .gap(6.0)
             .child(head)
-            .child(row().key("bar").w_full().h(4.0).gap(2.0).clip_rounded(2.0).children(bar))
+            .child(row().key("bar").w_full().h(6.0).gap(2.0).children(bar))
             .child(row().key("legend").w_full().flex_wrap().gaps(2.0, 12.0).children(legend)),
     )
 }

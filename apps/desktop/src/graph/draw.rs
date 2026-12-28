@@ -1,6 +1,6 @@
 //! How the lines between commits look. Where they are is said by [`super::layout`].
 
-use crucible_kit::{Look, spinner};
+use crucible_kit::{Look, bend, pixel_dot, spinner, through};
 use crucible_theme::icons;
 use rune::{Color, El, LineCap, Path, Shape, canvas_with, icon};
 
@@ -41,7 +41,7 @@ pub enum Node {
 }
 
 fn node(shape: Shape, node: Node, at: [f32; 2], color: Color) -> Shape {
-    let circle = |radius: f32| Path::arc(at, radius, 0.0, std::f32::consts::TAU).close();
+    let circle = |radius: f32| pixel_dot(at, radius);
     match node {
         Node::Commit => shape.fill_path(&circle(DOT), color),
         Node::Merge => shape.fill_path(&circle(DOT + 1.0), color),
@@ -108,6 +108,5 @@ fn faint(color: Color) -> Color {
 
 /// From a commit at the height `middle` aside, and then into the lane that goes on to `edge`.
 fn turn(from: f32, to: f32, middle: f32, edge: f32) -> Path {
-    let half = f32::midpoint(middle, edge);
-    Path::new().move_to([from, middle]).cubic_to([to, middle], [to, half], [to, edge])
+    through(&bend([from, middle], [to, edge]))
 }

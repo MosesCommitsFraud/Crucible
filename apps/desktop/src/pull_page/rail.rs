@@ -139,7 +139,7 @@ fn bar(checks: &[Check], look: &Look) -> El {
     let t = &look.theme.t;
     let inks = [t.destructive, t.warning, t.muted_foreground.alpha(t.muted_foreground.a * 0.4), t.success];
     let parts = shares(checks).into_iter().zip(inks).filter(|it| it.0 > 0.0);
-    let parts = parts.map(|(wide, color)| el().w(wide).h(4.0).radius(2.0).fill(color));
+    let parts = parts.map(|(wide, color)| el().w(wide).h(6.0).fill(color));
     row().key("bar").w(BAR).gap(2.0).a11y_hidden().children(parts)
 }
 

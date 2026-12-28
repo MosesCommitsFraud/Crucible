@@ -110,6 +110,7 @@ async fn read(
     let mut looking = JoinSet::new();
     // What waits for somebody else: a forge, a model, a machine or the user.
     let mut asking = JoinSet::new();
+    let stirs = Arc::new(crate::stirs::Stirs::default());
     loop {
         let forwarded = async {
             match &mut forwarding {
@@ -1000,6 +1001,10 @@ async fn read(
                         Err(said) => Err(Failure::new(FailureKind::NotAllowed, said)),
                     }
                 }));
+                continue;
+            }
+            Call::Stirred { thread } => {
+                asking.spawn(answer(message.id, &outgoing, stirs.next(engine.clone(), thread)));
                 continue;
             }
             Call::Load => {

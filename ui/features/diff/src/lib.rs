@@ -260,10 +260,8 @@ impl Review {
     fn set_files(&mut self, files: Vec<FileDiff>) {
         self.tree = tree::plant(files.iter().map(|it| (it.path(), it.status)), &self.tree);
         self.sections = sections(&files);
-        // A menu or a question about a file is not about the one that has its place now.
-        let moved = |file: usize| {
-            files.get(file).map(FileDiff::path) != self.diff.files().get(file).map(FileDiff::path)
-        };
+        // A menu or a question is not about the file that has its place now, nor about lines that are others by now.
+        let moved = |file: usize| files.get(file) != self.diff.files().get(file);
         self.offered.take_if(|it| moved(it.0.file()));
         self.passing.take_if(|it| moved(it.file));
         self.diff.set_files(files);
@@ -491,6 +489,11 @@ mod tests {
         // The same files again leave both as they are.
         review.show(changes(&PATCH.replace("+c", "+d")));
         assert!(review.offered.is_some() && review.is_armed(1));
+        // The row it was opened on may be another line of the same file now.
+        review.show(changes(&PATCH.replace("@@ -1 +1 @@\n-a\n+b", "@@ -1 +1,2 @@\n-a\n+x\n+b")));
+        assert!(review.offered.is_none() && !review.is_armed(1));
+        review.show(changes(PATCH));
+        assert!(!ask(&mut review));
         let new = "diff --git a/new b/new\n--- a/new\n+++ b/new\n@@ -1 +1 @@\n-a\n+b\n";
         review.show(changes(&(new.to_owned() + PATCH)));
         assert!(review.offered.is_none() && !review.is_armed(1));

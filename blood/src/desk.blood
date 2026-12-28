@@ -78,6 +78,8 @@ pub enum Work {
     Clear,
     /// Nothing for a worker: whoever runs an errand has the places until they say so.
     Hold,
+    /// Finds out whether what changed in a folder is anything but files that Git ignores.
+    Stirred { client: u64, paths: std.bytes.Bytes },
     /// Closes a console, which waits until all it said was read.
     Shut { console: u64 },
 }
@@ -126,6 +128,8 @@ pub enum Then {
     Heard(crucibled.state.Heard),
     /// What a server said about the pull request of a thread, and which are still to be asked about.
     Looked { thread: str, seen: crucibled.watch.Seen, rest: Vec<crucibled.watch.Look> },
+    /// Whether what changed in the folder that a client watches is anything it wants to know.
+    Stirred { folder: str, matters: bool },
     /// Where a screen is that a window wants to see.
     Screen(crucibled.screens.Found),
     /// The rest is for those who run errands, and so is the answer.
@@ -312,6 +316,10 @@ priv fn Job.carry_out(move job: Job, results: std.sync.Channel<Done>, bell: cruc
             let frame = std.bytes.Bytes.new()
             crucibled.messages.refuse(mut frame, id, refused)
             Done { number, client, frame, said }
+        },
+        .Stirred { client, paths } => {
+            let matters = crucibled.stirs.matters(place.folder, paths)
+            Done { number, client, then: .Stirred { folder: place.folder, matters } }
         },
         .Keep { turn, moment } => {
             let said = kept(place, crucibled.keep.of_turn(place.thread, turn, moment))

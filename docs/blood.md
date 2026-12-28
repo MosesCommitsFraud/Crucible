@@ -36,6 +36,7 @@ Both daemons get the same tasks, in real repositories and with real shells, and 
 | `accounts.py`, `quotas.py`, `installs.py`, `running.py` | Accounts, limits, new versions, running servers | 63, 64, 114 and 14 |
 | `starting.py` | A window that is there before the agents have answered: it is told once their models are known, and has them at once after the next start | no comparison |
 | `files.py`, `trees.py`, `turns.py`, `branches.py`, `moving.py` | Diffs, commits, worktrees, checkpoints, moves | 313, 169, 40, 327 and 147 |
+| `stirs.py` | When a window is told that something in the folder of a thread changed | 24 |
 | `terminals.py`, `declared.py` | Terminals, signing in to an agent in the terminal, actions | 171 and 38 |
 | `commands.py` | `crucible.exe`: commands, output, errors and the MCP bridge | 58 |
 | `forge.py`, `gitlab.py`, `azure.py`, `forging.py`, `watch.py` | Servers, what agents do there, and what is asked without anyone doing anything | 415, 399, 459, 178 and 76 |

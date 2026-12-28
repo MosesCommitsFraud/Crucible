@@ -334,6 +334,19 @@ pub async fn ignored_files(folder: &Path) -> Result<Vec<String>> {
     Ok(files)
 }
 
+/// Whether Git ignores every one of these paths. Without a repository, it ignores none.
+pub async fn ignores_all(folder: &Path, paths: &BTreeSet<String>) -> bool {
+    let mut command = git(folder);
+    command.args(["check-ignore", "-z", "--stdin"]);
+    let input: String = paths.iter().flat_map(|it| [it, "\0"]).collect();
+    let Ok(output) = hooks::heard(command, Some(&input), &hooks::nobody).await else {
+        return paths.is_empty();
+    };
+    let ignored = String::from_utf8_lossy(&output.stdout);
+    let ignored: HashSet<&str> = ignored.split_terminator('\0').collect();
+    paths.iter().all(|it| ignored.contains(it.as_str()))
+}
+
 /// What changed in a folder, as a patch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Changes {

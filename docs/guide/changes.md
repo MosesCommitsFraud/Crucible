@@ -1,6 +1,6 @@
 # Changes
 
-`Ctrl+D` opens the changes of the thread beside the chat.
+`Ctrl+D` opens the changes of the thread beside the chat. They follow along, also when you change a file in your editor or commit in a terminal.
 
 ![Changes of a branch, old and new side by side](../images/changes.webp)
 

@@ -73,3 +73,40 @@ test "a path is made plain" {
     assert plain("C:/a") == "C:/a"
     assert plain("\\\\server\\share\\x\\..\\y") == "//server/share/y"
 }
+
+test "what changed in a folder is read one after the other" {
+    let said = std.bytes.Bytes.new()
+    // Where the next one is, what happened, how long the name is, and the name.
+    for (next, what, name) in [(20u32, 1u32, "ab"), (0, 3, "ü\\c")] {
+        said.push_u32_le(next)
+        said.push_u32_le(what)
+        let letters = std.utf16.utf8_to_utf16(name)
+        said.push_u32_le((letters.len() * 2).to_u32())
+        for it in letters { said.push_u16_le(it) }
+        while next > 0 && said.len() < 20 { said.push_byte(0) }
+    }
+    let all = changes(said.view_of())
+    assert all.map { it => it.path.clone() } == ["ab", "ü\\c"]
+    assert all.map { it => it.written } == [false, true]
+    // What was cut off is left out.
+    assert changes(said.view_of()[0..said.len() - 1]).len() == 1
+}
+
+test "a watched folder tells what changes in it, and can be deleted" {
+    provide { Sys, std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("watched")?.keep()
+        let port = Port.new()?
+        let watch = Watch.open(mut port, folder)?
+        std.sys.Fs.make_dir_all(std.path.join(folder, "new"))?
+        let got = port.wait(.Some(20_000))?
+        assert got == 1 && port.arrival(0).key == watch.key
+        let .Some(changes) = watch.take(port.arrival(0)) else { assert false; return }
+        assert changes[0].path == "new" && !changes[0].written
+        std.sys.Fs.remove_tree(folder)?
+        while watch.is_open() {
+            assert port.wait(.Some(20_000))? > 0
+            let _ = watch.take(port.arrival(0))
+        }
+        assert watch.is_gone()
+    }
+}

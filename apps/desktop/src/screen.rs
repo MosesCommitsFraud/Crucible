@@ -43,6 +43,17 @@ impl Shown {
             Self::Vm(name) | Self::Host { name, .. } => name,
         }
     }
+
+    /// Tells it apart from all others, also once the user calls it something else.
+    fn key(&self, home: &Home) -> String {
+        let home = home.as_deref().unwrap_or_default();
+        match self {
+            Self::Vm(name) => format!("{home}|vm|{name}"),
+            Self::Host { machine, vm, .. } => {
+                format!("{home}|host|{machine}|{}", vm.as_deref().unwrap_or_default())
+            }
+        }
+    }
 }
 
 /// What the link says of a screen that it opens.
@@ -209,7 +220,7 @@ impl Screens {
     }
 }
 
-fn lock(live: &Mutex<Live>) -> std::sync::MutexGuard<'_, Live> {
+fn lock<T>(live: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     live.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

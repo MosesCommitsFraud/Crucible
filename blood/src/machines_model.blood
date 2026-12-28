@@ -33,6 +33,8 @@ pub struct Machine {
     @std.Json(omit_empty: true) pub libvirt: Option<str> = Option.None,
     /// Its own desktop. What is left out is found.
     @std.Json(omit_empty: true) pub screen: Option<ScreenWay> = Option.None,
+    /// How to sign in to its desktop over RDP. A server for it that says so itself is found.
+    @std.Json(omit_empty: true) pub rdp: Option<SignIn> = Option.None,
     @std.Json(omit_empty: true) pub vms: Vec<MachineVm> = [],
     /// Virtual machines that new ones are made from.
     @std.Json(omit_empty: true) pub templates: Vec<Template> = [],
@@ -156,6 +158,15 @@ pub struct ScreenWay {
     pub password: Password = Password.None,
 }
 
+/// How the user signs in to a desktop over RDP that is theirs, rather than one that the daemon let them into.
+@derive(std.Json, std.Eq)
+pub struct SignIn {
+    /// Or who comes in over SSH. It may have a domain, or be an address of an account.
+    @std.Json(omit_empty: true) pub user: Option<str> = Option.None,
+    @std.Json(omit_empty: true) pub port: Option<u16> = Option.None,
+    pub password: Password = Password.None,
+}
+
 /// A password goes to the daemon and never comes back. Where one lies in a password manager is no secret.
 @derive(std.Eq)
 pub enum Password {
@@ -213,6 +224,8 @@ pub struct MachineVm {
     pub domain: str,
     @std.Json(omit_empty: true) pub guest: Option<Guest> = Option.None,
     @std.Json(omit_empty: true) pub screen: Option<VmScreen> = Option.None,
+    /// How to sign in to its desktop over RDP. A copy of a template needs none.
+    @std.Json(omit_empty: true) pub rdp: Option<SignIn> = Option.None,
     @std.Json(omit_empty: true) pub copy: Option<CopyOf> = Option.None,
 }
 
@@ -258,7 +271,7 @@ pub fn AgentAccess.any(a: AgentAccess) -> bool { a.see || a.run || a.power || a.
 
 /// What of a description cannot be used.
 @derive(std.Eq, std.Show, Copy)
-enum Wrong { Id, Name, Target, Key, Jump, Mac, Broadcast, Libvirt, ScreenHost, VmName, Domain, GuestAddress, GuestUser, Password, CopyName, Size, Port }
+enum Wrong { Id, Name, Target, Key, Jump, Mac, Broadcast, Libvirt, ScreenHost, VmName, Domain, GuestAddress, GuestUser, Password, CopyName, Size, RdpUser, RdpPassword, Port }
 
 /// The first thing that cannot be used. What it says goes into command lines, so nothing passes that `ssh` or a shell
 /// would read as something else.
@@ -279,6 +292,7 @@ fn Machine.wrong(m: Machine) -> Option<Wrong> {
     for i in 0..m.vms.len() { for j in 0..i { if m.vms[i].id == m.vms[j].id { return .Some(.Id) } } }
     for i in 0..m.templates.len() { for j in 0..i { if m.templates[i].id == m.templates[j].id { return .Some(.Id) } } }
     if m.keeps is .Some(it) && it > 1_048_576 || m.agents.most_memory is .Some(it) && !is_memory(it) { return .Some(.Size) }
+    if m.rdp is .Some(it) && it.wrong(m.ssh.user()) is .Some(why) { return .Some(why) }
     for it in m.vms { if it.wrong() is .Some(why) { return .Some(why) } }
     for it in m.templates { if it.wrong() is .Some(why) { return .Some(why) } }
     .None
@@ -319,6 +333,23 @@ priv fn ScreenWay.wrong(s: ScreenWay) -> Option<Wrong> {
     .None
 }
 
+/// Who comes in, if the target says so.
+fn SshWay.user(s: SshWay) -> Option<str> {
+    let at: Option<u64> = .None
+    for i in 0..s.target.len() { if s.target.byte(i) == '@' { at = .Some(i) } }
+    if at is .Some(at) { .Some(s.target[0..at].clone()) } else { .None }
+}
+
+/// Without a user or a password nobody gets in.
+priv fn SignIn.wrong(s: SignIn, or: Option<str>) -> Option<Wrong> {
+    let .Some(user) = (if s.user is .Some(_) { s.user.clone() } else { or.clone() }) else { return .Some(.RdpUser) }
+    if !is_line(user) { return .Some(.RdpUser) }
+    if s.port == Option.Some(0u16) { return .Some(.Port) }
+    if s.password is .None { return .Some(.RdpPassword) }
+    if s.password is .From(it) && !crucibled.secrets.is_fine(it.path) { return .Some(.Password) }
+    .None
+}
+
 priv fn MachineVm.wrong(vm: MachineVm) -> Option<Wrong> {
     if !is_id(vm.id) { return .Some(.Id) }
     if !is_line(vm.name) { return .Some(.VmName) }
@@ -329,29 +360,34 @@ priv fn MachineVm.wrong(vm: MachineVm) -> Option<Wrong> {
         if it.port == Option.Some(0u16) { return .Some(.Port) }
         if it.key is .Some(key) && !is_key(key) { return .Some(.Key) }
     }
-    if vm.screen is .Some(it) { it.way.wrong() } else { .None }
+    if vm.screen is .Some(it) && it.way.wrong() is .Some(why) { return .Some(why) }
+    let user: Option<str> = if vm.guest is .Some(it) { it.user.clone() } else { .None }
+    if vm.rdp is .Some(it) { it.wrong(user) } else { .None }
 }
 
 priv fn Password.veiled(p: Password) -> Password { if p is .Is(_) { .Kept } else { p.clone() } }
 
 priv fn Password.reads(p: Password, store: str) -> bool { p is .From(it) && it.store == store }
 
-/// Changes each password that it has.
-priv fn Machine.passwords(m: Machine, how: |Option<str>, Password| -> Password) -> Machine {
+/// Changes each password that it has. `how` is told whose it is, and whether it is for RDP.
+priv fn Machine.passwords(m: Machine, how: |Option<str>, bool, Password| -> Password) -> Machine {
     let new = m.clone()
-    if m.screen is .Some(it) { new.screen = .Some(ScreenWay { password: how(.None, it.password), ..it.clone() }) }
+    if m.screen is .Some(it) { new.screen = .Some(ScreenWay { password: how(.None, false, it.password), ..it.clone() }) }
+    if m.rdp is .Some(it) { new.rdp = .Some(SignIn { password: how(.None, true, it.password), ..it.clone() }) }
     for i in 0..m.vms.len() {
+        let id: Option<str> = .Some(m.vms[i].id.clone())
         if m.vms[i].screen is .Some(it) {
-            let way = ScreenWay { password: how(.Some(m.vms[i].id.clone()), it.way.password), ..it.way.clone() }
+            let way = ScreenWay { password: how(id, false, it.way.password), ..it.way.clone() }
             new.vms[i].screen = .Some(VmScreen { inside: it.inside, way })
         }
+        if m.vms[i].rdp is .Some(it) { new.vms[i].rdp = .Some(SignIn { password: how(id, true, it.password), ..it.clone() }) }
     }
     new
 }
 
 /// As a window may see it.
 fn Machine.veiled(m: Machine) -> Machine {
-    let new = m.passwords() { _, it => it.veiled() }
+    let new = m.passwords() { _, _, it => it.veiled() }
     for vm in mut new.vms {
         if vm.copy.clone() is .Some(copy) && copy.password is .Some(it) { vm.copy = .Some(CopyOf { password: .Some(it.veiled()), ..copy }) }
     }
@@ -360,11 +396,18 @@ fn Machine.veiled(m: Machine) -> Machine {
 
 /// Whether one of its passwords is read from this account of a password manager.
 fn Machine.reads(m: Machine, store: str) -> bool {
-    m.screen is .Some(it) && it.password.reads(store) || m.vms.any({ vm => vm.screen is .Some(it) && it.way.password.reads(store) })
+    if m.screen is .Some(it) && it.password.reads(store) || m.rdp is .Some(it) && it.password.reads(store) { return true }
+    m.vms.any({ vm => vm.screen is .Some(it) && it.way.password.reads(store) || vm.rdp is .Some(it) && it.password.reads(store) })
 }
 
 /// Nothing is read from that account any more.
-fn Machine.forgets(m: Machine, store: str) -> Machine { m.passwords() { _, it => if it.reads(store) { .None } else { it.clone() } } }
+fn Machine.forgets(m: Machine, store: str) -> Machine {
+    let new = m.passwords() { _, _, it => if it.reads(store) { .None } else { it.clone() } }
+    // Nobody can sign in without a password.
+    if new.rdp is .Some(it) && it.password is .None { new.rdp = .None }
+    for vm in mut new.vms { if vm.rdp.clone() is .Some(it) && it.password is .None { vm.rdp = .None } }
+    new
+}
 
 /// With the passwords that a window left as they were, and with the copies that it does not know of. They only go when they
 /// are deleted.
@@ -387,13 +430,16 @@ fn Machine.unveiled(m: Machine, before: Option<Machine>) -> Machine {
 }
 
 priv fn Machine.with_passwords(m: Machine, before: Option<Machine>) -> Machine {
-    m.passwords() { vm, it =>
+    m.passwords() { vm, rdp, it =>
         if it != Password.Kept { return it.clone() }
         let .Some(old) = before else { return .None }
         let known: Password = .None
         if vm is .Some(id) {
-            for one in old.vms { if one.id == id && one.screen is .Some(screen) { known = screen.way.password.clone() } }
-        } else if old.screen is .Some(screen) { known = screen.password.clone() }
+            for one in old.vms {
+                if one.id != id { continue }
+                if rdp { if one.rdp is .Some(it) { known = it.password.clone() } } else if one.screen is .Some(screen) { known = screen.way.password.clone() }
+            }
+        } else if rdp { if old.rdp is .Some(it) { known = it.password.clone() } } else if old.screen is .Some(screen) { known = screen.password.clone() }
         if known is .Is(_) || known is .From(_) { known } else { .None }
     }
 }

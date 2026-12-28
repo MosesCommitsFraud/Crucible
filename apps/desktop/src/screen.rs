@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crucible_client::rfb::{Seen, Session, keysym};
 use crucible_client::{ScreenBytes, Screening};
+use crucible_proto::Failure;
 use crucible_proto::machine::Desktop;
 use rune::{ImageCache, Key, KeyEvent, Pixels, SurfaceFit, SurfacePlace, Tx, Waker};
 
@@ -60,6 +61,8 @@ impl Shown {
 pub enum Heard {
     /// It is one over RDP, and this is how to sign in. Said before anything else.
     Desktop(Desktop),
+    /// The password for it could not be read.
+    NoPassword(Failure),
     Bytes(ScreenBytes),
 }
 
@@ -82,6 +85,8 @@ pub struct Live {
     pub is_remote: bool,
     /// Why it is not shown, once it ended.
     pub ended: Option<String>,
+    /// Why it does not come over RDP, although somebody could sign in there.
+    pub no_rdp: Option<String>,
 }
 
 pub struct Screen {
@@ -116,6 +121,12 @@ impl Screen {
     /// The same after files were copied there.
     pub fn with_files(self, files: usize, bytes: u64) -> Self {
         lock(&self.live).remote.offered(Some(crucible_rdp::Offer { files, bytes, is_sure: true }));
+        self
+    }
+
+    /// The same after nobody could sign in over RDP.
+    pub fn without_rdp(self, why: &str) -> Self {
+        lock(&self.live).no_rdp = Some(why.to_owned());
         self
     }
 
@@ -321,12 +332,13 @@ impl App {
                 Then::Never => report(News::NoDesktop(home.clone(), shown.clone())),
             })
         };
-        let mut login = None;
+        let (mut login, texts) = (None, self.texts(self.language.as_deref()));
         let sink = move |heard| match (heard, &login) {
             (Heard::Desktop(it), _) => {
                 lock(&live).is_remote = true;
                 login = Some(it);
             }
+            (Heard::NoPassword(it), _) => lock(&live).no_rdp = Some(crate::reason::said(&it, texts)),
             (Heard::Bytes(bytes), Some(login)) => remote::take(bytes, login, &live, &line, &then),
             (Heard::Bytes(bytes), None) => {
                 let show = |width, height, rgba: Vec<u8>| cache.rgba_into(&pixels, width, height, rgba);
@@ -346,7 +358,7 @@ impl App {
         for screen in all.filter(|it| it.home == *home && it.shown == *shown).collect::<Vec<_>>() {
             let mut live = lock(&screen.live);
             if live.is_remote && !live.remote.drew {
-                *live = Live::default();
+                *live = Live { no_rdp: live.no_rdp.take(), ..Live::default() };
                 drop(live);
                 *way(&screen.line) = Way::default();
                 self.reach_screen(&screen, true);

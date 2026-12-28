@@ -2,7 +2,7 @@
 
 use crucible_kit::{Button, Kind, Look, Size, Texts, working};
 use crucible_proto::machine::{
-    Doing, FoundScreen, MachineAct, MachineNow, MachineVm, VmPower, VmRuns, VmSeen,
+    Answers, Doing, FoundScreen, MachineAct, MachineNow, MachineVm, VmPower, VmRuns, VmSeen,
 };
 use crucible_theme::{font, icons};
 use rune::{Color, El, col, el, row, text};
@@ -185,6 +185,8 @@ pub fn overview(
     let free = !busy && !changing;
     let has_screen =
         machine.screen.as_ref().and_then(|it| it.port).or(host.and_then(|it| it.screen)).is_some();
+    // A Windows cannot say what it is, but shows its desktop to who signs in.
+    let signs_in = machine.rdp.is_some() && seen.is_some_and(|it| it.answers != Answers::No);
     let power = if online {
         Some(
             small(texts.vm_shut_down)
@@ -227,7 +229,7 @@ pub fn overview(
         .child(words)
         .children((busy && !changing).then(|| working(look, t.muted_foreground).key("busy")))
         .child(state(shown, look))
-        .children((online && has_screen).then(|| this.screen(None, look)))
+        .children((online && has_screen || signs_in).then(|| this.screen(None, look)))
         .children(power)
         .children(buttons)
         .child(this.menu(None, vec![own, items], true, look, layer));
@@ -287,7 +289,8 @@ fn line(
     let on = !matches!(runs, VmRuns::Off | VmRuns::Crashed | VmRuns::Unknown);
     let busy = this.app.is_host_busy(this.home, this.id(), Some(&vm.id));
     let act = |act: VmPower| MachineAct::Vm { vm: vm.id.clone(), act };
-    let has_screen = vm.screen.is_some() || seen.is_some_and(|it| it.screen != FoundScreen::None);
+    let has_screen =
+        vm.screen.is_some() || vm.rdp.is_some() || seen.is_some_and(|it| it.screen != FoundScreen::None);
     let name =
         text(vm.name.clone()).key("name").w(0.0).grow(1.0).font(font::UI).color(t.foreground).truncate();
     let mut head = row()

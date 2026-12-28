@@ -11,6 +11,12 @@ try { ([ADSI]"WinNT://$env:COMPUTERNAME/$env:USERNAME,user").ChangePassword('', 
 }
 Set-LocalUser $env:USERNAME -PasswordNeverExpires $true
 Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' fDenyTSConnections 0
+# Without this Windows shows no more than 30 pictures a second to anybody from afar. The service reads it when it starts.
+$pace = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations'
+if ((Get-ItemProperty $pace).DWMFRAMEINTERVAL -ne 15) {
+    Set-ItemProperty $pace DWMFRAMEINTERVAL 15 -Type DWord
+    if ((Get-Service TermService).Status -eq 'Running') { Restart-Service TermService -Force }
+}
 Start-Service TermService
 # Once nobody is connected any more, its own screen shows the desktop again and not where to sign in: agents see that one.
 $back = 'if (-not (Get-NetTCPConnection -LocalPort 3389 -State Established -ErrorAction 0)) { Get-Process explorer | select -First 1 | % { tscon $_.SessionId /dest:console } }'

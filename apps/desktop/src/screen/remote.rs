@@ -150,7 +150,9 @@ pub fn take(
 
 fn end(live: &mut Live, why: Option<String>) -> Then {
     if !live.remote.drew {
-        eprintln!("no desktop over RDP: {}", why.unwrap_or_default());
+        let why = why.unwrap_or_default();
+        eprintln!("no desktop over RDP: {why}");
+        live.no_rdp = Some(why);
         return Then::Never;
     }
     live.ended = Some(why.unwrap_or_default());
@@ -410,6 +412,7 @@ mod tests {
         assert!(lock(&live).remote.desktop.is_some());
         hear(ScreenBytes::End(None));
         assert_eq!(heard.recv_timeout(Duration::from_secs(20)), Ok(true));
+        assert!(lock(&live).no_rdp.is_some(), "it is said beside the plain screen");
         // Once there was one, it is said that it is gone. The first connection has nothing to add.
         lock(&live).remote.drew = true;
         hear(ScreenBytes::Start);

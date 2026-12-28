@@ -345,6 +345,7 @@ impl Machines {
             domain: format!("{}-renewal", template.domain),
             guest: Some(Guest { address: None, ..template.guest.clone() }),
             screen: None,
+            rdp: None,
             copy: Some(copy),
         };
         order(&machine, &vm, "renewal").await?;

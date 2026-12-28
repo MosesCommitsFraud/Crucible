@@ -104,14 +104,16 @@ somebody once clicked. A check at the end builds a small Rust program and starts
 
 The window shows it over RDP where there is a server for it, and over VNC elsewhere.
 
-1. **RDP** for Windows and Linux: H.264 pictures and a desktop that takes on the size and the scale of the window. Windows has a
+1. **RDP** for Windows and Linux: compressed pictures and a desktop that takes on the size and the scale of the window. Windows has a
    server for it. On Hyprland it is [hypr-rdp](https://github.com/MuNeNiCK/hypr-rdp), which needs Hyprland 0.54 or newer.
    `crates/rdp` draws it in the window with [IronRDP](https://github.com/Devolutions/IronRDP). The daemon only passes the bytes on.
 2. It listens for the machine itself only, and no port is opened. Crucible comes in through SSH, so the key of SSH says which
    computer that is, and the certificate of the RDP server is not looked at. Windows makes itself a new one twice a year.
 3. Nobody types a password. A copy of a template gets one when somebody looks at it for the first time, and the daemon keeps it
-   in `machines.json`. On a machine with hypr-rdp, the daemon reads it from the settings of that server. The user's own Windows
-   VMs are left as they are and use VNC.
+   in `machines.json`. On a machine with hypr-rdp, the daemon reads it from the settings of that server. For their own Windows, in
+   a VM or as the machine itself, the user enters user and password once, or where a password manager has it. Nothing is changed
+   there, so Remote Desktop must be on. A VM that lets nobody in over SSH is reached from its machine, if its firewall lets that
+   through. If signing in fails, the window says why and shows VNC.
 4. While somebody looks at a copy over RDP, Windows shows only its lock screen on VNC, which is the one that agents see. The
    daemon tells them so instead of taking a picture or using it. A task in the copy brings the desktop back there once nobody looks any more.
 5. **VNC** stays for machines without RDP, and from libvirt for the time in which Windows installs itself or does not start. It
@@ -129,6 +131,10 @@ The window shows it over RDP where there is a server for it, and over VNC elsewh
    keyboard. Ctrl+Alt+Home gives it back.
 10. Sound, the shared clipboard, these shortcuts, how large things are there and whether every pixel is sent are set on the
     page of the machines, and an open screen follows at once. hypr-rdp takes no notice of how large things are to be.
+11. Up to 60 pictures a second. Windows sends 30 by itself, so a copy gets `DWMFRAMEINTERVAL` when it lets somebody in for the
+    first time. hypr-rdp has no encoder for graphics cards of NVIDIA, and H.264 on the processor takes a whole core for 9 to 15
+    pictures a second. So it is set to `egfx_codec = "clearcodec"` there, which sends what changed without loss. That takes more of
+    the network: 26 Mbit/s for windows that move, and over 500 if every pixel changes all the time.
 
 ## Settings of a machine
 
@@ -226,7 +232,9 @@ On 25 December 2026 on a computer with 8 cores and 32 GB, libvirt 12.0 and QEMU 
 | Five updates of Windows, one of them the monthly one | about 16 min |
 | First picture over RDP: Hyprland, a copy with Windows | 0.4 s, about 1 s |
 | From a key to the picture that answers it, in a copy with Windows | 0.17 s in the middle |
-| Pictures for 180 moves of the pointer in 3 s, in a copy with Windows | 177 over RDP, 53 before parts of the picture were taken |
+| Pictures a second while things move, in a copy with Windows, 1920 × 1080 | 25 as Windows comes, 53 to 62 with `DWMFRAMEINTERVAL` |
+| The same with 2560 × 1440 | 26 as Windows comes, 31 to 39 after it |
+| The same on Hyprland, 1920 × 1080 and 2560 × 1440 | 15 and 9 with H.264, 59 and 60 with ClearCodec |
 | Three copies with 8 GB each at the same time, each with its own name and SSH key | ready after 45 s, under 200 MB each |
 
 Templates and sizes are for libvirt only. Both daemons, Rust and Blood, need every change to the protocol.

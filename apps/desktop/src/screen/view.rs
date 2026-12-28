@@ -62,6 +62,14 @@ pub fn bar<S: Shows>(part: &Part<'_>, last: El) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], t.border.alpha(t.border.a * 0.6))
         .child(icon(&icons::MONITOR, 14.0).key("sign").color(t.muted_foreground).a11y_hidden())
         .child(name.font(font::SMALL).color(t.foreground).truncate())
+        .children(part.live.no_rdp.as_ref().filter(|_| !there).map(|why| {
+            // So does Windows say that the name or the password is wrong.
+            let why = if why.contains("LOGON_FAILURE") { texts.rdp_refused } else { why };
+            let said = if why.is_empty() { texts.rdp_unanswered } else { why };
+            let said = texts.rdp_failed.replacen("{}", said, 1);
+            let said = text(said).key("no-rdp").font(font::SMALL).color(t.warning_foreground);
+            row().key("without").w(0.0).grow(2.0).justify_end().child(said.truncate())
+        }))
         .children(status.map(|it| text(it).key("taken").font(font::SMALL).color(t.muted_foreground)))
         .children(part.live.remote.files.map(|it| files::<S>(it, look)))
         .children((screen.control || there).then(|| {

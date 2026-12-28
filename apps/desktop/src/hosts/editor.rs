@@ -5,15 +5,15 @@ use std::f32::consts::FRAC_PI_2;
 use crucible_kit::{Button, Kind, Look, Size, Sunk, Texts, working};
 use crucible_proto::Call;
 use crucible_proto::machine::{
-    AGENT_COPIES, AGENT_MEMORY, AgentAccess, BROADCAST, KEEPS, LEAST, LIBVIRT, MachineSeen, VNC_PORT,
-    WAKE_PORT, Wrong,
+    AGENT_COPIES, AGENT_MEMORY, AgentAccess, BROADCAST, KEEPS, LEAST, LIBVIRT, MachineSeen, RDP_PORT,
+    VNC_PORT, WAKE_PORT, Wrong,
 };
 use crucible_theme::{font, icons, size};
 use rune::{Cursor, El, LiveRegion, TextEdit, Tx, col, icon, row, spacer, text};
 use rune_kit::{ControlSize, Switch, TextInput};
 
 use super::copies::gigabytes;
-use super::draft::{At, Field, Inside, ScreenAt, TemplateDraft, TemplateField, VmDraft, VmField};
+use super::draft::{At, Field, Inside, ScreenAt, TemplateDraft, TemplateField, VmDraft, VmField, Word};
 use super::overview::state;
 use super::{Asked, Draft, State, Tested};
 use crate::app::App;
@@ -94,6 +94,8 @@ fn wrong(it: Wrong, texts: &Texts) -> &'static str {
         Wrong::Password => texts.bad_secret_reference,
         Wrong::CopyName => texts.because_bad_vm_name,
         Wrong::Size => texts.wrong_size,
+        Wrong::RdpUser => texts.wrong_rdp_user,
+        Wrong::RdpPassword => texts.wrong_rdp_password,
         Wrong::Port => texts.wrong_port,
     }
 }
@@ -101,15 +103,6 @@ fn wrong(it: Wrong, texts: &Texts) -> &'static str {
 struct Form<'a> {
     draft: &'a Draft,
     look: &'a Look,
-}
-
-/// Where a password is kept, for the button that takes it away.
-fn kept(draft: &mut Draft, at: At) -> Option<&mut bool> {
-    match at {
-        At::Own(_) => Some(&mut draft.kept),
-        At::Vm(vm, _) => Some(&mut draft.vms.get_mut(vm)?.kept),
-        At::Template(..) => None,
-    }
 }
 
 impl Form<'_> {
@@ -154,39 +147,45 @@ impl Form<'_> {
     }
 
     /// Typed here, or read from a password manager.
-    fn password(&self, app: &App, at: At, (kept_now, from): (bool, &Source), layer: &mut Vec<El>) -> El {
-        let texts = self.look.texts;
+    fn password(&self, app: &App, at: At, word: &Word, layer: &mut Vec<El>) -> El {
+        let (texts, from) = (self.look.texts, &word.from);
+        let is_rdp = matches!(at, At::Own(Field::RdpPassword) | At::Vm(_, VmField::RdpPassword));
+        let (name, remove, of) = if is_rdp {
+            (texts.rdp_password, texts.rdp_password_clear, "rdp")
+        } else {
+            (texts.vnc_password, texts.vnc_password_clear, "screen")
+        };
         let store = from.store.as_deref();
         // The accounts of this computer are of no use to another one.
         let offered = store.is_some() || (self.draft.home.is_none() && source::offered(app, None));
         let picked = offered.then(|| {
             let choose = move |app: &mut App, store, _: &mut Tx| {
-                if let Some(from) = app.hosts.editing.as_mut().and_then(|it| it.from(at)) {
-                    from.store = store;
+                if let Some(word) = app.hosts.editing.as_mut().and_then(|it| it.word(at)) {
+                    word.from.store = store;
                 }
             };
             let key = match at {
-                At::Own(_) => "screen-source".to_owned(),
-                At::Vm(vm, _) => format!("screen-source-{vm}"),
-                At::Template(at, _) => format!("screen-source-template-{at}"),
+                At::Own(_) => format!("{of}-source"),
+                At::Vm(vm, _) => format!("{of}-source-{vm}"),
+                At::Template(at, _) => format!("{of}-source-template-{at}"),
             };
-            source::pick(app, self.look, key, texts.vnc_password, store, choose, layer)
+            source::pick(app, self.look, key, name, store, choose, layer)
         });
         let field = match store {
-            Some(_) => self.place(at, from),
+            Some(_) => self.place(at, name, from),
             None => {
-                let hint = if kept_now { "••••••••" } else { texts.no_password };
-                self.drawn(self.input(at, texts.vnc_password, hint).secure())
+                let hint = if word.kept { "••••••••" } else { texts.no_password };
+                self.drawn(self.input(at, name, hint).secure())
             }
         };
         let is_empty = self.draft.shows(at).text.is_empty();
-        let clear = (store.is_none() && (kept_now || !is_empty)).then(|| {
-            Button::sign(&icons::X, texts.vnc_password_clear)
+        let clear = (store.is_none() && (word.kept || !is_empty)).then(|| {
+            Button::sign(&icons::X, remove)
                 .kind(Kind::GhostDestructive)
                 .build(self.look, move |app: &mut App| {
                     let Some(draft) = &mut app.hosts.editing else { return };
-                    if let Some(kept) = kept(draft, at) {
-                        *kept = false;
+                    if let Some(word) = draft.word(at) {
+                        word.kept = false;
                     }
                     if let Some(field) = draft.field(at) {
                         *field = TextEdit::default();
@@ -195,22 +194,22 @@ impl Form<'_> {
                 .key("clear")
         });
         let check = from.reference().filter(|it| self.draft.home.is_none() && it.is_fine());
-        let check = check.map(|it| source::check(app, self.look, it, texts.vnc_password));
+        let check = check.map(|it| source::check(app, self.look, it, name));
         let input = row().key("field").w(0.0).grow(1.0).child(field);
         let line = row().key("line").w_full().gap(8.0).center_y().children(picked).child(input);
         let line = line.children(check).children(clear);
-        col().key("password").w_full().gap(6.0).child(self.words(texts.vnc_password)).child(line)
+        col().key("password").w_full().gap(6.0).child(self.words(name)).child(line)
     }
 
     /// Where the password lies.
-    fn place(&self, at: At, from: &Source) -> El {
+    fn place(&self, at: At, name: &str, from: &Source) -> El {
         let texts = self.look.texts;
         let input = TextInput::new(&from.place)
-            .label(texts.secret_reference_of.replacen("{}", texts.vnc_password, 1))
+            .label(texts.secret_reference_of.replacen("{}", name, 1))
             .placeholder("op://vault/item/field")
             .width(None)
-            .on_edit(move |app: &mut App| match app.hosts.editing.as_mut().and_then(|it| it.from(at)) {
-                Some(from) => &mut from.place,
+            .on_edit(move |app: &mut App| match app.hosts.editing.as_mut().and_then(|it| it.word(at)) {
+                Some(word) => &mut word.from.place,
                 None => &mut app.list.search,
             })
             .on_submit(|app: &mut App, _| app.save_host());
@@ -228,10 +227,19 @@ impl Form<'_> {
         col().key(key.to_owned()).w_full().gap(12.0).child(name).children(rows)
     }
 
-    fn options(&self) -> El {
-        let (t, texts, open) = (&self.look.theme.t, self.look.texts, self.draft.options);
+    /// Something that few need, below its name once that is pressed.
+    fn fold(
+        &self,
+        key: &str,
+        name: &'static str,
+        open: bool,
+        press: fn(&mut Draft, usize),
+        of: usize,
+        inside: Vec<El>,
+    ) -> El {
+        let t = &self.look.theme.t;
         let arrow = icon(&icons::CHEVRON_RIGHT, 14.0).key("arrow").color(t.muted_foreground).a11y_hidden();
-        let name = text(texts.ssh_options).key("name").font(font::UI).color(t.muted_foreground);
+        let said = text(name).key("name").font(font::UI).color(t.muted_foreground);
         let head = row()
             .key("open")
             .h(size::TARGET)
@@ -240,17 +248,23 @@ impl Form<'_> {
             .radius(size::SMALL_RADIUS)
             .cursor(Cursor::Pointer)
             .role("button")
-            .label(texts.ssh_options)
+            .label(name)
             .expanded(open)
             .focusable(true)
             .focus_ring(2.0, 2.0, self.look.focus)
-            .on_press(|app: &mut App| {
+            .on_press(move |app: &mut App| {
                 if let Some(draft) = &mut app.hosts.editing {
-                    draft.options = !draft.options;
+                    press(draft, of);
                 }
             })
             .child(if open { arrow.rotate(FRAC_PI_2) } else { arrow })
-            .child(name);
+            .child(said);
+        let head = row().key("head").w_full().child(head);
+        col().key(key.to_owned()).w_full().gap(10.0).child(head).children(inside)
+    }
+
+    fn options(&self) -> El {
+        let (texts, open) = (self.look.texts, self.draft.options);
         let fields = open.then(|| {
             let first = vec![
                 self.field("key", At::Own(Field::Key), texts.identity_file, texts.identity_usual),
@@ -258,10 +272,44 @@ impl Form<'_> {
             ];
             let jump = self.field("jump", At::Own(Field::Jump), texts.jump_host, texts.no_jump_host);
             let room = row().key("room").w(PORT);
-            [self.line("first", first), self.line("second", vec![jump, room])]
+            vec![self.line("first", first), self.line("second", vec![jump, room])]
         });
-        let head = row().key("head").w_full().child(head);
-        col().key("options").w_full().gap(10.0).child(head).children(fields.into_iter().flatten())
+        let press = |draft: &mut Draft, _| draft.options = !draft.options;
+        self.fold("options", texts.ssh_options, open, press, 0, fields.unwrap_or_default())
+    }
+
+    /// How the user signs in to a desktop of their own, of this virtual machine or of the machine itself.
+    fn sign_in(&self, app: &App, vm: Option<usize>, layer: &mut Vec<El>) -> El {
+        let texts = self.look.texts;
+        let (fields, word, open, has_ssh) = match vm {
+            None => {
+                let fields = [Field::RdpUser, Field::RdpPort, Field::RdpPassword].map(At::Own);
+                (fields, &self.draft.rdp, self.draft.signs_in, true)
+            }
+            Some(at) => {
+                let it = &self.draft.vms[at];
+                let fields = [VmField::RdpUser, VmField::RdpPort, VmField::RdpPassword];
+                (fields.map(|it| At::Vm(at, it)), &it.rdp, it.signs_in, it.inside != Inside::Nothing)
+            }
+        };
+        let inside = open.then(|| {
+            let hint = if has_ssh { texts.as_ssh_user } else { "" };
+            let port = RDP_PORT.to_string();
+            let who = vec![
+                self.field("user", fields[0], texts.rdp_user, hint),
+                self.port("port", fields[1], &port, PORT_NARROW),
+            ];
+            vec![self.line("who", who), self.password(app, fields[2], word, layer), self.note(texts.rdp_why)]
+        });
+        let press: fn(&mut Draft, usize) = match vm {
+            None => |draft, _| draft.signs_in = !draft.signs_in,
+            Some(_) => |draft, at| {
+                if let Some(vm) = draft.vms.get_mut(at) {
+                    vm.signs_in = !vm.signs_in;
+                }
+            },
+        };
+        self.fold("sign-in", texts.rdp_sign_in, open, press, vm.unwrap_or(0), inside.unwrap_or_default())
     }
 
     fn vm(&self, app: &App, at: usize, vm: &VmDraft, layer: &mut Vec<El>) -> El {
@@ -327,10 +375,11 @@ impl Form<'_> {
                 self.field("host", of(VmField::ScreenHost), texts.vnc_host, host),
                 self.port("port", of(VmField::ScreenPort), &port, PORT_NARROW),
             ];
-            let password = self.password(app, of(VmField::ScreenPassword), (vm.kept, &vm.from), layer);
+            let password = self.password(app, of(VmField::ScreenPassword), &vm.vnc, layer);
             let shown = [self.line("place", place), password, self.note(why)];
             rows.push(col().key("shown").w_full().gap(12.0).children(shown));
         }
+        rows.push(self.sign_in(app, Some(at), layer));
         col()
             .key(format!("vm-{at}"))
             .w_full()
@@ -599,7 +648,8 @@ pub fn dialog(app: &App, draft: &Draft, look: &Look, layer: &mut Vec<El>) {
         })
         .key("add-vm");
     vms.push(row().key("add").w_full().child(add).child(spacer()));
-    let password = form.password(app, own(Field::ScreenPassword), (draft.kept, &draft.from), &mut above);
+    let password = form.password(app, own(Field::ScreenPassword), &draft.vnc, &mut above);
+    let sign_in = form.sign_in(app, None, &mut above);
     let body = col()
         .w_full()
         .gap(16.0)
@@ -612,7 +662,7 @@ pub fn dialog(app: &App, draft: &Draft, look: &Look, layer: &mut Vec<El>) {
         .child(form.part(
             "desktop",
             texts.host_desktop,
-            vec![form.line("place", screen), password, form.note(texts.host_desktop_why)],
+            vec![form.line("place", screen), password, form.note(texts.host_desktop_why), sign_in],
         ))
         .child(form.part("vms", texts.virtual_machines, vms))
         .child(form.templates())

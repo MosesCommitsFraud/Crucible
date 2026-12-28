@@ -51,6 +51,14 @@ Settings › Machines shows the load and state of your servers. You can wake the
   it, gives them back to your computer.
 - Below the machines in the settings, **Screens over RDP** turns sound, the shared clipboard and these shortcuts off, makes things larger, or
   sends smaller pictures for a slow connection.
+- For your own Windows, in a VM or as the machine itself, open **RDP sign-in** when you edit the machine, and enter the user and the
+  password of the account. A PIN does not work. Remote Desktop must be on in that Windows, which its Home edition does not have. If
+  you give no access to the guest over SSH, Crucible reaches it from the server.
+- Windows sends 30 pictures a second to other computers. VMs from a template send up to 60. For your own Windows, run this there as an
+  administrator, then restart it:
+  `reg add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations" /v DWMFRAMEINTERVAL /t REG_DWORD /d 15`
+- With hypr-rdp on a graphics card of NVIDIA, `egfx_codec = "clearcodec"` in its `config.toml` gives 60 pictures a second instead
+  of about 15, if the network is fast enough.
 - All others use VNC, as soon as a server for it is found. There you first choose **Take control**.
 - Agents cannot use the screen of a VM while you look at it over RDP.
 

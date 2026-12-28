@@ -150,7 +150,7 @@ impl App {
         match self.board? {
             Board::Pulls => self.pulls.viewing.map(|_| On::Pull),
             Board::Issues => self.issues.viewing.map(|_| On::Issue),
-            Board::Settled | Board::Inbox => None,
+            Board::Settled | Board::Reviews | Board::Inbox => None,
         }
     }
 

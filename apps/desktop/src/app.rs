@@ -16,7 +16,7 @@ use crucible_proto::{
     Account, Attachment, Call, Changes, Cloning, Command, Conversation, Delivery, Event, Extras, Failure,
     Item, ItemKind, Kept, Listening, Mode, Origin, Program, Project, ProjectAction, ProjectId, Pull, Quote,
     Reason, Repository, Server, Skill, Span, Terms, Thread, ThreadId, ThreadState, Time, ToolClass,
-    ToolState, WorktreeSetup, without_quotes,
+    ToolState, TurnId, WorktreeSetup, without_quotes,
 };
 use rune::{PointerPress, TextEdit, Tx};
 use rune_kit::MenuState;
@@ -290,6 +290,8 @@ pub struct Sidebar {
     pub stale: Time,
     /// The threads the user marked as not read, which count until they are read.
     pub reminders: BTreeSet<ThreadId>,
+    /// The last turn of each thread whose work they reviewed.
+    pub reviewed: BTreeMap<ThreadId, TurnId>,
     /// Which of the shelves at the bottom are open.
     pub snoozed: bool,
     pub settled: bool,
@@ -610,6 +612,7 @@ pub struct App {
     pub stand: crate::stand::Stand,
     pub releases: crate::releases::Releases,
     pub settled: crate::settled::Settled,
+    pub reviews: crate::reviews::Reviews,
     /// A page in place of the chat.
     pub board: Option<crate::way::Board>,
     pub pull_list: crate::pull_list::PullList,
@@ -990,6 +993,7 @@ impl App {
             stand: crate::stand::Stand::default(),
             releases: crate::releases::Releases::default(),
             settled: Default::default(),
+            reviews: Default::default(),
             board: None,
             pull_list: Default::default(),
             merges: Default::default(),
@@ -1154,6 +1158,7 @@ impl App {
         self.list.folded = kept.folded;
         (self.list.used, self.list.stale) = (kept.used, kept.stale);
         self.list.reminders = kept.reminders;
+        self.list.reviewed = kept.reviewed;
         self.list.closed = kept.closed.into_iter().collect();
         // Whoever had dragged them before there was a choice keeps that order.
         let dragged = if kept.projects.is_empty() { Order::default() } else { Order::Own };
@@ -1239,6 +1244,7 @@ impl App {
             used: self.list.used,
             stale: self.list.stale,
             reminders: self.list.reminders.clone(),
+            reviewed: self.list.reviewed.clone(),
             closed: self.list.closed.iter().copied().collect(),
             order: Some(self.list.order),
             window: self.window_place,
@@ -1425,6 +1431,7 @@ impl App {
         self.keep_lists(now, tx);
         self.keep_guides(now, tx);
         self.keep_links(now, tx);
+        self.weigh_reviews(now);
         self.keep_suggesting(now, tx);
         self.recall_load(now, tx);
         self.watch_strain(now, tx);
@@ -1548,6 +1555,7 @@ impl App {
             News::Compared(thread, found) => self.compared_known(thread, found),
             News::Changes(thread, changes) => self.changed(thread, changes),
             News::Worth(thread, turn, changes) => self.changes_offered(thread, turn, changes),
+            News::Weighed(thread, turn, weight) => self.reviews_weighed(thread, turn, weight),
             News::RemovedWorktree(tree, result) => self.removed_worktree(tree, result),
             News::ChangesSince(thread, since, changes) => self.may_go_back(thread, since, changes),
             News::Storage(result) => self.storage_measured(result),

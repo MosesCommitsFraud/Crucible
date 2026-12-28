@@ -129,6 +129,7 @@ fn way(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
     let texts = look.texts;
     match app.board {
         Some(Board::Settled) => return vec![name("title", texts.settled_threads, look)],
+        Some(Board::Reviews) => return vec![name("title", texts.reviews, look)],
         Some(Board::Pulls) => {
             let title = name("title", texts.pull_requests, look);
             let filters = pull_list::above(app, look, layer);

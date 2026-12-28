@@ -186,6 +186,11 @@ texts! {
     no_threads_in: "Noch keine Threads in {}", "No threads in {} yet";
     no_threads_found: "Keine Threads gefunden", "No threads found";
     settled_threads: "Erledigte Threads", "Settled threads";
+    reviews: "Wartet auf dein Review", "Waiting for your review";
+    open_reviews: "Anzeigen, was auf dein Review wartet", "Show what waits for your review";
+    mark_reviewed: "Als geprüft markieren", "Mark as reviewed";
+    no_reviews: "Nichts zu prüfen", "Nothing to review";
+    no_reviews_yet: "Was Agenten fertig haben und du noch nicht geprüft hast, erscheint hier.", "What agents finished and you did not review yet shows up here.";
     all_settled: "Alle erledigten Threads anzeigen", "View all settled threads";
     search_settled: "Erledigte Threads durchsuchen", "Search settled threads";
     search_titles: "Titel und Nachrichten durchsuchen", "Search titles and messages";

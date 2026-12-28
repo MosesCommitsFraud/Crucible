@@ -36,6 +36,7 @@ use crate::hosts::Asked;
 use crate::others::{Homes, Thing};
 use crate::preparing::Known;
 use crate::reason::own;
+use crate::reviews::Weight;
 use crate::said::Seeker;
 use crate::screen::{Heard, Shown};
 use crate::tracked::Listed;
@@ -204,6 +205,8 @@ pub enum News {
     Changes(ThreadId, Result<Option<Changes>, Failure>),
     /// What one turn changed, if that is known.
     Worth(ThreadId, TurnId, Option<Changes>),
+    /// How much there is to review, or `None` if that could not be found out.
+    Weighed(ThreadId, TurnId, Option<Weight>),
     Compared(ThreadId, Result<Option<Compared>, Failure>),
     /// What differs now from a state that was kept, or nothing if it was not.
     ChangesSince(ThreadId, Kept, Option<Changes>),
@@ -477,6 +480,7 @@ enum Wish {
     /// Makes the thread's worktree usable as it is, and then runs this.
     SkipSetup(ThreadId, Command),
     Worth(ThreadId, TurnId),
+    Weigh(ThreadId, TurnId, Span),
     RemoveWorktree(Tree, bool),
     ChangesSince(ThreadId, Kept),
     Discard(ThreadId, Option<Kept>, Vec<String>, Option<Section>, Option<String>),
@@ -636,6 +640,7 @@ impl Wish {
             | Self::Output(it, _)
             | Self::DrawPage(it, _)
             | Self::Worth(it, _)
+            | Self::Weigh(it, ..)
             | Self::RemoveWorktree(Tree::Of(it), _)
             | Self::ChangesSince(it, _)
             | Self::Discard(it, ..)
@@ -1283,6 +1288,11 @@ impl Link {
     /// Answered with [`News::Compared`].
     pub fn compared(&self, at: impl Into<Spot>, against: Option<String>) {
         self.about(at, Ask::Compared(against));
+    }
+
+    /// How much is changed in `span`. Answered with [`News::Weighed`].
+    pub fn weigh(&self, thread: ThreadId, turn: TurnId, span: Span) {
+        self.wish(Wish::Weigh(thread, turn, span));
     }
 
     /// Answered with [`News::Worth`].
@@ -3511,6 +3521,17 @@ async fn serve(
                             Ok(_) => drop(commands.send(then)),
                             Err(error) => report(News::Problem(error.into())),
                         }
+                    });
+                }
+                Some(Wish::Weigh(thread, turn, span)) => {
+                    let (client, report) = (client.clone(), report.clone());
+                    tokio::spawn(async move {
+                        let call = Call::Changes { thread, span, ignore_space: false, against: None };
+                        let weight = match client.call(call).await {
+                            Ok(Reply::Changes { changes }) => changes.map(Weight::of),
+                            _ => None,
+                        };
+                        report(News::Weighed(thread, turn, weight));
                     });
                 }
                 Some(Wish::Worth(thread, turn)) => {

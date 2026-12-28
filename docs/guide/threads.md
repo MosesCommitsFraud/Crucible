@@ -69,6 +69,8 @@ Save commands you use often, such as tests or a dev server, as an **action**. `A
 
 You can also drag a thread to pin, snooze or settle it. If you like, Crucible settles a thread by itself once its pull request is merged.
 
+**Waiting for your review**, among the signs at the bottom left, opens all work that agents finished and you have not reviewed yet, over all projects: threads with an open pull request or with changes in their worktree, and in the folder of a project the last thread that changed something. A click opens the thread with its changes beside it. **Mark as reviewed** takes it off the page until the agent finishes something new.
+
 Settings › Worktrees can clean up old worktrees automatically. The branch and the history are always kept.
 
 ![Settings for worktrees and their cleanup](../images/worktrees.webp)

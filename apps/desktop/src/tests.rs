@@ -75,6 +75,7 @@ mod rail;
 mod reading;
 mod repos;
 mod resuming;
+mod reviews;
 mod rows;
 mod scenes;
 

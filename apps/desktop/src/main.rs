@@ -133,6 +133,7 @@ mod releases;
 mod reply;
 mod repos;
 mod restore;
+mod reviews;
 mod rewind;
 mod rules;
 mod run_on;

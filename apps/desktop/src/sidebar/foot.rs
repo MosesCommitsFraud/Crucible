@@ -14,6 +14,7 @@ use crate::others::Reach;
 use crate::settings::Page;
 use crate::strain;
 use crate::updates::sign::sign;
+use crate::way::Board;
 
 const SIDE: f32 = 32.0;
 
@@ -257,6 +258,12 @@ fn all(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         let way = if connected { mark(way, t.success) } else { way };
         way.on_press(|app: &mut App| app.show_page(Page::Environments))
     });
+    // It is there while something waits, and says how much. The palette always leads to it.
+    let waiting = crate::reviews::ready(app).len();
+    let reviews = (waiting > 0 || app.board == Some(Board::Reviews)).then(|| {
+        let label = format!("{}: {waiting}", texts.reviews);
+        button(&icons::FILE_DIFF, &label, look, SIDE, size::ICON).key("reviews").on_press(App::show_reviews)
+    });
     // It is there while there is something to read. The palette always leads to it.
     let inbox = (app.unread_notices() > 0 || app.shows_inbox())
         .then(|| mark(way(&icons::INBOX, texts.inbox, "inbox"), t.info).on_press(App::toggle_inbox));
@@ -269,7 +276,13 @@ fn all(app: &App, look: &Look, layer: &mut Vec<El>) -> Vec<El> {
         }
     });
     let settings = way(&icons::SETTINGS, texts.settings, "settings").on_press(App::toggle_settings);
-    std::iter::once(settings).chain(shown).chain(hosts).chain(environments).chain(inbox).collect()
+    std::iter::once(settings)
+        .chain(shown)
+        .chain(hosts)
+        .chain(environments)
+        .chain(reviews)
+        .chain(inbox)
+        .collect()
 }
 
 fn back(look: &Look) -> El {

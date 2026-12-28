@@ -9,6 +9,8 @@ use crate::app::App;
 pub enum Board {
     /// All settled threads.
     Settled,
+    /// What agents finished and the user did not review yet.
+    Reviews,
     Pulls,
     Issues,
     Inbox,

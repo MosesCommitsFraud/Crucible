@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use crucible_agent::history::History;
-use crucible_agent::process::{MARK, Program, SharedAccount, start};
+use crucible_agent::process::{Program, SharedAccount, start};
 use crucible_agent::question::{Answering, Question};
 use crucible_agent::{Environment, Events, Login, Provider, Session, SessionSpec, Setup, SignIn, skills};
 use crucible_proto::{Account, Capabilities, Limit, Mode, Model, Skill, SkillSource};
@@ -198,7 +198,7 @@ impl Provider for Claude {
         let translator = Translator::new(spec.workdir.clone(), &self.account.lock().limits, goal);
         let translator = translator.asking_to_compact(spec.asks_to_compact);
         let mut command = process::command(&program, spec);
-        command.args(self.program.arguments()).envs(self.environment()).env(MARK, &spec.thread);
+        command.args(self.program.arguments()).envs(self.environment()).envs(spec.marks());
         start(command, "Claude Code", translator, events, self.account.clone())
     }
 }

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use crucible_agent::ProviderEvent;
+use crucible_agent::port::{self, PORT};
 use crucible_agent::process::Shell;
 use crucible_git::Keeping;
 use crucible_proto::{FoundSetup, ItemId, ItemKind, Submodules, Tool, ToolClass, ToolState, WorktreeSetup};
@@ -29,10 +30,11 @@ const PROJECT: &str = "CRUCIBLE_PROJECT";
 /// Tells them which worktree they run in, unless it is the project itself.
 const WORKTREE: &str = "CRUCIBLE_WORKTREE";
 
-/// The same for a terminal that starts in `folder`.
+/// What everything that starts in `folder` is told, terminals too.
 pub fn variables(project: &Path, folder: &Path) -> Vec<(OsString, OsString)> {
     let mut all = vec![(PROJECT.into(), project.into())];
     all.extend((project != folder).then(|| (WORKTREE.into(), folder.into())));
+    all.push((PORT.into(), port::of(folder).to_string().into()));
     all
 }
 
@@ -105,7 +107,8 @@ pub fn find(repository: &Path) -> Option<FoundSetup> {
         // They tell their commands under other names where the project is.
         let own = |line: String| {
             let names = ["CONDUCTOR_ROOT_PATH", "SUPERSET_ROOT_PATH", "ROOT_WORKTREE_PATH"];
-            names.into_iter().fold(line, |line, name| line.replace(name, PROJECT))
+            let line = names.into_iter().fold(line, |line, name| line.replace(name, PROJECT));
+            line.replace("CONDUCTOR_PORT", PORT)
         };
         let setup = setup.iter().find_map(|it| command(it)).map(own).unwrap_or_default();
         let cleanup = command(cleanup).map(own).unwrap_or_default();
@@ -183,7 +186,7 @@ pub async fn run(
     if setup.setup.is_empty() {
         return Ok(());
     }
-    step.run(folder, &[(PROJECT, repository), (WORKTREE, folder)], stop).await
+    step.run(folder, &variables(repository, folder), stop).await
 }
 
 /// Runs an action of the project before the agent begins. Shows it as a step.
@@ -195,7 +198,7 @@ pub async fn action(
     stop: &Notify,
 ) -> Result<()> {
     let step = Step { id: ItemId::new(), name: "setup", line, report };
-    step.run(folder, &[(PROJECT, repository), (WORKTREE, folder)], stop).await
+    step.run(folder, &variables(repository, folder), stop).await
 }
 
 /// Gets the repositories that belong into this one, as the user wants it. Shows it as a step.
@@ -210,7 +213,7 @@ pub async fn submodules(folder: &Path, which: Submodules, report: &Report, stop:
     }
     let step = Step { id: ItemId::new(), name: "submodules", line, report };
     // Nobody could answer.
-    step.run(folder, &[("GIT_TERMINAL_PROMPT", Path::new("0"))], stop).await
+    step.run(folder, &[("GIT_TERMINAL_PROMPT".into(), "0".into())], stop).await
 }
 
 /// A command in a new worktree that the user sees as a step of the turn.
@@ -238,7 +241,7 @@ impl Step<'_> {
         self.report.say(ProviderEvent::Item { id: self.id, kind }).await;
     }
 
-    async fn run(&self, folder: &Path, variables: &[(&str, &Path)], stop: &Notify) -> Result<()> {
+    async fn run(&self, folder: &Path, variables: &[(OsString, OsString)], stop: &Notify) -> Result<()> {
         self.say(ToolState::Running, "").await;
         let (said, mut heard) = mpsc::channel(64);
         let mut shell = Shell::start(self.line, folder, variables, said)?;
@@ -355,8 +358,7 @@ pub async fn clean_up(repository: &Path, folder: &Path, agreed: Option<&Worktree
     }
     let (said, mut heard) = mpsc::channel(64);
     let run = async {
-        let mut shell =
-            Shell::start(&setup.cleanup, folder, &[(PROJECT, repository), (WORKTREE, folder)], said)?;
+        let mut shell = Shell::start(&setup.cleanup, folder, &variables(repository, folder), said)?;
         let listen = async { while heard.recv().await.is_some() {} };
         let (status, ()) =
             tokio::time::timeout(LONGEST_CLEANUP, async { tokio::join!(shell.wait(), listen) }).await?;
@@ -411,8 +413,9 @@ mod tests {
             let all = variables(Path::new(project), Path::new(folder)).into_iter();
             all.map(|(name, value)| format!("{}={}", name.display(), value.display())).collect::<Vec<_>>()
         };
-        assert_eq!(names("/work/a", "/work/a"), ["CRUCIBLE_PROJECT=/work/a"]);
-        let both = ["CRUCIBLE_PROJECT=/work/a", "CRUCIBLE_WORKTREE=/trees/one"];
+        let port = |of: &str| format!("CRUCIBLE_PORT={}", port::of(Path::new(of)));
+        assert_eq!(names("/work/a", "/work/a"), ["CRUCIBLE_PROJECT=/work/a", &port("/work/a")]);
+        let both = ["CRUCIBLE_PROJECT=/work/a", "CRUCIBLE_WORKTREE=/trees/one", &port("/trees/one")];
         assert_eq!(names("/work/a", "/trees/one"), both);
     }
 

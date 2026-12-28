@@ -146,11 +146,14 @@ pub fn groups_off(engine: crucibled.engine.Engine, project: Option<str>) -> Vec<
     off_in(engine.own.groups_off(), browser)
 }
 
-/// What an agent is told about where it runs.
-pub fn note(off: Vec<str>, unsigned: bool) -> str {
+/// What an agent is told about where it runs. `port` is the first of those that its worktree has to itself.
+pub fn note(off: Vec<str>, unsigned: bool, port: Option<u64>) -> str {
     let said: Vec<str> = [WHERE.clone()]
     if among(THERE, "forge") && !off.contains("forge") { said.push(LINKS.clone()) }
     if unsigned { said.push(UNSIGNED.clone()) }
+    if port is .Some(port) {
+        said.push("The ports $port to ${port + crucibled.ports.COUNT - 1} belong to this worktree, and CRUCIBLE_PORT holds the first. Let servers that you start here listen on these unless the user wants another, since other worktrees may run theirs now.")
+    }
     std.text.join(said, " ")
 }
 

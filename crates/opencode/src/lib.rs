@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use crucible_acp::Translator;
-use crucible_agent::process::{self, MARK, Program, SharedAccount, ask, start};
+use crucible_agent::process::{self, Program, SharedAccount, ask, start};
 use crucible_agent::question::{Answering, Question};
 use crucible_agent::{Environment, Events, Provider, Session, SessionSpec, Setup};
 use crucible_proto::{Account, Capabilities, Mode, Model};
@@ -116,7 +116,7 @@ impl Provider for OpenCode {
         let version = known.or_else(|| version(&way)).context("OpenCode does not start")?;
         let mut environment = if first(&version) { rights::environment(spec.mode) } else { Vec::new() };
         offer_local(&mut environment);
-        environment.push((MARK, spec.thread.clone()));
+        environment.extend(spec.marks());
         if !first(&version) {
             return server::open(&way, environment, spec.clone(), events, self.account.clone());
         }

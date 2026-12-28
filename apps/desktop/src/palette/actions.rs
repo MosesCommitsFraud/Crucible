@@ -146,6 +146,7 @@ fn pages(app: &App, texts: &Texts) -> Vec<Item> {
             app.write_issue(tx);
         }));
     }
+    items.push(Item::act("reviews", &icons::FILE_DIFF, texts.open_reviews, |app, _, _| app.show_reviews()));
     if !overview::threads(app, Shelf::Snoozed).is_empty() {
         let snoozed = Item::act("snoozed", &icons::CLOCK, texts.show_snoozed, |app, _, tx| {
             app.show_snoozed(tx);

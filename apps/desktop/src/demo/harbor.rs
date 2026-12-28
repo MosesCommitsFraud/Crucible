@@ -9,6 +9,7 @@ use crate::app::{App, Setup};
 use crate::choice::Of;
 use crate::link::{News, PullsAsked, PullsFound};
 use crate::palette::View;
+use crate::reviews::Weight;
 use crate::settings::Page;
 use crate::sidebar::Submenu;
 use crate::stash::Stashed;
@@ -617,6 +618,16 @@ pub const SCENES: &[Scene] = &[
     ("harbor-settled", |app| {
         show(app, "Sync offline edits on reconnect");
         app.show_settled();
+    }),
+    ("harbor-reviews", |app| {
+        show(app, "Sync offline edits on reconnect");
+        app.show_reviews();
+        let of = |it: &Thread| Some((it.id, app.state.turns.get(&it.id)?.id, it.title.len()));
+        let turns: Vec<_> = app.state.threads.values().filter_map(of).collect();
+        for (thread, turn, much) in turns {
+            let weight = Weight { files: 1 + much % 7, added: much * 9, removed: much * 5 % 83 };
+            app.reviews_weighed(thread, turn, Some(weight));
+        }
     }),
     ("harbor-snooze", |app| thread_menu(app, Some(Submenu::Snooze))),
     ("harbor-relocate", |app| {

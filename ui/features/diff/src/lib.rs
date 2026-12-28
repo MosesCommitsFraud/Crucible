@@ -28,6 +28,7 @@ use rune_kit::diff::{self, DiffMode, DiffRowMeta, DiffState, FileDiff, FileStatu
 use comments::Writing;
 pub use comments::{Comment, FIELD, Talk, message};
 use find::Finding;
+pub use head::sums;
 pub use kinds::Kinds;
 use passing::Passing;
 use pick::{Offered, Pull};

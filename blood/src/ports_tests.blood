@@ -1,0 +1,12 @@
+namespace crucibled.ports
+
+test "a folder keeps its ports and others have their own" {
+    // The daemon in Rust has the same numbers in its test.
+    assert of("/work/trees/one") == 25_700 && of("/work/trees/two") == 27_560
+    assert of("/work/trees/one/") == 25_700
+    assert of("C:\\Trees\\One") == of("c:/trees/one")
+    for at in 0..2000 {
+        let port = of("/trees/$at")
+        assert port >= 20_000 && port < 32_760 && port % COUNT == 0 && port != 25_560 && port != 27_010 && port != 32_400
+    }
+}

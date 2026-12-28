@@ -9,10 +9,11 @@ test "every tool is in a group" {
 }
 
 test "an agent is told only what is so" {
-    let all = note([], true)
+    let all = note([], true, .None)
     // Codex cuts it off after 4000 bytes, and Windows takes no other line in the arguments of a script.
     assert std.text.contains(all, "Co-authored-by") && all.len() < 1500 && !std.text.contains(all, "\n")
-    assert !std.text.contains(note(["forge"], false), "link_issue") && !std.text.contains(note([], false), "Co-authored-by")
+    assert !std.text.contains(note(["forge"], false, .None), "link_issue") && !std.text.contains(note([], false, .None), "Co-authored-by")
+    assert std.text.contains(note([], false, .Some(25_700)), " The ports 25700 to 25709 belong to this worktree")
 }
 
 test "a project says itself whether agents browse" {

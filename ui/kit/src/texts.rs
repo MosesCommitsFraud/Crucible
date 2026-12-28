@@ -119,7 +119,7 @@ texts! {
     worktree_setup: "Worktrees einrichten", "Set up worktrees";
     setup_detail: "Gilt für neue Worktrees dieses Projekts und steht in .crucible/worktree.json, also für alle, die daran arbeiten.", "Applies to new worktrees of this project. It is kept in .crucible/worktree.json, so it is there for everyone who works on it.";
     setup_after: "Nach dem Anlegen", "After it is made";
-    setup_after_hint: "Ein Befehl im neuen Worktree. Die erste Nachricht wartet, bis er fertig ist.", "A command in the new worktree. The first message waits until it is done.";
+    setup_after_hint: "Ein Befehl im neuen Worktree. Die erste Nachricht wartet, bis er fertig ist. In CRUCIBLE_PORT steht der erste von zehn Ports, die nur dieser Worktree hat.", "A command in the new worktree. The first message waits until it is done. CRUCIBLE_PORT holds the first of ten ports that only this worktree has.";
     setup_copy: "Mitkopieren", "Copy along";
     setup_copy_hint: "Dateien, die Git ignoriert, eine je Zeile.", "Files that Git ignores, one per line.";
     setup_before_removal: "Vor dem Entfernen", "Before it is removed";
@@ -186,6 +186,11 @@ texts! {
     no_threads_in: "Noch keine Threads in {}", "No threads in {} yet";
     no_threads_found: "Keine Threads gefunden", "No threads found";
     settled_threads: "Erledigte Threads", "Settled threads";
+    reviews: "Wartet auf dein Review", "Waiting for your review";
+    open_reviews: "Anzeigen, was auf dein Review wartet", "Show what waits for your review";
+    mark_reviewed: "Als geprüft markieren", "Mark as reviewed";
+    no_reviews: "Nichts zu prüfen", "Nothing to review";
+    no_reviews_yet: "Was Agenten fertig haben und du noch nicht geprüft hast, erscheint hier.", "What agents finished and you did not review yet shows up here.";
     all_settled: "Alle erledigten Threads anzeigen", "View all settled threads";
     search_settled: "Erledigte Threads durchsuchen", "Search settled threads";
     search_titles: "Titel und Nachrichten durchsuchen", "Search titles and messages";

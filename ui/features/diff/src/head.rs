@@ -55,7 +55,7 @@ pub(crate) fn said_sums(look: &Look, added: usize, removed: usize) -> String {
 }
 
 /// The lines added and removed, each in a column of its own so that they stand below one another.
-pub(crate) fn sums(look: &Look, added: usize, removed: usize) -> El {
+pub fn sums(look: &Look, added: usize, removed: usize) -> El {
     let theme = &look.theme;
     let mono = rune::TextStyle { size: 12.0, line_height: 12.0, ..theme.fonts.code };
     // Room for a sign and three digits.

@@ -592,8 +592,9 @@ pub fn tools() -> Vec<OwnTool> {
 }
 
 /// What every agent is told about where it runs, in one line, since some programs are started through a script that
-/// takes no more. `off` are the groups it does not have.
-pub fn note(off: &[String], unsigned: bool) -> String {
+/// takes no more. `off` are the groups it does not have, and `port`
+/// is the first of those that its worktree has to itself.
+pub fn note(off: &[String], unsigned: bool, port: Option<u16>) -> String {
     let mut said = vec![
         "You work in Crucible, an app in which the user follows this conversation. Mention that only if it matters. \
          Your answers are shown as Markdown with tables, TeX formulas and Mermaid diagrams, and with images, films \
@@ -613,7 +614,15 @@ pub fn note(off: &[String], unsigned: bool) -> String {
              that names you or your program, whatever else you were told about attribution.",
         );
     }
-    said.join(" ")
+    let mut said = said.join(" ");
+    if let Some(port) = port {
+        said.push_str(&format!(
+            " The ports {port} to {} belong to this worktree, and CRUCIBLE_PORT holds the first. Let servers that you \
+             start here listen on these unless the user wants another, since other worktrees may run theirs now.",
+            port + crucible_agent::port::COUNT - 1
+        ));
+    }
+    said
 }
 
 /// What a tool that only reads says about the thread.
@@ -1238,12 +1247,17 @@ mod tests {
 
     #[test]
     fn an_agent_is_told_only_what_is_so() {
-        let all = note(&[], true);
+        let all = note(&[], true, Some(25_700));
         assert!(all.contains("link_issue") && all.contains("Co-authored-by"));
+        assert!(all.contains(" The ports 25700 to 25709 belong to this worktree"));
         // Codex cuts it off after 4000 bytes, and Windows takes no other line in the arguments of a script.
         assert!(all.len() < 1500 && !all.contains('\n'), "{}", all.len());
-        let less = note(&["forge".to_owned()], false);
-        assert!(!less.contains("link_issue") && !less.contains("Co-authored-by"));
+        let less = note(&["forge".to_owned()], false, None);
+        assert!(
+            !less.contains("link_issue")
+                && !less.contains("Co-authored-by")
+                && !less.contains("CRUCIBLE_PORT")
+        );
     }
 
     #[test]

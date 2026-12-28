@@ -15,6 +15,6 @@ test "a place is written as it is read" {
 }
 
 test "only a worktree is told apart from its project" {
-    assert Around.of("C:\\a", "C:\\a").environment == ["CRUCIBLE_PROJECT=C:\\a"]
-    assert Around.of("C:\\a", "C:\\b").environment == ["CRUCIBLE_PROJECT=C:\\a", "CRUCIBLE_WORKTREE=C:\\b"]
+    assert Around.of("C:\\a", "C:\\a").environment == ["CRUCIBLE_PROJECT=C:\\a", "CRUCIBLE_PORT=${crucibled.ports.of("C:\\a")}"]
+    assert Around.of("C:\\a", "C:\\b").environment == ["CRUCIBLE_PROJECT=C:\\a", "CRUCIBLE_WORKTREE=C:\\b", "CRUCIBLE_PORT=${crucibled.ports.of("C:\\b")}"]
 }

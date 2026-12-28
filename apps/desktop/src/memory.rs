@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use anyhow::{Context, Result};
 use crucible_diff::{Aside, Comment};
 use crucible_files::{Edit, Habits};
-use crucible_proto::{Attachment, ProjectId, ThreadId, Time, TrackedFolder};
+use crucible_proto::{Attachment, ProjectId, ThreadId, Time, TrackedFolder, TurnId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -53,6 +53,8 @@ pub struct Kept {
     pub stale: Time,
     /// The threads they marked as not read.
     pub reminders: BTreeSet<ThreadId>,
+    /// The last turn of each thread whose work they reviewed.
+    pub reviewed: BTreeMap<ThreadId, TurnId>,
     pub closed: BTreeSet<ProjectId>,
     pub order: Option<Order>,
     /// In the order the user dragged them to.

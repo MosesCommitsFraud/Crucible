@@ -42,6 +42,16 @@ If the new thread gets its own worktree, you can select several models in the li
 
 A new worktree has no installed packages and no `.env` yet. The project's page sets which commands run first and which files come along. This is stored in `.crucible/worktree.json` in the repository and applies to everyone who works on it. Crucible only runs the commands after you approve them, and asks again after every change.
 
+Commands, actions, terminals and agents find these variables:
+
+| Variable | What it holds |
+|---|---|
+| `CRUCIBLE_PROJECT` | the folder of the project |
+| `CRUCIBLE_WORKTREE` | the folder of the worktree, only inside one |
+| `CRUCIBLE_PORT` | the first of ten ports for this folder |
+
+Each folder has its own ports, and they stay the same. So the dev servers of several worktrees can run at the same time: let yours listen on `CRUCIBLE_PORT`, and further services on the nine after it. In a worktree, agents are told to use them. The ports follow from the path of the folder, so in rare cases two folders get the same ones.
+
 Save commands you use often, such as tests or a dev server, as an **action**. `Alt` and a number starts one of the first nine. A repository can suggest actions in `.crucible/actions.json`:
 
 ```json
@@ -58,6 +68,8 @@ Save commands you use often, such as tests or a dev server, as an **action**. `A
 | **Archive** | It is only listed under Settings › Archive. |
 
 You can also drag a thread to pin, snooze or settle it. If you like, Crucible settles a thread by itself once its pull request is merged.
+
+**Waiting for your review**, among the signs at the bottom left, opens all work that agents finished and you have not reviewed yet, over all projects: threads with an open pull request or with changes in their worktree, and in the folder of a project the last thread that changed something. A click opens the thread with its changes beside it. **Mark as reviewed** takes it off the page until the agent finishes something new.
 
 Settings › Worktrees can clean up old worktrees automatically. The branch and the history are always kept.
 

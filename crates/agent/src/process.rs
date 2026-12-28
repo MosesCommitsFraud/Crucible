@@ -1,6 +1,7 @@
 //! One process of a provider that talks in lines, and the task that looks after it. An adapter only adds
 //! the [`Dialect`].
 
+use std::ffi::OsString;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
@@ -583,7 +584,7 @@ impl Shell {
     pub fn start(
         line: &str,
         folder: &Path,
-        variables: &[(&str, &Path)],
+        variables: &[(OsString, OsString)],
         said: mpsc::Sender<String>,
     ) -> Result<Self> {
         #[cfg(unix)]
@@ -600,7 +601,7 @@ impl Shell {
             command.raw_arg(format!("/D /S /C \"{line}\"")).creation_flags(CREATE_NO_WINDOW);
             command
         };
-        command.current_dir(folder).envs(variables.iter().copied()).kill_on_drop(true);
+        command.current_dir(folder).envs(variables.iter().cloned()).kill_on_drop(true);
         command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = command.spawn().context("the shell does not start")?;
         let pid = child.id();

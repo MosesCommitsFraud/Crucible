@@ -1396,6 +1396,13 @@ const OWN: &[Scene] = &[
         app.folds.space = true;
         build_folders(app);
     }),
+    ("storage-parts", |app| {
+        overview(app);
+        app.page = Some(Page::Storage);
+        app.folds.space = true;
+        build_folders(app);
+        shared_builds(app);
+    }),
     ("storage-failed", |app| {
         overview(app);
         app.page = Some(Page::Storage);
@@ -2489,6 +2496,42 @@ fn elsewhere(app: &mut App, allowed: Option<bool>) {
     app.hear(News::Elsewhere(None, Ok(Elsewhere { records: records.to_vec(), uses })));
 }
 
+/// Several threads work in the project's own folder, and each put its builds in one of its own.
+fn shared_builds(app: &mut App) {
+    let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").clone();
+    let threads = app.state.threads.values().filter(|it| it.project == Some(project.id));
+    let threads: Vec<_> = threads.map(|it| it.id).collect();
+    let path = format!("{}/target", project.root);
+    let part = |name: &str, gigabytes: u64, days: Time, threads: &[ThreadId]| BuildPart {
+        path: format!("{path}/{name}"),
+        threads: threads.to_vec(),
+        bytes: gigabytes * 1_000_000_000,
+        used: Some(NOW - MINUTE * (60 * 24 * days + 9)),
+        kept: None,
+    };
+    let mut parts = vec![
+        part("alt", 149, 0, &threads),
+        part("debug", 137, 1, &threads[..1]),
+        part("try", 46, 8, &[]),
+        part("release", 3, 4, &threads[threads.len() - 1..]),
+    ];
+    parts[1].kept = Some(Reason::Building.into());
+    let folder = BuildFolder {
+        path,
+        owner: project.root,
+        project: Some(project.id),
+        threads,
+        bytes: 336_400_000_000,
+        used: Some(NOW - MINUTE * 9),
+        changed: false,
+        kept: Some(Reason::Working.into()),
+        parts,
+    };
+    let folders = app.storage.folders.get_or_insert_default();
+    app.storage.chosen = [folder.parts[2].path.clone()].into();
+    folders.insert(0, folder);
+}
+
 fn build_folders(app: &mut App) {
     let project = app.state.projects.values().find(|it| it.name == "crucible").expect("it is there").clone();
     let threads = app.state.threads.values_mut().filter(|it| it.project == Some(project.id));
@@ -2505,6 +2548,7 @@ fn build_folders(app: &mut App) {
             used: Some(NOW - MINUTE * 700 * (index as Time + 1)),
             changed: false,
             kept: (index == 1).then(|| Reason::Building.into()),
+            parts: Vec::new(),
         });
     }
     folders.push(BuildFolder {
@@ -2516,6 +2560,7 @@ fn build_folders(app: &mut App) {
         used: Some(NOW - MINUTE * 5),
         changed: true,
         kept: None,
+        parts: Vec::new(),
     });
     folders.push(BuildFolder {
         path: "/data/worktrees/website-1f2e3d4c/target".into(),
@@ -2526,6 +2571,7 @@ fn build_folders(app: &mut App) {
         used: Some(NOW - MINUTE * 60 * 24 * 40),
         changed: false,
         kept: None,
+        parts: Vec::new(),
     });
     let news = |name: &str, hours: Time, bytes, kept: Option<Reason>| Tidied {
         at: NOW - hours * 60 * MINUTE,

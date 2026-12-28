@@ -1014,6 +1014,9 @@ texts! {
     storage: "Speicher", "Storage";
     builds_detail: "Build-Ordner von Cargo und installierte Pakete (node_modules). Ohne sie dauert der nächste Build länger, und Pakete müssen vorher neu installiert werden.", "Build folders of Cargo and installed packages (node_modules). Without them the next build takes longer, and packages have to be installed again first.";
     builds_lost: "Der Code bleibt. Der nächste Build in diesen Ordnern dauert einmal länger.", "The code stays. The next build in these folders takes longer once.";
+    built_by: "Gebaut von {}", "Built by {}";
+    built_by_nobody: "Kein Thread bekannt, der hier gebaut hat", "No thread is known to have built here";
+    rest_of_builds: "Übriges, geht nur mit dem ganzen Ordner", "Everything else, goes only with the whole folder";
     delete_builds: "Auswahl löschen", "Delete selection";
     delete: "Löschen", "Delete";
     measure: "Neu messen", "Measure again";
@@ -2736,6 +2739,7 @@ texts! {
     did_push: "Nach {} gepusht", "Pushed to {}";
     did_push_commit: "{} nach {} gepusht", "Pushed {} to {}";
     did_pull: "PR erstellt", "Created PR";
+    merge_anyway: "Trotzdem mergen", "Merge anyway";
     merge_this: "Pull Request mergen?", "Merge pull request?";
     merge_this_detail: "Dadurch wird #{} per {} zusammengeführt.", "This merges #{} using {}.";
     by_squash: "Squash", "squash";
@@ -4045,10 +4049,6 @@ texts! {
     newer_all_broken: "Update fehlgeschlagen", "Update failed";
     newer_not_applied: "Update nicht übernommen", "Update did not apply";
     newer_not_applied_why: "Crucible hat weiterhin die Version {}. Installiere {version} noch einmal über den Knopf für Updates.", "Crucible is still on {}. Install {version} again from the update button.";
-    track: "Update-Kanal", "Update track";
-    track_detail: "Welche Versionen Crucible anbietet. Vorschauen kommen früher und sind weniger erprobt.", "Which versions Crucible offers. Previews come earlier and are less tested.";
-    track_stable: "Stable", "Stable";
-    track_preview: "Vorschau", "Preview";
     work_of_others: "Arbeit anderer", "Work of others";
     open_licenses: "Open-Source-Lizenzen", "Open source licenses";
     open_licenses_detail: "Hinweise zu allen Bibliotheken, Schriften und Bildern in Crucible.", "Notices for all libraries, fonts and pictures in Crucible.";

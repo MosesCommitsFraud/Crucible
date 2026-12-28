@@ -16,8 +16,8 @@ const SERVER: f32 = 32.0;
 /// More lines than this nobody looks through. The search finds the rest.
 const MOST: usize = 100;
 
-/// `None` where nothing is compared to a branch. `shared` says that a repository is chosen beside it.
-pub fn bar(app: &App, look: &Look, shared: bool, layer: &mut Vec<El>) -> Option<El> {
+/// `None` where nothing is compared to a branch.
+pub fn bar(app: &App, look: &Look, layer: &mut Vec<El>) -> Option<El> {
     let (t, texts) = (&look.theme.t, look.texts);
     if app.review.source() != &crucible_diff::Source::Thread {
         return None;
@@ -66,7 +66,7 @@ pub fn bar(app: &App, look: &Look, shared: bool, layer: &mut Vec<El>) -> Option<
             .shrink()
             .gap(8.0)
             .center_y()
-            .children((!shared || !app.review.names_neither()).then_some(head))
+            .children((!app.review.names_neither()).then_some(head))
             .child(popover.build(&look.theme.kit, layer).min_w(36.0).shrink()),
     )
 }

@@ -25,7 +25,7 @@ On top of that comes what you set up yourself, such as MCP servers or other comp
 - An agent only works in a new folder after you trust it. You can take that back in the project's settings.
 - [Permissions](chat.md#permissions) apply per thread. With **Full access**, an agent can do everything your user can do. Crucible cannot hold it back then.
 - Commands that a repository brings for new worktrees only run after you approve them. If they change, Crucible asks again.
-- The browser, changing issues and pull requests, VMs and local models are off for agents until you turn them on.
+- The browser, changing issues and pull requests, VMs and local models are off for agents until you turn them on. Even then you are asked before an agent shuts down a VM, restarts it or sets it back to a snapshot.
 
 ## Secrets
 

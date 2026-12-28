@@ -1,0 +1,284 @@
+/// Into which folders the threads had Cargo build, as their commands say. Several of them often work in the same folder and
+/// each puts its builds in one of its own, which nobody could tell apart later. As in Rust (`apps/daemon/src/builds.rs`).
+namespace crucibled.builds
+
+priv const VARIABLE: str = "CARGO_TARGET_DIR"
+/// What Cargo builds for.
+priv const BUILDS: Vec<str> = ["b", "bench", "build", "c", "check", "clippy", "doc", "nextest", "r", "run", "rustc", "t", "test", "xtask"]
+/// What may stand before a command.
+priv const BEFORE: Vec<str> = ["do", "then", "else", "env", "time", "nohup", "sudo", "command", "export", "{", "!"]
+/// So many records are read at a time, so that the loop never waits long.
+priv const PART: i64 = 500
+
+/// Where a command had Cargo build: into this folder, or from it into the usual one of the workspace that it is in.
+@derive(std.Eq)
+pub struct Built { folder: str, usual: bool, profile: str }
+
+/// That a thread built somewhere, and when for the last time.
+priv struct Once { built: Built, thread: str, at: u64 }
+
+pub struct Builders { all: Vec<Once> }
+
+/// What the commands of all threads say. `workdir` has the folder where those of a thread begin.
+pub fn read(common: crucibled.common.Common, workdir: std.Map<str, str>) -> Builders needs { crucibled.win.Sys } fails { crucibled.Refusal } {
+    let builders = Builders { all: [] }
+    let last = common.rows("SELECT rowid FROM items ORDER BY rowid DESC LIMIT 1", [])?
+    let last: i64 = if last.get(0) is .Some(row) { row.vals[0].as_i64() ?? 0 } else { 0 }
+    let after = 0i64
+    while after < last {
+        let rows = common.rows(
+            "SELECT thread, data ->> 'started', data ->> '$$.input.command' FROM items WHERE rowid > ?1 AND rowid <= ?2 AND (instr(data, 'cargo') > 0 OR instr(data, 'CARGO_TARGET') > 0) AND data ->> 'class' = 'command' AND data ->> '$$.input.command' IS NOT NULL",
+            [bsqlite.OwnedVal.Int(after), bsqlite.OwnedVal.Int(after + PART)],
+        )?
+        for i in 0..rows.len() {
+            let .Some(row) = rows.get(i) else { break }
+            let .Some(thread) = row.vals[0].as_str() else { continue }
+            let .Some(command) = row.vals[2].as_str() else { continue }
+            let .Some(folder) = workdir.get_cloned(thread) else { continue }
+            builders.add(thread, (row.vals[1].as_i64() ?? 0).to_u64(), command, folder)
+        }
+        after += PART
+    }
+    builders
+}
+
+priv fn Builders.add(mut b: Builders, thread: str, at: u64, command: str, workdir: str) {
+    for it in built(command, workdir) {
+        if (b.all.find_index { one => one.thread == thread && one.built == it }) is .Some(known) {
+            b.all[known].at = std.num.max(b.all[known].at, at)
+        } else { b.all.push(Once { built: it.clone(), thread: thread.clone(), at }) }
+    }
+}
+
+/// Who built into `part`, the latest first. It is in the build folder `target`, one of `targets`.
+pub fn Builders.of(b: Builders, part: str, target: str, targets: Vec<str>) -> Vec<str> {
+    let (part, target) = (plain(part), plain(target))
+    let found: Vec<(str, u64)> = []
+    for it in b.all {
+        let fits = if it.built.usual {
+            let nearest = ""
+            for one in targets {
+                let one = plain(one)
+                let above = std.text.strip_suffix(one, "/target") catch { std.NotFound { .. } => continue }
+                if is_in(it.built.folder, above) && one.len() > nearest.len() { nearest = one }
+            }
+            nearest == target && reaches(target, it.built.profile, part)
+        } else { reaches(it.built.folder, it.built.profile, part) }
+        if !fits { continue }
+        if (found.find_index { one => one.0 == it.thread }) is .Some(known) {
+            found[known] = (it.thread.clone(), std.num.max(found[known].1, it.at))
+        } else { found.push((it.thread.clone(), it.at)) }
+    }
+    found.sort_by { one, other => if one.1 == other.1 { std.Ord.cmp(other.0, one.0) } else { std.Ord.cmp(other.1, one.1) } }
+    found.map { it => it.0.clone() }
+}
+
+priv fn reaches(folder: str, profile: str, part: str) -> bool { is_in(folder, part) || part == "$folder/$profile" }
+
+priv fn is_in(path: str, folder: str) -> bool { path == folder || std.text.starts_with(path, "$folder/") }
+
+/// The same place written in one way only, also as Git Bash writes it.
+priv fn plain(path: str) -> str {
+    let even = std.text.replace(path, "\\", "/")
+    let even = std.text.strip_prefix(even, "//?/") catch { std.NotFound { .. } => even }
+    let names: Vec<str> = []
+    for name in std.text.split(even, "/") {
+        if name == ".." { let _ = names.try_pop() } else if name != "" && name != "." { names.push(name.clone()) }
+    }
+    let plain = std.text.lower(std.text.join(names, "/"))
+    if !std.text.starts_with(even, "/") { return plain }
+    if names.len() > 0 && names[0].len() == 1 { "${plain[0..1]}:${plain[1..plain.len()]}" } else { "/$plain" }
+}
+
+/// Where `path` leads from `here`, which is empty if only the shell knows it. So is what comes back.
+priv fn joined(here: str, path: str) -> str {
+    let path = path.clone()
+    for it in ["$$PWD", "$${PWD}"] { if std.text.starts_with(path, it) { path = ".${path[it.len()..path.len()]}" } }
+    let strange = std.text.find_byte_from(path, 0, { it => it == '$' || it == '%' || it == '*' || it == '?' || it == '`' })
+    if path == "" || std.text.starts_with(path, "~") || strange is .Some(_) { return "" }
+    if std.text.starts_with(path, "/") || path.len() > 1 && path.byte(1) == ':' { return plain(path) }
+    if here == "" { "" } else { plain("$here/$path") }
+}
+
+priv fn is_end(it: u8) -> bool { it == ';' || it == '&' || it == '|' || it == '\n' || it == '(' || it == ')' }
+
+priv fn is_blank(it: u8) -> bool { it == ' ' || it == '\t' || it == '\r' || it == 12 }
+
+/// The words of every command of a script. What is quoted belongs to one word, unless it is a script itself.
+priv fn commands(script: str) -> Vec<Vec<str>> {
+    let all: Vec<Vec<str>> = []
+    let words: Vec<str> = []
+    let word = ""
+    let from = 0u64
+    let at = 0u64
+    while at < script.len() {
+        let it = script.byte(at)
+        let quote = it == '"' || it == '\''
+        if !quote && !is_end(it) && !is_blank(it) {
+            at += 1
+            continue
+        }
+        word.push(script[from..at])
+        at += 1
+        if quote {
+            let end = std.text.skip_bytes(script, at, { one => one != it })
+            let ends = std.text.skip_bytes(script, at, { one => one != it && (one == ')' || !is_end(one)) })
+            if end < script.len() && ends == end {
+                word.push(script[at..end])
+                at = end + 1
+            }
+        } else {
+            if word != "" { words.push(word.clone()) }
+            word = ""
+            if is_end(it) {
+                all.push(words.clone())
+                words = []
+            }
+        }
+        from = at
+    }
+    word.push(script[from..script.len()])
+    if word != "" { words.push(word) }
+    all.push(words)
+    all
+}
+
+/// The value behind an option, as in `--name it` or `--name=it`.
+priv fn option(words: Vec<str>, name: str) -> Option<str> {
+    for i in 0..words.len() {
+        if words[i] == name { return if i + 1 < words.len() { .Some(words[i + 1].clone()) } else { .None } }
+        if std.text.starts_with(words[i], "$name=") { return .Some(words[i][name.len() + 1..words[i].len()].clone()) }
+    }
+    .None
+}
+
+priv fn is_cargo(word: str) -> bool {
+    let name = if crucibled.last_cut(word, "/") is .Some((_, name)) { name } else { word.clone() }
+    name == "cargo" || name == "cargo.exe"
+}
+
+priv fn rest(words: Vec<str>, from: u64) -> Vec<str> {
+    let all: Vec<str> = []
+    for i in from..words.len() { all.push(words[i].clone()) }
+    all
+}
+
+/// Where a script had Cargo build that began in `workdir`.
+priv fn built(script: str, workdir: str) -> Vec<Built> {
+    let script = std.text.replace(std.text.replace(script, "\r\n", "\n"), "\\\n", " ")
+    let script = std.text.replace(crucibled.created.without_texts(script), "\\", "/")
+    let here = plain(workdir)
+    // What the variable says from now on. An empty one is a place that only the shell knows.
+    let kept: Option<str> = .None
+    let found: Vec<Built> = []
+    for words in commands(script) {
+        let told = kept.clone()
+        let set: Option<str> = .None
+        let at = 0u64
+        if words.len() > 0 && std.text.starts_with(words[0], "$$env:$VARIABLE") {
+            // PowerShell may have blanks around the sign.
+            let value = words[0][5 + VARIABLE.len()..words[0].len()].clone()
+            for i in 0..words.len() {
+                if i > 0 { value = words[i].clone() }
+                while std.text.starts_with(value, "=") { value = value[1..value.len()].clone() }
+                if value != "" { break }
+            }
+            if value != "" { set = .Some(value) }
+            at = words.len()
+        }
+        while at < words.len() {
+            if crucibled.created.sets(words[at]) {
+                if std.text.starts_with(words[at], "$VARIABLE=") { set = .Some(words[at][VARIABLE.len() + 1..words[at].len()].clone()) }
+            } else if !BEFORE.contains(words[at]) { break }
+            at += 1
+        }
+        let words = rest(words, at)
+        if set is .Some(value) {
+            told = .Some(joined(here, value))
+            if words.len() == 0 { kept = told.clone() }
+        }
+        if words.len() > 0 && (words[0] == "cd" || words[0] == "pushd" || words[0] == "Set-Location") {
+            let to = ""
+            for i in 1..words.len() { if to == "" && !std.text.starts_with(words[i], "-") { to = words[i].clone() } }
+            here = joined(here, to)
+            continue
+        }
+        let options: Vec<str> = if (words.find_index { it => is_cargo(it) }) is .Some(cargo) { rest(words, cargo + 1) } else { [] }
+        if options.len() > 0 && std.text.starts_with(options[0], "+") { options = rest(options, 1) }
+        if options.len() == 0 || !BUILDS.contains(options[0]) {
+            // A script or a program that builds may have been told so.
+            if set is .Some(_) && told is .Some(folder) && folder != "" { found.push(Built { folder, usual: false, profile: "debug" }) }
+            continue
+        }
+        // What comes behind it is for the program.
+        if (options.find_index { it => it == "--" }) is .Some(end) { options.truncate(end) }
+        let release = options[0] == "bench" || options.contains("--release") || options.contains("-r")
+        let profile = match option(options, "--profile") {
+            .Some(named) => if named == "dev" || named == "test" { "debug" } else if named == "bench" { "release" } else { named },
+            .None => if release { "release" } else { "debug" },
+        }
+        if option(options, "--target-dir") is .Some(folder) { told = .Some(joined(here, folder)) }
+        let folder = if told is .Some(it) { it.clone() } else { here.clone() }
+        if folder != "" { found.push(Built { folder, usual: told is .None, profile }) }
+    }
+    found
+}
+
+priv fn into(folder: str, profile: str) -> Built { Built { folder: folder.clone(), usual: false, profile: profile.clone() } }
+priv fn from(folder: str, profile: str) -> Built { Built { folder: folder.clone(), usual: true, profile: profile.clone() } }
+
+test "commands say where they build" {
+    let cases: Vec<(str, Built)> = [
+        ("cargo build", from("/srv/one", "debug")),
+        ("cd apps/web && cargo +nightly test -p it --release | tail -3", from("/srv/one/apps/web", "release")),
+        ("CARGO_TARGET_DIR=target/alt cargo check", into("/srv/one/target/alt", "debug")),
+        ("cd /srv/two; CARGO_TARGET_DIR=\"$$PWD/target\" cargo t", into("/srv/two/target", "debug")),
+        ("export CARGO_TARGET_DIR=../far", into("/srv/far", "debug")),
+        ("$$env:CARGO_TARGET_DIR = 'target\\alt'", into("/srv/one/target/alt", "debug")),
+        ("RUST_LOG=x cargo run --target-dir '/srv/my builds' -- --release", into("/srv/my builds", "debug")),
+        ("time cargo.exe build --profile=small \\\n --target-dir=out", into("/srv/one/out", "small")),
+        ("CARGO_TARGET_DIR=/srv/out python build.py", into("/srv/out", "debug")),
+    ]
+    for (command, expected) in cases {
+        let all = built(command, "/srv/one")
+        assert all.len() == 1
+        assert all[0] == expected
+    }
+    let all = built("export CARGO_TARGET_DIR=/srv/out\ncargo build --release", "/srv/one")
+    assert all.len() == 2 && all[1] == into("/srv/out", "release")
+}
+
+test "what is not known or builds nothing is left out" {
+    for command in [
+        "ls target/alt",
+        "du -sh target/alt; rm -r target/alt",
+        "cargo fmt --all",
+        "grep 'cargo build' notes.txt",
+        "CARGO_TARGET_DIR=$$T cargo build",
+        "cd $$SOMEWHERE && cargo build",
+        "cd ~/it && cargo build",
+        "cat <<EOF\ncargo build\nEOF",
+    ] { assert built(command, "/srv/one").len() == 0 }
+}
+
+test "parts know who built them, the latest first" {
+    let builders = Builders { all: [] }
+    let commands: Vec<(str, u64, str)> = [
+        ("a", 1, "CARGO_TARGET_DIR=target/alt cargo build"),
+        ("b", 2, "cargo build --target-dir target/alt/inner"),
+        ("a", 3, "cargo test"),
+        ("c", 4, "cd web && cargo build --release"),
+        ("c", 5, "CARGO_TARGET_DIR=target cargo test"),
+    ]
+    for (thread, at, command) in commands { builders.add(thread, at, command, "/srv/one") }
+    let targets: Vec<str> = ["/srv/one/target", "/srv/one/web/target"]
+    assert std.text.join(builders.of("/srv/one/target/alt", targets[0], targets), "") == "ba"
+    assert std.text.join(builders.of("/srv/one/target/debug", targets[0], targets), "") == "ca"
+    assert builders.of("/srv/one/target/release", targets[0], targets).len() == 0
+    assert std.text.join(builders.of("/srv/one/web/target/release", targets[1], targets), "") == "c"
+    assert builders.of("/srv/one/target/al", targets[0], targets).len() == 0
+}
+
+test "every shell means the same folder" {
+    for path in ["C:\\DEV\\It", "/c/DEV/it", "c:/dev/x/../it/", "\\\\?\\C:\\DEV\\it"] { assert plain(path) == "c:/dev/it" }
+}

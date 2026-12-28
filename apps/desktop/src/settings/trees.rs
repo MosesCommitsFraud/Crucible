@@ -254,7 +254,7 @@ fn days(app: &App, look: &Look, key: &str, after: After, (name, detail): (&str, 
         let state = app.days.get(&after).unwrap_or(&empty);
         let typed = state.is_focused().then(|| state.text().to_owned());
         let written = typed.unwrap_or_else(|| now.to_string());
-        let digits = rune::text::measure(&written, &[], font::UI, None).0.ceil() + 18.0;
+        let digits = rune::text::measure(&written, &[], font::UI, None).0.ceil() + 24.0;
         let number = NumberField::new(state)
             .controlled_value(Some(now.into()))
             .label(format!("{name}, {}", texts.unit_days))
@@ -328,7 +328,10 @@ fn now(app: &App, look: &Look) -> Vec<El> {
         _ if !on => texts.clears_nothing.to_owned(),
         None => texts.never_cleared.to_owned(),
         Some(it) => {
-            texts.cleared_last.replace("{when}", &when(it.at)).replace("{bytes}", &bytes(it.bytes, texts))
+            // The text ends the sentence, and may be short for something.
+            let when = when(it.at);
+            let when = when.trim_end_matches('.');
+            texts.cleared_last.replace("{when}", when).replace("{bytes}", &bytes(it.bytes, texts))
         }
     };
     let name = if storage.clearing { texts.clearing_now } else { texts.clear_now };

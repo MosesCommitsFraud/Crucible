@@ -5,6 +5,7 @@ mod awake;
 mod backups;
 mod broken;
 mod browser;
+mod builds;
 mod carry;
 mod chores;
 mod classes;

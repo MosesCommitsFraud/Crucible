@@ -29,7 +29,7 @@ It works with Claude Code, Codex, OpenCode, fx, Grok Build, Kiro, Antigravity, M
 - **Your own subscriptions.** Crucible does not sell tokens. It uses the agents you are already signed in to, with several accounts if you have them.
 - **Agents keep working.** They run in a daemon. You can close the window and check back later.
 - **The whole path in one place.** Issue, agent, diff, commit, pull request, checks and merge, without switching apps.
-- **Nothing gets lost.** Crucible saves the state of your files before every turn. You can always go back to it.
+- **Nothing gets lost.** In a Git project, Crucible saves the state of your files before a turn, and you can go back to it.
 - **Fast.** The window is native and written in Rust, without a browser engine. The [measurements](docs/measurements.md) show how fast it is.
 - **Open.** The source code is under the [MIT License](LICENSE).
 

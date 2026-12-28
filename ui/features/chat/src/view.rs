@@ -54,6 +54,7 @@ pub fn transcript<S: 'static>(
         .w_full()
         .grow(1.0)
         .min_h(0.0)
+        .opacity(if chat.waits_to_begin() { 0.0 } else { 1.0 })
         .scroll(ScrollSpec::stick_bottom())
         .on_scroll_tail_gap(FAR, move |state: &mut S, far| write(state).is_away(far))
         .children(before)

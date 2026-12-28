@@ -35,6 +35,12 @@ impl Chat {
         self.earlier.as_ref().is_none_or(|it| it.parts.before().is_none())
     }
 
+    /// Whether more of it is on its way, as far as is known.
+    pub(crate) fn is_coming(&self) -> bool {
+        let failed = |it: &Earlier| matches!(it.asked, Asked::Failed(_));
+        !self.is_whole() && !self.earlier.as_ref().is_some_and(failed)
+    }
+
     /// Before which place the next part has to be asked for now. It is named once, until [`Self::ask_earlier_again`].
     pub fn wants_earlier(&mut self) -> Option<(ThreadId, u64)> {
         let thread = self.thread()?;

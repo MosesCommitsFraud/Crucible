@@ -146,8 +146,6 @@ pub struct Settings {
     pub sure: Sure,
     /// What the keys that quit the program take.
     pub quits: Quits,
-    /// Which newer versions of Crucible it offers.
-    pub track: crate::updates::Track,
     pub hours: Hours,
     /// The empty field says what could come next.
     pub suggests: bool,
@@ -280,7 +278,6 @@ impl Default for Settings {
             notices: Wanted::default(),
             sure: Sure::default(),
             quits: Quits::default(),
-            track: Default::default(),
             hours: Hours::default(),
             suggests: true,
             sends: Sends::default(),

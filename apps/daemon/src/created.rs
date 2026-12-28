@@ -58,7 +58,7 @@ fn words(command: &str) -> Vec<&str> {
 }
 
 /// Without the texts of several lines that a shell is given: `<<EOF` up to `EOF`, and `@'` up to `'@` in PowerShell.
-fn without_texts(script: &str) -> String {
+pub fn without_texts(script: &str) -> String {
     let lines: Vec<&str> = script.lines().collect();
     let (mut kept, mut at) = (Vec::new(), 0);
     while let Some(line) = lines.get(at) {

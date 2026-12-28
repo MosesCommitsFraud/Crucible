@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crucible_kit::{Look, Texts, button, dropdown, field, icon_button, working};
 use crucible_proto::strain::Need;
 use crucible_proto::{
-    BuildFolder, Cleared, Failure, Measured, OwnData, ProjectId, SavedStates, ThreadId, ThreadState, Tidied,
-    Time, Worktree,
+    BuildFolder, BuildPart, Cleared, Failure, Measured, OwnData, ProjectId, SavedStates, ThreadId,
+    ThreadState, Tidied, Time, Worktree,
 };
 use crucible_theme::{font, icons, size};
 use rune::{El, col, el, row, spacer, text};
@@ -83,9 +83,52 @@ impl Storage {
         }
     }
 
-    /// Nothing that is hidden right now, because nobody sees that it would be deleted too.
-    pub fn picked(&self) -> impl Iterator<Item = &BuildFolder> {
-        self.shown().into_iter().filter(|it| self.chosen.contains(&it.path))
+    /// Paths and sizes of what is chosen. Nothing that is hidden right now, because nobody sees that it would be deleted
+    /// too, and no part of a folder that goes as a whole.
+    pub fn picked(&self) -> Vec<(&str, u64)> {
+        let mut picked = Vec::new();
+        for folder in self.shown() {
+            if self.chosen.contains(&folder.path) {
+                picked.push((folder.path.as_str(), folder.bytes));
+            } else {
+                let parts = self.parts(folder).into_iter().filter(|it| self.chosen.contains(&it.path));
+                picked.extend(parts.map(|it| (it.path.as_str(), it.bytes)));
+            }
+        }
+        picked
+    }
+
+    fn parts<'a>(&self, folder: &'a BuildFolder) -> Vec<&'a BuildPart> {
+        let mut parts: Vec<_> = folder.parts.iter().collect();
+        if self.order == Order::Use {
+            parts.sort_by_key(|it| Reverse(it.used));
+        }
+        parts
+    }
+
+    /// Takes a folder or a part of one, or leaves it.
+    pub fn choose(&mut self, path: &str) {
+        let whole = self.folders.iter().flatten().find(|it| {
+            it.path == path || self.chosen.contains(&it.path) && it.parts.iter().any(|it| it.path == path)
+        });
+        let leaves = self.chosen.remove(path);
+        let Some(whole) = whole else {
+            if !leaves {
+                self.chosen.insert(path.to_owned());
+            }
+            return;
+        };
+        for part in &whole.parts {
+            self.chosen.remove(&part.path);
+        }
+        if whole.path != path {
+            // All but this one.
+            self.chosen.remove(&whole.path);
+            let others = whole.parts.iter().filter(|it| it.path != path && it.kept.is_none());
+            self.chosen.extend(others.map(|it| it.path.clone()));
+        } else if !leaves {
+            self.chosen.insert(path.to_owned());
+        }
     }
 
     fn shown(&self) -> Vec<&BuildFolder> {
@@ -190,16 +233,10 @@ impl App {
             && threads.into_iter().all(|it| it.state != ThreadState::Active && it.branch.is_some())
     }
 
-    fn choose_folder(&mut self, path: &str) {
-        if !self.storage.chosen.remove(path) {
-            self.storage.chosen.insert(path.to_owned());
-        }
-    }
-
     fn delete_chosen(&mut self) {
         self.storage.asking = false;
         let Some(link) = &self.link else { return };
-        let picked: Vec<_> = self.storage.picked().map(|it| it.path.clone()).collect();
+        let picked: Vec<_> = self.storage.picked().into_iter().map(|it| it.0.to_owned()).collect();
         for path in picked {
             self.storage.chosen.remove(&path);
             link.clean_storage(path.clone());
@@ -210,24 +247,25 @@ impl App {
     pub fn storage_cleaned(&mut self, path: &str, result: Result<(), Failure>) {
         self.storage.deleting.remove(path);
         let Some(folders) = &mut self.storage.folders else { return };
-        match result {
-            Ok(()) => {
-                if let (Some(free), Some(gone)) =
-                    (&mut self.storage.free, folders.iter().find(|it| it.path == path))
-                {
-                    *free = free.saturating_add(gone.bytes);
+        let within = |it: &BuildFolder| it.path == path || it.parts.iter().any(|it| it.path == path);
+        let Some(at) = folders.iter().position(within) else { return };
+        let folder = &mut folders[at];
+        let part = folder.parts.iter().position(|it| it.path == path);
+        match (result, part) {
+            (Ok(()), part) => {
+                let gone = part.map_or(folder.bytes, |it| folder.parts.remove(it).bytes);
+                folder.bytes = folder.bytes.saturating_sub(gone);
+                if let Some(free) = &mut self.storage.free {
+                    *free = free.saturating_add(gone);
                 }
-                for tree in &mut self.storage.worktrees {
-                    let inside = folders.iter().filter(|it| it.path == path && it.owner == tree.path);
-                    tree.bytes = tree.bytes.saturating_sub(inside.map(|it| it.bytes).sum());
+                let trees = self.storage.worktrees.iter_mut().filter(|it| it.path == folder.owner);
+                trees.for_each(|it| it.bytes = it.bytes.saturating_sub(gone));
+                if part.is_none() {
+                    folders.remove(at);
                 }
-                folders.retain(|it| it.path != path);
             }
-            Err(reason) => {
-                if let Some(folder) = folders.iter_mut().find(|it| it.path == path) {
-                    folder.kept = Some(reason);
-                }
-            }
+            (Err(reason), Some(part)) => folder.parts[part].kept = Some(reason),
+            (Err(reason), None) => folder.kept = Some(reason),
         }
     }
 }
@@ -255,7 +293,7 @@ pub fn page(app: &App, look: &Look, width: f32, layer: &mut Vec<El>) -> Vec<El> 
     let when = storage.measured.and_then(|it| overview::span(it, app.now, texts));
     let when = when.map_or(texts.just_measured.to_owned(), |it| format!("{} {it}", texts.measured_before));
     let again = button(look, texts.measure, false, !storage.measuring, App::measure_storage).key("measure");
-    let picked: u64 = storage.picked().map(|it| it.bytes).sum();
+    let picked: u64 = storage.picked().iter().map(|it| it.1).sum();
     let delete = button(look, texts.delete, true, picked > 0, |app: &mut App| app.storage.asking = true);
     let head = row()
         .key("head")
@@ -420,6 +458,8 @@ pub fn states_said(app: &App, texts: &Texts) -> String {
     match states.oldest.filter(|_| states.count > 0) {
         Some(oldest) => {
             let age = overview::span(oldest, app.now, texts).unwrap_or_else(|| texts.now.into());
+            // It ends the sentence, and may be short for something.
+            let age = age.trim_end_matches('.');
             let kept = if states.kept > 0 {
                 format!(" {}.", (texts.kept_states)(states.kept))
             } else {
@@ -438,24 +478,40 @@ pub fn states_said(app: &App, texts: &Texts) -> String {
 /// From how wide a page on the lines of folders also have a bar of their size. Below, the names keep that room.
 const WIDE_LINES: f32 = 600.0;
 
+/// How far what belongs to a folder stands to the right of it.
+const INDENT: f32 = 32.0;
+
+/// A folder, and below it what can go without the rest.
 fn line(app: &App, folder: &BuildFolder, largest: u64, wide: bool, look: &Look) -> El {
-    let (theme, texts, storage) = (&look.theme, look.texts, &app.storage);
-    let (name, state) = about(app, (folder.project, &folder.owner, &folder.threads), texts);
-    let deleting = storage.deleting.contains(&folder.path);
-    let free = folder.kept.is_none() && !deleting;
-    let path = folder.path.clone();
-    let check = Checkbox::new(storage.chosen.contains(&folder.path) && free)
-        .label(name.clone())
-        .hide_label()
-        .disabled(!free)
-        .on_toggle(move |app: &mut App| app.choose_folder(&path))
-        .build(&theme.kit)
-        .size(size::TARGET, size::TARGET)
-        .center();
-    let small = |said: String| text(said).font(font::SMALL).color(theme.muted);
-    let share = (folder.bytes as f32 / largest as f32).clamp(0.01, 1.0);
+    let whole = whole(app, folder, largest, wide, look);
+    if folder.parts.is_empty() {
+        return whole;
+    }
+    let parts = app.storage.parts(folder).into_iter().map(|it| part(app, folder, it, largest, wide, look));
+    let inside: u64 = folder.parts.iter().map(|it| it.bytes).sum();
+    let rest = Some(folder.bytes.saturating_sub(inside)).filter(|it| *it >= LEAST_REST).map(|rest| {
+        let small = |said: String| text(said).font(font::SMALL).color(look.theme.muted);
+        row()
+            .key("rest")
+            .w_full()
+            .pl(10.0 + INDENT + size::TARGET + 8.0)
+            .pr(14.0)
+            .py(6.0)
+            .gap(12.0)
+            .child(small(look.texts.rest_of_builds.into()).wrap().grow(1.0).min_w(0.0))
+            .child(row().w(64.0).child(spacer()).child(small(bytes(rest, look.texts))))
+            .child(el().w(56.0))
+    });
+    col().key(format!("{}/", folder.path)).w_full().pb(6.0).child(whole).children(parts).children(rest)
+}
+
+/// What is left of a folder without its parts is only named from this size on.
+const LEAST_REST: u64 = 100_000_000;
+
+fn share(theme: &crucible_theme::Theme, bytes: u64, largest: u64) -> El {
+    let share = (bytes as f32 / largest as f32).clamp(0.01, 1.0);
     let part = |share: f32| el().h(4.0).grow(share);
-    let bar = row()
+    row()
         .key("bar")
         .w(96.0)
         .h(4.0)
@@ -463,7 +519,119 @@ fn line(app: &App, folder: &BuildFolder, largest: u64, wide: bool, look: &Look) 
         .fill(theme.raised)
         .child(part(share).key("used").radius(2.0).fill(theme.muted))
         .child(part(1.0 - share).key("free"))
-        .a11y_hidden();
+        .a11y_hidden()
+}
+
+fn part(app: &App, folder: &BuildFolder, part: &BuildPart, largest: u64, wide: bool, look: &Look) -> El {
+    let (theme, texts, storage) = (&look.theme, look.texts, &app.storage);
+    let name = part.path.strip_prefix(&folder.path).unwrap_or(&part.path).trim_start_matches(['/', '\\']);
+    let deleting = [&part.path, &folder.path].into_iter().any(|it| storage.deleting.contains(it));
+    let free = part.kept.is_none() && !deleting;
+    let chosen = [&part.path, &folder.path].into_iter().any(|it| storage.chosen.contains(it));
+    let path = part.path.clone();
+    let (whose, all) = builders(app, &part.threads, texts);
+    let check = Checkbox::new(chosen && free)
+        .label(format!("{name}, {whose}"))
+        .hide_label()
+        .disabled(!free)
+        .on_toggle(move |app: &mut App| app.storage.choose(&path))
+        .build(&theme.kit)
+        .size(size::TARGET, size::TARGET)
+        .center();
+    let small = |said: String| text(said).font(font::SMALL).color(theme.muted);
+    let used = part.used.map(|it| overview::span(it, app.now, texts).unwrap_or_else(|| texts.now.into()));
+    // What keeps the whole folder is said there.
+    let kept = part.kept.as_ref().filter(|it| folder.kept.as_ref() != Some(*it));
+    let kept = kept.map(|it| small(format!("{}: {}", texts.stays, said(it, texts))).key("kept").wrap());
+    let whose = small(whose).key("threads").wrap();
+    let whose = match all {
+        Some(all) => whose.help(all),
+        None => whose,
+    };
+    let about = col()
+        .key("about")
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(2.0)
+        .child(text(name.to_owned()).key("title").font(font::UI).color(theme.text).truncate())
+        .child(whose)
+        .children(kept);
+    row()
+        .key(part.path.clone())
+        .w_full()
+        .pl(10.0 + INDENT)
+        .pr(14.0)
+        .py(6.0)
+        .gap(12.0)
+        .center_y()
+        .child(
+            row()
+                .key("what")
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(8.0)
+                .center_y()
+                .child(check.key("choose"))
+                .child(about),
+        )
+        .children(storage.deleting.contains(&part.path).then(|| working(look, theme.muted)))
+        .children(wide.then(|| share(theme, part.bytes, largest)))
+        .child(
+            row()
+                .key("size")
+                .w(64.0)
+                .child(spacer())
+                .child(text(bytes(part.bytes, texts)).font(font::UI).color(theme.text)),
+        )
+        .child(row().key("used").w(56.0).child(spacer()).children(used.map(small)))
+}
+
+/// Whose commands built there, those first that still go on, and all of them if there are more than have room.
+fn builders(app: &App, threads: &[ThreadId], texts: &Texts) -> (String, Option<String>) {
+    const ROOM: usize = 3;
+    let mut threads: Vec<_> = threads.iter().filter_map(|it| app.state.threads.get(it)).collect();
+    threads.sort_by_key(|it| it.state != ThreadState::Active);
+    let mut names: Vec<_> = threads
+        .into_iter()
+        .map(|it| {
+            let title = if it.title.is_empty() { texts.new_thread } else { &it.title };
+            match it.state {
+                ThreadState::Active => title.to_owned(),
+                ThreadState::Settled => format!("{title} ({})", texts.settled),
+                ThreadState::Archived => format!("{title} ({})", texts.archived),
+            }
+        })
+        .collect();
+    if names.is_empty() {
+        return (texts.built_by_nobody.to_owned(), None);
+    }
+    let all = (names.len() > ROOM).then(|| names.join("\n"));
+    if all.is_some() {
+        let more = texts.and_more.replace("{}", &(names.len() - ROOM).to_string());
+        names.truncate(ROOM);
+        names.push(more);
+    }
+    (texts.built_by.replace("{}", &names.join(", ")), all)
+}
+
+fn whole(app: &App, folder: &BuildFolder, largest: u64, wide: bool, look: &Look) -> El {
+    let (theme, texts, storage) = (&look.theme, look.texts, &app.storage);
+    let (name, state) = about(app, (folder.project, &folder.owner, &folder.threads), texts);
+    let deleting = storage.deleting.contains(&folder.path);
+    let free = folder.kept.is_none() && !deleting;
+    let path = folder.path.clone();
+    let chosen = storage.chosen.contains(&folder.path);
+    let some = !chosen && folder.parts.iter().any(|it| storage.chosen.contains(&it.path));
+    let check = Checkbox::new(chosen && free)
+        .indeterminate(some)
+        .label(name.clone())
+        .hide_label()
+        .disabled(!free)
+        .on_toggle(move |app: &mut App| app.storage.choose(&path))
+        .build(&theme.kit)
+        .size(size::TARGET, size::TARGET)
+        .center();
+    let small = |said: String| text(said).font(font::SMALL).color(theme.muted);
     let used = folder.used.map(|it| overview::span(it, app.now, texts).unwrap_or_else(|| texts.now.into()));
     let kept = folder
         .kept
@@ -504,7 +672,7 @@ fn line(app: &App, folder: &BuildFolder, largest: u64, wide: bool, look: &Look) 
             ),
         )
         .children(deleting.then(|| working(look, theme.muted)))
-        .children(wide.then_some(bar))
+        .children(wide.then(|| share(theme, folder.bytes, largest)))
         .child(
             row()
                 .key("size")
@@ -544,14 +712,14 @@ pub fn dialog(app: &App, look: &Look, layer: &mut Vec<El>) {
         return;
     }
     let (theme, texts) = (&look.theme, look.texts);
-    let lines = app.storage.picked().enumerate().map(|(index, it)| {
+    let lines = app.storage.picked().into_iter().enumerate().map(|(index, it)| {
         row()
             .key(index.to_string())
             .w_full()
             .gap(8.0)
-            .child(text(it.path.clone()).font(font::SMALL).color(theme.text).truncate().shrink())
+            .child(text(it.0.to_owned()).font(font::SMALL).color(theme.text).truncate().shrink())
             .child(spacer())
-            .child(text(bytes(it.bytes, texts)).font(font::SMALL).color(theme.muted))
+            .child(text(bytes(it.1, texts)).font(font::SMALL).color(theme.muted))
     });
     Confirm {
         key: "delete-builds",

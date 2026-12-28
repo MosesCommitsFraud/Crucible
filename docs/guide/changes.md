@@ -30,7 +30,7 @@ The page of a project has a **History**. It shows all branches at first. **This 
 
 ## Go back to an earlier state
 
-Crucible saves the state of your files before every turn. The menu of your message has **Bring the files back to before this message**. You see what will change first.
+In a Git project, Crucible saves the state of your files before every turn. If Git takes too long for that, the turn starts without it and the conversation says so. The menu of your message has **Bring the files back to before this message**. You see what will change first.
 
 > [!IMPORTANT]
 > This also takes back what you changed yourself since then. Commits are kept.

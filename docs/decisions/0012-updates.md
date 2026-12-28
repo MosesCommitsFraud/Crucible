@@ -25,7 +25,7 @@ As of 22 December 2026. Reason: Plan 7.11 and step 9 in [porting.md](../porting.
 **Derived:**
 
 - Crucible looks shortly after the start and then every four hours. It downloads and installs nothing by itself, only at the press of a button. It asks before restarting.
-- Channels are "Stable" and "Preview". Whoever switches back from Preview only gets something again when Stable is newer than the preview. Crucible never goes back to an older version.
+- There is one channel, "Stable". Crucible never goes back to an older version.
 - On Windows, the setup replaces the program if the setup installed it. An AppImage is replaced by the new one in one step.
 - The setup is a small program of its own (`apps/setup`) with the package attached behind it. `cargo xtask pakete` puts it in the place of the program that Rune puts in front. Started by hand, it shows a window in which the logo is cast during the installation. With arguments it works without a window, and that is also how the update calls it from within Crucible.
 - A `.deb` stays the business of the package manager. A `.deb`, an unpacked archive and the app for macOS only give notice and open the page of the version.
@@ -47,7 +47,7 @@ As of 22 December 2026. Reason: Plan 7.11 and step 9 in [porting.md](../porting.
 
 ## Open
 
-1. **Preview channel.** It is a release with the tag `preview`, marked as a prerelease, with only `latest.json` attached. No workflow publishes this yet.
+1. **Preview channel.** It would be a release with the tag `preview`, marked as a prerelease, with only `latest.json` attached. No workflow publishes this, so since 28 December 2026 the settings do not offer it. Whoever had chosen it gets Stable.
 2. **Signatures of the systems.** Without a certificate for Windows, SmartScreen warns at the first setup. Without a Developer ID, the app cannot replace itself on macOS.
 3. **Expiry.** Plan 7.11 wants manifests that expire. The format of `rune-update` does not know that. Whoever controls the network can therefore hold back an update, but cannot slip in an old or foreign one.
 4. **Backup and trial start** of the daemon from Plan 7.11 are still missing.

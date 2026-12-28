@@ -472,6 +472,11 @@ def message(line):
             file.write(more + "\n")
         speak("Written.")
         result()
+    elif first.startswith("builds "):
+        end(begin(), [call(0, "b1", "Bash", {"command": first[7:]})])
+        answered("b1", "Finished")
+        speak("Built.")
+        result()
     elif first.startswith("remove "):
         os.remove(first[7:])
         speak("Removed.")

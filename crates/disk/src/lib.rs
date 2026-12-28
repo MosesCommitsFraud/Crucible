@@ -14,6 +14,9 @@ use anyhow::{Context, Result, ensure};
 
 const CACHE_TAG: &str = "Signature: 8a477f597d28d172789f06886806bc55";
 
+/// Cargo holds it while it builds into the folder of a profile.
+const LOCK: &str = ".cargo-lock";
+
 /// What a package manager leaves in `node_modules` once it is done, and the files that let it install the same
 /// again.
 const INSTALLERS: [(&str, &[&str]); 4] = [
@@ -56,6 +59,31 @@ pub fn build_folders(root: &Path) -> Vec<PathBuf> {
     }
     found.sort();
     found
+}
+
+/// What lies in a build folder of Cargo and can go without the rest: the folder of a profile such as `debug`, and
+/// whole build folders that somebody put in there.
+pub fn parts(target: &Path) -> Vec<PathBuf> {
+    /// `target/some/other/debug`
+    const DEEPEST: usize = 3;
+    let mut found = Vec::new();
+    let mut left = if made_by_cargo(target) { vec![(target.to_owned(), 1)] } else { Vec::new() };
+    while let Some((folder, depth)) = left.pop() {
+        for it in folders(&folder).unwrap_or_default() {
+            if made_by_cargo(&it) || it.join(LOCK).is_file() {
+                found.push(it);
+            } else if depth < DEEPEST && it.file_name().is_some_and(|it| it != "doc") {
+                left.push((it, depth + 1));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Whether Cargo made it for one of its profiles, in a build folder.
+fn is_profile(folder: &Path) -> bool {
+    folder.join(LOCK).is_file() && folder.ancestors().skip(1).take(3).any(made_by_cargo)
 }
 
 /// Measures without following links. What cannot be read counts as nothing.
@@ -138,15 +166,29 @@ fn locked(owner: &Path, target: &Path) -> Result<Vec<File>> {
     let inside = inside.context("outside its worktree")?;
     // A link anywhere on the way there would lead elsewhere.
     ensure!(target.canonicalize()? == owner.canonicalize()?.join(inside), "outside its worktree");
-    ensure!(made_by_cargo(target) || installed(target).is_some(), "not made by Cargo or a package manager");
+    let profile = is_profile(target);
+    ensure!(
+        profile || made_by_cargo(target) || installed(target).is_some(),
+        "not made by Cargo or a package manager"
+    );
     ensure!(!tracked(owner, inside)?, Refusal::Tracked);
-    let mut places = folders(target)?;
-    // With `--target`, there is one more folder in between.
-    for place in places.clone() {
-        places.extend(folders(&place)?);
+    let mut places = vec![target.to_owned()];
+    if !profile {
+        places.extend(folders(target)?);
+        // With `--target`, there is one more folder in between.
+        for place in places.split_off(1) {
+            places.extend(folders(&place)?);
+            places.push(place);
+        }
+        for part in parts(target) {
+            places.extend(folders(&part)?);
+            places.push(part);
+        }
+        places.sort();
+        places.dedup();
     }
     let mut locks = Vec::new();
-    for lock in places.iter().map(|it| it.join(".cargo-lock")).filter(|it| it.is_file()) {
+    for lock in places.iter().map(|it| it.join(LOCK)).filter(|it| it.is_file()) {
         let lock = File::open(lock)?;
         match lock.try_lock() {
             Ok(()) => locks.push(lock),
@@ -168,7 +210,7 @@ fn folders(folder: &Path) -> Result<Vec<PathBuf>> {
     Ok(folders)
 }
 
-fn made_by_cargo(folder: &Path) -> bool {
+pub fn made_by_cargo(folder: &Path) -> bool {
     folder.join(".rustc_info.json").is_file()
         && fs::read_to_string(folder.join("CACHEDIR.TAG")).is_ok_and(|it| it.starts_with(CACHE_TAG))
 }

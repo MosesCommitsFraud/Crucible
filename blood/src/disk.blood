@@ -37,6 +37,50 @@ pub fn name(folder: str) -> str {
 /// The one it is in.
 pub fn parent(folder: str) -> str { if crucibled.last_cut(crucibled.win.plain(folder), "/") is .Some((above, _)) { above } else { "" } }
 
+/// Cargo holds it while it builds into the folder of a profile.
+priv const LOCK: str = ".cargo-lock"
+
+/// Whether Cargo made this folder for its builds.
+pub fn is_cargos(folder: str) -> bool needs { crucibled.win.Sys, std.sys.Fs } { made_by_cargo(folder, crucibled.win.entries(folder)) }
+
+/// `target/some/other/debug`
+priv const DEEPEST: u64 = 3
+
+/// What lies in a build folder of Cargo and can go without the rest: the folder of a profile such as `debug`, and whole
+/// build folders that somebody put in there.
+pub fn parts(target: str) -> Vec<str> needs { crucibled.win.Sys, std.sys.Fs } {
+    let found: Vec<str> = []
+    let left: Vec<(str, u64)> = if is_cargos(target) { [(target.clone(), 1)] } else { [] }
+    while left.try_pop() is .Some((folder, depth)) {
+        for it in crucibled.win.entries(folder) {
+            if it.kind != .Folder { continue }
+            let path = "$folder\\${it.name}"
+            let inside = crucibled.win.entries(path)
+            if has(inside, LOCK) || made_by_cargo(path, inside) { found.push(path) } else if depth < DEEPEST && it.name != "doc" { left.push((path, depth + 1)) }
+        }
+    }
+    sort(mut found)
+    found
+}
+
+/// Whether Cargo made it for one of its profiles, in a build folder.
+priv fn is_profile(folder: str, inside: Vec<crucibled.win.Entry>) -> bool needs { crucibled.win.Sys, std.sys.Fs } {
+    if !has(inside, LOCK) { return false }
+    let above = parent(folder)
+    for _ in 0..DEEPEST {
+        if above == "" { return false }
+        if is_cargos(above) { return true }
+        above = parent(above)
+    }
+    false
+}
+
+/// Whether a build holds the lock of a profile right in this folder.
+priv fn is_building(folder: str) -> bool needs { crucibled.win.Sys } {
+    for it in crucibled.win.entries(folder) { if it.kind == .Folder && crucibled.win.is_locked("$folder\\${it.name}\\$LOCK") { return true } }
+    false
+}
+
 fn made_by_cargo(folder: str, inside: Vec<crucibled.win.Entry>) -> bool needs { std.sys.Fs } {
     if !has(inside, ".rustc_info.json") || !has(inside, "CACHEDIR.TAG") { return false }
     let said = std.sys.Fs.read_text("$folder\\CACHEDIR.TAG") catch { std.sys.IoError { .. } | std.Malformed { .. } => return false }
@@ -116,8 +160,12 @@ pub fn check(owner: str, target: str) needs { crucibled.git.Git, crucibled.win.S
     let real = try { key(std.sys.Fs.resolve(target)?) == key("${std.sys.Fs.resolve(owner)?}/$inside") } catch { std.sys.IoError { .. } => false }
     if !real { fail crucibled.git.trouble("outside its worktree") }
     let entries = crucibled.win.entries(target)
-    if !made_by_cargo(target, entries) && installed(target, entries) is .None { fail crucibled.git.trouble("not made by Cargo or a package manager") }
+    let profile = is_profile(target, entries)
+    if !profile && !made_by_cargo(target, entries) && installed(target, entries) is .None { fail crucibled.git.trouble("not made by Cargo or a package manager") }
     if is_tracked(owner, inside)? { fail crucibled.Refusal.because(.Tracked) }
+    if crucibled.win.is_locked("$target\\$LOCK") { fail crucibled.Refusal.because(.Building) }
+    if profile { return }
+    for it in parts(target) { if crucibled.win.is_locked("$it\\$LOCK") || is_building(it) { fail crucibled.Refusal.because(.Building) } }
     // With `--target`, there is one more folder in between.
     for it in entries {
         if it.kind != .Folder { continue }

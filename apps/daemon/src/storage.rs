@@ -3,16 +3,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use crucible_client::Profile;
 use crucible_core::State;
 use crucible_proto::{
-    BuildFolder, Clearing, Failure, FailureKind, Measured, OwnData, ProjectId, Reason, ThreadId, Tidied,
-    Time, Worktree,
+    BuildFolder, BuildPart, Clearing, Failure, FailureKind, Measured, OwnData, ProjectId, Reason, ThreadId,
+    Tidied, Time, Worktree,
 };
 use tokio::sync::Mutex;
+
+use crate::builds::Builders;
 
 /// How many folders that Crucible tidied up on its own can be looked up.
 const REMEMBERED: usize = 20;
@@ -41,6 +43,10 @@ pub struct Owners {
     pub placing: Arc<Mutex<()>>,
     /// What the next turns of the threads wait for.
     pub keeping: BTreeMap<ThreadId, Arc<Mutex<()>>>,
+    /// Every thread, with its folder and whether a turn is running in it.
+    workers: BTreeMap<ThreadId, (String, bool)>,
+    /// Where the commands of the threads are, if there are any.
+    pub database: Option<PathBuf>,
 }
 
 /// A worktree that could go.
@@ -70,6 +76,9 @@ impl Owners {
             owner.project = owner.project.or(thread.project);
             owner.threads.push(thread.id);
         }
+        let workers = state.threads.values();
+        let workers =
+            workers.map(|it| (it.id, (it.workdir.clone(), state.active_turn(it.id).is_some()))).collect();
         let working = state.threads.values().filter(|it| state.active_turn(it.id).is_some());
         for used in working.map(|it| Path::new(&it.workdir)) {
             for (folder, owner) in &mut folders {
@@ -86,7 +95,37 @@ impl Owners {
         let roots = state.projects.values().map(|it| PathBuf::from(&it.root)).collect();
         let keeping =
             folders.values().flat_map(|it| it.threads.clone()).map(|it| (it, keeping(it))).collect();
-        Self { folders, places, roots, placing, keeping, unused, resting }
+        Self { folders, places, roots, placing, keeping, unused, resting, workers, database: None }
+    }
+
+    /// Who had Cargo build where. If that cannot be read, nobody is known.
+    fn builders(&self) -> Builders {
+        let Some(database) = &self.database else { return Builders::default() };
+        let commands = crucible_store::cargo_commands(database).unwrap_or_else(|error| {
+            log::warn!("the commands of the threads cannot be read: {error}");
+            Vec::new()
+        });
+        Builders::new(commands, |it| self.workers.get(&it).map(|it| it.0.as_str()))
+    }
+
+    /// Whether somebody may work with this part of a build folder. If it is a build folder of its own, only those matter
+    /// who built into it, or if nobody is known, whether something was written there lately.
+    fn is_part_busy(
+        &self,
+        owner: &Owner,
+        part: &Path,
+        threads: &[ThreadId],
+        used: Option<SystemTime>,
+    ) -> bool {
+        const LATELY: Duration = Duration::from_secs(24 * 60 * 60);
+        let within = || part.ancestors().skip(1).any(crucible_disk::made_by_cargo);
+        if !owner.busy || !crucible_disk::made_by_cargo(part) || !within() {
+            return owner.busy;
+        }
+        if threads.is_empty() {
+            return used.is_some_and(|it| it.elapsed().is_ok_and(|it| it < LATELY));
+        }
+        threads.iter().any(|it| self.workers.get(it).is_some_and(|it| it.1))
     }
 
     pub fn threads(&self, folder: &Path) -> &[ThreadId] {
@@ -140,21 +179,43 @@ impl Owners {
         let mut found: Vec<PathBuf> = found.collect();
         found.sort();
         found.dedup();
-        let since = |it: Option<std::time::SystemTime>| {
-            Some(it?.duration_since(UNIX_EPOCH).ok()?.as_millis() as Time)
-        };
+        let since = |it: Option<SystemTime>| Some(it?.duration_since(UNIX_EPOCH).ok()?.as_millis() as Time);
+        let builders = owners.builders();
         let measured = found.iter().filter_map(|path| {
             let (owner, about) = owners.of(path)?;
-            let size = crucible_disk::size(path);
+            let mut inside = crucible_disk::parts(path);
+            // One alone is as good as the whole.
+            if inside.len() < 2 {
+                inside.clear();
+            }
+            let mut size = crucible_disk::size_without(path, &inside);
+            let mut parts: Vec<BuildPart> = Vec::new();
+            for part in inside {
+                let own = crucible_disk::size(&part);
+                size.bytes += own.bytes;
+                size.used = size.used.max(own.used);
+                size.mounts |= own.mounts;
+                let threads = builders.of(&part, path, &found);
+                let busy = owners.is_part_busy(about, &part, &threads, own.used);
+                parts.push(BuildPart {
+                    kept: kept(owner, busy, &part, own.mounts),
+                    path: part.to_string_lossy().into_owned(),
+                    threads,
+                    bytes: own.bytes,
+                    used: since(own.used),
+                });
+            }
+            parts.sort_by_key(|it| std::cmp::Reverse(it.bytes));
             Some(BuildFolder {
                 changed: crucible_disk::changed(path),
-                kept: kept(owner, about, path, size.mounts),
+                kept: kept(owner, about.busy, path, size.mounts),
                 owner: owner.to_string_lossy().into_owned(),
                 path: path.to_string_lossy().into_owned(),
                 project: about.project,
                 threads: about.threads.clone(),
                 bytes: size.bytes,
                 used: since(size.used),
+                parts,
             })
         });
         let mut folders: Vec<BuildFolder> = measured.collect();
@@ -193,7 +254,12 @@ impl Owners {
     pub fn clean(self, path: &Path, on_its_own: bool) -> Result<u64> {
         let owners = self.with_leftovers();
         let (owner, about) = owners.of(path).context("this folder belongs to no project")?;
-        if about.busy {
+        // Who uses a part only matters while somebody works around it.
+        let busy = about.busy && {
+            let threads = owners.builders().of(path, path, &[path]);
+            owners.is_part_busy(about, path, &threads, crucible_disk::size(path).used)
+        };
+        if busy {
             return Err(Failure::from(Reason::Working).into());
         }
         anyhow::ensure!(!on_its_own || owners.unused.contains(owner), "its worktree is needed again");
@@ -267,8 +333,8 @@ pub fn refused(error: anyhow::Error) -> Failure {
 }
 
 /// Why it cannot be deleted.
-fn kept(owner: &Path, about: &Owner, path: &Path, mounts: bool) -> Option<Failure> {
-    if about.busy {
+fn kept(owner: &Path, busy: bool, path: &Path, mounts: bool) -> Option<Failure> {
+    if busy {
         return Some(Reason::Working.into());
     }
     if mounts {

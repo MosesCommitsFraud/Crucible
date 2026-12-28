@@ -119,7 +119,7 @@ fn listed() -> Vec<Tool> {
         },
         Tool {
             name: "vm_control",
-            about: r"Start a virtual machine of this computer, shut it down, start it again or pull its plug, keep its state as a snapshot or go back to one. Going back loses what happened since. The names come from list_vms.",
+            about: r"Start a virtual machine of this computer, shut it down, start it again or pull its plug, keep its state as a snapshot or go back to one. Going back loses what happened since. The user is asked each time, except for a start and a snapshot. The names come from list_vms.",
             takes: r#"{"properties":{"act":{"enum":["start","shut_down","reboot","power_off","snapshot","revert"],"type":"string"},"snapshot":{"description":"The name of the snapshot to keep or go back to","type":"string"},"vm":{"type":"string"}},"required":["vm","act"],"type":"object"}"#,
         },
         Tool {

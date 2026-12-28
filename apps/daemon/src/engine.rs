@@ -2200,6 +2200,20 @@ impl Engine {
         crate::html::draw_file(&self.browsers, path, width).await
     }
 
+    /// Does something with a virtual machine for an agent, once the user agreed to what takes something away.
+    async fn control_vm(
+        &self,
+        thread: ThreadId,
+        vm: &str,
+        act: crucible_proto::VmAct,
+    ) -> Result<(), Failure> {
+        self.ask(|reply| Message::MayChange { thread, reply }).await?;
+        if let Some((title, input)) = crate::own::vm_question(vm, &act) {
+            self.confirmed(thread, crate::own::VM_CONTROL, title, input).await?;
+        }
+        crate::vm::act(vm, &act).await.map_err(|it| Failure::new(FailureKind::Conflict, it))
+    }
+
     pub async fn use_tool(&self, token: String, name: String, arguments: serde_json::Value) -> Answered {
         let thread = self.ask(|reply| Message::Holder { token, reply }).await?;
         let group = crate::own::group(&name);
@@ -2278,10 +2292,10 @@ impl Engine {
                         "act is one of start, shut_down, reboot, power_off, snapshot and revert; the last two need \
                          a snapshot",
                     )),
-                    Some(act) => crate::vm::act(vm, &act)
+                    Some(act) => self
+                        .control_vm(thread, vm, act)
                         .await
-                        .map(|()| format!("Done: {} {vm}.", text("act").unwrap_or_default()))
-                        .map_err(|it| Failure::new(FailureKind::Conflict, it)),
+                        .map(|()| format!("Done: {} {vm}.", text("act").unwrap_or_default())),
                 }
             }
             crate::own::MODEL_LOAD | crate::own::MODEL_UNLOAD => {
@@ -3298,7 +3312,9 @@ impl Worker {
             Message::Owners { reply } => {
                 let (places, placing) = (self.places(), self.placing.clone());
                 let keeping = |it| self.keeping.entry(it).or_default().clone();
-                let _ = reply.send(Ok(Owners::new(&self.state, places, placing, now(), keeping)));
+                let mut owners = Owners::new(&self.state, places, placing, now(), keeping);
+                owners.database = Some(self.profile.database());
+                let _ = reply.send(Ok(owners));
             }
             Message::Action { place, name, reply } => {
                 let project = match place {

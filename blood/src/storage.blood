@@ -27,6 +27,10 @@ pub struct Owners {
     pub resting: Vec<crucibled.state.Resting>,
     /// Threads with a program in a terminal.
     pub open: Vec<str>,
+    /// The folder of every thread.
+    pub workdirs: std.Map<str, str>,
+    /// Threads with a turn that runs.
+    pub working: Vec<str>,
     /// After so many days, the old log goes.
     pub logs: Option<u32>,
 }
@@ -47,6 +51,19 @@ pub struct BuildFolder {
     used: Option<u64>,
     changed: bool,
     pub kept: Option<Kept>,
+    /// What in it can go without the rest, if that is more than one. The largest first.
+    @std.Json(omit_empty: true, default: true) pub parts: Vec<BuildPart>,
+}
+
+/// The folder of a profile in a build folder of Cargo, or a whole build folder that somebody put in there.
+@derive(std.Json)
+pub struct BuildPart {
+    pub path: str,
+    /// Whose commands built into it, as far as they tell. The latest first.
+    threads: Vec<str>,
+    pub bytes: u64,
+    used: Option<u64>,
+    kept: Option<Kept>,
 }
 
 @derive(std.Json)
@@ -88,7 +105,10 @@ pub fn crucibled.engine.Engine.owners(e: crucibled.engine.Engine, terminals: cru
         folders.insert(crucibled.disk.key(kept.it.root), Owner { folder: kept.it.root.clone(), project: .Some(id.clone()), threads: [], busy: false })
     }
     let working: Vec<str> = []
+    let at_work: Vec<str> = []
+    let workdirs: std.Map<str, str> = std.Map.new()
     e.state.threads.for_each { id, kept =>
+        workdirs.insert(id.clone(), kept.it.workdir.clone())
         // A thread without a project may work anywhere, also in the home folder, which is not searched.
         if kept.it.project is .Some(project) {
             let key = crucibled.disk.key(kept.it.workdir)
@@ -96,7 +116,10 @@ pub fn crucibled.engine.Engine.owners(e: crucibled.engine.Engine, terminals: cru
             owner.threads.push(id.clone())
             folders.insert(key, owner)
         }
-        if e.state.works(id) { working.push(kept.it.workdir.clone()) }
+        if e.state.works(id) {
+            working.push(kept.it.workdir.clone())
+            at_work.push(id.clone())
+        }
     }
     let all: Vec<Owner> = []
     folders.for_each { _, it =>
@@ -107,7 +130,7 @@ pub fn crucibled.engine.Engine.owners(e: crucibled.engine.Engine, terminals: cru
     let places = e.tree_places()
     let now = crucibled.engine.now()
     Owners {
-        folders: all, roots, open: terminals.threads(), logs: e.state.trees.logs,
+        folders: all, roots, open: terminals.threads(), logs: e.state.trees.logs, workdirs, working: at_work,
         unused: e.state.unused_worktrees(now).filter { it => is_right_in(it, places) },
         resting: e.state.resting_worktrees(now).filter { it => is_right_in(it.folder, places) },
         places,
@@ -183,9 +206,22 @@ priv fn Owners.is_left_over(o: Owners, folder: str) -> bool needs { std.sys.Fs }
     o.may_be_ours(folder)
 }
 
+/// Whether somebody may work with this part of a build folder. If it is a build folder of its own, only those matter who
+/// built into it, or if nobody is known, whether something was written there lately.
+priv fn Owners.is_part_busy(o: Owners, owner: Owner, part: str, threads: Vec<str>, used: Option<u64>) -> bool needs { crucibled.win.Sys, std.sys.Fs, std.sys.Clock } {
+    if !owner.busy || !crucibled.disk.is_cargos(part) { return owner.busy }
+    let above = crucibled.disk.parent(part)
+    while above != "" {
+        if crucibled.disk.is_cargos(above) && threads.len() == 0 { return used is .Some(used) && crucibled.engine.now().saturating_sub(used) < DAY }
+        if crucibled.disk.is_cargos(above) { return (threads.find_index { it => o.working.contains(it) }) is .Some(_) }
+        above = crucibled.disk.parent(above)
+    }
+    true
+}
+
 /// Why it cannot be deleted.
-priv fn kept(owner: Owner, path: str) -> Option<Kept> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } {
-    if owner.busy { return .Some(Kept.of(crucibled.Refusal.because(.Working))) }
+priv fn kept(owner: Owner, busy: bool, path: str) -> Option<Kept> needs { crucibled.git.Git, crucibled.win.Sys, std.sys.Fs } {
+    if busy { return .Some(Kept.of(crucibled.Refusal.because(.Working))) }
     try { crucibled.disk.check(owner.folder, path)? } catch { crucibled.Refusal { kind, message, reason } => return .Some(Kept { kind, message, reason }) }
     .None
 }
@@ -205,14 +241,28 @@ pub fn measure(common: crucibled.common.Common) needs { crucibled.git.Git, cruci
         }
     }
     crucibled.disk.sort(mut found)
+    let builders = crucibled.builds.read(common, owners.workdirs)?
     let folders: Vec<BuildFolder> = []
     for path in found {
         let .Some(at) = owners.of(path) else { continue }
         let about = owners.folders[at]
-        let size = crucibled.disk.size(path)
+        let inside = crucibled.disk.parts(path)
+        // One alone is as good as the whole.
+        if inside.len() < 2 { inside = [] }
+        let size = crucibled.disk.size_without(path, inside)
+        let parts: Vec<BuildPart> = []
+        for part in inside {
+            let own = crucibled.disk.size(part)
+            size.bytes += own.bytes
+            if own.used is .Some(used) { size.used = .Some(std.num.max(size.used ?? 0, used)) }
+            let threads = builders.of(part, path, found)
+            let busy = owners.is_part_busy(about, part, threads, own.used)
+            parts.push(BuildPart { path: part.clone(), threads, bytes: own.bytes, used: own.used, kept: kept(about, busy, part) })
+        }
+        parts.sort_by_key { it => 0xFFFF_FFFF_FFFF_FFFFu64 - it.bytes }
         folders.push(BuildFolder {
             path: path.clone(), owner: about.folder.clone(), project: about.project.clone(), threads: about.threads.clone(), bytes: size.bytes, used: size.used,
-            changed: crucibled.disk.is_changed(path), kept: kept(about, path),
+            changed: crucibled.disk.is_changed(path), kept: kept(about, about.busy, path), parts,
         })
     }
     let worktrees: Vec<Worktree> = []
@@ -333,7 +383,8 @@ pub fn clean(common: crucibled.common.Common, path: str, on_its_own: bool) -> u6
     owners.add_leftovers()
     let .Some(at) = owners.of(path) else { fail crucibled.conflict("this folder belongs to no project") }
     let about = owners.folders[at]
-    if about.busy { fail crucibled.Refusal.because(.Working) }
+    // Who uses a part only matters while somebody works around it.
+    if about.busy && owners.is_part_busy(about, path, crucibled.builds.read(common, owners.workdirs)?.of(path, path, [path.clone()]), crucibled.disk.size(path).used) { fail crucibled.Refusal.because(.Working) }
     let key = crucibled.disk.key(about.folder)
     if on_its_own && (owners.unused.find_index { it => crucibled.disk.key(it) == key }) is .None { fail crucibled.conflict("its worktree is needed again") }
     if on_its_own && crucibled.disk.is_changed(path) { fail crucibled.Refusal.because(.Changed) }

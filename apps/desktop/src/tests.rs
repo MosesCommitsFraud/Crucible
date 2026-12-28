@@ -4435,6 +4435,36 @@ fn a_project_on_another_computer_works_in_the_same_window() {
 }
 
 #[test]
+fn the_user_signs_in_to_an_agent_on_another_computer() {
+    with_daemon(|here| {
+        with_daemon(|there| {
+            let mut window = Window::connected(here);
+            window.rt.update(|app, _| app.join_by("server", Route::from(there)));
+            window.until(|app| app.others.all.iter().all(|it| !it.accounts.is_empty()));
+            let (provider, account) = ("scripted".to_owned(), "far".to_owned());
+            let add = Call::AddAccount { provider, name: "Far".into(), account, setup: None, acp: None };
+            window.rt.update(|app, _| app.link.as_ref().unwrap().accounts_at(Some("server"), add));
+            window.until(|app| app.others.all[0].accounts.iter().any(|it| it.id == "far"));
+            window.rt.update(|app, tx| app.start_signing_at(Some("server".into()), "far", tx));
+            window.until(|app| {
+                let pane = app.agents.signing.as_ref().and_then(|it| it.pane.as_ref());
+                pane.is_some_and(|it| it.1.text().contains("signed in to far"))
+            });
+            window.settle();
+            assert!(window.shows(&format!("{}: Far · server", texts().sign_in)));
+            assert!(window.shows(texts().sign_in_detail_afar));
+            let app = &window.rt.state;
+            let terminal = app.agents.signing.as_ref().unwrap().terminal;
+            assert_eq!(app.machine_of(Thing::Terminal(terminal)), Some("server"));
+            assert!(app.accounts.iter().all(|it| it.id != "far"), "this computer has nothing to do with it");
+            window.rt.update(|app, _| app.end_signing());
+            window.until(|app| app.agents.signing.is_none() && app.terminals.is_empty());
+            assert!(!window.rt.state.agents.checking && window.rt.state.problem.is_none());
+        });
+    });
+}
+
+#[test]
 fn a_provider_shows_its_mcp_servers_and_skills() {
     let texts = texts();
     let mut window = Window::sized((1700.0, 1600.0), |app| *app = scene("agents"));

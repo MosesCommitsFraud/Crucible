@@ -370,9 +370,9 @@ pub fn Agents.whereabouts(a: Agents, account: str) -> Option<(crucibled.speech.K
 pub struct Entrance { pub name: str, pub program: str, pub arguments: Vec<str>, pub environment: Vec<str> }
 
 /// The way into an account, or into one of its MCP servers. Not every agent has one.
-pub fn Agents.entrance(a: Agents, account: str, server: Option<str>) -> Entrance fails { crucibled.Refusal } {
+pub fn Agents.entrance(a: Agents, account: str, server: Option<str>, afar: bool) -> Entrance fails { crucibled.Refusal } {
     let .Some(it) = a.accounts.get(account) else { fail crucibled.Refusal.because(.NoAccount) }
-    let arguments = if server is .Some(server) { sign_in_at(it.kind, server) } else { sign_in(it.kind, it.start(), it.found) }
+    let arguments = if server is .Some(server) { sign_in_at(it.kind, server) } else { sign_in(it.kind, it.start(), it.found, afar) }
     let (.Some(program), .Some(arguments)) = (it.program.clone(), arguments) else { fail crucibled.Refusal.because(.NoProgram) }
     let environment = a.environment(it).map { one => "${one.0}=${one.1}" }
     if server is .None { environment.append_move(sign_in_environment(it.kind, it.start(), it.found)) }

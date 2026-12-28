@@ -201,6 +201,11 @@ pub trait Provider: Send + Sync {
         None
     }
 
+    /// The same for a user who sits at another computer and cannot use a browser that opens on this one.
+    fn sign_in_from_afar(&self) -> Option<SignIn> {
+        self.sign_in()
+    }
+
     /// Has the program forget its login. It must not ask anything then.
     fn sign_out(&self) -> Option<SignIn> {
         None

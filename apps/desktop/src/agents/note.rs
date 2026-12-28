@@ -1,7 +1,7 @@
 //! What is wrong with the agent of the open thread or of a new one, on the pill above the field.
 
 use crucible_kit::{Button, Kind, Look, Size};
-use crucible_proto::{Account, Call};
+use crucible_proto::Account;
 use crucible_theme::icons;
 use rune::Tx;
 
@@ -31,14 +31,8 @@ impl App {
     }
 
     fn check_the_account(&mut self) {
-        match self.elsewhere().map(|it| it.address.to_string()) {
-            None => self.check_accounts(),
-            Some(home) => {
-                if let Some(link) = &self.link {
-                    link.accounts_at(Some(&home), Call::CheckAccounts);
-                }
-            }
-        }
+        let home = self.elsewhere().map(|it| it.address.clone());
+        self.check_accounts_at(&home);
     }
 }
 
@@ -53,7 +47,7 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
     let detail = match &account.problem {
         _ if account.missing && here => Some(named(texts.setup_installs)),
         // The way to sign in stands beside it.
-        _ if account.signed_out && here => None,
+        _ if account.signed_out && (here || account.signs_in) => None,
         Some(problem) => Some(problem.clone()),
         None => Some(named(texts.provider_unavailable)),
     };
@@ -66,6 +60,14 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
             app.list_account(&id);
         })
     });
+    let there =
+        app.elsewhere().map(|it| it.address.clone()).filter(|_| account.signed_out && account.signs_in);
+    let sign = there.map(|home| {
+        let id = account.id.clone();
+        act(look, "sign-in", texts.sign_in).on_press(move |app: &mut App, tx: &mut Tx| {
+            app.start_signing_at(Some(home.clone()), &id, tx);
+        })
+    });
     let says = if checking { texts.refreshing_provider } else { texts.refresh_provider };
     let refresh = Button::sign(&icons::REFRESH, says)
         .kind(Kind::GhostMuted)
@@ -74,8 +76,8 @@ pub fn note(app: &App, look: &Look) -> Option<Note> {
         .build(look, |app: &mut App, _: &mut Tx| app.check_the_account())
         .key("refresh");
     let away = close(look, "dismiss", texts.dismiss_provider_note).on_press(App::put_note_away);
-    let sign = (&icons::INFO, if bad { t.destructive } else { t.warning_foreground });
-    let note = Note::new("provider-note", sign, title).rank(Rank::Stops);
+    let icon = (&icons::INFO, if bad { t.destructive } else { t.warning_foreground });
+    let note = Note::new("provider-note", icon, title).rank(Rank::Stops);
     let note = Note { detail, ..note };
-    Some(note.acts(setup.into_iter().chain([refresh, away]).collect()))
+    Some(note.acts(setup.into_iter().chain(sign).chain([refresh, away]).collect()))
 }

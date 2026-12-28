@@ -370,6 +370,22 @@ mod fetching {
     }
 
     #[test]
+    fn nobody_is_signed_in_there_so_the_dialog_offers_it() {
+        let texts = texts();
+        let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("hand-over-sign-in"));
+        window.settle();
+        let said = texts.hand_over_signed_out.replacen("{}", "Rob", 1);
+        assert!(window.shows(&said) && window.shows(texts.sign_in));
+        window.rt.update(|app, tx| {
+            let mut accounts = app.accounts_at(&Some("@atlas/rob".into())).to_vec();
+            accounts.iter_mut().for_each(|it| it.signed_out = false);
+            app.hear_in(News::OtherAccounts("@atlas/rob".into(), accounts), tx);
+        });
+        window.settle();
+        assert!(!window.shows(&said) && !window.shows(texts.sign_in));
+    }
+
+    #[test]
     fn an_agent_asks_to_go_back_and_its_virtual_machine_is_deleted_after_that() {
         let texts = texts();
         let mut window = Window::sized((1200.0, 900.0), |app| *app = scene("go-back-asked"));

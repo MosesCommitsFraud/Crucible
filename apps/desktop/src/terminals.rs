@@ -288,7 +288,7 @@ impl App {
         let program = program.or_else(shell);
         let link = self.link.as_ref()?;
         let id = TerminalId::new();
-        link.open_terminal(id, place, room, program, action, None);
+        link.open_terminal(id, place, room, program, action);
         self.opening.push(id);
         Some(id)
     }

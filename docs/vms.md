@@ -182,7 +182,9 @@ memory back after a look. Both work under the lock that all changes to copies ta
   on. It goes on when the connection ends.
 - **Built:** a VM of this computer's machines is an environment with one press. Its address is `@machine/vm`, and the window
   asks the daemon for the way there (`way_in`) before each new attempt.
-- Sign-ins on a copy: sign in there, or keep that VM for longer.
+- **Built:** the dialog of the handover signs the user in to an agent there. Its own program runs in a terminal on the copy, and
+  the user opens its link in the browser here. Codex shows a code for that (`--device-auth`), since its usual way comes back to
+  a server on the copy itself. The sign-in goes with the copy when that is deleted.
 
 **Done when:** a thread moves into a Windows VM and goes on there while the first computer is off.
 

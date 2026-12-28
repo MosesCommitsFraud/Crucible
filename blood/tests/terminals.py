@@ -351,11 +351,14 @@ def entrance(d, w):
     own = "other-login"
     w.ask("check_accounts")
     w.ask("add_account", provider="claude", name="Other", account=own)
+    # The same stand-in in the place of Codex, which signs in from another computer in another way.
+    coder = "other-coder"
+    w.ask("add_account", provider="codex", name="Coder", account=coder, setup={"program": os.path.join(sys.argv[3], "claude.exe")})
     w.open(1, MACHINE, login="nobody")
     w.open(1, MACHINE, login="nobody", server="files")
     w.open(1, MACHINE, login="muse")
     w.open(1, MACHINE, login="opencode", server="files")
-    for at, more in enumerate(({"login": "claude"}, {"login": "claude", "server": "files"}, {"login": own}, {"login": "codex"}, {"login": "codex", "server": "files"}), 2):
+    for at, more in enumerate(({"login": "claude"}, {"login": "claude", "server": "files"}, {"login": own}, {"login": "codex"}, {"login": coder}, {"login": coder, "afar": True}, {"login": own, "afar": True}, {"login": "codex", "server": "files"}), 2):
         w.open(at, MACHINE, 180, 12, **more)
         if "err" in w.answer:
             continue

@@ -180,6 +180,13 @@ impl Provider for Codex {
         Some(SignIn { program: self.program.path()?, arguments, environment: self.environment() })
     }
 
+    /// Usually the browser comes back to a server that the program opens on its own computer. With this it shows a code.
+    fn sign_in_from_afar(&self) -> Option<SignIn> {
+        let mut how = self.sign_in()?;
+        how.arguments.push("--device-auth".to_owned());
+        Some(how)
+    }
+
     fn sign_out(&self) -> Option<SignIn> {
         let arguments = vec!["logout".to_owned()];
         Some(SignIn { program: self.program.path()?, arguments, environment: self.environment() })

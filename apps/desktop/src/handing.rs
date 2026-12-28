@@ -190,7 +190,7 @@ impl App {
         self.accounts_at(home).iter().map(|it| it.id.clone()).collect()
     }
 
-    fn accounts_at(&self, home: &Home) -> &[Account] {
+    pub(crate) fn accounts_at(&self, home: &Home) -> &[Account] {
         match home {
             None => &self.accounts,
             Some(address) => self.others.get(address).map_or(&[], |it| &it.accounts),
@@ -620,9 +620,16 @@ fn choices(app: &App, handing: &Handing, look: &Look) -> Vec<El> {
     })
     .key("account");
     let chosen = app.accounts_at(home).iter().find(|it| Some(&it.id) == handing.account.as_ref());
-    let signed_out = chosen.filter(|it| it.signed_out).map(|_| {
+    let signed_out = chosen.filter(|it| it.signed_out).map(|it| {
         let said = texts.hand_over_signed_out.replacen("{}", &app.name_of(home), 1);
-        text(said).key("signed-out").font(font::UI).color(look.theme.t.warning_foreground).wrap()
+        let said = text(said).key("signed-out").font(font::UI).color(look.theme.t.warning_foreground).wrap();
+        let (home, account) = (home.clone(), it.id.clone());
+        let sign = Button::new(texts.sign_in).size(Size::Sm).glyph(&icons::PROMPT);
+        let sign = sign.build(look, move |app: &mut App, tx: &mut Tx| {
+            app.start_signing_at(home.clone(), &account, tx);
+        });
+        let sign = it.signs_in.then(|| row().child(sign.key("sign-in")));
+        col().key("sign").gap(8.0).child(said).children(sign)
     });
     let with = col().key("with").gap(6.0).child(label("account-label", texts.hand_over_account));
     all.push(with.child(account).children(signed_out));

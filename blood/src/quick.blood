@@ -1,0 +1,93 @@
+/// Answers questions to Git that a look at its references answers, without starting it. That takes well under a
+/// millisecond, and a process on Windows some twenty of them. Whatever is not certain is left to Git.
+namespace crucibled.quick
+
+/// What Git would have said, or nothing if it has to be asked itself. It reads files only and never writes one.
+pub fn answer(ask: crucibled.git.Ask) -> Option<crucibled.win.Ran> needs { std.sys.Fs } {
+    // With an index or objects of its own it is about something else.
+    if ask.environment.len() > 0 || ask.input.len() > 0 || ask.arguments.len() < 2 { return .None }
+    let last = ask.arguments[ask.arguments.len() - 1].clone()
+    let before = std.text.join(ask.arguments.slice(0, ask.arguments.len() - 1), " ")
+    // Git itself says what is wrong with a repository that cannot be read here, or is of a kind that is not known.
+    let found: Option<Option<crucibled.win.Ran>> = try told(ask.folder, before, last)
+    found ?? .None
+}
+
+priv fn told(folder: str, before: str, last: str) -> Option<crucibled.win.Ran> needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    match before {
+        "rev-parse" | "rev-parse --verify" => commit(folder, last, false)?,
+        "rev-parse --verify --quiet" | "rev-parse --verify --quiet --end-of-options" => commit(folder, last, true)?,
+        "show-ref --verify --quiet" => if tip(folder, last)? is .Some(_) { said("") } else { no() },
+        "symbolic-ref --quiet" => if last == "HEAD" { branch(folder, false)? } else { .None },
+        "symbolic-ref --quiet --short" => if last == "HEAD" { branch(folder, true)? } else { .None },
+        "rev-parse --show-prefix --symbolic-full-name" => if last == "HEAD" { place(folder)? } else { .None },
+        "rev-parse --show-prefix --git-path index --git-path" => if last == "objects" { places(folder)? } else { .None },
+        _ => .None,
+    }
+}
+
+priv fn said(text: str) -> Option<crucibled.win.Ran> {
+    let out = std.bytes.Bytes.new()
+    if text != "" { out.push_str("$text\n") }
+    .Some(crucibled.win.Ran { code: 0, out, errors: std.bytes.Bytes.new(), whole: true })
+}
+
+/// How Git says no when it is to be quiet about it.
+priv fn no() -> Option<crucibled.win.Ran> {
+    .Some(crucibled.win.Ran { code: 1, out: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), whole: true })
+}
+
+/// Where a reference leads in the end. Only for names that can mean nothing else, such as the beginning of an id.
+priv fn tip(folder: str, name: str) -> Option<git.Oid> needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    if name != "HEAD" && !(std.text.starts_with(name, "refs/") && git.refs.is_safe_ref_name(name)) { fail git.Error.BadRevSpec }
+    try { .Some(git.refs.resolve_ref(git.open(folder)?, name)?) } catch {
+        git.Error.RefNotFound => .None,
+        _ => ?,
+    }
+}
+
+/// The commit that a branch or a checkpoint is at. Tags are left to Git, since they may stand for something else.
+priv fn commit(folder: str, asked: str, quiet: bool) -> Option<crucibled.win.Ran> needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    let name = without(asked, "^{commit}")
+    let known = name == "HEAD"
+    for it in ["refs/heads/", "refs/remotes/", crucibled.keep.PREFIX] { if std.text.starts_with(name, it) { known = true } }
+    if !known { return .None }
+    if tip(folder, name)? is .Some(id) { return said(id.to_hex()) }
+    if quiet { no() } else { .None }
+}
+
+priv fn without(text: str, end: str) -> str { std.text.strip_suffix(text, end) catch { std.NotFound { .. } => text.clone() } }
+
+priv fn branch(folder: str, short: bool) -> Option<crucibled.win.Ran> needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    let repository = git.open(folder)?
+    let .Symbolic { target } = git.refs.read_head(repository)?.target else { return no() }
+    if !short { return said(target) }
+    let .Some(name) = crucibled.repository.below(target, "refs/heads/") else { return .None }
+    // Git says more of the name if it could be something else as well.
+    for place in [repository.git_dir.clone(), repository.common_dir.clone()] {
+        if std.sys.Fs.exists(std.path.join(place, name))? { return .None }
+    }
+    for other in ["refs/$name", "refs/tags/$name"] { if tip(folder, other)? is .Some(_) { return .None } }
+    said(name)
+}
+
+/// Where the folder is in its repository, and its branch. Only at the top, where there is nothing to say of the former.
+priv fn place(folder: str) -> Option<crucibled.win.Ran> needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    if !std.sys.Fs.exists(std.path.join(folder, ".git"))? { return .None }
+    // Before the first commit, Git complains.
+    if tip(folder, "HEAD")? is .None { return .None }
+    let head = match git.refs.read_head(git.open(folder)?)?.target { .Symbolic { target } => target, .Direct { .. } => "HEAD" }
+    said("\n$head")
+}
+
+/// Where its index and its objects are. Only at the top, too.
+priv fn places(folder: str) -> Option<crucibled.win.Ran> needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    let there = std.sys.Fs.stat(std.path.join(folder, ".git"))?
+    // It must be one that Git takes as well.
+    if tip(folder, "HEAD")? is .None { return .None }
+    if there.kind == .Dir { return said("\n.git/index\n.git/objects") }
+    let repository = git.open(folder)?
+    said("\n${slashed(repository.git_dir)}/index\n${slashed(repository.common_dir)}/objects")
+}
+
+priv fn slashed(path: str) -> str { std.text.replace(crucibled.win.plain(path), "\\", "/") }

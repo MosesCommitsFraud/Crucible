@@ -99,6 +99,7 @@ Without agents (`blood/tests/boundary.py` three times, `state.py`, and once with
 
 - What an agent says at once is saved in one go. Only after that does anyone learn of it.
 - The database's log goes into the file when nothing has been written for two seconds, otherwise only after 4,000 pages.
+- What the references of a repository tell, such as the branch that is checked out or whether a checkpoint is there, the daemon reads itself (`src/quick.blood`, with the package `git` of Blood). A process of Git takes some twenty milliseconds for that on Windows, or far more while the computer is busy. Whatever is not certain goes to Git, such as tags, names that could mean two things, and repositories that keep their references in a reftable. A test compares every such answer with the one of Git.
 - The daemon remembers for ten seconds whether there is a repository above a project. In the project itself, it looks every time.
 - For every 256 messages, the database remembers which sequences of three bytes occur in them (`said_marks`, schema 5). The search does not read parts in which a word cannot be. The first time after the switch, it creates the marks.
 - `elsewhere-places.json` records how far the agents' records have been read. After a restart, counting continues there. Large amounts are read by four workers in parallel.
@@ -255,15 +256,15 @@ llvm-profdata merge -o C:\profile\daemon.profdata C:\profile
 blood build crucibled.main --release --pgo use=C:\profile\daemon.profdata -o crucibled.exe
 ```
 
-`blood pkg fetch` gets `bsqlite` from Blood's repository, pinned in `blood/package.lock`.
+`blood pkg fetch` gets `bsqlite` and `git` from Blood's repository, pinned in `blood/package.lock`. `git` brings `diff` and `walk` along, and `blood/workspace.blood` says what those may do.
 
 To try it with the window, put `crucibled.exe` next to a `crucible-desktop.exe` and set `CRUCIBLE_DATA` to a folder of its own. Without the variable the daemon in Blood does not start, and it refuses a folder with the data of the daemon in Rust.
 
 ## New versions of Blood
 
-`tools/versions.toml` says which version is used, with its hash. `bsqlite` has to come from the same version.
+`tools/versions.toml` says which version is used, with its hash. `bsqlite` and `git` have to come from the same version.
 
-1. The workflow **Update Blood** looks every morning. If there is a new version with a package for Windows, it puts it in, moves `bsqlite` along and opens the pull request "Move to Blood …". That also shows what Blood itself calls breaking. `gh workflow run blood-update.yml` starts it by hand.
+1. The workflow **Update Blood** looks every morning. If there is a new version with a package for Windows, it puts it in, moves the packages along and opens the pull request "Move to Blood …". That also shows what Blood itself calls breaking. `gh workflow run blood-update.yml` starts it by hand.
 2. The workflow **Blood** checks, tests and builds the backend with it and compares it with the one in Rust.
 3. If everything is green, the pull request can go to `main`. If something is red, the change it needs goes on the branch `update/blood` as another commit.
 

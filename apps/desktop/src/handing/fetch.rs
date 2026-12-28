@@ -6,7 +6,7 @@ use std::time::Duration;
 use crucible_client::ssh::{Found, Host, Trouble, program_for};
 use crucible_kit::{Look, Texts};
 use crucible_proto::machine::{Answers, MachineAct, MachineNow, MachineVm, VmPower, VmRuns};
-use crucible_proto::{Failure, ThreadId};
+use crucible_proto::{Failure, ThreadId, Time};
 use crucible_theme::icons;
 use rune::Icon;
 
@@ -21,6 +21,8 @@ use crate::toasts::Tone;
 
 /// How long a system may take from its start until its SSH server lets somebody in.
 const STARTING: Duration = Duration::from_secs(120);
+/// How long its daemon may then take to answer, in milliseconds. An update of it does not count.
+const JOINING: Time = 3 * 60 * 1000;
 
 /// Something that this computer looks after, by the ids in the settings.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +83,14 @@ pub struct Fetching {
     pub thread: ThreadId,
     pub place: Place,
     pub stage: Stage,
+    /// Since when it is at that.
+    since: Time,
+}
+
+impl Fetching {
+    pub fn new(thread: ThreadId, place: Place, stage: Stage) -> Self {
+        Self { thread, place, stage, since: 0 }
+    }
 }
 
 impl App {
@@ -141,7 +151,7 @@ impl App {
             Goal::Ready(home) => self.hand_over_to(thread, home),
             Goal::Fetch(place) => {
                 self.stop_fetching(thread);
-                self.fetching.push(Fetching { thread, place, stage: Stage::Begun });
+                self.fetching.push(Fetching::new(thread, place, Stage::Begun));
                 self.fetch_on();
             }
         }
@@ -208,7 +218,11 @@ impl App {
                 let title = self.state.threads.get(&it.thread).map(|it| it.title.clone());
                 self.say(texts.fetch_ready.replacen("{}", &name, 1), title, Tone::Good);
             }
+            let now = (self.clock)();
+            let renews = || self.others.get(&self.address_of(&place)).is_some_and(|it| it.renewal.is_some());
+            let begins = stage != it.stage || (stage == Stage::Joining && renews());
             if let Some(kept) = self.fetching.get_mut(at) {
+                kept.since = if begins { now } else { kept.since };
                 (kept.place, kept.stage) = (place, stage);
             }
         }
@@ -222,7 +236,13 @@ impl App {
             return stays;
         }
         if it.stage == Stage::Joining {
-            return (it.place.clone(), self.joined(&self.address_of(&it.place)));
+            let stage = self.joined(&self.address_of(&it.place));
+            let over = (self.clock)().saturating_sub(it.since) >= JOINING;
+            let renews = self.others.get(&self.address_of(&it.place)).is_some_and(|it| it.renewal.is_some());
+            if stage == Stage::Joining && over && !renews {
+                return (it.place.clone(), Stage::Failed(texts.fetch_silent.into()));
+            }
+            return (it.place.clone(), stage);
         }
         let failed = |why: &str| (it.place.clone(), Stage::Failed(why.to_owned()));
         let Some(now) = self.host(&None, &id) else { return failed(texts.fetch_gone) };
@@ -281,7 +301,8 @@ impl App {
                         (it.place.clone(), Stage::Looking)
                     }
                     VmRuns::Unknown | VmRuns::Stopping => stays,
-                    _ if *stage == Stage::Starting => stays,
+                    // The daemon counts it as starting until it is up, so it went off again.
+                    _ if *stage == Stage::Starting => failed(texts.fetch_went_off),
                     _ => {
                         let start = MachineAct::Vm { vm: vm.clone(), act: VmPower::Start };
                         self.act_on_host(None, &id, start);
@@ -334,7 +355,7 @@ impl App {
     /// What was found where a thread is to go. `false` if nobody waits for it.
     pub(crate) fn place_looked(&mut self, host: &Host, result: &Result<Found, Trouble>) -> bool {
         let texts = self.texts(self.language.as_deref());
-        let address = host.to_string();
+        let (address, now) = (host.to_string(), (self.clock)());
         if self.fetches(&address).is_none() {
             return false;
         }
@@ -364,7 +385,7 @@ impl App {
             },
         };
         if let Some(it) = self.fetches(&address) {
-            it.stage = stage;
+            (it.stage, it.since) = (stage, now);
         }
         true
     }

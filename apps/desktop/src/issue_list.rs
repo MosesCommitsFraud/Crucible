@@ -345,8 +345,19 @@ impl App {
             self.ask_for_pulls(project, &PullQuery::open(), STEP);
         }
         if !self.issue_list.answers.contains_key(&project) {
-            self.ask_for_issues(project, &Wanted::default().query(), STEP);
+            self.ask_for_open_issues(project);
         }
+    }
+
+    pub fn ask_for_open_issues(&mut self, project: ProjectId) {
+        self.ask_for_issues(project, &Wanted::default().query(), STEP);
+    }
+
+    /// The open ones of a project, once they are known.
+    pub fn open_issues(&self, project: ProjectId) -> &[Issue] {
+        let query = Wanted::default().query();
+        let answer = self.issue_list.of(project).iter().find(|it| it.query == query);
+        answer.and_then(|it| it.found.as_ref()).map_or(&[], |it| &it.issues)
     }
 
     /// Asks for what is in sight.

@@ -63,6 +63,9 @@ pub struct Opened {
 
 impl App {
     pub fn sees_live(&self) -> bool {
+        if self.sees_pull_graph() {
+            return self.history_project().is_some();
+        }
         let history = &self.history;
         history.graph.shown == Shown::Live
             && self.listed == Some(Listed::History)
@@ -232,7 +235,10 @@ pub fn list(app: &App, look: &Look) -> Vec<El> {
             .role("button")
             .focusable(true)
             .child(small((texts.more_pulls)(pulls.len() - MOST), look))
-            .on_press(move |app: &mut App| app.show_pulls_of(project));
+            .on_press(move |app: &mut App| {
+                app.show_pulls_of(project);
+                app.show_pull_graph(false);
+            });
         rows.push(faded(more, None));
     }
     rows.push(faded(now_line(app, &map, look), None));
@@ -438,7 +444,7 @@ fn happened(app: &App, it: &Happened, graph: El, look: &Look) -> El {
     let id = commit.id.clone();
     let place = pressable(format!("live-{}", history::short(&commit.id)), look)
         .label(format!("{words}: {}", commit.title))
-        .on_press(move |app: &mut App| app.view_commit(id.clone()))
+        .on_press(move |app: &mut App| app.visit_commit(id.clone()))
         .child(graph)
         .child(col().key("words").grow(1.0).min_w(0.0).child(first).child(second));
     moves(place)

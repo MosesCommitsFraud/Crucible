@@ -7,7 +7,10 @@ use std::sync::{Arc, Mutex};
 
 use crucible_kit::Look;
 use crucible_theme::{Tokens, icons, size};
-use rune::{App as Window, AppHandle, AppSpec, Cx, El, Pixels, Titlebar, Tx, WindowSpec, col, open_window};
+use rune::{
+    App as Window, AppHandle, AppSpec, Cx, El, Pixels, Titlebar, Tx, WindowPlacement, WindowSpec, col,
+    open_window,
+};
 
 use super::fetched::Files;
 use super::remote::offer;
@@ -15,6 +18,7 @@ use super::view::{Part, bar, ground, sign};
 use super::{Line, Live, Screen, Shown, Shows, lock};
 use crate::app::App;
 use crate::link::News;
+use crate::place::Place;
 use crate::reason::own;
 use crate::settings::Settings;
 use crate::vms::Home;
@@ -43,6 +47,8 @@ pub struct Own {
     screen: Option<Screen>,
     told: Told,
     closed: Arc<AtomicBool>,
+    /// Where it stands, for the main window to keep.
+    place: Arc<Mutex<Option<Place>>>,
     /// Tells the main window that the system gave no window.
     failed: Box<dyn Fn() + Send>,
 }
@@ -71,6 +77,7 @@ pub struct Opened {
     handle: AppHandle<Own>,
     told: Told,
     closed: Arc<AtomicBool>,
+    place: Arc<Mutex<Option<Place>>>,
 }
 
 impl Own {
@@ -84,6 +91,12 @@ impl Own {
     fn dress(&self, tx: &mut Tx) {
         tx.set_color_scheme(self.told.settings.scheme());
         typefaces::apply(self.told.families, &self.told.settings, tx);
+    }
+
+    fn placed(&mut self, now: WindowPlacement, _: &mut Tx) -> bool {
+        let mut place = lock(&self.place);
+        *place = Place::after(*place, &now);
+        false
     }
 
     fn close(&mut self, _: &mut Tx) {
@@ -105,6 +118,7 @@ impl Opened {
 }
 
 fn window(key: String, title: String, own: Own) -> WindowSpec<Own> {
+    let place = *lock(&own.place);
     let spec = AppSpec {
         min_size: Some(SMALLEST),
         fonts: fonts::FILES,
@@ -113,7 +127,12 @@ fn window(key: String, title: String, own: Own) -> WindowSpec<Own> {
     };
     let window = Window::new(spec).init(move || own);
     let handle = window.handle();
+    let window = match place {
+        Some(it) => window.window_placement(it.opened()),
+        None => window,
+    };
     let window = window
+        .on_placement(Own::placed)
         .on_ready(move |_| handle.update(|own, tx| own.dress(tx)))
         .on_open_failed(|own, _, _| (own.failed)())
         .on_close(Own::close)
@@ -204,13 +223,33 @@ impl App {
         }
     }
 
+    /// Where the window of a screen opens: where its last one stood, or else that of any, unless one is there now.
+    fn place_of_screen(&self, key: &str) -> Option<Place> {
+        let last = || self.screen_places.last().filter(|_| self.own_screens.all.is_empty());
+        self.screen_places.of(key).or_else(last)
+    }
+
+    /// Keeps where the windows of screens stand, and forgets those that were closed.
+    fn keep_screen_places(&mut self) {
+        for it in &self.own_screens.all {
+            let place = *lock(&it.place);
+            let key = it.shown.key(&it.home);
+            if let Some(place) = place.filter(|it| self.screen_places.of(&key) != Some(*it)) {
+                self.screen_places.put(&key, place);
+            }
+        }
+        self.own_screens.all.retain(|it| !it.is_closed());
+    }
+
     fn taken_out(&mut self) -> Option<WindowSpec<Own>> {
+        self.keep_screen_places();
         let mut screen = self.screen.take()?;
         screen.had_keys = false;
         let (home, shown) = (screen.home.clone(), screen.shown.clone());
         let (live, line, pixels) =
             (Arc::clone(&screen.live), Arc::clone(&screen.line), screen.pixels.clone());
         let (told, closed) = (self.told(&home, &shown, &live, &pixels), Arc::new(AtomicBool::new(false)));
+        let place = Arc::new(Mutex::new(self.place_of_screen(&shown.key(&home))));
         let report = self.link.as_ref().map(|it| it.reporter());
         let failed = move || {
             if let Some(report) = &report {
@@ -223,17 +262,18 @@ impl App {
             screen: Some(screen),
             told: told.clone(),
             closed: Arc::clone(&closed),
+            place: Arc::clone(&place),
             failed: Box::new(failed),
         };
         let window = window(key, title, own);
         let handle = window.app.handle();
-        self.own_screens.all.push(Opened { home, shown, live, line, pixels, handle, told, closed });
+        self.own_screens.all.push(Opened { home, shown, live, line, pixels, handle, told, closed, place });
         Some(window)
     }
 
     /// Tells the windows of screens what changed since they last heard.
     pub fn tell_own_screens(&mut self) {
-        self.own_screens.all.retain(|it| !it.is_closed());
+        self.keep_screen_places();
         for at in 0..self.own_screens.all.len() {
             let it = &self.own_screens.all[at];
             let told = self.told(&it.home, &it.shown, &it.live, &it.pixels);
@@ -252,6 +292,7 @@ impl App {
 
     /// The window is closed. A screen cannot be shown without it.
     pub fn window_closed(&mut self) {
+        self.keep_screen_places();
         self.save();
         for it in self.own_screens.all.drain(..) {
             it.handle.close();
@@ -375,6 +416,40 @@ mod tests {
         own.frame(1.0 / 60.0);
         assert!(!lock(&app.own_screens.all[0].live).remote.has_keys);
         own.update(|_, tx| assert!(tx.focus_within("ctrl-alt-del"), "the keys go to the button above it"));
+    }
+
+    #[test]
+    fn its_window_opens_where_it_stood() {
+        let (mut app, mut own) = out();
+        let at = |x| WindowPlacement {
+            position: (x, 60),
+            content_size: (900, 700),
+            scale: 1.0,
+            ..WindowPlacement::default()
+        };
+        own.update(|own, tx| assert!(!own.placed(at(40), tx)));
+        own.update(|own, tx| own.close(tx));
+        let screen = |vm: Option<&str>, name: &str| {
+            let vm = vm.map(str::to_owned);
+            Shown::Host { machine: "atlas".into(), vm, name: name.into() }
+        };
+        let opens = |app: &mut App, shown| {
+            app.screen = Some(Screen::still(None, shown, Pixels::from_rgba(2, 1, vec![9; 8])));
+            app.taken_out().unwrap();
+            lock(&app.own_screens.all.last().unwrap().place).map(Place::opened)
+        };
+        // One that was never open takes the place of the last one, also after a new start.
+        app.screen_places = app_places(&mut app);
+        assert_eq!(opens(&mut app, screen(Some("rob"), "Rob")), Some(at(40)));
+        // The next would cover that, but the first has a place of its own, whatever it is called now.
+        assert_eq!(opens(&mut app, screen(Some("robin"), "Robin")), None);
+        assert_eq!(opens(&mut app, screen(None, "Another name")), Some(at(40)));
+    }
+
+    fn app_places(app: &mut App) -> crate::place::Places {
+        app.tell_own_screens();
+        assert!(app.own_screens.all.is_empty());
+        serde_json::from_value(serde_json::to_value(&app.screen_places).unwrap()).unwrap()
     }
 
     #[test]

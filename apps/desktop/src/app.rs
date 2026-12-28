@@ -597,6 +597,7 @@ pub struct App {
     pub listed: Option<Listed>,
     pub pulls: Pulls,
     pub ahead: crate::ahead::Ahead,
+    pub ready: crate::ready::Ready,
     pub forge_memory: crate::heard::Keeping,
     /// The pull request or issue whose number the pointer is on.
     pub peek: Option<crate::peek::Peek>,
@@ -790,6 +791,7 @@ pub struct App {
     pub unseen: HashSet<ThreadId>,
     pub toasts: crate::toasts::Toasts,
     pub window_place: Option<crate::place::Place>,
+    pub screen_places: crate::place::Places,
     /// The thread that is copied by keys or from the palette, which is said once it is done.
     pub said_when_copied: Option<ThreadId>,
     pub quitting: crate::quitting::Quitting,
@@ -977,6 +979,7 @@ impl App {
             listed: None,
             pulls: Pulls::default(),
             ahead: crate::ahead::Ahead::default(),
+            ready: crate::ready::Ready::default(),
             forge_memory: crate::heard::Keeping::default(),
             peek: None,
             pointing: None,
@@ -1111,6 +1114,7 @@ impl App {
             unseen: HashSet::new(),
             toasts: crate::toasts::Toasts::default(),
             window_place: None,
+            screen_places: Default::default(),
             said_when_copied: None,
             quitting: crate::quitting::Quitting::default(),
             hour_cycle: None,
@@ -1143,6 +1147,7 @@ impl App {
         self.stash.kept = kept.stash;
         self.remember_unsent(kept.unsent, kept.writing);
         self.window_place = self.window_place.or(kept.window);
+        self.screen_places = kept.screens;
         self.list.grouping = kept.grouping;
         self.list.folded = kept.folded;
         (self.list.used, self.list.stale) = (kept.used, kept.stale);
@@ -1234,6 +1239,7 @@ impl App {
             closed: self.list.closed.iter().copied().collect(),
             order: Some(self.list.order),
             window: self.window_place,
+            screens: self.screen_places.clone(),
             projects: self.list.projects.clone(),
             pins: self.list.pins.clone(),
             snoozed: self.list.snoozed,
@@ -1406,6 +1412,7 @@ impl App {
         self.keep_issues(now, tx);
         self.keep_live(now, tx);
         self.keep_ahead(now, tx);
+        self.keep_ready(now, tx);
         self.keep_peek(now, tx);
         self.keep_news(now, tx);
         self.keep_lists(now, tx);

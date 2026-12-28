@@ -19,6 +19,14 @@ pub const SCENES: &[Scene] = &[
         live(app);
         open(app);
     }),
+    ("harbor-pulls-graph", |app| {
+        live(app);
+        let known = std::mem::take(&mut app.history.graph.known);
+        let pulls = std::mem::take(&mut app.history.graph.pulls);
+        app.show_pulls_of(app.history_project().expect("it is shown"));
+        app.show_pull_graph(true);
+        (app.history.graph.known, app.history.graph.pulls) = (known, pulls);
+    }),
     ("harbor-live-quiet", |app| {
         live(app);
         let project = app.history_project();

@@ -472,7 +472,7 @@ fn texts() -> &'static Texts {
 }
 
 /// The state of a scene, without a window.
-fn scene(name: &str) -> App {
+pub fn scene(name: &str) -> App {
     let mut app = App::new();
     demo::SCENES.iter().find(|it| it.0 == name).unwrap().1(&mut app);
     app

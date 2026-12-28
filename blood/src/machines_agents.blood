@@ -236,6 +236,7 @@ pub fn use_tool(common: crucibled.common.Common, tool: str, given: str) -> str n
         },
         "machine_screenshot" => {
             let vm = wanted_vm(machine, asked)?
+            sees(common, machine, vm)?
             keep(common, picture(common, machine, vm)?, machine, vm)?
         },
         "machine_use_screen" => use_screen(common, machine, asked)?,
@@ -247,6 +248,7 @@ priv fn use_screen(common: crucibled.common.Common, machine: Machine, asked: Ask
     if asked.actions.len() == 0 || asked.actions.len() > MOST_ACTIONS { fail crucibled.invalid("give 1 to $MOST_ACTIONS actions") }
     let vm = wanted_vm(machine, asked)?
     let spot = Spot { machine: machine.id.clone(), vm: if vm is .Some(it) { .Some(it.id.clone()) } else { .None } }
+    sees(common, machine, vm)?
     agent_uses(common, spot)?
     let sight = Sight.open(common, spot)?
     defer sight.close()
@@ -261,6 +263,14 @@ priv fn use_screen(common: crucibled.common.Common, machine: Machine, asked: Ask
     let done = "Did ${steps.len()} actions."
     if !machine.agents.see { return done }
     "$done ${keep(common, sight.picture(AFTER)?, machine, vm)?}"
+}
+
+priv fn sees(common: crucibled.common.Common, machine: Machine, vm: Option<MachineVm>) fails { crucibled.Refusal } {
+    let .Some(vm) = vm else { return }
+    let .Some(guest) = vm.guest else { return }
+    if guest.windows && is_locked(common, Spot { machine: machine.id.clone(), vm: .Some(vm.id.clone()) }) {
+        fail crucibled.conflict("The user is at this desktop right now, and its own screen only shows where to sign in meanwhile. Wait until they close it, or ask them.")
+    }
 }
 
 /// A PNG of what a screen shows. Libvirt can take one of a virtual machine that shows itself in no other way.

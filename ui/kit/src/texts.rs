@@ -604,6 +604,9 @@ texts! {
     no_pulls_for_project: "Für dieses Projekt gibt es keine Pull Requests.", "Pull requests are not available for this project.";
     no_pulls_why: "Hier erscheinen die Pull Requests aus allen Projekten.", "Pull requests from every project in this workspace appear here.";
     saved_pull_views: "Gespeicherte Ansichten der Pull Requests", "Saved pull request views";
+    pulls_as: "Darstellung der Pull Requests", "How pull requests are shown";
+    as_graph: "Graph", "Graph";
+    open_pull_graph: "Git-Graph öffnen", "Open Git graph";
     save_pull_view: "Ansicht speichern", "Save PR view";
     rename_pull_view: "Ansicht umbenennen", "Rename PR view";
     example_pull_view: "PRs, die mein Review brauchen", "PRs Requesting My Review";
@@ -4121,6 +4124,8 @@ texts! {
     fetch_failed: "Nicht bereit geworden: {}", "Did not get ready: {}";
     fetch_meanwhile: "Der Thread geht hier weiter, bis du ihn übergibst.", "The thread goes on here until you hand it over.";
     fetch_gone: "Das gibt es nicht mehr.", "It is not there any more.";
+    fetch_went_off: "Die VM ist beim Starten wieder ausgegangen.", "The VM went off again while it was starting.";
+    fetch_silent: "Crucible hat dort nicht innerhalb von 3 Minuten geantwortet.", "Crucible did not answer there within 3 minutes.";
     fetch_none: "Es ist keine neue VM entstanden.", "No new VM was made.";
     goes_when_done: "Geht auf {}, wenn diese Runde endet", "Moving to {} when this turn ends";
     sending_keeps_here: "Wenn du eine Nachricht sendest, bleibt er stattdessen hier.", "Sending a message keeps it here instead.";

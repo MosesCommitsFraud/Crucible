@@ -26,6 +26,7 @@ use crate::way::Board;
 
 mod beside;
 pub mod filters;
+pub mod graph;
 pub mod hints;
 pub mod need;
 pub mod order;
@@ -63,6 +64,8 @@ pub struct Wanted {
     pub machine: Machine,
     pub host: Option<String>,
     pub sort: Sort,
+    /// The graph of one project stands in place of the list.
+    pub graph: bool,
 }
 
 impl Wanted {
@@ -89,7 +92,7 @@ impl Wanted {
     fn searches(&self) -> (PullQuery, Option<PullQuery>) {
         let Asked { words, traits } = self.asked();
         let (which, role) = (self.state.which(), self.part.role());
-        let whole = PullQuery { which, role, traits, words: String::new() };
+        let whole = PullQuery { which, role, traits, ..PullQuery::default() };
         let found = (!words.is_empty()).then(|| PullQuery { words, ..whole.clone() });
         (whole, found)
     }
@@ -185,7 +188,7 @@ pub struct PullList {
     asked: Time,
     /// The user wants to know what is new, and the answers are on their way.
     refreshing: bool,
-    menus: [MenuState; 5],
+    menus: [MenuState; 6],
     /// Which part of the filters is open beside its line, and what is looked for in it.
     part: Option<&'static str>,
     part_search: TextEdit,
@@ -301,8 +304,9 @@ impl App {
     /// The page with those of one project that wait.
     pub fn show_pulls_of(&mut self, project: ProjectId) {
         self.pull_list.search = TextEdit::new("");
+        let before = &self.pull_list.wanted;
         self.pull_list.wanted =
-            Wanted { project: Some(project), sort: self.pull_list.wanted.sort, ..Wanted::default() };
+            Wanted { project: Some(project), sort: before.sort, graph: before.graph, ..Wanted::default() };
         self.show_pulls();
         self.look_at_pulls();
     }
@@ -339,6 +343,10 @@ impl App {
         if self.board != Some(Board::Pulls) {
             return;
         }
+        if self.pull_list.wanted.graph {
+            (self.pull_list.asked, self.pull_list.due) = ((self.clock)(), None);
+            return self.look_at_pull_graph();
+        }
         let (whole, found) = self.pull_list.wanted.searches();
         let most = (STEP * (self.pull_list.more + 1)).min(MOST);
         for project in self.pull_places().collect::<Vec<_>>() {
@@ -364,6 +372,10 @@ impl App {
                 link.pulls(project, PullsAsked { query: query.clone(), most: most.max(answer.most) });
             }
         }
+    }
+
+    pub fn ask_for_open_pulls(&mut self, project: ProjectId) {
+        self.ask_for_pulls(project, &PullQuery::open(), STEP);
     }
 
     /// For the palette: asks for those that wait in the project in sight, unless they are known or asked for.
@@ -533,7 +545,7 @@ impl App {
     }
 
     /// Why a project has none to show, if it has a reason.
-    fn no_pulls_of(&self, project: ProjectId) -> Option<&Failure> {
+    pub fn no_pulls_of(&self, project: ProjectId) -> Option<&Failure> {
         let answers = self.pull_list.answers.get(&project)?;
         answers.last().and_then(|it| it.failed.as_ref())
     }

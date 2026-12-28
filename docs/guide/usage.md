@@ -8,6 +8,8 @@
 
 At the top is a card for each account. It shows how much is left of each time window, such as the week and the session, and when it resets. The mark in the bar shows where it would be with even use. If the bar ends to the left of the mark, the limit will not last at this pace.
 
+Above the bars is how the week went and how it goes on at the same pace. It says whether the limit lasts, or when it will be empty. The same is in the thread details and, with what you used lately, below the composer of a new thread. You can turn the latter off under Settings › General.
+
 The bottom of the sidebar shows what is left of your subscriptions, and warns you when a limit has 20% or less left.
 
 ## Cost and tokens

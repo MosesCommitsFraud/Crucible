@@ -54,14 +54,16 @@ pub fn head(app: &App, look: &Look, lights: f32, layer: &mut Vec<El>) -> El {
         .child(scope::tools(app, look, layer))
 }
 
-/// Beside the bar of the projects, the name of the one that is chosen, which opens what can be done with it.
+/// Beside the bar of the projects, the name of the one that is chosen, which opens what can be done with it. All of them
+/// together open what can be done with the areas.
 pub fn place(app: &App, look: &Look) -> Option<El> {
     let t = &look.theme.t;
     if rail::width(app) == 0.0 {
         return None;
     }
     let project = app.railed().and_then(|it| app.state.projects.get(&it));
-    let title = project.map_or_else(|| look.texts.all_projects.to_owned(), |it| app.title_of(it));
+    let title = project.map(|it| app.title_of(it)).or_else(|| app.areas.chosen.clone());
+    let title = title.unwrap_or_else(|| look.texts.all_projects.to_owned());
     let name = text(title.clone()).key("name").font(font::UI_MEDIUM).color(t.sidebar_foreground);
     let around = |line: El| Some(row().key("brand").w_full().px(size::INSET).pb(2.0).child(line));
     let more = icon(&icons::CHEVRON_DOWN, 12.0).color(t.sidebar_muted).a11y_hidden();
@@ -74,7 +76,7 @@ pub fn place(app: &App, look: &Look) -> Option<El> {
         .center_y()
         .radius(size::SMALL_ROW_RADIUS)
         .child(name.truncate().shrink());
-    let Some(id) = project.map(|it| it.id) else { return around(line) };
+    let id = project.map(|it| it.id);
     let line = line
         .child(more)
         .role("button")
@@ -85,7 +87,10 @@ pub fn place(app: &App, look: &Look) -> Option<El> {
         .hover(t.row_hover)
         .on_press(move |app: &mut App, tx: &mut Tx| {
             let at = tx.press_point().map_or(PointerPress { x: 80.0, y: 40.0 }, |it| it.window());
-            app.list.project_menu = Some((id, at));
+            match id {
+                Some(id) => app.list.project_menu = Some((id, at)),
+                None => app.open_areas(None, at),
+            }
         });
     around(line)
 }

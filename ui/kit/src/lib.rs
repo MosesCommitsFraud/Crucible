@@ -5,6 +5,7 @@ mod cells;
 pub mod chip;
 mod control;
 mod diagram;
+mod dither;
 mod dots;
 mod dropdown;
 mod explorer;
@@ -34,6 +35,7 @@ pub use control::{
     label_ink, sign_toggle, toggle, well,
 };
 pub use diagram::diagram;
+pub use dither::{Area, dithered, speckled};
 pub use dots::Dots;
 pub use dropdown::{dropdown, pictured};
 pub use explorer::{explorer, left_for_files, tree_item, tree_style};

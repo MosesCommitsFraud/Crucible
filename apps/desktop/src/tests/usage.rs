@@ -290,7 +290,8 @@ fn plain_letters_lead_through_the_page_and_stop_below_what_covers_it() {
     }
     window.press(Key::Text("l".into()));
     window.settle();
-    assert_eq!(above(&window), top, "the limits are in sight");
+    // They may be higher than the window, and begin right below its bar then.
+    assert!((0.0..=8.0).contains(&(top - above(&window))), "the limits are in sight");
     // A model in a window of its own covers the page.
     window.click("/breakdown/table/cause-0");
     window.settle();

@@ -192,7 +192,7 @@ impl App {
         let has = |it: &ProjectId| only.projects.iter().any(|chosen| self.is_same(*chosen, *it));
         let mut projects = only.projects.clone();
         projects.extend(all.filter(|it| has(it) && !only.projects.contains(it)));
-        Only { projects, ..only.clone() }
+        Only { projects, area: self.in_area(), ..only.clone() }
     }
 
     /// The same after a connection was made, when answers that were on their way are lost.
